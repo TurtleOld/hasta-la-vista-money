@@ -273,10 +273,25 @@ class DepositDetailView(LoginRequiredMixin, TemplateView):
             .select_related('destination_account')
             .first()
         )
+        capitalize_initial: dict[str, Any] = {}
+        forecast_id = self.request.GET.get('forecast', '')
+        if forecast_id.isdigit():
+            forecast = deposit.current_term.interest_forecasts.filter(
+                pk=int(forecast_id),
+                confirmed=False,
+            ).first()
+            if forecast is not None:
+                capitalize_initial = {
+                    'forecast': forecast,
+                    'gross': forecast.amount,
+                    'posting_on': forecast.payout_on,
+                }
         context['capitalize_form'] = CapitalizeInterestForm(
             term=deposit.current_term,
             user=user,
+            initial=capitalize_initial,
         )
+        context['capitalize_prefilled'] = bool(capitalize_initial)
         context['capitalize_initial_scenario'] = (
             'forecast'
             if deposit.current_term.interest_forecasts.filter(

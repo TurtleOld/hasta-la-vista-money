@@ -1,11 +1,49 @@
 /**
- * Deposit creation form — inline "add personal bank" control.
+ * Deposit creation form — inline "add personal bank" control and the
+ * account-tracking switch.
  *
  * Lets the user create a personal bank without leaving the page, so the
  * contract terms already typed into the rest of the form are preserved.
+ * The tracking switch only shows the account or the tracking date that
+ * belongs to the selected way of recording the deposit; the server keeps
+ * the final say about which field is required.
  */
 (function () {
+  function initOpeningMethod(root) {
+    var radios = root.querySelectorAll('[name="opening_method"]');
+    var groups = root.querySelectorAll('[data-deposit-opening-group]');
+    if (!radios.length || !groups.length) return;
+
+    function selectedValue() {
+      for (var i = 0; i < radios.length; i += 1) {
+        if (radios[i].checked) return radios[i].value;
+      }
+      return '';
+    }
+
+    function apply() {
+      var value = selectedValue();
+      groups.forEach(function (group) {
+        var visible = group.getAttribute('data-deposit-opening-group') === value;
+        group.classList.toggle('is-hidden-icon', !visible);
+        group
+          .querySelectorAll('input, select, textarea')
+          .forEach(function (input) {
+            input.disabled = !visible;
+          });
+      });
+    }
+
+    radios.forEach(function (radio) {
+      radio.addEventListener('change', apply);
+    });
+    apply();
+  }
+
   function init() {
+    var depositForm = document.querySelector('[data-deposit-form]');
+    if (depositForm) initOpeningMethod(depositForm);
+
     var root = document.querySelector('[data-qb-root]');
     if (!root) return;
 

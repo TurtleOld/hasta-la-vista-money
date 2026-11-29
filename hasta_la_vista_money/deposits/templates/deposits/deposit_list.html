@@ -8,13 +8,19 @@
 {% endblock %}
 
 {% block content %}
+{% url 'deposits:create' as create_url %}
+{% translate 'Активных вкладов пока нет' as active_empty_title %}
+{% translate 'Откройте вклад или добавьте уже действующий, чтобы видеть прогноз выплат.' as active_empty_text %}
+{% translate 'Архивных вкладов нет' as archive_empty_title %}
+{% translate 'Закрытые и пролонгированные вклады появятся здесь.' as archive_empty_text %}
+{% translate 'Открыть вклад' as open_deposit_label %}
 <main class="accounts-app deposits-app">
     <div class="accounts-wrap">
         <div class="accounts-page-hd">
             <div class="accounts-page-title"><h1>{% translate 'Срочные вклады' %}</h1></div>
             <div class="accounts-actions">
                 <a href="{% url 'finance_account:list' %}" class="accounts-btn">{% translate 'Счета' context 'deposits' %}</a>
-                <a href="{% url 'deposits:create' %}" class="accounts-btn accounts-btn-primary">{% translate 'Открыть вклад' %}</a>
+                <a href="{{ create_url }}" class="accounts-btn accounts-btn-primary">{% translate 'Открыть вклад' %}</a>
             </div>
         </div>
         <section class="accounts-panel">
@@ -33,20 +39,26 @@
                     <div class="accounts-empty">
                         <p class="accounts-empty-title">{% translate 'Срочных вкладов пока нет' %}</p>
                         <p class="accounts-empty-text">{% translate 'Активов для обзора пока нет.' %}</p>
+                        <p class="deposit-empty-action">
+                            <a href="{{ create_url }}" class="accounts-form-button accounts-form-button-primary">{% translate 'Открыть вклад' %}</a>
+                        </p>
                     </div>
                 {% endfor %}
             </div>
         </section>
         <section class="accounts-panel">
-            <div class="accounts-panel-hd"><h2>{% translate 'Активные вклады' %}</h2></div>
+            <div class="accounts-panel-hd">
+                <h2>{% translate 'Активные вклады' %}</h2>
+                <a href="{{ create_url }}" class="accounts-panel-link">{% translate 'Добавить вклад' %}</a>
+            </div>
             <div class="accounts-list">
-                {% include 'deposits/_deposit_overview_rows.html' with deposit_items=active_deposits %}
+                {% include 'deposits/_deposit_overview_rows.html' with deposit_items=active_deposits empty_title=active_empty_title empty_text=active_empty_text empty_action_url=create_url empty_action_label=open_deposit_label %}
             </div>
         </section>
         <section class="accounts-panel">
             <div class="accounts-panel-hd"><h2>{% translate 'Архив' %}</h2></div>
             <div class="accounts-list">
-                {% include 'deposits/_deposit_overview_rows.html' with deposit_items=archived_deposits %}
+                {% include 'deposits/_deposit_overview_rows.html' with deposit_items=archived_deposits empty_title=archive_empty_title empty_text=archive_empty_text %}
             </div>
         </section>
     </div>

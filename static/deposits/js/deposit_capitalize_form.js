@@ -163,6 +163,40 @@
     });
   }
 
+  function initForecastQuickConfirm() {
+    var form = document.querySelector('[data-cif-form]');
+    if (!form) return;
+    var select = form.querySelector('[name="forecast"]');
+    if (!select) return;
+    var grossInput = form.querySelector('[name="gross"]');
+
+    function applyForecast(forecastId) {
+      if (!forecastId) return false;
+      for (var i = 0; i < select.options.length; i += 1) {
+        if (select.options[i].value !== String(forecastId)) continue;
+        select.value = String(forecastId);
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+        form.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        if (grossInput) grossInput.focus({ preventScroll: true });
+        return true;
+      }
+      return false;
+    }
+
+    document
+      .querySelectorAll('[data-forecast-confirm]')
+      .forEach(function (button) {
+        button.addEventListener('click', function (event) {
+          var forecastId = button.getAttribute('data-forecast-id');
+          if (applyForecast(forecastId)) event.preventDefault();
+        });
+      });
+
+    if (form.getAttribute('data-cif-prefilled') === 'true') {
+      applyForecast(select.value);
+    }
+  }
+
   function init() {
     initScenarioSwitch();
     document
@@ -171,6 +205,7 @@
     document
       .querySelectorAll('[data-forecast-autofill]')
       .forEach(initForecastAutofill);
+    initForecastQuickConfirm();
   }
 
   document.addEventListener('DOMContentLoaded', init);
