@@ -1,3 +1,8 @@
+.finances-app.statement-control {
+  font-family: var(--font-family-sans);
+  font-feature-settings: normal;
+}
+
 .statement-control .control-toolbar {
   display: flex;
   justify-content: flex-end;
