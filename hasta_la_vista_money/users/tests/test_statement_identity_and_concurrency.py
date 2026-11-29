@@ -71,9 +71,9 @@ KEYS = {'k1': 'first-test-secret', 'k2': 'second-test-secret'}
 # Explicit synthetic namespace: production banks keep their own policy and
 # the generic bank has no bank identity to fingerprint.
 SYNTHETIC_BANK = 'synthetic-test'
-# The import classifies a row before its write transaction, so acting on
-# the second call pauses the run with the first row already posted.
-PAUSE_BEFORE_SECOND_ROW = 2
+# The import classifies rows before their batch transaction, so acting
+# on the eleventh call pauses the run with the first batch posted.
+PAUSE_BEFORE_SECOND_BATCH = 11
 
 
 def _decide_markup(
@@ -1391,19 +1391,13 @@ class StaleRunAfterRetentionTest(TestCase):
     def _transactions(self) -> list[dict[str, object]]:
         return [
             {
-                'date': WHEN,
+                'date': WHEN + timedelta(minutes=position),
                 'amount': Decimal('-100.00'),
-                'description': 'Продукты',
-                'source_ref': 'row-1',
-                'row_position': 0,
-            },
-            {
-                'date': WHEN,
-                'amount': Decimal('-200.00'),
-                'description': 'Продукты',
-                'source_ref': 'row-2',
-                'row_position': 1,
-            },
+                'description': f'Продукты {position}',
+                'source_ref': f'row-{position}',
+                'row_position': position,
+            }
+            for position in range(PAUSE_BEFORE_SECOND_BATCH)
         ]
 
     def _import_with_pause(
@@ -1422,7 +1416,7 @@ class StaleRunAfterRetentionTest(TestCase):
         ) -> str:
             nonlocal calls
             calls += 1
-            if calls == PAUSE_BEFORE_SECOND_ROW:
+            if calls == PAUSE_BEFORE_SECOND_BATCH:
                 pause()
             return FALLBACK_CATEGORY
 
@@ -1446,13 +1440,13 @@ class StaleRunAfterRetentionTest(TestCase):
                 self.service.import_statement(upload),
             )
 
-    def _assert_only_first_row_posted(self) -> None:
+    def _assert_only_first_batch_posted(self) -> None:
         self.assertEqual(
             Transaction.objects.filter(account=self.account).count(),
-            1,
+            10,
         )
         self.account.refresh_from_db()
-        self.assertEqual(self.account.balance, Decimal('900.00'))
+        self.assertEqual(self.account.balance, Decimal('0.00'))
 
     def test_cleanup_stops_the_remaining_rows_of_a_resumed_run(self) -> None:
         upload = self._upload()
@@ -1465,7 +1459,7 @@ class StaleRunAfterRetentionTest(TestCase):
 
         result = self._import_with_pause(upload, cleanup)
 
-        self._assert_only_first_row_posted()
+        self._assert_only_first_batch_posted()
         self.assertTrue(result.stopped)
         self.assertEqual(result.income_count, 0)
         self.assertEqual(result.expense_count, 0)
@@ -1523,7 +1517,7 @@ class StaleRunAfterRetentionTest(TestCase):
 
         self._import_with_pause(upload, start_new_run)
 
-        self._assert_only_first_row_posted()
+        self._assert_only_first_batch_posted()
 
     def test_passed_deadline_stops_the_run_without_cleanup(self) -> None:
         upload = self._upload()
@@ -1535,7 +1529,7 @@ class StaleRunAfterRetentionTest(TestCase):
 
         self._import_with_pause(upload, expire)
 
-        self._assert_only_first_row_posted()
+        self._assert_only_first_batch_posted()
 
     def _ambiguous_rows(self, upload: BankStatementUpload) -> list[int]:
         rows = [

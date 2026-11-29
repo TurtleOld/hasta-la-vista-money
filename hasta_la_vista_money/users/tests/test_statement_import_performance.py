@@ -2,20 +2,26 @@
 
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from typing import Any, ClassVar
+from threading import Thread
+from typing import Any, ClassVar, cast
 from unittest import mock
 
-from django.test import TestCase
+from django.db import OperationalError, connections, transaction
+from django.test import TestCase, TransactionTestCase
 
 from config.containers import ApplicationContainer
 from hasta_la_vista_money.finance_account.models import (
     Account,
     TransferMoneyLog,
 )
-from hasta_la_vista_money.finance_account.repositories import (
-    AccountRepository,
+from hasta_la_vista_money.finance_account.services.balance_service import (
+    BalanceService,
 )
-from hasta_la_vista_money.transactions.models import TransactionType
+from hasta_la_vista_money.transactions.models import (
+    Transaction,
+    TransactionType,
+)
+from hasta_la_vista_money.users.factories import UserFactory
 from hasta_la_vista_money.users.models import (
     BankStatementRow,
     BankStatementUpload,
@@ -24,11 +30,38 @@ from hasta_la_vista_money.users.models import (
 from hasta_la_vista_money.users.repositories.transfer_matching import (
     find_mirroring_transfers,
 )
+from hasta_la_vista_money.users.services import (
+    bank_statement_import as import_module,
+)
 from hasta_la_vista_money.users.services.bank_statement import (
     StatementParseResult,
 )
 
 WHEN = datetime(2026, 3, 1, 12, 0, tzinfo=UTC)
+CRASH_AT_CALL = 12
+
+
+def _row_is_locked(model: Any, pk: int) -> bool:
+    """Return whether another connection holds a lock on the row."""
+    locked: list[bool] = []
+
+    def probe() -> None:
+        try:
+            with transaction.atomic():
+                model.objects.select_for_update(nowait=True).get(pk=pk)
+        except OperationalError:
+            locked.append(True)
+        else:
+            locked.append(False)
+        finally:
+            connections.close_all()
+
+    thread = Thread(target=probe)
+    thread.start()
+    thread.join(timeout=10)
+    if thread.is_alive():
+        raise AssertionError('lock probe did not finish')
+    return locked[0]
 
 
 def _transactions(count: int) -> list[dict[str, Any]]:
@@ -64,30 +97,82 @@ class StatementImportPerformanceTest(TestCase):
             ApplicationContainer().users.bank_statement_import_service()
         )
 
-    def test_markup_rows_do_not_lock_the_account(self) -> None:
-        transactions = _transactions(3)
+    def test_crash_mid_batch_keeps_counters_consistent(self) -> None:
+        transactions = _transactions(25)
         parse_result = StatementParseResult(
             transactions=transactions,
-            bank='generic',
-            requires_markup=True,
+            bank='synthetic-test',
         )
+        real_apply = BalanceService.apply_balance_delta
+        applied = 0
 
-        with mock.patch.object(
-            AccountRepository,
-            'get_by_ids_for_update',
-            autospec=True,
-        ) as lock_account:
-            stopped = self.service._save_markup_rows(
-                self.upload,
-                transactions,
-                parse_result,
-                recognize_known=False,
+        def apply(
+            service: BalanceService,
+            account: Account,
+            delta: Decimal,
+            *,
+            check_funds: bool = True,
+        ) -> Account:
+            nonlocal applied
+            applied += 1
+            if applied == CRASH_AT_CALL:
+                raise RuntimeError('batch crashed')
+            return real_apply(
+                service,
+                account,
+                delta,
+                check_funds=check_funds,
+            )
+
+        with (
+            mock.patch.object(
+                BalanceService,
+                'apply_balance_delta',
+                new=apply,
+            ),
+            self.assertRaises(RuntimeError),
+        ):
+            self.service._process_transactions(
+                upload=self.upload,
+                transactions=transactions,
+                existing_categories=[],
+                parse_result=parse_result,
                 run_id='run-1',
             )
 
-        self.assertFalse(stopped)
-        lock_account.assert_not_called()
-        self.assertEqual(BankStatementRow.objects.count(), 3)
+        self.upload.refresh_from_db()
+        self.account.refresh_from_db()
+        self.assertEqual(
+            Transaction.objects.filter(account=self.account).count(),
+            10,
+        )
+        self.assertEqual(self.account.balance, Decimal('9000.00'))
+        self.assertEqual(self.upload.processed_transactions, 10)
+        self.assertEqual(self.upload.income_count, 0)
+        self.assertEqual(self.upload.expense_count, 10)
+        self.assertEqual(self.upload.skipped_count, 0)
+
+        result = self.service._process_transactions(
+            upload=self.upload,
+            transactions=transactions,
+            existing_categories=[],
+            parse_result=parse_result,
+            run_id='run-1',
+        )
+
+        self.upload.refresh_from_db()
+        self.account.refresh_from_db()
+        self.assertEqual(result, (0, 25, 0, 0, False))
+        self.assertEqual(
+            Transaction.objects.filter(account=self.account).count(),
+            25,
+        )
+        self.assertEqual(self.account.balance, Decimal('7500.00'))
+        self.assertEqual(self.upload.processed_transactions, 25)
+        self.assertEqual(self.upload.income_count, 0)
+        self.assertEqual(self.upload.expense_count, 25)
+        self.assertEqual(self.upload.skipped_count, 0)
+        self.assertEqual(self.upload.progress, 100)
 
     def test_local_category_bank_looks_up_each_row_once(self) -> None:
         transactions = _transactions(4)
@@ -188,6 +273,71 @@ class MirroringTransferQueryTest(TestCase):
                 if source is None or target is None:
                     self.fail('transfer lost its account')
                 self.assertEqual(source.name_account, 'Дебет')
-                self.assertEqual(target.name_account, 'Накопительный')
+                self.assertEqual(
+                    target.name_account,
+                    'Накопительный',
+                )
 
         self.assertEqual(len(transfers), 2)
+
+
+class MarkupAccountLockTest(TransactionTestCase):
+    """Saving markup rows must leave the account lockable by other work."""
+
+    def setUp(self) -> None:
+        self.user = cast('User', UserFactory())
+        self.account = Account.objects.create(
+            user=self.user,
+            name_account='Счёт',
+            balance=Decimal('10000.00'),
+            currency='RUB',
+        )
+        self.upload = BankStatementUpload.objects.create(
+            user=self.user,
+            account=self.account,
+            pdf_file='statement.pdf',
+            celery_task_id='run-1',
+        )
+        self.service = (
+            ApplicationContainer().users.bank_statement_import_service()
+        )
+
+    def test_markup_rows_do_not_lock_the_account(self) -> None:
+        transactions = _transactions(3)
+        parse_result = StatementParseResult(
+            transactions=transactions,
+            bank='generic',
+            requires_markup=True,
+        )
+        original = import_module._is_unparsed
+        observations: list[tuple[bool, bool]] = []
+
+        def probe_once(trans: dict[str, Any]) -> bool:
+            if not observations:
+                observations.append(
+                    (
+                        _row_is_locked(
+                            BankStatementUpload,
+                            self.upload.pk,
+                        ),
+                        _row_is_locked(Account, self.account.pk),
+                    ),
+                )
+            return original(trans)
+
+        with mock.patch.object(
+            import_module,
+            '_is_unparsed',
+            new=probe_once,
+        ):
+            stopped = self.service._save_markup_rows(
+                self.upload,
+                transactions,
+                parse_result,
+                recognize_known=False,
+                run_id='run-1',
+            )
+
+        self.assertFalse(stopped)
+        self.assertEqual(observations, [(True, False)])
+        self.assertEqual(BankStatementRow.objects.count(), 3)

@@ -8348,7 +8348,7 @@ class TestBankStatementImportReliability(TestCase):
         self,
         mock_camelot: MagicMock,
     ) -> None:
-        """First row committed, second failed: rerun finishes with 1+1."""
+        """A failed batch rolls back whole: rerun finishes with 1+1."""
         self._mock_table(mock_camelot)
         upload = self._create_upload()
         service = ApplicationContainer().users.bank_statement_import_service()
@@ -8369,10 +8369,12 @@ class TestBankStatementImportReliability(TestCase):
             service.import_statement(upload)
         self.assertEqual(
             Transaction.objects.filter(account=self.account).count(),
-            1,
+            0,
         )
-
         upload.refresh_from_db()
+        self.assertEqual(upload.processed_transactions, 0)
+        self.assertEqual(upload.income_count, 0)
+        self.assertEqual(upload.expense_count, 0)
         upload.status = BankStatementUpload.Status.PROCESSING
         upload.save(update_fields=['status'])
         result = process_bank_statement_task.apply(args=[upload.pk]).get()
