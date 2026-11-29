@@ -1,5 +1,6 @@
 """Statement import stays fast on large files and holds no extra locks."""
 
+import re
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from threading import Thread
@@ -8,6 +9,7 @@ from unittest import mock
 
 from django.db import OperationalError, connections, transaction
 from django.test import TestCase, TransactionTestCase
+from django.test.utils import CaptureQueriesContext
 
 from config.containers import ApplicationContainer
 from hasta_la_vista_money.finance_account.models import (
@@ -453,3 +455,149 @@ class MarkupLegacyBackfillTest(TransactionTestCase):
             set(rows.values_list('decision', flat=True)),
             {BankStatementRow.Decision.LINKED},
         )
+
+
+class LegacyBackfillOrderTest(TransactionTestCase):
+    """Autoimport and markup stamp legacy movements in one pk order."""
+
+    MOVEMENT_TABLE = 'transactions_transaction'
+
+    def setUp(self) -> None:
+        self.user = cast('User', UserFactory())
+        self.service = (
+            ApplicationContainer().users.bank_statement_import_service()
+        )
+
+    def _account(self, name: str) -> Account:
+        return Account.objects.create(
+            user=self.user,
+            name_account=name,
+            balance=Decimal('10000.00'),
+            currency='RUB',
+        )
+
+    def _upload(self, account: Account) -> BankStatementUpload:
+        return BankStatementUpload.objects.create(
+            user=self.user,
+            account=account,
+            pdf_file='statement.pdf',
+            celery_task_id='run-1',
+        )
+
+    def _legacy_pair(
+        self,
+        account: Account,
+    ) -> tuple[Transaction, Transaction]:
+        category = Category.objects.create(
+            user=self.user,
+            name=f'Продукты {account.pk}',
+            type=TransactionType.EXPENSE,
+        )
+        first = Transaction.objects.create(
+            user=self.user,
+            account=account,
+            category=category,
+            type=TransactionType.EXPENSE,
+            amount=Decimal('100.00'),
+            date=WHEN,
+            source_ref='legacy-first',
+        )
+        second = Transaction.objects.create(
+            user=self.user,
+            account=account,
+            category=category,
+            type=TransactionType.EXPENSE,
+            amount=Decimal('200.00'),
+            date=WHEN + timedelta(minutes=1),
+            source_ref='legacy-second',
+        )
+        return first, second
+
+    @staticmethod
+    def _reversed_rows() -> list[dict[str, Any]]:
+        """Return rows whose legacy movements appear in reverse pk order."""
+        return [
+            {
+                'date': WHEN + timedelta(minutes=1),
+                'amount': Decimal('-200.00'),
+                'description': 'Второй',
+                'source_ref': 'legacy-second',
+                'source_ref_strength': 'strong',
+                'row_position': 0,
+            },
+            {
+                'date': WHEN,
+                'amount': Decimal('-100.00'),
+                'description': 'Первый',
+                'source_ref': 'legacy-first',
+                'source_ref_strength': 'strong',
+                'row_position': 1,
+            },
+        ]
+
+    def _stamped_order(
+        self,
+        captured: list[dict[str, Any]],
+    ) -> list[int]:
+        """Return legacy movement pks in the order of their updates."""
+        order: list[int] = []
+        for query in captured:
+            sql = str(query['sql'])
+            if not sql.startswith('UPDATE'):
+                continue
+            if f'"{self.MOVEMENT_TABLE}"' not in sql:
+                continue
+            match = re.search(r'"id" = (\d+)', sql)
+            if match is not None:
+                order.append(int(match.group(1)))
+        return order
+
+    def test_both_paths_stamp_legacy_movements_in_pk_order(self) -> None:
+        autoimport_upload = self._upload(self._account('Автоимпорт'))
+        autoimport_first, autoimport_second = self._legacy_pair(
+            autoimport_upload.account,
+        )
+        with CaptureQueriesContext(connections['default']) as imported:
+            self.service._process_transactions(
+                upload=autoimport_upload,
+                transactions=self._reversed_rows(),
+                existing_categories=[],
+                parse_result=StatementParseResult(
+                    transactions=self._reversed_rows(),
+                    bank='synthetic-test',
+                ),
+                run_id='run-1',
+            )
+
+        markup_upload = self._upload(self._account('Разметка'))
+        markup_first, markup_second = self._legacy_pair(
+            markup_upload.account,
+        )
+        with CaptureQueriesContext(connections['default']) as marked_up:
+            stopped = self.service._save_markup_rows(
+                markup_upload,
+                self._reversed_rows(),
+                StatementParseResult(
+                    transactions=self._reversed_rows(),
+                    bank='synthetic-test',
+                    requires_markup=True,
+                ),
+                recognize_known=True,
+                run_id='run-1',
+            )
+
+        self.assertFalse(stopped)
+        imported_order = self._stamped_order(imported.captured_queries)
+        markup_order = self._stamped_order(marked_up.captured_queries)
+        self.assertEqual(
+            imported_order,
+            [autoimport_first.pk, autoimport_second.pk],
+        )
+        self.assertEqual(
+            markup_order,
+            [markup_first.pk, markup_second.pk],
+        )
+        autoimport_first.refresh_from_db()
+        autoimport_second.refresh_from_db()
+        self.assertTrue(autoimport_first.source_fingerprint)
+        self.assertTrue(autoimport_second.source_fingerprint)

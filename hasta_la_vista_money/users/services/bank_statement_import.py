@@ -1032,6 +1032,7 @@ class BankStatementImportService:
             ]
             if pending:
                 upload = self._lock_account(upload)
+                backfills: list[_LegacyBackfill] = []
                 for row in pending:
                     exact = None
                     if (
@@ -1114,6 +1115,7 @@ class BankStatementImportService:
                             bank=bank,
                             format_version=format_version,
                             source_ref_strength=row.source_ref_strength,
+                            backfills=backfills,
                         )
                         if (
                             saved.decision
@@ -1284,6 +1286,9 @@ class BankStatementImportService:
                                 if period_to is None or row_date > period_to:
                                     period_to = row_date
 
+                # Shared legacy records of the account are stamped only
+                # after this batch's own row pass, in one pk order.
+                self._apply_legacy_backfills(backfills)
                 upload.processed_transactions = pending[-1].index + 1
                 upload.income_count = income_count
                 upload.expense_count = expense_count
@@ -1699,12 +1704,13 @@ class BankStatementImportService:
         bank: str,
         format_version: int,
         source_ref_strength: str | None = None,
-        backfills: list[_LegacyBackfill] | None = None,
+        backfills: list[_LegacyBackfill],
     ) -> BankStatementRow:
         """Record an exact repeat without touching money.
 
-        ``backfills`` defers stamping a legacy record, so a markup pass
-        can apply every shared legacy update in one ordered stage.
+        ``backfills`` defers stamping a legacy record, so every pass
+        applies shared legacy updates in one ordered stage after its own
+        row pass.
         """
         fingerprint = self._fingerprint(
             upload=upload,
@@ -1713,29 +1719,22 @@ class BankStatementImportService:
         )
         if source_ref_strength is None:
             source_ref_strength = _reference_strength(bank, trans)
-        if observation.legacy:
-            if backfills is None:
-                self._backfill_legacy_fingerprint(
-                    row=observation.row,
-                    transaction=observation.transaction,
-                    fingerprint=fingerprint,
-                )
-            elif fingerprint is not None:
-                backfills.append(
-                    _LegacyBackfill(
-                        row_pk=(
-                            observation.row.pk
-                            if observation.row is not None
-                            else None
-                        ),
-                        transaction_pk=(
-                            observation.transaction.pk
-                            if observation.transaction is not None
-                            else None
-                        ),
-                        fingerprint=fingerprint,
+        if observation.legacy and fingerprint is not None:
+            backfills.append(
+                _LegacyBackfill(
+                    row_pk=(
+                        observation.row.pk
+                        if observation.row is not None
+                        else None
                     ),
-                )
+                    transaction_pk=(
+                        observation.transaction.pk
+                        if observation.transaction is not None
+                        else None
+                    ),
+                    fingerprint=fingerprint,
+                ),
+            )
         if observation.row is None and observation.transaction is not None:
             canonical = (
                 BankStatementRow.objects.filter(
@@ -1794,31 +1793,16 @@ class BankStatementImportService:
         )
 
     @staticmethod
-    def _backfill_legacy_fingerprint(
-        *,
-        row: BankStatementRow | None,
-        transaction: Transaction | None,
-        fingerprint: StatementFingerprint | None,
-    ) -> None:
-        """Write the active fingerprint onto one pre-fingerprint record."""
-        if fingerprint is None:
-            return
-        fields = _fingerprint_fields(fingerprint)
-        if row is not None and not row.source_fingerprint:
-            BankStatementRow.objects.filter(pk=row.pk).update(**fields)
-        if transaction is not None and not transaction.source_fingerprint:
-            Transaction.objects.filter(pk=transaction.pk).update(**fields)
-
-    @staticmethod
     def _apply_legacy_backfills(
         backfills: list[_LegacyBackfill],
     ) -> None:
         """Stamp legacy records in one deterministic primary-key order.
 
-        Concurrent markups of one account may match the same legacy
-        records in opposite statement order. Both writers take every
-        shared record in ascending primary-key order after their own row
-        pass, so neither holds one record while waiting for another.
+        Every pass may match the same legacy records in opposite
+        statement order. Both writers take all shared movements in
+        ascending primary-key order, then all shared rows in ascending
+        primary-key order, so neither holds one record while waiting for
+        another.
         """
         rows: dict[int, StatementFingerprint] = {}
         transactions: dict[int, StatementFingerprint] = {}
@@ -1827,16 +1811,16 @@ class BankStatementImportService:
                 rows[item.row_pk] = item.fingerprint
             if item.transaction_pk is not None:
                 transactions[item.transaction_pk] = item.fingerprint
-        for pk in sorted(rows):
-            BankStatementRow.objects.filter(
-                pk=pk,
-                source_fingerprint='',
-            ).update(**_fingerprint_fields(rows[pk]))
         for pk in sorted(transactions):
             Transaction.objects.filter(
                 pk=pk,
                 source_fingerprint='',
             ).update(**_fingerprint_fields(transactions[pk]))
+        for pk in sorted(rows):
+            BankStatementRow.objects.filter(
+                pk=pk,
+                source_fingerprint='',
+            ).update(**_fingerprint_fields(rows[pk]))
 
     def _save_manual_row(
         self,
