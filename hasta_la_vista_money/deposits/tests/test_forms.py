@@ -1,6 +1,6 @@
 from datetime import date
 from decimal import Decimal
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from django.forms import ChoiceField, DateField, DateInput, ModelChoiceField
 from django.test import TestCase
@@ -15,9 +15,14 @@ from hasta_la_vista_money.deposits.forms import (
     CorrectPayoutScheduleForm,
     CreateDepositForm,
     RenewDepositForm,
+    ReverseDepositEventForm,
     TopUpDepositForm,
 )
-from hasta_la_vista_money.deposits.models import Deposit, DepositTerm
+from hasta_la_vista_money.deposits.models import (
+    Deposit,
+    DepositPrincipalEvent,
+    DepositTerm,
+)
 from hasta_la_vista_money.finance_account.models import Account, Bank
 from hasta_la_vista_money.users.factories import UserFactory
 
@@ -59,7 +64,7 @@ class CreateDepositFormTests(TestCase):
                 self.assertIsInstance(field.widget, DateInput)
                 self.assertEqual(
                     field.widget.format,
-                    constants.HTML5_DATE_INPUT_FORMAT,
+                    constants.HTML5_DATE_INPUT_VALUE_FORMAT,
                 )
                 self.assertEqual(field.widget.attrs['data-flatpickr'], 'true')
                 self.assertEqual(field.widget.attrs['lang'], 'ru-RU')
@@ -67,6 +72,35 @@ class CreateDepositFormTests(TestCase):
                     field.widget.attrs['placeholder'],
                     'ДД.ММ.ГГГГ',
                 )
+
+    def test_date_input_renders_iso_value_for_browser_calendar(self) -> None:
+        form = ReverseDepositEventForm(
+            initial={'reversed_on': date(2026, 1, 15)},
+        )
+
+        self.assertIn('value="2026-01-15"', str(form['reversed_on']))
+
+    def test_new_deposit_excludes_arrival_and_includes_return_day(self) -> None:
+        form = CreateDepositForm()
+
+        self.assertFalse(form.fields['accrual_start_included'].initial)
+        self.assertTrue(form.fields['accrual_end_included'].initial)
+
+    def test_opening_method_offers_only_funding_and_opening_position(
+        self,
+    ) -> None:
+        form = CreateDepositForm()
+        choices = list(
+            cast('Any', form.fields['opening_method']).choices,
+        )
+
+        self.assertEqual(
+            [value for value, _label in choices],
+            [
+                DepositPrincipalEvent.Type.FUNDING,
+                DepositPrincipalEvent.Type.OPENING_POSITION,
+            ],
+        )
 
     def test_funding_workflow_requires_owned_source_account(self) -> None:
         """Source account queryset includes only the user's own

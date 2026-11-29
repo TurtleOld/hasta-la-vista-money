@@ -410,7 +410,7 @@
                                 {% if event.reason %} · {{ event.reason }}{% endif %}
                                 {% if event.reversal_reason %} · {{ event.reversal_reason }}{% endif %}
                             </div>
-                            {% if not event.reversal_of_id and not event.reversal and not event.is_final %}
+                            {% if is_owner and not event.reversal_of_id and not event.reversal and not event.is_final %}
                             {% include 'deposits/_reverse_event_form.html' with event_kind='interest' %}
                             {% endif %}
                         </div>

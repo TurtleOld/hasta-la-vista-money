@@ -450,7 +450,7 @@ class DepositServiceIntegrationTests(TestCase):
         self.assertEqual(kpis['expenses'], Decimal('0.00'))
         self.assertEqual(kpis['net_result'], Decimal('0.00'))
         forecast.refresh_from_db()
-        self.assertTrue(forecast.confirmed)
+        self.assertFalse(forecast.confirmed)
 
         corrected = service.capitalize_interest(
             CapitalizeInterestCommand(
@@ -1502,7 +1502,7 @@ class AddFloatingRatePeriodServiceTests(TestCase):
         self.assertTrue(confirmed.confirmed)
         self.assertEqual(
             DepositInterestForecast.objects.filter(term=term).count(),
-            2,
+            1,
         )
 
     def test_overlap_validation_rejects_direct_overlap(self) -> None:
@@ -1638,7 +1638,7 @@ class RecalculateInterestForecastServiceTests(TestCase):
         )
 
         remaining = DepositInterestForecast.objects.filter(term=term)
-        self.assertEqual(remaining.count(), 2)
+        self.assertEqual(remaining.count(), 1)
         confirmed_line.refresh_from_db()
         self.assertTrue(confirmed_line.confirmed)
 
@@ -4616,3 +4616,258 @@ class ReversePrincipalEventOrderTests(TestCase):
                     reversed_on=date(2025, 1, 2),
                 ),
             )
+
+
+class ForecastCreationAndReversalTests(TestCase):
+    """Forecast is built on creation and stays consistent after reversals."""
+
+    def _service(self) -> Any:
+        return ApplicationContainer().deposits.deposit_service()
+
+    def _create_deposit(
+        self,
+        user: 'User',
+        *,
+        name: str = 'Вклад для прогноза',
+        **overrides: Any,
+    ) -> Deposit:
+        data: dict[str, Any] = {
+            'user': user,
+            'name': name,
+            'bank': _sberbank(),
+            'currency': 'RUB',
+            'balance': Decimal('100000.00'),
+            'opened_on': date(2026, 1, 1),
+            'matures_on': date(2026, 12, 31),
+            'annual_rate': Decimal('12.00'),
+            'rate_kind': DepositTerm.RateKind.FIXED,
+        }
+        data.update(overrides)
+        return cast(
+            'Deposit',
+            self._service().create_term_deposit(CreateDepositCommand(**data)),
+        )
+
+    @staticmethod
+    def _forecast_total(term: DepositTerm) -> Decimal:
+        return sum(
+            (forecast.amount for forecast in term.interest_forecasts.all()),
+            Decimal(),
+        )
+
+    def test_create_term_deposit_builds_forecast_automatically(self) -> None:
+        user = cast('User', UserFactory())
+        deposit = self._create_deposit(user)
+
+        self.assertTrue(deposit.current_term.interest_forecasts.exists())
+
+    def test_create_funded_term_deposit_builds_forecast_automatically(
+        self,
+    ) -> None:
+        user = cast('User', UserFactory())
+        source = Account.objects.create(
+            user=user,
+            name_account='Источник',
+            type_account='Debit',
+            currency='RUB',
+            balance=Decimal('100000.00'),
+        )
+
+        deposit = self._service().create_funded_term_deposit(
+            FundDepositCommand(
+                user=user,
+                name='Финансируемый вклад',
+                bank=_sberbank(),
+                currency='RUB',
+                amount=Decimal('50000.00'),
+                source_account_id=source.pk,
+                opened_on=date(2026, 1, 1),
+                matures_on=date(2026, 12, 31),
+                annual_rate=Decimal('12.00'),
+                rate_kind=DepositTerm.RateKind.FIXED,
+            ),
+        )
+
+        self.assertTrue(deposit.current_term.interest_forecasts.exists())
+
+    def test_open_existing_term_deposit_builds_forecast_automatically(
+        self,
+    ) -> None:
+        user = cast('User', UserFactory())
+        deposit = self._service().open_existing_term_deposit(
+            OpenExistingDepositCommand(
+                user=user,
+                name='Уже открытый вклад',
+                bank=_sberbank(),
+                currency='RUB',
+                current_balance=Decimal('50000.00'),
+                tracking_started_on=date(2026, 1, 1),
+                opened_on=date(2026, 1, 1),
+                matures_on=date(2026, 12, 31),
+                annual_rate=Decimal('12.00'),
+                rate_kind=DepositTerm.RateKind.FIXED,
+            ),
+        )
+
+        self.assertTrue(deposit.current_term.interest_forecasts.exists())
+
+    def test_recalculation_does_not_duplicate_confirmed_payout_dates(
+        self,
+    ) -> None:
+        user = cast('User', UserFactory())
+        deposit = self._create_deposit(
+            user,
+            forecast_terms=ForecastTerms(
+                payout_schedule_kind=(DepositTerm.PayoutScheduleKind.MONTHLY),
+            ),
+        )
+        term = deposit.current_term
+        service = self._service()
+        service.recalculate_forecast(
+            RecalculateInterestForecastCommand(user=user, term_id=term.pk),
+        )
+        confirmed = term.interest_forecasts.order_by('payout_on').first()
+        if confirmed is None:
+            self.fail('Forecast must contain at least one line.')
+        confirmed.confirmed = True
+        confirmed.save(update_fields=['confirmed'])
+        dates_before = list(
+            term.interest_forecasts.order_by('payout_on').values_list(
+                'payout_on',
+                flat=True,
+            ),
+        )
+
+        service.recalculate_forecast(
+            RecalculateInterestForecastCommand(user=user, term_id=term.pk),
+        )
+
+        dates_after = list(
+            term.interest_forecasts.order_by('payout_on').values_list(
+                'payout_on',
+                flat=True,
+            ),
+        )
+        self.assertEqual(dates_after, dates_before)
+        self.assertEqual(len(dates_after), len(set(dates_after)))
+        self.assertEqual(dates_after.count(confirmed.payout_on), 1)
+
+    def test_recalculation_ignores_annulled_principal_events(self) -> None:
+        user = cast('User', UserFactory())
+        service = self._service()
+        deposit = self._create_deposit(user, name='Вклад с пополнением')
+        term = deposit.current_term
+        term.top_up_allowed = True
+        term.save(update_fields=['top_up_allowed'])
+        source = Account.objects.create(
+            user=user,
+            name_account='Источник пополнения',
+            type_account='Debit',
+            currency='RUB',
+            balance=Decimal('100000.00'),
+        )
+        top_up = service.top_up_deposit_principal(
+            TopUpDepositCommand(
+                user=user,
+                deposit_id=deposit.pk,
+                source_account_id=source.pk,
+                amount=Decimal('50000.00'),
+                effective_on=date(2026, 3, 1),
+            ),
+        )
+        service.reverse_deposit_event(
+            ReverseDepositEventCommand(
+                user=user,
+                deposit_id=deposit.pk,
+                event_kind='principal',
+                event_id=top_up.pk,
+                reason='Пополнение проведено ошибочно.',
+                reversed_on=date(2026, 4, 1),
+            ),
+        )
+        baseline = self._create_deposit(user, name='Вклад без пополнения')
+
+        service.recalculate_forecast(
+            RecalculateInterestForecastCommand(user=user, term_id=term.pk),
+        )
+        service.recalculate_forecast(
+            RecalculateInterestForecastCommand(
+                user=user,
+                term_id=baseline.current_term.pk,
+            ),
+        )
+
+        self.assertEqual(
+            self._forecast_total(term),
+            self._forecast_total(baseline.current_term),
+        )
+
+    def test_annulled_interest_payout_frees_forecast_and_ignores_capitalization(
+        self,
+    ) -> None:
+        user = cast('User', UserFactory())
+        service = self._service()
+        deposit = self._create_deposit(user, name='Вклад с капитализацией')
+        term = deposit.current_term
+        service.recalculate_forecast(
+            RecalculateInterestForecastCommand(user=user, term_id=term.pk),
+        )
+        forecast = term.interest_forecasts.get()
+        payout = service.capitalize_interest(
+            CapitalizeInterestCommand(
+                user=user,
+                deposit_id=deposit.pk,
+                forecast_id=forecast.pk,
+                gross=Decimal('1000.00'),
+                withholding=Decimal('0.00'),
+                net=Decimal('1000.00'),
+                posting_on=date(2026, 6, 1),
+                value_on=date(2026, 6, 1),
+                reason='Ошибочная капитализация.',
+            ),
+        )
+        forecast.refresh_from_db()
+        self.assertTrue(forecast.confirmed)
+
+        service.reverse_deposit_event(
+            ReverseDepositEventCommand(
+                user=user,
+                deposit_id=deposit.pk,
+                event_kind='interest',
+                event_id=payout.pk,
+                reason='Выплата проведена дважды.',
+                reversed_on=date(2026, 6, 2),
+            ),
+        )
+        forecast.refresh_from_db()
+        self.assertFalse(forecast.confirmed)
+
+        baseline = self._create_deposit(user, name='Вклад без капитализации')
+        service.recalculate_forecast(
+            RecalculateInterestForecastCommand(user=user, term_id=term.pk),
+        )
+        service.recalculate_forecast(
+            RecalculateInterestForecastCommand(
+                user=user,
+                term_id=baseline.current_term.pk,
+            ),
+        )
+        self.assertEqual(
+            self._forecast_total(term),
+            self._forecast_total(baseline.current_term),
+        )
+
+        repeated = service.capitalize_interest(
+            CapitalizeInterestCommand(
+                user=user,
+                deposit_id=deposit.pk,
+                forecast_id=forecast.pk,
+                gross=Decimal('1000.00'),
+                withholding=Decimal('0.00'),
+                net=Decimal('1000.00'),
+                posting_on=date(2026, 6, 3),
+                value_on=date(2026, 6, 3),
+                reason='Повторное подтверждение.',
+            ),
+        )
+        self.assertEqual(repeated.forecast_id, forecast.pk)

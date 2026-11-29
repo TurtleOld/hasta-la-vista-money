@@ -248,6 +248,24 @@ class DepositTermLifecycleTests(TestCase):
         self.assertEqual(term.accrual_date, accrual_start)
 
 
+class DepositTermAccrualConventionDefaultsTests(TestCase):
+    def test_new_term_excludes_arrival_day_and_includes_return_day(
+        self,
+    ) -> None:
+        """Defaults follow article 839 of the Civil Code of Russia."""
+        user = cast('User', UserFactory())
+        deposit = _make_deposit(user)
+        today = timezone.localdate()
+        term = DepositTerm.objects.create(
+            deposit=deposit,
+            opened_on=today - timedelta(days=30),
+            matures_on=today + timedelta(days=30),
+        )
+
+        self.assertFalse(term.accrual_start_included)
+        self.assertTrue(term.accrual_end_included)
+
+
 class DepositTermMoneyPrecisionTests(TestCase):
     def test_rub_has_kopek_precision(self) -> None:
         user = cast('User', UserFactory())

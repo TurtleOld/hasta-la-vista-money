@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 
 def _deposit_date_widget() -> forms.DateInput:
     return forms.DateInput(
-        format=constants.HTML5_DATE_INPUT_FORMAT,
+        format=constants.HTML5_DATE_INPUT_VALUE_FORMAT,
         attrs={
             'type': 'date',
             'lang': 'ru-RU',
@@ -159,7 +159,16 @@ class CreateDepositForm(forms.Form):
         label=_('Максимальный остаток после пополнения'),
     )
     opening_method = forms.ChoiceField(
-        choices=DepositPrincipalEvent.Type.choices,
+        choices=(
+            (
+                DepositPrincipalEvent.Type.FUNDING,
+                DepositPrincipalEvent.Type.FUNDING.label,
+            ),
+            (
+                DepositPrincipalEvent.Type.OPENING_POSITION,
+                DepositPrincipalEvent.Type.OPENING_POSITION.label,
+            ),
+        ),
         label=_('Как начать учёт'),
         widget=forms.RadioSelect,
     )
@@ -176,12 +185,12 @@ class CreateDepositForm(forms.Form):
     )
     accrual_start_included = forms.BooleanField(
         required=False,
-        initial=True,
+        initial=False,
         label=_('Учитывать день поступления средств'),
     )
     accrual_end_included = forms.BooleanField(
         required=False,
-        initial=False,
+        initial=True,
         label=_('Учитывать день возврата вклада'),
     )
     payout_schedule_kind = forms.ChoiceField(

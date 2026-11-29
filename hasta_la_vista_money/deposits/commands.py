@@ -19,13 +19,13 @@ class ForecastTerms:
     """Contract terms governing a term's expected-payout forecast.
 
     Purely configuration — never affects Account.balance or actual
-    income/expense. Defaults match the previous fixed behaviour (single
-    payout at maturity, Actual/Actual, no business-day roll).
+    income/expense. Defaults follow article 839 of the Civil Code of
+    Russia: the arrival day is excluded and the return day is included.
     """
 
     day_count_convention: str = DepositTerm.DayCountConvention.ACTUAL_ACTUAL
-    accrual_start_included: bool = True
-    accrual_end_included: bool = False
+    accrual_start_included: bool = False
+    accrual_end_included: bool = True
     payout_schedule_kind: str = DepositTerm.PayoutScheduleKind.MATURITY
     custom_payout_dates: list[date] = field(default_factory=list)
     business_day_convention: str = DepositTerm.BusinessDayConvention.NONE

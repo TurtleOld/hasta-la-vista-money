@@ -2,13 +2,17 @@ from datetime import timedelta
 from decimal import Decimal
 from typing import TYPE_CHECKING, cast
 
+from django.contrib.auth.models import Group
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
 from config.containers import ApplicationContainer
 from hasta_la_vista_money import constants
-from hasta_la_vista_money.deposits.commands import CreateDepositCommand
+from hasta_la_vista_money.deposits.commands import (
+    CapitalizeInterestCommand,
+    CreateDepositCommand,
+)
 from hasta_la_vista_money.deposits.models import (
     Deposit,
     DepositCapitalizationEvent,
@@ -18,6 +22,7 @@ from hasta_la_vista_money.deposits.models import (
 )
 from hasta_la_vista_money.finance_account.models import Account, Bank
 from hasta_la_vista_money.users.factories import UserFactory
+from hasta_la_vista_money.users.models import FamilyGroupMembership
 
 if TYPE_CHECKING:
     from hasta_la_vista_money.users.models import User
@@ -648,6 +653,9 @@ class DepositRecalculateForecastViewSmokeTests(TestCase):
     def test_other_user_cannot_recalculate_forecast(self) -> None:
         deposit = self._create_deposit()
         term = deposit.current_term
+        forecast_count_before = DepositInterestForecast.objects.filter(
+            term=term,
+        ).count()
         self.client.logout()
         other_user = cast('User', UserFactory())
         self.client.force_login(other_user)
@@ -660,8 +668,9 @@ class DepositRecalculateForecastViewSmokeTests(TestCase):
         )
 
         self.assertEqual(response.status_code, 404)
-        self.assertFalse(
-            DepositInterestForecast.objects.filter(term=term).exists(),
+        self.assertEqual(
+            DepositInterestForecast.objects.filter(term=term).count(),
+            forecast_count_before,
         )
 
     def test_user_selects_custom_schedule_and_recalculates_forecast(
@@ -1083,3 +1092,123 @@ class RenewMaturedDepositSmokeTests(TestCase):
 
         self.assertNotContains(detail_response, 'Пролонгировать вклад')
         self.assertEqual(renew_response.status_code, 404)
+
+
+class DepositEarlyClosureViewTests(TestCase):
+    def setUp(self) -> None:
+        self.user = cast('User', UserFactory())
+        self.client.force_login(self.user)
+        service = ApplicationContainer().deposits.deposit_service()
+        self.deposit = service.create_term_deposit(
+            CreateDepositCommand(
+                user=self.user,
+                name='Вклад для досрочного закрытия',
+                bank=_sberbank(),
+                currency='RUB',
+                balance=Decimal('100000.00'),
+                opened_on=timezone.localdate() - timedelta(days=30),
+                matures_on=timezone.localdate() + timedelta(days=335),
+                annual_rate=Decimal('12.00'),
+                rate_kind=DepositTerm.RateKind.FIXED,
+            ),
+        )
+
+    def test_page_renders_calculation_form_with_date_field(self) -> None:
+        response = self.client.get(
+            reverse('deposits:early-close', args=[self.deposit.pk]),
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('forecast_form', response.context)
+        self.assertContains(response, 'Дата досрочного закрытия')
+        self.assertContains(response, 'name="closure_on"')
+
+
+class DepositFormValidationMessageTests(TestCase):
+    def setUp(self) -> None:
+        self.user = cast('User', UserFactory())
+        self.client.force_login(self.user)
+        service = ApplicationContainer().deposits.deposit_service()
+        self.deposit = service.create_term_deposit(
+            CreateDepositCommand(
+                user=self.user,
+                name='Вклад с ошибками формы',
+                bank=_sberbank(),
+                currency='RUB',
+                balance=Decimal('100000.00'),
+                opened_on=timezone.localdate() - timedelta(days=365),
+                matures_on=timezone.localdate(),
+                annual_rate=Decimal('12.00'),
+                rate_kind=DepositTerm.RateKind.FIXED,
+            ),
+        )
+
+    def test_close_form_error_names_invalid_field(self) -> None:
+        response = self.client.post(
+            reverse('deposits:close', args=[self.deposit.pk]),
+            {'principal': 'not-a-number'},
+            follow=True,
+        )
+
+        self.assertContains(response, 'Возвращаемое тело вклада')
+
+    def test_top_up_form_error_names_invalid_field(self) -> None:
+        response = self.client.post(
+            reverse('deposits:top-up', args=[self.deposit.pk]),
+            {},
+            follow=True,
+        )
+
+        self.assertContains(response, 'Сумма пополнения')
+
+    def test_withdraw_form_error_names_invalid_field(self) -> None:
+        response = self.client.post(
+            reverse('deposits:withdraw', args=[self.deposit.pk]),
+            {},
+            follow=True,
+        )
+
+        self.assertContains(response, 'Сумма снятия')
+
+
+class DepositReversePermissionViewTests(TestCase):
+    def setUp(self) -> None:
+        self.owner = cast('User', UserFactory())
+        self.viewer = cast('User', UserFactory())
+        group = Group.objects.create(name='Семья вкладов')
+        FamilyGroupMembership.objects.create(group=group, user=self.owner)
+        FamilyGroupMembership.objects.create(group=group, user=self.viewer)
+        service = ApplicationContainer().deposits.deposit_service()
+        self.deposit = service.create_term_deposit(
+            CreateDepositCommand(
+                user=self.owner,
+                name='Семейный вклад',
+                bank=_sberbank(),
+                currency='RUB',
+                balance=Decimal('100000.00'),
+                opened_on=timezone.localdate() - timedelta(days=30),
+                matures_on=timezone.localdate() + timedelta(days=335),
+                annual_rate=Decimal('12.00'),
+                rate_kind=DepositTerm.RateKind.FIXED,
+            ),
+        )
+        service.confirm_interest_payment(
+            CapitalizeInterestCommand(
+                user=self.owner,
+                deposit_id=self.deposit.pk,
+                gross=Decimal('1000.00'),
+                withholding=Decimal('0.00'),
+                net=Decimal('1000.00'),
+                posting_on=timezone.localdate(),
+                value_on=timezone.localdate(),
+                reason='Промежуточная выплата.',
+            ),
+        )
+        self.client.force_login(self.viewer)
+
+    def test_non_owner_does_not_see_interest_reversal_control(self) -> None:
+        response = self.client.get(self.deposit.get_absolute_url())
+
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(response.context['is_owner'])
+        self.assertNotContains(response, 'Аннулировать это событие')

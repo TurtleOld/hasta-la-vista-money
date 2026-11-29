@@ -1,5 +1,6 @@
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
+from itertools import pairwise
 from typing import NamedTuple
 
 from django.test import SimpleTestCase
@@ -456,6 +457,94 @@ class BuildForecastTests(SimpleTestCase):
         )
         self.assertEqual(len(lines), 3)
         self.assertEqual(lines[-1].payout_on, date(2026, 4, 15))
+
+    def test_monthly_schedule_covers_every_accrual_day(self) -> None:
+        """Monthly periods must join without losing the boundary day.
+
+        The first day of the term follows the deposit-arrival convention,
+        the last day follows the return convention, and every interior
+        boundary day accrues exactly once.
+        """
+        opened_on = date(2026, 1, 15)
+        matures_on = date(2026, 4, 15)
+        lines = build_forecast(
+            opened_on=opened_on,
+            matures_on=matures_on,
+            principal=Decimal(100000),
+            rate_segments=[
+                RateSegment(
+                    date(2026, 1, 15),
+                    date(2026, 4, 15),
+                    Decimal(10),
+                ),
+            ],
+            day_count_convention=DepositTerm.DayCountConvention.ACTUAL_365,
+            accrual_start_included=False,
+            accrual_end_included=True,
+            payout_schedule_kind=DepositTerm.PayoutScheduleKind.MONTHLY,
+            custom_payout_dates=[],
+            business_day_convention=DepositTerm.BusinessDayConvention.NONE,
+            calendar=WeekendOnlyCalendar(),
+        )
+
+        for previous, current in pairwise(lines):
+            self.assertEqual(
+                current.period_starts_on,
+                previous.period_ends_on + timedelta(days=1),
+            )
+        accrued_days = sum(
+            len(
+                accrual_days(
+                    line.period_starts_on,
+                    line.period_ends_on,
+                    start_included=index != 0,
+                    end_included=True,
+                ),
+            )
+            for index, line in enumerate(lines)
+        )
+        self.assertEqual(accrued_days, (matures_on - opened_on).days)
+
+    def test_custom_schedule_covers_every_accrual_day(self) -> None:
+        opened_on = date(2026, 1, 1)
+        matures_on = date(2026, 3, 15)
+        lines = build_forecast(
+            opened_on=opened_on,
+            matures_on=matures_on,
+            principal=Decimal(50000),
+            rate_segments=[
+                RateSegment(
+                    date(2026, 1, 1),
+                    date(2026, 3, 15),
+                    Decimal(8),
+                ),
+            ],
+            day_count_convention=DepositTerm.DayCountConvention.ACTUAL_365,
+            accrual_start_included=False,
+            accrual_end_included=True,
+            payout_schedule_kind=DepositTerm.PayoutScheduleKind.CUSTOM,
+            custom_payout_dates=[date(2026, 2, 1), date(2026, 3, 1)],
+            business_day_convention=DepositTerm.BusinessDayConvention.NONE,
+            calendar=WeekendOnlyCalendar(),
+        )
+
+        for previous, current in pairwise(lines):
+            self.assertEqual(
+                current.period_starts_on,
+                previous.period_ends_on + timedelta(days=1),
+            )
+        accrued_days = sum(
+            len(
+                accrual_days(
+                    line.period_starts_on,
+                    line.period_ends_on,
+                    start_included=index != 0,
+                    end_included=True,
+                ),
+            )
+            for index, line in enumerate(lines)
+        )
+        self.assertEqual(accrued_days, (matures_on - opened_on).days)
 
     def test_custom_schedule_uses_supplied_dates(self) -> None:
         custom_dates = [date(2026, 2, 1), date(2026, 3, 15)]

@@ -137,6 +137,8 @@ class DepositService:
             effective_on=command.tracking_started_on,
             source_account=None,
         )
+        with contextlib.suppress(ValidationError):
+            self._recalculate_forecast_for_term(deposit.current_term)
         return deposit
 
     @transaction.atomic
@@ -199,6 +201,8 @@ class DepositService:
             effective_on=command.opened_on,
             source_account=locked_accounts[source_account.pk],
         )
+        with contextlib.suppress(ValidationError):
+            self._recalculate_forecast_for_term(deposit.current_term)
         return deposit
 
     @transaction.atomic
@@ -312,6 +316,8 @@ class DepositService:
             effective_on=command.opened_on,
             source_account=None,
         )
+        with contextlib.suppress(ValidationError):
+            self._recalculate_forecast_for_term(deposit.current_term)
         return deposit
 
     @staticmethod
@@ -1057,7 +1063,7 @@ class DepositService:
 
         reversal = self.deposit_repository.create_capitalization_event(
             deposit=event.deposit,
-            forecast=None,
+            forecast=event.forecast,
             destination=event.destination,
             destination_account=event.destination_account,
             gross=event.gross,
@@ -1071,6 +1077,9 @@ class DepositService:
             reversal_of=event,
             reversal_reason=reason,
         )
+        if event.forecast_id is not None:
+            self.deposit_repository.unconfirm_forecast(event.forecast_id)
+            self.deposit_repository.detach_forecast(event.pk)
         transaction.on_commit(
             lambda: invalidate_user_detailed_statistics_cache(command.user.pk),
         )
@@ -2190,17 +2199,22 @@ class DepositService:
                 effective_on=event.effective_on,
                 amount=self._signed_principal_amount(event),
             )
-            for event in term.deposit.principal_events.all()
+            for event in term.deposit.principal_events.filter(
+                reversal_of__isnull=True,
+                reversal__isnull=True,
+            )
         ]
         capitalization_changes = [
             PrincipalChange(
                 effective_on=ce.value_on,
-                amount=-ce.net if ce.reversal_of_id else ce.net,
+                amount=ce.net,
             )
             for ce in term.deposit.capitalization_events.filter(
                 destination=(
                     DepositCapitalizationEvent.Destination.CAPITALIZATION
                 ),
+                reversal_of__isnull=True,
+                reversal__isnull=True,
             )
         ]
         principal_changes.extend(capitalization_changes)
@@ -2229,6 +2243,17 @@ class DepositService:
             rounding_rule=term.rounding_rule,
             accrual_starts_on=term.accrual_date,
         )
+        confirmed_payout_dates = set(
+            term.interest_forecasts.filter(confirmed=True).values_list(
+                'payout_on',
+                flat=True,
+            ),
+        )
+        protected_payout_dates = set(
+            term.interest_forecasts.filter(
+                capitalization_event__isnull=False,
+            ).values_list('payout_on', flat=True),
+        )
         if effective_on is None:
             self.deposit_repository.delete_unconfirmed_forecasts(term.pk)
         else:
@@ -2236,20 +2261,20 @@ class DepositService:
                 term.pk,
                 effective_on,
             )
-            confirmed_payout_dates = set(
-                term.interest_forecasts.filter(
-                    confirmed=True,
-                    payout_on__gte=effective_on,
-                ).values_list('payout_on', flat=True),
+            confirmed_payout_dates = {
+                payout_on
+                for payout_on in confirmed_payout_dates
+                if payout_on >= effective_on
+            }
+            lines = [line for line in lines if line.payout_on >= effective_on]
+        lines = [
+            line
+            for line in lines
+            if (
+                line.payout_on not in confirmed_payout_dates
+                and line.payout_on not in protected_payout_dates
             )
-            lines = [
-                line
-                for line in lines
-                if (
-                    line.payout_on >= effective_on
-                    and line.payout_on not in confirmed_payout_dates
-                )
-            ]
+        ]
         return self.deposit_repository.create_forecast_lines(term, lines)
 
     def _check_principal_idempotency(
@@ -2354,6 +2379,27 @@ class DepositService:
             description=description,
         )
 
+    def calculate_reconciliation(
+        self,
+        deposit: Deposit,
+    ) -> dict[str, object]:
+        """Compute the deposit's balance from its immutable events."""
+        calculated = Decimal()
+        for event in deposit.principal_events.all():
+            calculated += self._signed_principal_amount(event)
+        for cap_event in deposit.capitalization_events.filter(
+            destination=(DepositCapitalizationEvent.Destination.CAPITALIZATION),
+        ):
+            net = cap_event.net
+            calculated += -net if cap_event.reversal_of_id else net
+        account = deposit.account
+        return {
+            'calculated_balance': calculated,
+            'account_balance': account.balance,
+            'discrepancy': account.balance - calculated,
+            'last_reconciled_at': account.last_reconciled_at,
+        }
+
     def reconcile_deposit(
         self,
         deposit_id: int,
@@ -2363,23 +2409,8 @@ class DepositService:
             deposit_id,
             user,
         )
-        events = deposit.principal_events.all()
-        calculated = Decimal()
-        for event in events:
-            calculated += self._signed_principal_amount(event)
-        for cap_event in deposit.capitalization_events.filter(
-            destination=(DepositCapitalizationEvent.Destination.CAPITALIZATION),
-        ):
-            net = cap_event.net
-            calculated += -net if cap_event.reversal_of_id else net
-        account = deposit.account
-        discrepancy = account.balance - calculated
         now = timezone.now()
+        account = deposit.account
         account.last_reconciled_at = now
         account.save(update_fields=['last_reconciled_at'])
-        return {
-            'calculated_balance': calculated,
-            'account_balance': account.balance,
-            'discrepancy': discrepancy,
-            'last_reconciled_at': now,
-        }
+        return self.calculate_reconciliation(deposit)

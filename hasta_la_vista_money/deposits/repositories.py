@@ -228,6 +228,7 @@ class DepositRepository:
         DepositInterestForecast.objects.filter(
             term_id=term_id,
             confirmed=False,
+            capitalization_event__isnull=True,
             payout_on__gte=effective_on,
         ).delete()
 
@@ -335,10 +336,23 @@ class DepositRepository:
             confirmed=True,
         )
 
+    def unconfirm_forecast(self, forecast_id: int) -> None:
+        DepositInterestForecast.objects.filter(pk=forecast_id).update(
+            confirmed=False,
+        )
+
+    def detach_forecast(self, event_id: int) -> None:
+        """Clear a projection link without rewriting financial facts."""
+        QuerySet.update(
+            DepositCapitalizationEvent.objects.filter(pk=event_id),
+            forecast=None,
+        )
+
     def delete_unconfirmed_forecasts(self, term_id: int) -> None:
         DepositInterestForecast.objects.filter(
             term_id=term_id,
             confirmed=False,
+            capitalization_event__isnull=True,
         ).delete()
 
     def get_principal_event_by_external_id(

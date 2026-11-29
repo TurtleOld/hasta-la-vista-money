@@ -432,13 +432,20 @@ def build_forecast(
 
     lines = []
     period_start = accrual_starts_on
-    for unadjusted_payout_on in unadjusted_payout_dates:
+    last_index = len(unadjusted_payout_dates) - 1
+    for index, unadjusted_payout_on in enumerate(unadjusted_payout_dates):
         period_end = unadjusted_payout_on
+        # Boundary conventions apply to the term as a whole, not to every
+        # monthly/custom period: the arrival-day flag only affects the
+        # first period and the return-day flag only the last one. Interior
+        # periods include both ends so no day is lost at a boundary.
         amount, is_rate_undefined = compute_accrued_interest(
             period_start,
             period_end,
-            start_included=accrual_start_included,
-            end_included=accrual_end_included,
+            start_included=(accrual_start_included if index == 0 else True),
+            end_included=(
+                accrual_end_included if index == last_index else True
+            ),
             day_count_convention=day_count_convention,
             principal=principal,
             rate_segments=rate_segments,
