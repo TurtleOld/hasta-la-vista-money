@@ -54,89 +54,33 @@
             </form>
         </section>
 
+        <details class="composer-card control-guide" {% if not selected_account %}open{% endif %}>
+            <summary class="control-guide-summary">
+                <span>{% translate 'Как читать контроль учёта' %}</span>
+                <span class="control-guide-badge">{% translate 'Подсказка' %}</span>
+            </summary>
+            <div class="control-guide-body">
+                <p class="statement-help">{% translate 'Экран помогает убедиться, что за выбранный период по счёту ничего не потеряно и цифры сходятся с банком. Проверяйте три блока по порядку:' %}</p>
+                <ol class="control-guide-steps">
+                    <li><strong>{% translate 'Покрытие периода' %}</strong> — {% translate 'есть ли пропущенные даты без выписки. Если выписки нет (например, ручной учёт), период можно подтвердить вручную.' %}</li>
+                    <li><strong>{% translate 'Разрешение строк' %}</strong> — {% translate 'доведены ли все операции из выписок до решения. Если есть открытые строки, перейдите по кнопке «Разметить» или «Открыть сверку».' %}</li>
+                    <li><strong>{% translate 'Проверка остатка' %}</strong> — {% translate 'совпадает ли остаток по выписке банка с остатком в системе. Расхождение нужно либо исправить и перепроверить, либо явно объяснить.' %}</li>
+                </ol>
+            </div>
+        </details>
+
         {% if not selected_account %}
             <section class="composer-card control-empty">
-                <p class="statement-help">{% translate 'Выберите счёт и период, чтобы увидеть контроль учёта.' %}</p>
+                <p class="statement-help">{% translate 'Выберите счёт и период выше, чтобы увидеть состояние учёта. Если выписки за нужный месяц ещё нет — нажмите «Загрузить выписку».' %}</p>
             </section>
         {% else %}
-            <div class="control-measurements">
-                <section class="composer-card control-card">
-                    <div class="composer-hd">
-                        <h2>{% translate 'Техническая обработка' %}</h2>
-                    </div>
-                    <p class="statement-help">{% translate 'Статус прогона не разрешает строки и не подтверждает покрытие. Метка строк не подтверждает банковский адаптер.' %}</p>
-                    {% for item in control.uploads %}
-                        <div class="statement-history-row">
-                            <div>
-                                <p class="finances-row-title">{{ item.upload.get_status_display }}</p>
-                                <p class="statement-help">{{ item.upload.created_at|date:'d.m.Y H:i' }} · {{ item.markup_label }}</p>
-                                {% if item.upload.statement_period_from and item.upload.statement_period_to %}
-                                    <p class="statement-help">{% translate 'Период выписки' %}: {{ item.upload.statement_period_from|date:'d.m.Y' }} — {{ item.upload.statement_period_to|date:'d.m.Y' }}</p>
-                                {% endif %}
-                                {% if item.empty_parse %}<p class="statement-help">{{ item.empty_parse_label }}</p>{% endif %}
-                                {% if item.requires_legacy_review %}<p class="statement-help">{{ item.legacy_review_label }}</p>{% endif %}
-                            </div>
-                            <div class="finances-row-sub">{{ item.upload.progress }}%</div>
-                        </div>
-                    {% empty %}
-                        <p class="statement-help">{% translate 'Загрузок за выбранный период нет. Это не доказывает полноту обработки.' %}</p>
-                    {% endfor %}
-                </section>
-
-                <section class="composer-card control-card">
-                    <div class="composer-hd">
-                        <h2>{% translate 'Разрешение строк' %}</h2>
-                    </div>
-                    <p class="statement-help">{% translate 'Отложенные строки остаются нерешёнными в этом списке и не создают отдельного экрана или напоминаний.' %}</p>
-                    <div class="control-counts">
-                        <div><span>{% translate 'Ожидают разметки' %}</span><strong>{{ control.rows.awaiting_markup }}</strong></div>
-                        <div><span>{% translate 'Ожидают решения' %}</span><strong>{{ control.rows.pending }}</strong></div>
-                        <div><span>{% translate 'Нужен перевод' %}</span><strong>{{ control.rows.needs_transfer }}</strong></div>
-                        <div><span>{% translate 'Решены' %}</span><strong>{{ control.rows.resolved }}</strong></div>
-                        <div><span>{% translate 'Точные дубли' %}</span><strong>{{ control.rows.duplicates }}</strong></div>
-                        <div><span>{% translate 'Требует проверки (легаси-пропуски)' %}</span><strong>{{ control.rows.legacy_skips }}</strong></div>
-                        <div><span>{% translate 'Срок решения истёк' %}</span><strong>{{ control.rows.expired }}</strong></div>
-                    </div>
-                    <p class="statement-help">{% translate 'Строки с неизвестной датой учитываются консервативно во всех выбранных периодах.' %}</p>
-                    {% if can_write %}
-                        {% for item in control.uploads %}
-                            {% if item.data_available %}
-                                <div class="control-links">
-                                    {% if item.awaiting_markup %}
-                                        <a class="finances-button finances-button-primary" href="{% url 'finance_account:bank_statement_markup' item.upload.pk %}">{% blocktranslate with count=item.awaiting_markup %}Разметить ({{ count }}){% endblocktranslate %}</a>
-                                    {% else %}
-                                        <a class="finances-button finances-button-secondary" href="{% url 'finance_account:bank_statement_reconciliation' item.upload.pk %}">{% translate 'Открыть сверку' %}</a>
-                                    {% endif %}
-                                </div>
-                            {% endif %}
-                        {% endfor %}
-                    {% else %}
-                        <p class="statement-help">{% translate 'Решения по строкам принимает только владелец счёта.' %}</p>
-                    {% endif %}
-                </section>
-
-                <section class="composer-card control-card">
-                    <div class="composer-hd">
-                        <h2>{% translate 'Доступность банковских данных' %}</h2>
-                    </div>
-                    <p class="statement-help">{% translate 'Срок хранения банковских данных не является решением по строке, исключением или покрытием.' %}</p>
-                    {% for item in control.uploads %}
-                        <div class="control-row">
-                            <span>{{ item.upload.created_at|date:'d.m.Y' }}</span>
-                            <span class="control-state {% if item.data_available %}control-state-ok{% else %}control-state-muted{% endif %}">{{ item.data_label }}</span>
-                        </div>
-                    {% empty %}
-                        <p class="statement-help">{% translate 'Банковских данных за выбранный период нет.' %}</p>
-                    {% endfor %}
-                </section>
-
+            <div class="control-primary">
                 <section class="composer-card control-card">
                     <div class="composer-hd">
                         <h2>{% translate 'Покрытие периода' %}</h2>
                     </div>
+                    <p class="control-hint">{% translate 'Показывает, за какие даты есть выписки и остались ли пропущенные дни.' %}</p>
                     <p class="control-state">{{ control.coverage.state_label }}</p>
-                    <p class="statement-help">{% translate 'Границы берутся только из явного периода выписки или ручного подтверждения. Минимум и максимум операций покрытием не являются.' %}</p>
-                    <p class="statement-help">{% translate 'Пустой разбор сам по себе не доказывает отсутствие банковских операций.' %}</p>
                     {% for interval in control.coverage.intervals %}
                         <div class="control-row">
                             <span>{{ interval.period_start|date:'d.m.Y' }} — {{ interval.period_end|date:'d.m.Y' }}</span>
@@ -184,48 +128,91 @@
                         </details>
                     {% endif %}
                     {% if can_write %}
-                        <form method="post" class="statement-form control-coverage-form">
-                            {% csrf_token %}
-                            <input type="hidden" name="account" value="{{ selected_account.pk }}">
-                            {% if request.GET.group_id %}<input type="hidden" name="group_id" value="{{ request.GET.group_id }}">{% endif %}
-                            <p class="statement-help">{% translate 'Ручное подтверждение не является банковской выпиской и не закрывает проблемы строк.' %}</p>
-                            <div class="statement-field">
-                                <label for="{{ coverage_form.period_start.id_for_label }}">{{ coverage_form.period_start.label }}</label>
-                                {{ coverage_form.period_start }}
-                            </div>
-                            <div class="statement-field">
-                                <label for="{{ coverage_form.period_end.id_for_label }}">{{ coverage_form.period_end.label }}</label>
-                                {{ coverage_form.period_end }}
-                            </div>
-                            <button type="submit" class="finances-button finances-button-secondary">{% translate 'Подтвердить период' %}</button>
-                        </form>
+                        <details class="control-coverage-form">
+                            <summary>{% translate 'Подтвердить период вручную (без выписки)' %}</summary>
+                            <form method="post" class="statement-form">
+                                {% csrf_token %}
+                                <input type="hidden" name="account" value="{{ selected_account.pk }}">
+                                {% if request.GET.group_id %}<input type="hidden" name="group_id" value="{{ request.GET.group_id }}">{% endif %}
+                                <p class="statement-help">{% translate 'Ручное подтверждение не является банковской выпиской и не закрывает проблемы строк.' %}</p>
+                                <div class="statement-field">
+                                    <label for="{{ coverage_form.period_start.id_for_label }}">{{ coverage_form.period_start.label }}</label>
+                                    {{ coverage_form.period_start }}
+                                </div>
+                                <div class="statement-field">
+                                    <label for="{{ coverage_form.period_end.id_for_label }}">{{ coverage_form.period_end.label }}</label>
+                                    {{ coverage_form.period_end }}
+                                </div>
+                                <button type="submit" class="finances-button finances-button-secondary">{% translate 'Подтвердить период' %}</button>
+                            </form>
+                        </details>
                     {% else %}
                         <p class="statement-help">{% translate 'Подтверждать покрытие может только владелец счёта.' %}</p>
                     {% endif %}
+                    <details class="control-note-toggle">
+                        <summary>{% translate 'Как считается покрытие' %}</summary>
+                        <p class="statement-help">{% translate 'Границы берутся только из явного периода выписки или ручного подтверждения. Минимум и максимум операций покрытием не являются. Пустой разбор сам по себе не доказывает отсутствие банковских операций.' %}</p>
+                    </details>
                 </section>
 
                 <section class="composer-card control-card">
                     <div class="composer-hd">
-                        <h2>{% translate 'Исключения и оговорки полноты' %}</h2>
+                        <h2>{% translate 'Разрешение строк' %}</h2>
                     </div>
-                    <p class="statement-help">{% translate 'Исключение — оговорка полноты, а не решённая проблема строки и не доказательство полноты.' %}</p>
-                    {% for row in control.exclusions %}
-                        <div class="statement-history-row">
-                            <div>
-                                <p class="finances-row-title">{{ row.get_exclusion_code_display }}</p>
-                                <p class="statement-help">{{ row.transaction_date|date:'d.m.Y' }} · {{ row.decided_at|date:'d.m.Y H:i' }}</p>
-                            </div>
-                            <div class="finances-row-amount">{{ row.amount|floatformat:2 }} {{ selected_account.currency }}</div>
+                    <p class="control-hint">{% translate 'Показывает, все ли операции из выписок доведены до решения. Если есть открытые строки — обработайте их по кнопке ниже.' %}</p>
+                    {% if has_any_rows %}
+                        <div class="control-counts">
+                            {% if control.rows.awaiting_markup %}
+                                <div><span>{% translate 'Ожидают разметки' %}</span><strong>{{ control.rows.awaiting_markup }}</strong></div>
+                            {% endif %}
+                            {% if control.rows.pending %}
+                                <div><span>{% translate 'Ожидают решения' %}</span><strong>{{ control.rows.pending }}</strong></div>
+                            {% endif %}
+                            {% if control.rows.needs_transfer %}
+                                <div><span>{% translate 'Нужен перевод' %}</span><strong>{{ control.rows.needs_transfer }}</strong></div>
+                            {% endif %}
+                            {% if control.rows.resolved %}
+                                <div><span>{% translate 'Решены' %}</span><strong>{{ control.rows.resolved }}</strong></div>
+                            {% endif %}
+                            {% if control.rows.duplicates %}
+                                <div><span>{% translate 'Точные дубли' %}</span><strong>{{ control.rows.duplicates }}</strong></div>
+                            {% endif %}
+                            {% if control.rows.legacy_skips %}
+                                <div><span>{% translate 'Требует проверки (легаси-пропуски)' %}</span><strong>{{ control.rows.legacy_skips }}</strong></div>
+                            {% endif %}
+                            {% if control.rows.expired %}
+                                <div><span>{% translate 'Срок решения истёк' %}</span><strong>{{ control.rows.expired }}</strong></div>
+                            {% endif %}
                         </div>
-                    {% empty %}
-                        <p class="statement-help">{% translate 'Оговорки полноты' %}: {% translate 'подтверждённых исключений нет.' %}</p>
-                    {% endfor %}
+                    {% else %}
+                        <p class="statement-help">{% translate 'За выбранный период строк выписок нет.' %}</p>
+                    {% endif %}
+                    {% if can_write %}
+                        {% for item in control.uploads %}
+                            {% if item.data_available %}
+                                <div class="control-links">
+                                    {% if item.awaiting_markup %}
+                                        <a class="finances-button finances-button-primary" href="{% url 'finance_account:bank_statement_markup' item.upload.pk %}">{% blocktranslate with count=item.awaiting_markup %}Разметить ({{ count }}){% endblocktranslate %}</a>
+                                    {% else %}
+                                        <a class="finances-button finances-button-secondary" href="{% url 'finance_account:bank_statement_reconciliation' item.upload.pk %}">{% translate 'Открыть сверку' %}</a>
+                                    {% endif %}
+                                </div>
+                            {% endif %}
+                        {% endfor %}
+                    {% else %}
+                        <p class="statement-help">{% translate 'Решения по строкам принимает только владелец счёта.' %}</p>
+                    {% endif %}
+                    <details class="control-note-toggle">
+                        <summary>{% translate 'О правилах учёта строк' %}</summary>
+                        <p class="statement-help">{% translate 'Отложенные строки остаются нерешёнными в этом списке и не создают отдельного экрана или напоминаний. Строки с неизвестной датой учитываются консервативно во всех выбранных периодах.' %}</p>
+                    </details>
                 </section>
 
                 <section class="composer-card control-card">
                     <div class="composer-hd">
                         <h2>{% translate 'Проверка остатка' %}</h2>
                     </div>
+                    <p class="control-hint">{% translate 'Сравнивает итоговый остаток из банковской выписки с остатком в системе на ту же дату.' %}</p>
                     <p class="control-state">{{ control.balance.label }}</p>
                     {% if control.balance.detail %}
                         <p class="statement-help">{{ control.balance.detail }}</p>
@@ -291,6 +278,69 @@
                         <p class="statement-help">{% translate 'Остаток не проверялся: для сравнения нужны момент и валюта остатка. Недостаток данных не равен нулю.' %}</p>
                     {% endfor %}
                 </section>
+            </div>
+
+            <div class="control-secondary">
+                <details class="composer-card control-card control-details" {% if control.exclusions %}open{% endif %}>
+                    <summary class="control-details-summary">
+                        <h2>{% translate 'Исключения и оговорки полноты' %}</h2>
+                        <span class="control-details-meta">{{ control.exclusions|length }}</span>
+                    </summary>
+                    <p class="statement-help">{% translate 'Исключение — оговорка полноты, а не решённая проблема строки и не доказательство полноты.' %}</p>
+                    {% for row in control.exclusions %}
+                        <div class="statement-history-row">
+                            <div>
+                                <p class="finances-row-title">{{ row.get_exclusion_code_display }}</p>
+                                <p class="statement-help">{% if row.transaction_date %}{{ row.transaction_date|date:'d.m.Y' }} · {% endif %}{{ row.decided_at|date:'d.m.Y H:i' }}</p>
+                            </div>
+                            {% if row.amount is not None %}
+                                <div class="finances-row-amount">{{ row.amount|floatformat:2 }} {{ selected_account.currency }}</div>
+                            {% endif %}
+                        </div>
+                    {% empty %}
+                        <p class="statement-help">{% translate 'Оговорки полноты' %}: {% translate 'подтверждённых исключений нет.' %}</p>
+                    {% endfor %}
+                </details>
+
+                <details class="composer-card control-card control-details" {% if has_technical_attention %}open{% endif %}>
+                    <summary class="control-details-summary">
+                        <h2>{% translate 'Техническая обработка' %}</h2>
+                        <span class="control-details-meta">{{ control.uploads|length }}</span>
+                    </summary>
+                    <p class="statement-help">{% translate 'Показывает статус загрузки и разбора PDF-файлов. Статус прогона не разрешает строки и не подтверждает покрытие.' %}</p>
+                    {% for item in control.uploads %}
+                        <div class="statement-history-row">
+                            <div>
+                                <p class="finances-row-title">{{ item.upload.get_status_display }}</p>
+                                <p class="statement-help">{{ item.upload.created_at|date:'d.m.Y H:i' }} · {{ item.markup_label }}</p>
+                                {% if item.upload.statement_period_from and item.upload.statement_period_to %}
+                                    <p class="statement-help">{% translate 'Период выписки' %}: {{ item.upload.statement_period_from|date:'d.m.Y' }} — {{ item.upload.statement_period_to|date:'d.m.Y' }}</p>
+                                {% endif %}
+                                {% if item.empty_parse %}<p class="statement-help">{{ item.empty_parse_label }}</p>{% endif %}
+                                {% if item.requires_legacy_review %}<p class="statement-help">{{ item.legacy_review_label }}</p>{% endif %}
+                            </div>
+                            <div class="finances-row-sub">{{ item.upload.progress }}%</div>
+                        </div>
+                    {% empty %}
+                        <p class="statement-help">{% translate 'Загрузок за выбранный период нет. Это не доказывает полноту обработки.' %}</p>
+                    {% endfor %}
+                </details>
+
+                <details class="composer-card control-card control-details" {% if has_unavailable_data %}open{% endif %}>
+                    <summary class="control-details-summary">
+                        <h2>{% translate 'Доступность банковских данных' %}</h2>
+                        <span class="control-details-meta">{{ control.uploads|length }}</span>
+                    </summary>
+                    <p class="statement-help">{% translate 'Детали выписок хранятся ограниченное время (настраивается в профиле). Срок хранения не является решением по строке, исключением или покрытием.' %}</p>
+                    {% for item in control.uploads %}
+                        <div class="control-row">
+                            <span>{{ item.upload.created_at|date:'d.m.Y' }}</span>
+                            <span class="control-state {% if item.data_available %}control-state-ok{% else %}control-state-muted{% endif %}">{{ item.data_label }}</span>
+                        </div>
+                    {% empty %}
+                        <p class="statement-help">{% translate 'Банковских данных за выбранный период нет.' %}</p>
+                    {% endfor %}
+                </details>
             </div>
             <p class="control-adapter-note">{{ control.adapter_note }}</p>
         {% endif %}
