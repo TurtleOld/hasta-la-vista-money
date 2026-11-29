@@ -931,20 +931,6 @@ class BankStatementReconciliationService:
         if existing.exists():
             raise ReconciliationDecisionConflictError('duplicate')
 
-    def pending_transfer_rows(
-        self,
-        account: Account,
-    ) -> QuerySet[BankStatementRow]:
-        """Return unperformed repayments imported for a credit account."""
-        return (
-            BankStatementRow.objects.filter(
-                upload__account=account,
-                decision=BankStatementRow.Decision.NEEDS_TRANSFER,
-            )
-            .select_related('upload__account')
-            .order_by('transaction_date', 'pk')
-        )
-
     def pending_transfers_for_user(
         self,
         user: User,

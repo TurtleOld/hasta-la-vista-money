@@ -263,16 +263,6 @@ class StatementMarkupService:
             if (key, transaction_type) in remembered
         }
 
-    def post(
-        self,
-        row_id: int,
-        user_id: int,
-        category_id: int | None,
-    ) -> BankStatementRow:
-        """Post the row as a movement now, as one markup operation."""
-        with audit_operation(kind=AuditOperationKind.STATEMENT_MARKUP):
-            return self._decide(row_id, user_id, category_id, skip=False)
-
     @transaction.atomic
     def post_many(
         self,
@@ -383,39 +373,6 @@ class StatementMarkupService:
             if decided:
                 self._finalize(upload)
         return decided, len(decisions) - decided
-
-    def post_transfer(
-        self,
-        row_id: int,
-        user_id: int,
-        account_id: int | None,
-    ) -> BankStatementRow:
-        """Close the row with a transfer to or from an own account."""
-        with audit_operation(kind=AuditOperationKind.STATEMENT_MARKUP):
-            return self._decide(
-                row_id,
-                user_id,
-                None,
-                skip=False,
-                transfer_account_id=account_id,
-                as_transfer=True,
-            )
-
-    def exclude(
-        self,
-        row_id: int,
-        user_id: int,
-        exclusion_code: str,
-    ) -> BankStatementRow:
-        """Exclude the row with an approved reason, without money."""
-        with audit_operation(kind=AuditOperationKind.STATEMENT_MARKUP):
-            return self._decide(
-                row_id,
-                user_id,
-                None,
-                skip=True,
-                exclusion_code=exclusion_code,
-            )
 
     def undo_exclusion(
         self,

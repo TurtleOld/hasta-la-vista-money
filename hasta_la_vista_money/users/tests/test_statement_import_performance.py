@@ -1,0 +1,193 @@
+"""Statement import stays fast on large files and holds no extra locks."""
+
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from typing import Any, ClassVar
+from unittest import mock
+
+from django.test import TestCase
+
+from config.containers import ApplicationContainer
+from hasta_la_vista_money.finance_account.models import (
+    Account,
+    TransferMoneyLog,
+)
+from hasta_la_vista_money.finance_account.repositories import (
+    AccountRepository,
+)
+from hasta_la_vista_money.transactions.models import TransactionType
+from hasta_la_vista_money.users.models import (
+    BankStatementRow,
+    BankStatementUpload,
+    User,
+)
+from hasta_la_vista_money.users.repositories.transfer_matching import (
+    find_mirroring_transfers,
+)
+from hasta_la_vista_money.users.services.bank_statement import (
+    StatementParseResult,
+)
+
+WHEN = datetime(2026, 3, 1, 12, 0, tzinfo=UTC)
+
+
+def _transactions(count: int) -> list[dict[str, Any]]:
+    return [
+        {
+            'date': WHEN + timedelta(minutes=index),
+            'amount': Decimal('-100.00'),
+            'description': f'Покупка {index}',
+            'row_position': index,
+        }
+        for index in range(count)
+    ]
+
+
+class StatementImportPerformanceTest(TestCase):
+    fixtures: ClassVar[list[str]] = ['users.yaml']  # type: ignore[misc]
+
+    def setUp(self) -> None:
+        self.user = User.objects.get(pk=1)
+        self.account = Account.objects.create(
+            user=self.user,
+            name_account='Счёт',
+            balance=Decimal('10000.00'),
+            currency='RUB',
+        )
+        self.upload = BankStatementUpload.objects.create(
+            user=self.user,
+            account=self.account,
+            pdf_file='statement.pdf',
+            celery_task_id='run-1',
+        )
+        self.service = (
+            ApplicationContainer().users.bank_statement_import_service()
+        )
+
+    def test_markup_rows_do_not_lock_the_account(self) -> None:
+        transactions = _transactions(3)
+        parse_result = StatementParseResult(
+            transactions=transactions,
+            bank='generic',
+            requires_markup=True,
+        )
+
+        with mock.patch.object(
+            AccountRepository,
+            'get_by_ids_for_update',
+            autospec=True,
+        ) as lock_account:
+            stopped = self.service._save_markup_rows(
+                self.upload,
+                transactions,
+                parse_result,
+                recognize_known=False,
+                run_id='run-1',
+            )
+
+        self.assertFalse(stopped)
+        lock_account.assert_not_called()
+        self.assertEqual(BankStatementRow.objects.count(), 3)
+
+    def test_local_category_bank_looks_up_each_row_once(self) -> None:
+        transactions = _transactions(4)
+        parse_result = StatementParseResult(
+            transactions=transactions,
+            bank='generic',
+        )
+
+        with mock.patch.object(
+            self.service,
+            '_find_exact_observation',
+            wraps=self.service._find_exact_observation,
+        ) as find_exact:
+            self.service._process_transactions(
+                upload=self.upload,
+                transactions=transactions,
+                existing_categories=[],
+                parse_result=parse_result,
+                run_id='run-1',
+            )
+
+        self.assertEqual(
+            find_exact.call_count,
+            len(transactions),
+        )
+
+    def test_progress_is_saved_in_batches(self) -> None:
+        transactions = _transactions(25)
+        parse_result = StatementParseResult(
+            transactions=transactions,
+            bank='generic',
+        )
+        saved_progress: list[int] = []
+        real_save = BankStatementUpload.save
+
+        def save(
+            upload: BankStatementUpload,
+            *args: Any,
+            **kwargs: Any,
+        ) -> None:
+            update_fields = kwargs.get('update_fields') or []
+            if 'progress' in update_fields:
+                saved_progress.append(upload.progress)
+            real_save(upload, *args, **kwargs)
+
+        with mock.patch.object(BankStatementUpload, 'save', new=save):
+            self.service._process_transactions(
+                upload=self.upload,
+                transactions=transactions,
+                existing_categories=[],
+                parse_result=parse_result,
+                run_id='run-1',
+            )
+
+        self.assertEqual(saved_progress, [40, 80, 100])
+
+
+class MirroringTransferQueryTest(TestCase):
+    fixtures: ClassVar[list[str]] = ['users.yaml']  # type: ignore[misc]
+
+    def setUp(self) -> None:
+        self.user = User.objects.get(pk=1)
+        self.source = Account.objects.create(
+            user=self.user,
+            name_account='Дебет',
+            balance=Decimal('1000.00'),
+            currency='RUB',
+        )
+        self.target = Account.objects.create(
+            user=self.user,
+            name_account='Накопительный',
+            balance=Decimal('0.00'),
+            currency='RUB',
+        )
+        for minute in (0, 10):
+            TransferMoneyLog.objects.create(
+                user=self.user,
+                from_account=self.source,
+                to_account=self.target,
+                amount=Decimal('100.00'),
+                exchange_date=WHEN + timedelta(minutes=minute),
+            )
+
+    def test_accounts_of_mirroring_transfers_load_in_one_query(self) -> None:
+        with self.assertNumQueries(1):
+            transfers = list(
+                find_mirroring_transfers(
+                    account=self.source,
+                    user=self.user,
+                    transaction_type=TransactionType.EXPENSE,
+                    amount=Decimal('100.00'),
+                    row_date=WHEN.date(),
+                ),
+            )
+            for transfer in transfers:
+                source = transfer.from_account
+                target = transfer.to_account
+                if source is None or target is None:
+                    self.fail('transfer lost its account')
+                self.assertEqual(source.name_account, 'Дебет')
+                self.assertEqual(target.name_account, 'Накопительный')
+
+        self.assertEqual(len(transfers), 2)

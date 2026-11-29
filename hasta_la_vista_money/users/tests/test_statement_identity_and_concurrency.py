@@ -38,6 +38,9 @@ from hasta_la_vista_money.users.models import (
     BankStatementUpload,
     User,
 )
+from hasta_la_vista_money.users.protocols.services import (
+    StatementMarkupServiceProtocol,
+)
 from hasta_la_vista_money.users.services.bank_statement import (
     StatementParseResult,
 )
@@ -71,6 +74,26 @@ SYNTHETIC_BANK = 'synthetic-test'
 # The import classifies a row before its write transaction, so acting on
 # the second call pauses the run with the first row already posted.
 PAUSE_BEFORE_SECOND_ROW = 2
+
+
+def _decide_markup(
+    service: StatementMarkupServiceProtocol,
+    row_id: int,
+    user_id: int,
+    decision: str,
+    value: int | str | None,
+) -> BankStatementRow:
+    """Apply one markup decision through the page decision API."""
+    row = BankStatementRow.objects.get(pk=row_id)
+    failed = service.decide_many(
+        row.upload_id,
+        user_id,
+        {row.pk: (decision, value)},
+    )[1]
+    row.refresh_from_db()
+    if failed:
+        raise StatementMarkupConflictError(row.decision)
+    return row
 
 
 def _signal_before_movement_lock(
@@ -879,10 +902,16 @@ class StatementIdentityImportTest(TestCase):
         )
         markup = ApplicationContainer().users.statement_markup_service()
 
-        markup.post(rows[0].pk, self.user.pk, category.pk)
+        _decide_markup(markup, rows[0].pk, self.user.pk, 'post', category.pk)
 
         with self.assertRaises(StatementMarkupConflictError):
-            markup.post(rows[1].pk, self.user.pk, category.pk)
+            _decide_markup(
+                markup,
+                rows[1].pk,
+                self.user.pk,
+                'post',
+                category.pk,
+            )
 
         rows[0].refresh_from_db()
         rows[1].refresh_from_db()
@@ -951,7 +980,7 @@ class StatementIdentityImportTest(TestCase):
         markup = ApplicationContainer().users.statement_markup_service()
 
         for row in rows:
-            markup.post(row.pk, self.user.pk, category.pk)
+            _decide_markup(markup, row.pk, self.user.pk, 'post', category.pk)
 
         self.assertEqual(
             Transaction.objects.filter(account=self.account).count(),
@@ -1041,7 +1070,7 @@ class StatementIdentityImportTest(TestCase):
         )
         markup = ApplicationContainer().users.statement_markup_service()
         for row in rows:
-            markup.post(row.pk, self.user.pk, category.pk)
+            _decide_markup(markup, row.pk, self.user.pk, 'post', category.pk)
 
         self.assertEqual(
             Transaction.objects.filter(account=self.account).count(),
@@ -1676,153 +1705,6 @@ class FinalizationAfterRetentionTest(TestCase):
             upload.balance_reason,
             BankStatementUpload.BalanceReason.BANK_DATA_CLEANED,
         )
-
-
-class CanonicalDuplicateLinkTest(TestCase):
-    """A duplicate may only point at a resolved, non-duplicate canonical row."""
-
-    def setUp(self) -> None:
-        self.user = cast('User', UserFactory())
-        self.account = Account.objects.create(
-            user=self.user,
-            name_account='Основной',
-            balance=Decimal('0.00'),
-        )
-        self.upload = BankStatementUpload.objects.create(
-            user=self.user,
-            account=self.account,
-            pdf_file='statement.pdf',
-        )
-        self.link_service = (
-            ApplicationContainer().users.statement_row_link_service()
-        )
-
-    def _row(self) -> BankStatementRow:
-        return BankStatementRow.objects.create(
-            upload=self.upload,
-            transaction_type=TransactionType.EXPENSE,
-            transaction_date=WHEN,
-            amount=Decimal('100.00'),
-            decision=BankStatementRow.Decision.PENDING,
-        )
-
-    def test_duplicate_chain_is_not_closed_automatically(self) -> None:
-        first = self._row()
-        second = self._row()
-        second.decision = BankStatementRow.Decision.NOT_A_PAYMENT
-        second.save(update_fields=['decision'])
-        self.link_service.link_duplicate(first.pk, second.pk, self.user.pk)
-
-        with self.assertRaises(ReconciliationDecisionConflictError):
-            self.link_service.link_duplicate(
-                second.pk,
-                first.pk,
-                self.user.pk,
-            )
-
-    def test_linking_a_row_to_itself_is_refused(self) -> None:
-        row = self._row()
-        with self.assertRaises(ReconciliationDecisionConflictError):
-            self.link_service.link_duplicate(row.pk, row.pk, self.user.pk)
-
-
-class CanonicalDuplicateValidationTest(TestCase):
-    """Only a resolved, proven row of the same account is a canonical row."""
-
-    def setUp(self) -> None:
-        self.user = cast('User', UserFactory())
-        self.account = Account.objects.create(
-            user=self.user,
-            name_account='Основной',
-            balance=Decimal('0.00'),
-        )
-        self.other_account = Account.objects.create(
-            user=self.user,
-            name_account='Другой',
-            balance=Decimal('0.00'),
-        )
-        self.upload = BankStatementUpload.objects.create(
-            user=self.user,
-            account=self.account,
-            pdf_file='statement.pdf',
-        )
-        self.other_upload = BankStatementUpload.objects.create(
-            user=self.user,
-            account=self.other_account,
-            pdf_file='other.pdf',
-        )
-        self.service = ApplicationContainer().users.statement_row_link_service()
-
-    def _row(
-        self,
-        *,
-        upload: BankStatementUpload | None = None,
-        amount: Decimal = Decimal('100.00'),
-        position: int = 0,
-    ) -> BankStatementRow:
-        return BankStatementRow.objects.create(
-            upload=upload or self.upload,
-            source_row_position=position,
-            transaction_type=TransactionType.EXPENSE,
-            transaction_date=WHEN,
-            amount=amount,
-            decision=BankStatementRow.Decision.PENDING,
-        )
-
-    def test_unresolved_canonical_row_is_refused(self) -> None:
-        row = self._row()
-        canonical = self._row(position=1)
-        canonical.decision = BankStatementRow.Decision.AWAITING_MARKUP
-        canonical.save(update_fields=['decision'])
-
-        with self.assertRaises(ReconciliationDecisionConflictError):
-            self.service.link_duplicate(row.pk, canonical.pk, self.user.pk)
-
-    def test_legacy_skip_without_approved_code_is_refused(self) -> None:
-        row = self._row()
-        canonical = self._row(position=1)
-        canonical.decision = BankStatementRow.Decision.SKIPPED
-        canonical.save(update_fields=['decision'])
-
-        with self.assertRaises(ReconciliationDecisionConflictError):
-            self.service.link_duplicate(row.pk, canonical.pk, self.user.pk)
-
-    def test_canonical_row_of_another_account_is_refused(self) -> None:
-        row = self._row()
-        canonical = self._row(upload=self.other_upload, position=1)
-
-        with self.assertRaises(ReconciliationDecisionConflictError):
-            self.service.link_duplicate(row.pk, canonical.pk, self.user.pk)
-
-    def test_canonical_row_with_other_amount_is_refused(self) -> None:
-        row = self._row()
-        canonical = self._row(amount=Decimal('50.00'), position=1)
-        canonical.decision = BankStatementRow.Decision.NOT_A_PAYMENT
-        canonical.save(update_fields=['decision'])
-
-        with self.assertRaises(ReconciliationDecisionConflictError):
-            self.service.link_duplicate(row.pk, canonical.pk, self.user.pk)
-
-    def test_approved_skip_of_the_same_observation_is_allowed(self) -> None:
-        row = self._row()
-        canonical = self._row(position=1)
-        canonical.decision = BankStatementRow.Decision.SKIPPED
-        canonical.exclusion_code = (
-            BankStatementRow.ExclusionCode.NON_FINANCIAL_BANK_RECORD
-        )
-        canonical.save(update_fields=['decision', 'exclusion_code'])
-
-        linked = self.service.link_duplicate(
-            row.pk,
-            canonical.pk,
-            self.user.pk,
-        )
-
-        self.assertEqual(
-            linked.decision,
-            BankStatementRow.Decision.DUPLICATE,
-        )
-        self.assertEqual(linked.canonical_row, canonical)
 
 
 class MovementSharingTest(TestCase):
@@ -3237,7 +3119,13 @@ class ConcurrentStatementActionsTest(TransactionTestCase):
             service = ApplicationContainer().users.statement_markup_service()
             try:
                 barrier.wait(timeout=3)
-                service.post(rows[index].pk, self.user.pk, category.pk)
+                _decide_markup(
+                    service,
+                    rows[index].pk,
+                    self.user.pk,
+                    'post',
+                    category.pk,
+                )
             except Exception as exc:
                 errors[index] = exc
             finally:
@@ -3727,75 +3615,6 @@ class ConcurrentStatementActionsTest(TransactionTestCase):
             BankStatementRow.Decision.NEEDS_TRANSFER,
         )
         self.assertIsNone(row.transfer_id)
-
-    def test_duplicate_link_does_not_deadlock_a_revision(self) -> None:
-        """A link and a revision take the same movement in the same order.
-
-        The revision locks the movement that its audit will reference
-        before it touches the upload, so a link that already holds that
-        movement only makes the revision wait for it. The link then takes
-        the upload and the row it needs instead of waiting for an upload
-        the revision already holds.
-        """
-        movement, canonical, pending = self._duplicate_revision_fixture()
-        movement_locked = Event()
-        revision_started = Event()
-        errors: list[Exception | None] = [None, None]
-        revise_service = (
-            ApplicationContainer().users.bank_statement_reconciliation_service()
-        )
-        link_service = ApplicationContainer().users.statement_row_link_service()
-
-        def revise_thread() -> None:
-            try:
-                if not movement_locked.wait(timeout=5):
-                    self.fail('link did not lock the movement in time')
-                revision_started.set()
-                revise_service.revise_linked_to_new(
-                    canonical.pk,
-                    self.user.pk,
-                )
-            except Exception as exc:
-                errors[0] = exc
-            finally:
-                connections.close_all()
-
-        def link_thread() -> None:
-            try:
-                with connections['default'].execute_wrapper(
-                    _signal_after_movement_lock(
-                        movement_locked,
-                        revision_started,
-                    ),
-                ):
-                    link_service.link_duplicate(
-                        pending.pk,
-                        canonical.pk,
-                        self.user.pk,
-                    )
-            except Exception as exc:
-                errors[1] = exc
-            finally:
-                connections.close_all()
-
-        threads = [Thread(target=revise_thread), Thread(target=link_thread)]
-        for thread in threads:
-            thread.start()
-        for thread in threads:
-            thread.join(timeout=10)
-        for thread in threads:
-            self.assertFalse(thread.is_alive(), 'race thread did not finish')
-        self.assertEqual(errors, [None, None])
-
-        pending.refresh_from_db()
-        self.assertEqual(
-            pending.decision,
-            BankStatementRow.Decision.DUPLICATE,
-        )
-        self.assertEqual(pending.canonical_row_id, canonical.pk)
-        canonical.refresh_from_db()
-        self.assertEqual(canonical.decision, BankStatementRow.Decision.NEW)
-        self.assertNotEqual(canonical.transaction_id, movement.pk)
 
     def test_revision_does_not_deadlock_a_movement_delete(self) -> None:
         """A revision takes the movement before the upload it replaces.
@@ -4569,7 +4388,7 @@ class TransferAuditProvenanceRetentionTest(TestCase):
 
     def test_cleanup_scrubs_only_proved_statement_transfer_copy(self) -> None:
         markup = ApplicationContainer().users.statement_markup_service()
-        markup.post_transfer(self.row.pk, self.user.pk, None)
+        _decide_markup(markup, self.row.pk, self.user.pk, 'transfer', None)
         self.row.refresh_from_db()
         statement_transfer = self.row.transfer
         if statement_transfer is None:

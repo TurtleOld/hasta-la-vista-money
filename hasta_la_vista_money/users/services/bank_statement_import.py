@@ -316,44 +316,6 @@ class BankStatementImportService:
         self.identity_service = identity_service
         self.coverage_service = coverage_service
 
-    def restart_if_stale(self, upload: BankStatementUpload) -> bool:
-        """Вернуть упавшую или зависшую загрузку в очередь.
-
-        Перезапускается FAILED-загрузка и PENDING/PROCESSING, не
-        обновлявшаяся дольше ``STATEMENT_UPLOAD_STALE_MINUTES``. Переход
-        условный (по статусу и ``updated_at``), поэтому из двух
-        параллельных запросов перезапуск выигрывает только один.
-
-        Returns:
-            ``True``, если загрузку нужно поставить в очередь заново.
-        """
-        stale_after = timedelta(
-            minutes=constants.STATEMENT_UPLOAD_STALE_MINUTES,
-        )
-        in_flight = {
-            BankStatementUpload.Status.PENDING,
-            BankStatementUpload.Status.PROCESSING,
-        }
-        if upload.status == BankStatementUpload.Status.FAILED:
-            pass
-        elif (
-            upload.status not in in_flight
-            or timezone.now() - upload.updated_at <= stale_after
-        ):
-            return False
-        restarted = BankStatementUpload.objects.filter(
-            pk=upload.pk,
-            status=upload.status,
-            updated_at=upload.updated_at,
-        ).update(
-            status=BankStatementUpload.Status.PENDING,
-            error_message='',
-            updated_at=timezone.now(),
-        )
-        if restarted:
-            upload.refresh_from_db()
-        return bool(restarted)
-
     def start_run(self, upload: BankStatementUpload) -> str:
         """Assign the run identifier before the task is published.
 
@@ -799,7 +761,11 @@ class BankStatementImportService:
             abs_amount = cast('Decimal', abs_amount)
 
             exact = None
-            if not unparsed and source_ref not in ambiguous_refs:
+            if (
+                not uses_local_categories
+                and not unparsed
+                and source_ref not in ambiguous_refs
+            ):
                 exact = self._find_exact_observation(
                     upload=upload,
                     bank=bank,
@@ -907,18 +873,31 @@ class BankStatementImportService:
                         source_ref_strength=source_ref_strength,
                     )
                 elif exact is not None:
-                    saved = self._save_duplicate_row(
-                        upload=upload,
-                        trans=trans,
-                        row_position=row_position,
-                        type_value=type_value,
-                        observation=exact,
-                        bank=bank,
-                        format_version=format_version,
-                        source_ref_strength=source_ref_strength,
-                    )
-                    if saved.decision == BankStatementRow.Decision.DUPLICATE:
-                        skipped_count += 1
+                    if self._is_own_committed_row(
+                        upload,
+                        exact,
+                        row_position,
+                    ):
+                        if type_value == TransactionType.INCOME:
+                            income_count += 1
+                        else:
+                            expense_count += 1
+                    else:
+                        saved = self._save_duplicate_row(
+                            upload=upload,
+                            trans=trans,
+                            row_position=row_position,
+                            type_value=type_value,
+                            observation=exact,
+                            bank=bank,
+                            format_version=format_version,
+                            source_ref_strength=source_ref_strength,
+                        )
+                        if (
+                            saved.decision
+                            == BankStatementRow.Decision.DUPLICATE
+                        ):
+                            skipped_count += 1
                 else:
                     row_category = str(category_name or FALLBACK_CATEGORY)
                     if uses_local_categories and (
@@ -1071,18 +1050,19 @@ class BankStatementImportService:
                 upload.needs_transfer_count = needs_transfer_count
                 upload.failed_count = failed_count
                 upload.progress = int((idx + 1) / total * 100)
-                upload.save(
-                    update_fields=[
-                        'processed_transactions',
-                        'income_count',
-                        'expense_count',
-                        'skipped_count',
-                        'needs_transfer_count',
-                        'failed_count',
-                        'progress',
-                        'updated_at',
-                    ],
-                )
+                if (idx + 1) % batch_size == 0 or idx + 1 == total:
+                    upload.save(
+                        update_fields=[
+                            'processed_transactions',
+                            'income_count',
+                            'expense_count',
+                            'skipped_count',
+                            'needs_transfer_count',
+                            'failed_count',
+                            'progress',
+                            'updated_at',
+                        ],
+                    )
 
             if (idx + 1) % batch_size == 0 or idx == total - 1:
                 logger.info(
@@ -1463,6 +1443,26 @@ class BankStatementImportService:
                 == timezone.localtime(trans_date).date()
             )
         return transaction.date == trans_date
+
+    @staticmethod
+    def _is_own_committed_row(
+        upload: BankStatementUpload,
+        observation: ExactObservation,
+        row_position: int,
+    ) -> bool:
+        """Return whether a repeat is this upload's row from a lost batch.
+
+        Progress is checkpointed per batch, so a crashed worker resumes
+        from the last checkpoint and meets its own committed rows again.
+        They already moved money and must be counted, not skipped twice.
+        """
+        row = observation.row
+        return (
+            row is not None
+            and row.upload_id == upload.pk
+            and row.source_row_position == row_position
+            and (row.transaction_id is not None or row.transfer_id is not None)
+        )
 
     def _save_duplicate_row(
         self,
@@ -1882,7 +1882,9 @@ class BankStatementImportService:
             active = self._lock_current_run(upload.pk, run_id)
             if active is None:
                 return True
-            upload = self._lock_account(active)
+            # Markup rows never move money, so the account is not locked
+            # for the whole row loop; the upload lock alone serializes runs.
+            upload = active
             if ambiguous_refs:
                 BankStatementRow.objects.filter(
                     upload=upload,

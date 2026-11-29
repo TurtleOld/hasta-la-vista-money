@@ -27,12 +27,8 @@ from pdfminer.high_level import extract_pages, extract_text
 from pdfminer.layout import LTTextContainer, LTTextLine
 from pdfminer.pdfparser import PDFSyntaxError
 
-from hasta_la_vista_money.transactions.models import Category
-
 if TYPE_CHECKING:
     import pandas as pd
-
-    from hasta_la_vista_money.users.models import User
 
 logger = structlog.get_logger(__name__)
 
@@ -2800,16 +2796,3 @@ class BankStatementParser:
     def __getattr__(self, name: str) -> Any:
         """Proxy attribute access to the delegate parser."""
         return getattr(self._delegate, name)
-
-
-def _get_or_create_category(
-    user: User,
-    name: str,
-    type_value: str,
-) -> Category:
-    category, _ = Category.objects.get_or_create(
-        user=user,
-        name=name[:250],
-        type=type_value,
-    )
-    return category

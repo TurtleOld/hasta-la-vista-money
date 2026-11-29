@@ -78,13 +78,31 @@ class StatementMarkupFixture(TestCase):
     def _category(self, name: str, kind: str = 'expense') -> Category:
         return Category.objects.create(user=self.user, name=name, type=kind)
 
+    def _apply(
+        self,
+        row_id: int,
+        decision: str,
+        value: int | str | None,
+    ) -> BankStatementRow:
+        row = BankStatementRow.objects.get(pk=row_id)
+        failed = self.service.decide_many(
+            row.upload_id,
+            self.user.pk,
+            {row.pk: (decision, value)},
+        )[1]
+        if failed:
+            row.refresh_from_db()
+            raise StatementMarkupConflictError(row.decision)
+        row.refresh_from_db()
+        return row
+
 
 class StatementMarkupTest(StatementMarkupFixture):
     def test_post_expense_moves_balance_and_links_row(self) -> None:
         row = self._row(1)
         category = self._category('Продукты')
 
-        self.service.post(row.pk, self.user.pk, category.pk)
+        self._apply(row.pk, 'post', category.pk)
 
         row.refresh_from_db()
         self.account.refresh_from_db()
@@ -118,8 +136,8 @@ class StatementMarkupTest(StatementMarkupFixture):
             row.save(update_fields=['transaction_date'])
         category = self._category('Продукты')
 
-        self.service.post(first.pk, self.user.pk, category.pk)
-        self.service.post(second.pk, self.user.pk, category.pk)
+        self._apply(first.pk, 'post', category.pk)
+        self._apply(second.pk, 'post', category.pk)
 
         first.refresh_from_db()
         second.refresh_from_db()
@@ -158,7 +176,7 @@ class StatementMarkupTest(StatementMarkupFixture):
                 'django.utils.timezone.now',
                 return_value=markup_time,
             ):
-                self.service.post(row.pk, self.user.pk, category.pk)
+                self._apply(row.pk, 'post', category.pk)
             row.refresh_from_db()
             movement = row.transaction
             if movement is None:
@@ -175,7 +193,7 @@ class StatementMarkupTest(StatementMarkupFixture):
         )
         before = timezone.now()
 
-        self.service.exclude(row.pk, self.user.pk, EXCLUSION_CODE)
+        self._apply(row.pk, 'skip', EXCLUSION_CODE)
 
         row.refresh_from_db()
         self.assertIsNone(row.transaction_date)
@@ -191,7 +209,7 @@ class StatementMarkupTest(StatementMarkupFixture):
         row = self._row(1, transaction_type='income')
         category = self._category('Зарплата', 'income')
 
-        self.service.post(row.pk, self.user.pk, category.pk)
+        self._apply(row.pk, 'post', category.pk)
 
         self.account.refresh_from_db()
         self.assertEqual(self.account.balance, Decimal('1100.00'))
@@ -199,7 +217,7 @@ class StatementMarkupTest(StatementMarkupFixture):
     def test_skip_does_not_touch_balance(self) -> None:
         row = self._row(1)
 
-        self.service.exclude(row.pk, self.user.pk, EXCLUSION_CODE)
+        self._apply(row.pk, 'skip', EXCLUSION_CODE)
 
         row.refresh_from_db()
         self.account.refresh_from_db()
@@ -232,7 +250,7 @@ class StatementMarkupTest(StatementMarkupFixture):
     def test_cancel_row_defaults_to_returns_category(self) -> None:
         row = self._row(1, transaction_type='income', kind='cancel')
 
-        self.service.post(row.pk, self.user.pk, None)
+        self._apply(row.pk, 'post', None)
 
         row.refresh_from_db()
         movement = row.transaction
@@ -251,7 +269,7 @@ class StatementMarkupTest(StatementMarkupFixture):
             Account.objects.filter(pk=self.account.pk).update(**change)
 
             with self.assertRaises(StatementMarkupConflictError):
-                self.service.post(row.pk, self.user.pk, category.pk)
+                self._apply(row.pk, 'post', category.pk)
 
             Account.objects.filter(pk=self.account.pk).update(
                 type_account=constants.ACCOUNT_TYPE_CASH,
@@ -271,7 +289,7 @@ class StatementMarkupTest(StatementMarkupFixture):
         category = self._category('Зарплата', 'income')
 
         with self.assertRaises(StatementMarkupConflictError):
-            self.service.post(row.pk, self.user.pk, category.pk)
+            self._apply(row.pk, 'post', category.pk)
 
     def test_expired_upload_is_rejected(self) -> None:
         row = self._row(1)
@@ -280,28 +298,28 @@ class StatementMarkupTest(StatementMarkupFixture):
         )
 
         with self.assertRaises(StatementMarkupConflictError):
-            self.service.exclude(row.pk, self.user.pk, EXCLUSION_CODE)
+            self._apply(row.pk, 'skip', EXCLUSION_CODE)
 
     def test_regular_row_requires_category(self) -> None:
         row = self._row(1)
 
         with self.assertRaises(StatementMarkupConflictError):
-            self.service.post(row.pk, self.user.pk, None)
+            self._apply(row.pk, 'post', None)
 
     def test_category_of_other_type_is_rejected(self) -> None:
         row = self._row(1)
         category = self._category('Зарплата', 'income')
 
         with self.assertRaises(StatementMarkupConflictError):
-            self.service.post(row.pk, self.user.pk, category.pk)
+            self._apply(row.pk, 'post', category.pk)
 
     def test_decided_row_is_not_posted_twice(self) -> None:
         row = self._row(1)
         category = self._category('Продукты')
-        self.service.post(row.pk, self.user.pk, category.pk)
+        self._apply(row.pk, 'post', category.pk)
 
         with self.assertRaises(StatementMarkupConflictError):
-            self.service.post(row.pk, self.user.pk, category.pk)
+            self._apply(row.pk, 'post', category.pk)
 
         self.account.refresh_from_db()
         self.assertEqual(self.account.balance, Decimal('900.00'))
@@ -311,7 +329,7 @@ class StatementMarkupTest(StatementMarkupFixture):
         category = self._category('Продукты')
         AuditLog.objects.all().delete()
 
-        self.service.post(row.pk, self.user.pk, category.pk)
+        self._apply(row.pk, 'post', category.pk)
 
         logs = AuditLog.objects.all()
         self.assertTrue(logs.exists())
@@ -326,13 +344,13 @@ class StatementMarkupTest(StatementMarkupFixture):
         second = self._row(2)
         category = self._category('Продукты')
 
-        self.service.post(first.pk, self.user.pk, category.pk)
+        self._apply(first.pk, 'post', category.pk)
         self.upload.refresh_from_db()
         self.assertEqual(
             self.upload.status,
             BankStatementUpload.Status.AWAITING_CONFIRMATION,
         )
-        self.service.exclude(second.pk, self.user.pk, EXCLUSION_CODE)
+        self._apply(second.pk, 'skip', EXCLUSION_CODE)
 
         self.upload.refresh_from_db()
         self.assertEqual(
@@ -369,7 +387,7 @@ class StatementMarkupTest(StatementMarkupFixture):
                 )
                 self.upload.save(update_fields=['status'])
 
-                self.service.exclude(row.pk, self.user.pk, EXCLUSION_CODE)
+                self._apply(row.pk, 'skip', EXCLUSION_CODE)
 
                 self.upload.refresh_from_db()
                 self.assertEqual(
@@ -381,7 +399,7 @@ class StatementMarkupTest(StatementMarkupFixture):
         self._category('Аптека')
         recent = self._category('Яблоки')
         self._category('Книги')
-        self.service.post(self._row(1).pk, self.user.pk, recent.pk)
+        self._apply(self._row(1).pk, 'post', recent.pk)
 
         names = [c.name for c in self.service.categories(self.user, 'expense')]
 
@@ -414,7 +432,7 @@ class StatementMarkupTest(StatementMarkupFixture):
 
     def test_imported_transaction_does_not_flag_row(self) -> None:
         category = self._category('Продукты')
-        self.service.post(self._row(1).pk, self.user.pk, category.pk)
+        self._apply(self._row(1).pk, 'post', category.pk)
         row = self._row(2)
 
         self.assertNotIn(row.pk, self.service.probable_duplicates(self.upload))
@@ -510,7 +528,7 @@ class StatementOwnTransferTest(StatementMarkupFixture):
     def test_expense_row_transfers_to_account_found_by_number(self) -> None:
         row = self._own_row()
 
-        self.service.post_transfer(row.pk, self.user.pk, None)
+        self._apply(row.pk, 'transfer', None)
 
         row.refresh_from_db()
         self.account.refresh_from_db()
@@ -545,7 +563,7 @@ class StatementOwnTransferTest(StatementMarkupFixture):
         row.transaction_date = moment
         row.save(update_fields=['transaction_date'])
 
-        self.service.post_transfer(row.pk, self.user.pk, None)
+        self._apply(row.pk, 'transfer', None)
 
         row.refresh_from_db()
         transfer = row.transfer
@@ -576,7 +594,7 @@ class StatementOwnTransferTest(StatementMarkupFixture):
                 'django.utils.timezone.now',
                 return_value=markup_time,
             ):
-                self.service.post_transfer(row.pk, self.user.pk, None)
+                self._apply(row.pk, 'transfer', None)
             row.refresh_from_db()
             transfer = row.transfer
             if transfer is None:
@@ -589,7 +607,7 @@ class StatementOwnTransferTest(StatementMarkupFixture):
     def test_income_row_transfers_from_chosen_account(self) -> None:
         row = self._own_row('income')
 
-        self.service.post_transfer(row.pk, self.user.pk, None)
+        self._apply(row.pk, 'transfer', None)
 
         self.account.refresh_from_db()
         self.other.refresh_from_db()
@@ -603,8 +621,8 @@ class StatementOwnTransferTest(StatementMarkupFixture):
         self.other.save(update_fields=['account_number'])
 
         with self.assertRaises(StatementMarkupConflictError):
-            self.service.post_transfer(row.pk, self.user.pk, None)
-        self.service.post_transfer(row.pk, self.user.pk, self.other.pk)
+            self._apply(row.pk, 'transfer', None)
+        self._apply(row.pk, 'transfer', self.other.pk)
 
         self.other.refresh_from_db()
         self.assertEqual(self.other.account_number, number)
@@ -613,7 +631,7 @@ class StatementOwnTransferTest(StatementMarkupFixture):
         row = self._own_row(counterparty='40817810000000000002')
 
         with self.assertRaises(StatementMarkupConflictError):
-            self.service.post_transfer(row.pk, self.user.pk, self.other.pk)
+            self._apply(row.pk, 'transfer', self.other.pk)
 
         self.assertEqual(TransferMoneyLog.objects.count(), 0)
 
@@ -636,7 +654,7 @@ class StatementOwnTransferTest(StatementMarkupFixture):
         )
 
         with self.assertRaises(StatementMarkupConflictError):
-            self.service.post_transfer(row.pk, self.user.pk, mine.pk)
+            self._apply(row.pk, 'transfer', mine.pk)
 
     def test_transfer_to_credit_card_is_a_repayment(self) -> None:
         Account.objects.filter(pk=self.other.pk).update(
@@ -646,7 +664,7 @@ class StatementOwnTransferTest(StatementMarkupFixture):
         )
         row = self._own_row()
 
-        self.service.post_transfer(row.pk, self.user.pk, None)
+        self._apply(row.pk, 'transfer', None)
 
         self.other.refresh_from_db()
         self.assertEqual(self.other.balance, Decimal('400.00'))
@@ -654,7 +672,7 @@ class StatementOwnTransferTest(StatementMarkupFixture):
     def test_unknown_row_transfers_to_chosen_account(self) -> None:
         row = self._own_row(counterparty='', kind='unknown')
 
-        self.service.post_transfer(row.pk, self.user.pk, self.other.pk)
+        self._apply(row.pk, 'transfer', self.other.pk)
 
         row.refresh_from_db()
         self.assertEqual(row.decision, BankStatementRow.Decision.TRANSFERRED)
@@ -663,19 +681,19 @@ class StatementOwnTransferTest(StatementMarkupFixture):
         row = self._own_row(kind='card')
 
         with self.assertRaises(StatementMarkupConflictError):
-            self.service.post_transfer(row.pk, self.user.pk, self.other.pk)
+            self._apply(row.pk, 'transfer', self.other.pk)
 
     def test_same_account_is_rejected(self) -> None:
         row = self._own_row(counterparty='', kind='unknown')
 
         with self.assertRaises(StatementMarkupConflictError):
-            self.service.post_transfer(row.pk, self.user.pk, self.account.pk)
+            self._apply(row.pk, 'transfer', self.account.pk)
 
     def test_transfer_is_one_markup_audit_operation(self) -> None:
         row = self._own_row()
         AuditLog.objects.all().delete()
 
-        self.service.post_transfer(row.pk, self.user.pk, None)
+        self._apply(row.pk, 'transfer', None)
 
         logs = AuditLog.objects.all()
         self.assertTrue(logs.exists())
@@ -687,7 +705,7 @@ class StatementOwnTransferTest(StatementMarkupFixture):
 
     def test_deleting_the_transfer_reopens_the_row(self) -> None:
         row = self._own_row()
-        self.service.post_transfer(row.pk, self.user.pk, None)
+        self._apply(row.pk, 'transfer', None)
         row.refresh_from_db()
         if row.transfer is None:
             self.fail('row is not linked to a transfer')
@@ -1090,8 +1108,8 @@ class RememberedMerchantCategoryTest(StatementMarkupFixture):
         first = self._category('Продукты')
         second = self._category('Хозтовары')
 
-        self.service.post(self._keyed(1).pk, self.user.pk, first.pk)
-        self.service.post(self._keyed(2).pk, self.user.pk, second.pk)
+        self._apply(self._keyed(1).pk, 'post', first.pk)
+        self._apply(self._keyed(2).pk, 'post', second.pk)
 
         memory = MerchantCategory.objects.get()
         self.assertEqual(memory.category, second)
@@ -1099,7 +1117,7 @@ class RememberedMerchantCategoryTest(StatementMarkupFixture):
 
     def test_post_remembered_skips_probable_duplicates(self) -> None:
         category = self._category('Продукты')
-        self.service.post(self._keyed(1).pk, self.user.pk, category.pk)
+        self._apply(self._keyed(1).pk, 'post', category.pk)
         row = self._keyed(2)
         Transaction.objects.create(
             user=self.user,
@@ -1151,10 +1169,10 @@ class RememberedMerchantCategoryTest(StatementMarkupFixture):
         expense = self._category('Продукты')
         income = self._category('Кэшбэк', 'income')
 
-        self.service.post(self._keyed(1).pk, self.user.pk, expense.pk)
-        self.service.post(
+        self._apply(self._keyed(1).pk, 'post', expense.pk)
+        self._apply(
             self._keyed(2, transaction_type='income').pk,
-            self.user.pk,
+            'post',
             income.pk,
         )
 
@@ -1163,18 +1181,18 @@ class RememberedMerchantCategoryTest(StatementMarkupFixture):
     def test_c2c_and_skip_remember_nothing(self) -> None:
         category = self._category('Подарки')
 
-        self.service.post(
+        self._apply(
             self._keyed(1, key='', kind='c2c').pk,
-            self.user.pk,
+            'post',
             category.pk,
         )
-        self.service.exclude(self._keyed(2).pk, self.user.pk, EXCLUSION_CODE)
+        self._apply(self._keyed(2).pk, 'skip', EXCLUSION_CODE)
 
         self.assertFalse(MerchantCategory.objects.exists())
 
     def test_remembered_rows_map_pending_rows_to_category(self) -> None:
         category = self._category('Продукты')
-        self.service.post(self._keyed(1).pk, self.user.pk, category.pk)
+        self._apply(self._keyed(1).pk, 'post', category.pk)
         known = self._keyed(2)
         self._keyed(3, key='OTHER')
 
@@ -1185,7 +1203,7 @@ class RememberedMerchantCategoryTest(StatementMarkupFixture):
 
     def test_post_remembered_posts_known_rows_as_one_operation(self) -> None:
         category = self._category('Продукты')
-        self.service.post(self._keyed(1).pk, self.user.pk, category.pk)
+        self._apply(self._keyed(1).pk, 'post', category.pk)
         known = [self._keyed(2), self._keyed(3)]
         unknown = self._keyed(4, key='OTHER')
         AuditLog.objects.all().delete()
@@ -1211,7 +1229,7 @@ class RememberedMerchantCategoryTest(StatementMarkupFixture):
 
     def test_post_remembered_skips_conflicting_rows(self) -> None:
         category = self._category('Продукты')
-        self.service.post(self._keyed(1).pk, self.user.pk, category.pk)
+        self._apply(self._keyed(1).pk, 'post', category.pk)
         row = self._keyed(2)
         self.upload.expires_at = timezone.now()
         self.upload.save(update_fields=['expires_at'])
@@ -1227,7 +1245,7 @@ class RememberedMerchantCategoryTest(StatementMarkupFixture):
 
     def test_page_preselects_remembered_category(self) -> None:
         category = self._category('Продукты')
-        self.service.post(self._keyed(1).pk, self.user.pk, category.pk)
+        self._apply(self._keyed(1).pk, 'post', category.pk)
         self._keyed(2)
         self.client.force_login(self.user)
 
@@ -1243,7 +1261,7 @@ class RememberedMerchantCategoryTest(StatementMarkupFixture):
 
     def test_post_remembered_view_posts_and_redirects(self) -> None:
         category = self._category('Продукты')
-        self.service.post(self._keyed(1).pk, self.user.pk, category.pk)
+        self._apply(self._keyed(1).pk, 'post', category.pk)
         row = self._keyed(2)
         self.client.force_login(self.user)
 
@@ -1260,7 +1278,7 @@ class RememberedMerchantCategoryTest(StatementMarkupFixture):
 
     def test_post_remembered_view_honours_skip_marks(self) -> None:
         category = self._category('Продукты')
-        self.service.post(self._keyed(1).pk, self.user.pk, category.pk)
+        self._apply(self._keyed(1).pk, 'post', category.pk)
         skipped, posted = self._keyed(2), self._keyed(3)
         self.client.force_login(self.user)
 
@@ -1307,11 +1325,11 @@ class StatementMarkupRemindersTest(StatementMarkupFixture):
         first = self._row(1)
         second = self._row(2)
 
-        self.service.post(first.pk, self.user.pk, self._category('Еда').pk)
+        self._apply(first.pk, 'post', self._category('Еда').pk)
         self.upload.refresh_from_db()
         self.assertIsNone(self.upload.balance_discrepancy)
 
-        self.service.exclude(second.pk, self.user.pk, EXCLUSION_CODE)
+        self._apply(second.pk, 'skip', EXCLUSION_CODE)
         self.upload.refresh_from_db()
         self.assertEqual(self.upload.account_balance_after, Decimal('900.00'))
         self.assertEqual(self.upload.balance_discrepancy, Decimal('-20.00'))
@@ -1321,7 +1339,7 @@ class StatementMarkupRemindersTest(StatementMarkupFixture):
         self.upload.save()
         row = self._row(1)
 
-        self.service.exclude(row.pk, self.user.pk, EXCLUSION_CODE)
+        self._apply(row.pk, 'skip', EXCLUSION_CODE)
 
         self.upload.refresh_from_db()
         self.assertIsNone(self.upload.balance_discrepancy)
@@ -1463,7 +1481,7 @@ class StatementBulkMarkupTest(StatementMarkupFixture):
 
     def test_already_decided_row_rolls_everything_back(self) -> None:
         first, second = self._row(1), self._row(2)
-        self.service.exclude(second.pk, self.user.pk, EXCLUSION_CODE)
+        self._apply(second.pk, 'skip', EXCLUSION_CODE)
         category = self._category('Продукты')
 
         with self.assertRaises(StatementMarkupConflictError):
@@ -1606,13 +1624,13 @@ class StatementRowExclusionTest(StatementMarkupFixture):
         row: BankStatementRow,
         code: str = EXCLUSION_CODE,
     ) -> None:
-        self.service.exclude(row.pk, self.user.pk, code)
+        self._apply(row.pk, 'skip', code)
 
     def test_deferred_row_does_not_move_money_and_stays_a_problem(self) -> None:
         deferred = self._row(1)
         posted = self._row(2, amount='50.00')
 
-        self.service.post(posted.pk, self.user.pk, self._category('Еда').pk)
+        self._apply(posted.pk, 'post', self._category('Еда').pk)
 
         deferred.refresh_from_db()
         self.account.refresh_from_db()
@@ -1877,7 +1895,7 @@ class StatementRowExclusionTest(StatementMarkupFixture):
     def test_invalid_transition_changes_neither_money_nor_audit(self) -> None:
         row = self._row(1)
         category = self._category('Продукты')
-        self.service.post(row.pk, self.user.pk, category.pk)
+        self._apply(row.pk, 'post', category.pk)
         audits = BankStatementDecisionAudit.objects.filter(row=row).count()
 
         with self.assertRaises(StatementMarkupConflictError):
