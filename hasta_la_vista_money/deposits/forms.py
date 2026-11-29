@@ -339,9 +339,10 @@ class CreateDepositForm(forms.Form):
             )
         opened_on = cleaned_data.get('opened_on')
         matures_on = cleaned_data.get('matures_on')
-        if opened_on and matures_on and matures_on < opened_on:
-            raise ValidationError(
-                _('Дата окончания вклада не может быть раньше даты открытия.'),
+        if opened_on and matures_on and matures_on <= opened_on:
+            self.add_error(
+                'matures_on',
+                _('Дата окончания должна быть позже даты открытия.'),
             )
         opening_method = cleaned_data.get('opening_method')
         if (
@@ -372,6 +373,7 @@ class CreateDepositForm(forms.Form):
                     'дату выплаты.',
                 ),
             )
+        self._clean_custom_payout_dates(cleaned_data)
         self._clean_withdrawal_terms(cleaned_data)
         self._clean_top_up_terms(cleaned_data)
         self._clean_early_closure_terms(cleaned_data)
@@ -401,6 +403,39 @@ class CreateDepositForm(forms.Form):
             self.add_error(
                 'early_closure_withdrawn_amount',
                 _('Укажите сумму для пересчёта.'),
+            )
+
+    def _clean_custom_payout_dates(
+        self,
+        cleaned_data: dict[str, Any],
+    ) -> None:
+        if (
+            cleaned_data.get(
+                'payout_schedule_kind',
+            )
+            != DepositTerm.PayoutScheduleKind.CUSTOM
+        ):
+            return
+        payout_dates = cleaned_data.get('custom_payout_dates') or []
+        if not payout_dates:
+            return
+        if len(payout_dates) != len(set(payout_dates)):
+            self.add_error(
+                'custom_payout_dates',
+                _('Даты индивидуального расписания не должны повторяться.'),
+            )
+            return
+        opened_on = cleaned_data.get('opened_on')
+        matures_on = cleaned_data.get('matures_on')
+        if opened_on is None or matures_on is None:
+            return
+        if any(
+            not opened_on < payout_on <= matures_on
+            for payout_on in payout_dates
+        ):
+            self.add_error(
+                'custom_payout_dates',
+                _('Дата выплаты должна попадать в срок вклада.'),
             )
 
     def _clean_withdrawal_terms(

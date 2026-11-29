@@ -1,8 +1,10 @@
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
+from unittest.mock import patch
 
 from django.contrib.auth.models import Group
+from django.core.exceptions import ValidationError
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -12,6 +14,7 @@ from hasta_la_vista_money import constants
 from hasta_la_vista_money.deposits.commands import (
     CapitalizeInterestCommand,
     CreateDepositCommand,
+    EarlyClosureTerms,
 )
 from hasta_la_vista_money.deposits.models import (
     Deposit,
@@ -1212,3 +1215,108 @@ class DepositReversePermissionViewTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertFalse(response.context['is_owner'])
         self.assertNotContains(response, 'Аннулировать это событие')
+
+
+class EarlyClosureFractionalAmountTests(TestCase):
+    def setUp(self) -> None:
+        self.user = cast('User', UserFactory())
+        self.client.force_login(self.user)
+        service = ApplicationContainer().deposits.deposit_service()
+        self.deposit = service.create_term_deposit(
+            CreateDepositCommand(
+                user=self.user,
+                name='Вклад с дробным прогнозом',
+                bank=_sberbank(),
+                currency='RUB',
+                balance=Decimal('100000.00'),
+                opened_on=date(2026, 1, 1),
+                matures_on=date(2026, 12, 31),
+                annual_rate=Decimal('12.00'),
+                rate_kind=DepositTerm.RateKind.FIXED,
+                early_closure_terms=EarlyClosureTerms(
+                    annual_rate=Decimal('12.00'),
+                    recalculation_scope=(
+                        DepositTerm.EarlyClosureRecalculationScope.WHOLE_TERM
+                    ),
+                ),
+            ),
+        )
+        self.url = reverse(
+            'deposits:early-close',
+            args=[self.deposit.pk],
+        )
+
+    def _estimate(self) -> Any:
+        return self.client.post(
+            self.url,
+            {'estimate': '1', 'closure_on': '2026-01-02'},
+        )
+
+    def test_fractional_interest_is_rounded_before_confirmation_form(
+        self,
+    ) -> None:
+        response = self._estimate()
+
+        self.assertEqual(
+            response.context['forecast'].gross,
+            Decimal('32.88'),
+        )
+        self.assertEqual(
+            response.context['confirmation_form'].initial['gross'],
+            Decimal('32.88'),
+        )
+        self.assertEqual(
+            response.context['confirmation_form'].initial['net'],
+            Decimal('32.88'),
+        )
+
+    def test_full_estimate_then_close_scenario_succeeds(self) -> None:
+        page = self.client.get(self.url)
+        self.assertEqual(page.status_code, 200)
+        self.assertIn('forecast_form', page.context)
+
+        estimate_response = self._estimate()
+        self.assertEqual(estimate_response.status_code, 200)
+
+        response = self.client.post(
+            self.url,
+            {
+                'destination': 'external',
+                'principal': '100000.00',
+                'gross': '32.88',
+                'withholding': '0.00',
+                'net': '32.88',
+                'posting_on': '2026-01-02',
+                'value_on': '2026-01-02',
+                'prior_interest_adjustment': '0.00',
+                'closure_reason': 'Нужны деньги.',
+            },
+        )
+
+        self.assertRedirects(response, self.deposit.get_absolute_url())
+        term = self.deposit.current_term
+        term.refresh_from_db()
+        self.assertEqual(term.closed_on, date(2026, 1, 2))
+
+    def test_service_error_is_rendered_as_non_field_error(self) -> None:
+        with patch(
+            'hasta_la_vista_money.deposits.services.DepositService'
+            '.close_deposit_early',
+            side_effect=ValidationError('Тестовая ошибка закрытия.'),
+        ):
+            response = self.client.post(
+                self.url,
+                {
+                    'destination': 'external',
+                    'principal': '100000.00',
+                    'gross': '32.88',
+                    'withholding': '0.00',
+                    'net': '32.88',
+                    'posting_on': '2026-01-02',
+                    'value_on': '2026-01-02',
+                    'prior_interest_adjustment': '0.00',
+                    'closure_reason': 'Нужны деньги.',
+                },
+            )
+
+        self.assertContains(response, 'Тестовая ошибка закрытия.')

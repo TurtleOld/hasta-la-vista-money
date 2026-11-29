@@ -172,23 +172,26 @@ class DepositTermLifecycleTests(TestCase):
             matures_on=today + timedelta(days=60),
             is_current=True,
         )
-        common = {
-            'term': term,
-            'amount': Decimal('100.00'),
-            'period_starts_on': today - timedelta(days=30),
-            'period_ends_on': today,
-        }
         DepositInterestForecast.objects.create(
-            **common,
+            term=term,
+            amount=Decimal('100.00'),
+            period_starts_on=today - timedelta(days=30),
+            period_ends_on=today - timedelta(days=10),
             payout_on=today - timedelta(days=1),
         )
         DepositInterestForecast.objects.create(
-            **common,
+            term=term,
+            amount=Decimal('100.00'),
+            period_starts_on=today - timedelta(days=9),
+            period_ends_on=today,
             payout_on=today + timedelta(days=10),
             confirmed=True,
         )
         expected = DepositInterestForecast.objects.create(
-            **common,
+            term=term,
+            amount=Decimal('100.00'),
+            period_starts_on=today + timedelta(days=1),
+            period_ends_on=today + timedelta(days=20),
             payout_on=today + timedelta(days=20),
         )
 

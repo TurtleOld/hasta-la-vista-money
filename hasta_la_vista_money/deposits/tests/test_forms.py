@@ -229,6 +229,36 @@ class CreateDepositFormForecastTermsTests(TestCase):
             DepositTerm.BusinessDayConvention.FOLLOWING,
         )
 
+    def test_equal_open_and_maturity_dates_are_field_errors(self) -> None:
+        data = self._base_data()
+        data['payout_schedule_kind'] = 'monthly'
+        data['matures_on'] = data['opened_on']
+
+        form = CreateDepositForm(data=data)
+
+        self.assertFalse(form.is_valid())
+        self.assertIn('matures_on', form.errors)
+
+    def test_custom_payout_date_after_maturity_is_field_error(self) -> None:
+        data = self._base_data()
+        data['payout_schedule_kind'] = 'custom'
+        data['custom_payout_dates'] = '01/01/2028'
+
+        form = CreateDepositForm(data=data)
+
+        self.assertFalse(form.is_valid())
+        self.assertIn('custom_payout_dates', form.errors)
+
+    def test_duplicate_custom_payout_dates_are_field_error(self) -> None:
+        data = self._base_data()
+        data['payout_schedule_kind'] = 'custom'
+        data['custom_payout_dates'] = '01/07/2026, 01/07/2026'
+
+        form = CreateDepositForm(data=data)
+
+        self.assertFalse(form.is_valid())
+        self.assertIn('custom_payout_dates', form.errors)
+
     def test_custom_schedule_requires_at_least_one_date(self) -> None:
         data = self._base_data()
         data['payout_schedule_kind'] = 'custom'

@@ -42,6 +42,7 @@ from hasta_la_vista_money.deposits.interest_forecast import (
     WeekendOnlyCalendar,
     build_forecast,
     forecast_early_closure,
+    round_to_money,
 )
 from hasta_la_vista_money.deposits.models import (
     Deposit,
@@ -126,6 +127,11 @@ class DepositService:
                     'открытия вклада.',
                 ),
             )
+        self._validate_forecast_terms(
+            opened_on=command.opened_on,
+            matures_on=command.matures_on,
+            forecast_terms=command.forecast_terms,
+        )
         deposit = self._create_agreement(
             command=command,
             balance=command.current_balance,
@@ -137,8 +143,7 @@ class DepositService:
             effective_on=command.tracking_started_on,
             source_account=None,
         )
-        with contextlib.suppress(ValidationError):
-            self._recalculate_forecast_for_term(deposit.current_term)
+        self._recalculate_forecast_for_term(deposit.current_term)
         return deposit
 
     @transaction.atomic
@@ -184,6 +189,11 @@ class DepositService:
                 _('Исходный счёт должен быть в валюте вклада.'),
             )
 
+        self._validate_forecast_terms(
+            opened_on=command.opened_on,
+            matures_on=command.matures_on,
+            forecast_terms=command.forecast_terms,
+        )
         deposit = self._create_agreement(
             command=command,
             balance=Decimal(),
@@ -201,8 +211,7 @@ class DepositService:
             effective_on=command.opened_on,
             source_account=locked_accounts[source_account.pk],
         )
-        with contextlib.suppress(ValidationError):
-            self._recalculate_forecast_for_term(deposit.current_term)
+        self._recalculate_forecast_for_term(deposit.current_term)
         return deposit
 
     @transaction.atomic
@@ -234,7 +243,7 @@ class DepositService:
                 user, or the term is not active.
         """
         try:
-            term = self.deposit_repository.get_term_by_id_and_user_for_update(
+            term = self.deposit_repository.get_term_for_forecast_write(
                 command.term_id,
                 command.user,
             )
@@ -305,6 +314,11 @@ class DepositService:
             annual_rate=command.annual_rate,
             balance=command.balance,
         )
+        self._validate_forecast_terms(
+            opened_on=command.opened_on,
+            matures_on=command.matures_on,
+            forecast_terms=command.forecast_terms,
+        )
         deposit = self._create_agreement(
             command=command,
             balance=command.balance,
@@ -316,8 +330,7 @@ class DepositService:
             effective_on=command.opened_on,
             source_account=None,
         )
-        with contextlib.suppress(ValidationError):
-            self._recalculate_forecast_for_term(deposit.current_term)
+        self._recalculate_forecast_for_term(deposit.current_term)
         return deposit
 
     @staticmethod
@@ -377,15 +390,56 @@ class DepositService:
         Raises:
             ValidationError: If any parameter is invalid.
         """
-        if matures_on < opened_on:
+        if matures_on <= opened_on:
             raise ValidationError(
-                _('Дата окончания вклада не может быть раньше даты открытия.'),
+                _('Дата окончания вклада должна быть позже даты открытия.'),
             )
         if annual_rate <= 0:
             raise ValidationError(_('Годовая ставка должна быть больше нуля.'))
         if balance < 0:
             raise ValidationError(
                 _('Остаток вклада не может быть отрицательным.'),
+            )
+
+    @staticmethod
+    def _validate_forecast_terms(
+        *,
+        opened_on: date,
+        matures_on: date,
+        forecast_terms: ForecastTerms,
+    ) -> None:
+        """Validate a payout schedule before any financial row is created."""
+        schedule = DepositTerm.PayoutScheduleKind(
+            forecast_terms.payout_schedule_kind,
+        )
+        accrual_start = forecast_terms.interest_accrual_starts_on or opened_on
+        if accrual_start >= matures_on:
+            raise ValidationError(
+                _(
+                    'Дата начала начисления процентов должна быть раньше '
+                    'даты окончания вклада.',
+                ),
+            )
+        if schedule != DepositTerm.PayoutScheduleKind.CUSTOM:
+            return
+        custom_dates = forecast_terms.custom_payout_dates
+        if not custom_dates:
+            raise ValidationError(
+                _(
+                    'Для индивидуального расписания укажите хотя бы одну '
+                    'дату выплаты.',
+                ),
+            )
+        if len(custom_dates) != len(set(custom_dates)):
+            raise ValidationError(
+                _('Даты индивидуального расписания не должны повторяться.'),
+            )
+        if any(
+            not opened_on < payout_on <= matures_on
+            for payout_on in custom_dates
+        ):
+            raise ValidationError(
+                _('Дата выплаты должна попадать в срок вклада.'),
             )
 
     def _resolve_bank(self, bank: 'Bank | str') -> Bank:
@@ -561,6 +615,11 @@ class DepositService:
                 _('Новый срок не должен пересекаться с историей вклада.'),
             )
         self._validate_renewal_terms(command)
+        self._validate_forecast_terms(
+            opened_on=command.opened_on,
+            matures_on=command.matures_on,
+            forecast_terms=command.forecast_terms,
+        )
 
         self.deposit_repository.mark_term_not_current(current_term.pk)
         new_term = self.deposit_repository.create_term(
@@ -657,7 +716,7 @@ class DepositService:
                 recorded period's start date.
         """
         try:
-            term = self.deposit_repository.get_term_by_id_and_user_for_update(
+            term = self.deposit_repository.get_term_for_forecast_write(
                 command.term_id,
                 command.user,
             )
@@ -1008,7 +1067,7 @@ class DepositService:
         )
         self.deposit_repository.create_capitalization_event(
             deposit=deposit,
-            forecast=None,
+            forecast=interest_event.forecast,
             destination=interest_event.destination,
             destination_account=interest_event.destination_account,
             gross=interest_event.gross,
@@ -1024,7 +1083,21 @@ class DepositService:
             reversal_of=interest_event,
             reversal_reason=reason,
         )
+        if interest_event.forecast_id is not None:
+            self.deposit_repository.unconfirm_forecast(
+                interest_event.forecast_id,
+            )
+            self.deposit_repository.detach_forecast(interest_event.pk)
         self.deposit_repository.reopen_term(term.pk)
+        reopened_term = self.deposit_repository.get_term_for_forecast_write(
+            term.pk,
+            command.user,
+        )
+        with contextlib.suppress(ValidationError):
+            self._recalculate_forecast_for_term(
+                reopened_term,
+                interest_event.value_on,
+            )
         transaction.on_commit(
             lambda: invalidate_user_detailed_statistics_cache(command.user.pk),
         )
@@ -1046,6 +1119,13 @@ class DepositService:
             ) from error
         self._validate_reversal_deposit(event.deposit_id, command.deposit_id)
         self._validate_reversal_source(event)
+        if event.is_final:
+            raise ValidationError(
+                _(
+                    'Финальную выплату при закрытии аннулируйте через '
+                    'аннулирование закрытия вклада.',
+                ),
+            )
         if command.reversed_on < event.posting_on:
             raise ValidationError(
                 _('Дата аннулирования не может быть раньше даты события.'),
@@ -1080,6 +1160,12 @@ class DepositService:
         if event.forecast_id is not None:
             self.deposit_repository.unconfirm_forecast(event.forecast_id)
             self.deposit_repository.detach_forecast(event.pk)
+        term = self.deposit_repository.get_term_for_forecast_write(
+            event.deposit.current_term.pk,
+            command.user,
+        )
+        with contextlib.suppress(ValidationError):
+            self._recalculate_forecast_for_term(term, event.value_on)
         transaction.on_commit(
             lambda: invalidate_user_detailed_statistics_cache(command.user.pk),
         )
@@ -1512,6 +1598,7 @@ class DepositService:
         current_period_opened_on = term.opened_on
         previous_payment = self.deposit_repository.get_latest_interest_event(
             deposit.pk,
+            term,
             command.closure_on,
         )
         if previous_payment is not None:
@@ -1534,7 +1621,15 @@ class DepositService:
         )
         return ForecastEarlyClosureResult(
             principal=deposit.account.balance,
-            gross=forecast.gross,
+            gross=(
+                None
+                if forecast.gross is None
+                else round_to_money(
+                    forecast.gross,
+                    precision=term.money_precision,
+                    rounding=term.rounding_rule,
+                )
+            ),
             recalculation_scope=forecast.scope,
             is_uncertain=forecast.is_uncertain,
             uncertainty_reason=forecast.uncertainty_reason,
@@ -2146,7 +2241,7 @@ class DepositService:
                 configured schedule dates.
         """
         try:
-            term = self.deposit_repository.get_term_by_id_and_user(
+            term = self.deposit_repository.get_term_for_forecast_write(
                 command.term_id,
                 command.user,
             )
@@ -2243,16 +2338,17 @@ class DepositService:
             rounding_rule=term.rounding_rule,
             accrual_starts_on=term.accrual_date,
         )
-        confirmed_payout_dates = set(
+        confirmed_periods = set(
             term.interest_forecasts.filter(confirmed=True).values_list(
-                'payout_on',
-                flat=True,
+                'period_starts_on',
+                'period_ends_on',
             ),
         )
-        protected_payout_dates = set(
+        protected_forecasts = list(
             term.interest_forecasts.filter(
+                confirmed=False,
                 capitalization_event__isnull=False,
-            ).values_list('payout_on', flat=True),
+            ),
         )
         if effective_on is None:
             self.deposit_repository.delete_unconfirmed_forecasts(term.pk)
@@ -2261,19 +2357,39 @@ class DepositService:
                 term.pk,
                 effective_on,
             )
-            confirmed_payout_dates = {
-                payout_on
-                for payout_on in confirmed_payout_dates
-                if payout_on >= effective_on
-            }
             lines = [line for line in lines if line.payout_on >= effective_on]
+
+        # A row released by a reversal stays referenced by its compensation
+        # event, so it cannot be recreated. Refresh it in place by accrual
+        # period instead, and drop it only when the period no longer exists.
+        line_by_period = {
+            (line.period_starts_on, line.period_ends_on): line for line in lines
+        }
+        for forecast in protected_forecasts:
+            if (
+                effective_on is not None
+                and forecast.period_ends_on < effective_on
+            ):
+                continue
+            period = (forecast.period_starts_on, forecast.period_ends_on)
+            line = line_by_period.pop(period, None)
+            if line is not None:
+                self.deposit_repository.update_forecast_from_line(
+                    forecast.pk,
+                    line,
+                )
+                continue
+            self.deposit_repository.release_reversed_forecast_links(
+                forecast.pk,
+            )
+            if not self.deposit_repository.forecast_has_active_event(
+                forecast.pk,
+            ):
+                self.deposit_repository.delete_forecast(forecast.pk)
         lines = [
             line
-            for line in lines
-            if (
-                line.payout_on not in confirmed_payout_dates
-                and line.payout_on not in protected_payout_dates
-            )
+            for period, line in line_by_period.items()
+            if period not in confirmed_periods
         ]
         return self.deposit_repository.create_forecast_lines(term, lines)
 

@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING, Any, cast
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import ValidationError
+from django.forms import BaseForm
 from django.http import Http404, HttpRequest, HttpResponse, HttpResponseRedirect
 from django.shortcuts import get_object_or_404
 from django.urls import reverse
@@ -57,7 +58,7 @@ if TYPE_CHECKING:
 
 def _add_form_errors(
     request: HttpRequest,
-    form: Any,
+    form: BaseForm,
 ) -> None:
     """Surface every field-level validation error to the user."""
     for field, errors in form.errors.items():

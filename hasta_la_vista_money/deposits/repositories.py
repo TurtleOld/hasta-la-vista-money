@@ -1,6 +1,6 @@
 from typing import TYPE_CHECKING
 
-from django.db.models import QuerySet
+from django.db.models import Q, QuerySet
 
 from hasta_la_vista_money.deposits.models import (
     Deposit,
@@ -181,6 +181,28 @@ class DepositRepository:
             )
         )
 
+    def get_term_for_forecast_write(
+        self,
+        term_id: int,
+        user: User,
+    ) -> DepositTerm:
+        """Lock a term's deposit before the term itself.
+
+        Forecast writes and interest confirmations both take the deposit
+        row lock first, so this ordering serializes them and avoids
+        deadlocks between concurrent forecast operations.
+        """
+        term = DepositTerm.objects.select_related('deposit__account').get(
+            pk=term_id,
+            deposit__account__user=user,
+        )
+        Deposit.objects.select_for_update().get(pk=term.deposit_id)
+        return (
+            DepositTerm.objects.select_for_update(of=('self',))
+            .select_related('deposit__account')
+            .get(pk=term_id)
+        )
+
     def get_overlapping_terms(
         self,
         deposit_id: int,
@@ -261,12 +283,17 @@ class DepositRepository:
     def get_latest_interest_event(
         self,
         deposit_id: int,
+        term: DepositTerm,
         before: 'date',
     ) -> DepositCapitalizationEvent | None:
         return (
             DepositCapitalizationEvent.objects.filter(
                 deposit_id=deposit_id,
+                value_on__gte=term.opened_on,
                 value_on__lt=before,
+                is_final=False,
+                reversal_of__isnull=True,
+                reversal__isnull=True,
             )
             .order_by('-value_on')
             .first()
@@ -341,8 +368,54 @@ class DepositRepository:
             confirmed=False,
         )
 
+    def update_forecast_from_line(
+        self,
+        forecast_id: int,
+        line: 'ForecastLine',
+    ) -> None:
+        """Refresh a projection row in place without changing confirmation."""
+        DepositInterestForecast.objects.filter(pk=forecast_id).update(
+            payout_on=line.payout_on,
+            amount=line.amount,
+            period_starts_on=line.period_starts_on,
+            period_ends_on=line.period_ends_on,
+            is_rate_undefined=line.is_rate_undefined,
+            is_date_tentative=line.is_date_tentative,
+        )
+
+    def delete_forecast(self, forecast_id: int) -> None:
+        DepositInterestForecast.objects.filter(pk=forecast_id).delete()
+
+    def release_reversed_forecast_links(self, forecast_id: int) -> None:
+        """Detach only annulled capitalization events from a forecast.
+
+        Historical compensation rows keep pointing at the projection they
+        freed until the projection is rebuilt. This clears those links; it
+        never touches active financial events or their monetary fields.
+        """
+        QuerySet.update(
+            DepositCapitalizationEvent.objects.filter(
+                forecast_id=forecast_id,
+            ).filter(
+                Q(reversal_of__isnull=False) | Q(reversal__isnull=False),
+            ),
+            forecast=None,
+        )
+
+    def forecast_has_active_event(self, forecast_id: int) -> bool:
+        return DepositCapitalizationEvent.objects.filter(
+            forecast_id=forecast_id,
+            reversal_of__isnull=True,
+            reversal__isnull=True,
+        ).exists()
+
     def detach_forecast(self, event_id: int) -> None:
-        """Clear a projection link without rewriting financial facts."""
+        """Clear an annulled event's projection link.
+
+        The forecast pointer is projection metadata, not a monetary fact;
+        monetary columns remain immutable. The explicit queryset update is
+        confined to this single nullable link.
+        """
         QuerySet.update(
             DepositCapitalizationEvent.objects.filter(pk=event_id),
             forecast=None,

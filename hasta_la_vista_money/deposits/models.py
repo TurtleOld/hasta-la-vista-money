@@ -765,6 +765,10 @@ class DepositInterestForecast(models.Model):
                 condition=Q(period_ends_on__gte=models.F('period_starts_on')),
                 name='deposit_interest_forecast_period_valid',
             ),
+            models.UniqueConstraint(
+                fields=['term', 'period_starts_on', 'period_ends_on'],
+                name='deposit_interest_forecast_period_unique',
+            ),
         ]
 
     def __str__(self) -> str:
