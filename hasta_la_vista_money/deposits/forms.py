@@ -909,6 +909,9 @@ class CapitalizeInterestForm(AdvancedInterestFieldsMixin, forms.Form):
         *args: Any,
         term: DepositTerm,
         user: 'User | None' = None,
+        forecast_queryset: (
+            models.QuerySet[DepositInterestForecast] | None
+        ) = None,
         **kwargs: Any,
     ) -> None:
         super().__init__(*args, **kwargs)
@@ -920,7 +923,11 @@ class CapitalizeInterestForm(AdvancedInterestFieldsMixin, forms.Form):
             'forms.ModelChoiceField[DepositInterestForecast]',
             self.fields['forecast'],
         )
-        field.queryset = term.interest_forecasts.filter(confirmed=False)
+        field.queryset = (
+            forecast_queryset
+            if forecast_queryset is not None
+            else term.interest_forecasts.filter(confirmed=False)
+        )
         account_field = cast(
             'forms.ModelChoiceField[Account]',
             self.fields['destination_account'],

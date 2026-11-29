@@ -49,6 +49,7 @@ from hasta_la_vista_money.deposits.forms import (
 from hasta_la_vista_money.deposits.models import (
     Deposit,
     DepositPrincipalEvent,
+    DepositTerm,
 )
 from hasta_la_vista_money.users.services.groups import can_write
 
@@ -78,6 +79,28 @@ def _render_deposit_detail(
             or context['capitalize_initial_scenario']
         )
     return view.render_to_response(context)
+
+
+def _build_capitalize_form(
+    term: DepositTerm,
+    user: 'User',
+    *,
+    data: Any = None,
+    initial: dict[str, Any] | None = None,
+) -> CapitalizeInterestForm:
+    """Build the form with the matured-only intermediate payout scope."""
+    matured = term.state == DepositTerm.State.MATURED
+    forecasts = term.interest_forecasts.filter(confirmed=False)
+    if matured:
+        forecasts = forecasts.exclude(period_ends_on=term.matures_on)
+    return CapitalizeInterestForm(
+        data,
+        term=term,
+        user=user,
+        initial=initial or {},
+        forecast_queryset=forecasts,
+        auto_id='id_matured_cap_%s' if matured else 'id_%s',
+    )
 
 
 def _contract_terms_from_data(
@@ -279,9 +302,9 @@ class DepositDetailView(LoginRequiredMixin, TemplateView):
                 'gross': forecast.amount,
                 'posting_on': forecast.payout_on,
             }
-        context['capitalize_form'] = CapitalizeInterestForm(
-            term=term,
-            user=user,
+        context['capitalize_form'] = _build_capitalize_form(
+            term,
+            user,
             initial=capitalize_initial,
         )
         context['capitalize_prefilled'] = bool(capitalize_initial)
@@ -702,7 +725,7 @@ class DepositCapitalizeInterestView(LoginRequiredMixin, View):
         service = typed_request.container.deposits.deposit_service()
         deposit = get_object_or_404(service.get_user_deposits(user), pk=pk)
         term = deposit.current_term
-        form = CapitalizeInterestForm(request.POST, term=term, user=user)
+        form = _build_capitalize_form(term, user, data=request.POST)
         if not form.is_valid():
             return _render_deposit_detail(
                 request,

@@ -15,6 +15,7 @@ from config.containers import ApplicationContainer
 from hasta_la_vista_money.deposits.commands import (
     CreateDepositCommand,
     ForecastTerms,
+    RenewDepositCommand,
 )
 from hasta_la_vista_money.deposits.models import (
     Deposit,
@@ -495,6 +496,29 @@ class DepositDetailFormErrorTests(TestCase):
         self.assertIn('Тестовая ошибка суммы.', content)
         self.assertIn('value="100.00"', content)
 
+    def test_error_for_confirmed_forecast_stays_visible(self) -> None:
+        self.forecast.confirmed = True
+        self.forecast.save(update_fields=['confirmed'])
+
+        response = self.client.post(
+            reverse(
+                'deposits:correct-forecast-amount',
+                kwargs={
+                    'pk': self.deposit.pk,
+                    'forecast_id': self.forecast.pk,
+                },
+            ),
+            {'amount': '100.00'},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        content = response.content.decode()
+        self.assertIn(
+            'Подтверждённую ожидаемую выплату нельзя изменить.',
+            content,
+        )
+        self.assertIn('accounts-form-errors', content)
+
     def test_invalid_schedule_keeps_input_and_opens_rare_actions(
         self,
     ) -> None:
@@ -673,6 +697,65 @@ class MaturedDepositPastPayoutTests(TestCase):
         self.assertRedirects(response, self.deposit.get_absolute_url())
         self.past_forecast.refresh_from_db()
         self.assertTrue(self.past_forecast.confirmed)
+
+    def test_matured_secondary_form_excludes_final_forecast(self) -> None:
+        response = self.client.get(self.deposit.get_absolute_url())
+
+        form = response.context['capitalize_form']
+        forecast_queryset = form.fields['forecast'].queryset
+        final_forecast = self.term.interest_forecasts.get(
+            period_ends_on=self.term.matures_on,
+        )
+        if forecast_queryset is None:
+            self.fail('Forecast queryset was not configured.')
+        self.assertNotIn(final_forecast, forecast_queryset)
+        self.assertIn(self.past_forecast, forecast_queryset)
+        content = response.content.decode()
+        self.assertEqual(content.count('id="id_forecast"'), 1)
+        self.assertEqual(content.count('id="id_gross"'), 1)
+        self.assertEqual(
+            content.count('id="id_matured_cap_forecast"'),
+            1,
+        )
+        self.assertEqual(
+            content.count('id="id_matured_cap_gross"'),
+            1,
+        )
+
+    def test_schedule_form_errors_open_section_on_matured_deposit(
+        self,
+    ) -> None:
+        response = self.client.post(
+            reverse(
+                'deposits:correct-schedule',
+                kwargs={'pk': self.deposit.pk, 'term_id': self.term.pk},
+            ),
+            {'payout_schedule_kind': 'unknown'},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        content = response.content.decode()
+        rare = _tag_for(content, 'data-deposit-secondary="rare-actions"')
+        if rare is None:
+            self.fail('Rare actions block is missing.')
+        self.assertIn('open', rare)
+        self.assertNotIn('Оценить досрочное закрытие', content)
+
+    def test_renewal_returns_fresh_current_term(self) -> None:
+        opened_on = timezone.localdate() + timedelta(days=1)
+
+        new_term = self.service.renew_matured_deposit(
+            RenewDepositCommand(
+                user=self.user,
+                deposit_id=self.deposit.pk,
+                opened_on=opened_on,
+                matures_on=opened_on + timedelta(days=180),
+                annual_rate=Decimal('10.00'),
+                rate_kind=DepositTerm.RateKind.FIXED,
+            ),
+        )
+
+        self.assertEqual(new_term.deposit.current_term, new_term)
 
     def test_invalid_past_payout_form_opens_section(self) -> None:
         response = self.client.post(

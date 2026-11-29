@@ -153,8 +153,11 @@
             <p class="deposit-panel-note">
                 {% translate 'Способ выплаты' %}: {{ term.get_payout_schedule_kind_display }} · {{ term.get_business_day_convention_display }} · {{ term.get_interest_payout_destination_display }}
             </p>
-            {% if forecast_amount_form.non_field_errors %}
-            <div class="accounts-form-errors">{{ forecast_amount_form.non_field_errors }}</div>
+            {% if forecast_amount_form.errors %}
+            <div class="accounts-form-errors">
+                {% if forecast_amount_form.non_field_errors %}{{ forecast_amount_form.non_field_errors }}{% endif %}
+                {% if forecast_amount_form.amount.errors %}{{ forecast_amount_form.amount.label }}: {{ forecast_amount_form.amount.errors }}{% endif %}
+            </div>
             {% endif %}
             <div class="deposit-forecast-scroll">
                 <table class="deposit-forecast-table">
@@ -210,9 +213,6 @@
                                                 {% endif %}
                                             </div>
                                             <button type="submit" class="accounts-form-button accounts-form-button-secondary">{% translate 'Сохранить сумму' %}</button>
-                                            {% if forecast_amount_form and forecast_amount_forecast_id == line.pk and forecast_amount_form.amount.errors %}
-                                            <div class="accounts-form-errors">{{ forecast_amount_form.amount.label }}: {{ forecast_amount_form.amount.errors }}</div>
-                                            {% endif %}
                                         </form>
                                         <p class="deposit-panel-note">{% translate 'Ручная правка сохраняется при пересчёте, пока не изменился период начисления.' %}</p>
                                     </details>
@@ -270,11 +270,12 @@
                 {% endfor %}
             </div>
         </section>
-        {% if is_owner and term.state == 'active' %}
-        <details class="accounts-panel deposit-section" data-deposit-secondary="rare-actions"{% if correct_schedule_form.is_bound %} open{% endif %}>
+        {% if is_owner and term.state == 'active' or is_owner and correct_schedule_form.errors %}
+        <details class="accounts-panel deposit-section" data-deposit-secondary="rare-actions"{% if correct_schedule_form.errors %} open{% endif %}>
             <summary>{% translate 'Дополнительные действия' %}</summary>
             <div class="deposit-section-body">
                 {% if correct_schedule_form.non_field_errors %}<div class="accounts-form-errors">{{ correct_schedule_form.non_field_errors }}</div>{% endif %}
+                {% if term.state == 'active' %}
                 <div class="deposit-rare-action">
                     <div>
                         <h3>{% translate 'Закрыть вклад досрочно' %}</h3>
@@ -282,6 +283,7 @@
                     </div>
                     <a href="{% url 'deposits:early-close' pk=deposit.pk %}" class="accounts-form-button accounts-form-button-secondary">{% translate 'Оценить досрочное закрытие' %}</a>
                 </div>
+                {% endif %}
                 <div class="deposit-rare-action">
                     <div>
                         <h3>{% translate 'Исправить расписание выплат' %}</h3>

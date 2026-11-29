@@ -179,11 +179,21 @@
       });
     }
 
+    function openParentDetails(element) {
+      var parentDetails = element.closest('details');
+      while (parentDetails) {
+        parentDetails.open = true;
+        var parent = parentDetails.parentElement;
+        parentDetails = parent ? parent.closest('details') : null;
+      }
+    }
+
     function applyForecast(forecastId) {
       if (!forecastId) return false;
       for (var i = 0; i < select.options.length; i += 1) {
         if (select.options[i].value !== String(forecastId)) continue;
         activateForecastScenario();
+        openParentDetails(form);
         select.value = String(forecastId);
         select.dispatchEvent(new Event('change', { bubbles: true }));
         form.scrollIntoView({ behavior: 'smooth', block: 'start' });
