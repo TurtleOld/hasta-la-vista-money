@@ -81,6 +81,7 @@ def find_mirroring_transfers(
             ),
         )
         .exclude(pk__in=occupied.values_list('transfer_id', flat=True))
+        .select_related('from_account', 'to_account')
         .order_by('exchange_date', 'pk')
     )
 

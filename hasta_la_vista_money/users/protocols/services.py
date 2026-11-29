@@ -105,13 +105,6 @@ class StatementMarkupServiceProtocol(Protocol):
         transaction_type: str,
     ) -> list[Category]: ...
 
-    def post(
-        self,
-        row_id: int,
-        user_id: int,
-        category_id: int | None,
-    ) -> BankStatementRow: ...
-
     def post_many(
         self,
         row_ids: list[int],
@@ -152,20 +145,6 @@ class StatementMarkupServiceProtocol(Protocol):
         self,
         upload: BankStatementUpload,
     ) -> QuerySet[BankStatementRow]: ...
-
-    def post_transfer(
-        self,
-        row_id: int,
-        user_id: int,
-        account_id: int | None,
-    ) -> BankStatementRow: ...
-
-    def exclude(
-        self,
-        row_id: int,
-        user_id: int,
-        exclusion_code: str,
-    ) -> BankStatementRow: ...
 
     def undo_exclusion(
         self,
@@ -229,11 +208,6 @@ class BankStatementReconciliationServiceProtocol(Protocol):
         user_id: int,
     ) -> BankStatementRow: ...
 
-    def pending_transfer_rows(
-        self,
-        account: Account,
-    ) -> QuerySet[BankStatementRow]: ...
-
     def pending_transfers_for_user(
         self,
         user: User,
@@ -295,13 +269,6 @@ class StatementRowLinkServiceProtocol(Protocol):
         user_id: int,
     ) -> BankStatementRow: ...
 
-    def link_duplicate(
-        self,
-        row_id: int,
-        canonical_row_id: int,
-        user_id: int,
-    ) -> BankStatementRow: ...
-
     def invalidate_linked_checks(
         self,
         movement: Transaction | TransferMoneyLog,
@@ -318,8 +285,6 @@ class BankStatementRetentionServiceProtocol(Protocol):
 @runtime_checkable
 class BankStatementImportServiceProtocol(Protocol):
     """Protocol for the unified bank statement import pipeline."""
-
-    def restart_if_stale(self, upload: BankStatementUpload) -> bool: ...
 
     def start_run(self, upload: BankStatementUpload) -> str: ...
 

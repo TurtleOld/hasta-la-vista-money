@@ -65,7 +65,6 @@ from hasta_la_vista_money.users.services.bank_statement import (
     _create_parser,
     _dedup_transactions,
     _GenericBankParser,
-    _get_or_create_category,
     _OzonBankParser,
     _RaiffeisenBankParser,
     _SberbankParser,
@@ -4291,52 +4290,6 @@ class TestBankStatementIntegration(TestCase):
         upload.refresh_from_db()
         self.assertEqual(upload.status, BankStatementUpload.Status.FAILED)
 
-    def test_category_creation_for_transaction(self) -> None:
-        """Test that categories are created for transactions."""
-        expense_cat = _get_or_create_category(
-            self.user,
-            'Тестовые расходы',
-            TransactionType.EXPENSE,
-        )
-        self.assertEqual(expense_cat.user, self.user)
-        self.assertEqual(expense_cat.name, 'Тестовые расходы')
-
-        income_cat = _get_or_create_category(
-            self.user,
-            'Тестовый доход',
-            TransactionType.INCOME,
-        )
-        self.assertEqual(income_cat.user, self.user)
-        self.assertEqual(income_cat.name, 'Тестовый доход')
-
-        self.assertTrue(
-            Category.objects.filter(
-                user=self.user,
-                name='Тестовые расходы',
-                type=TransactionType.EXPENSE,
-            ).exists(),
-        )
-        self.assertTrue(
-            Category.objects.filter(
-                user=self.user,
-                name='Тестовый доход',
-                type=TransactionType.INCOME,
-            ).exists(),
-        )
-
-    def test_category_name_truncation(self) -> None:
-        """Test that category names are truncated to 250 characters."""
-        long_name = 'A' * 300
-        category = _get_or_create_category(
-            self.user,
-            long_name,
-            TransactionType.EXPENSE,
-        )
-
-        # Verify it's truncated to 250
-        self.assertEqual(len(category.name), 250)
-        self.assertTrue(category.name.startswith('AAAAA'))
-
 
 class TestBankStatementParserAdvanced(TestCase):
     """Advanced test cases for BankStatementParser methods."""
@@ -5623,42 +5576,6 @@ class TestBankStatementEdgeCases(TestCase):
                     parser.parse()
         finally:
             pdf_path.unlink()
-
-    def test_get_or_create_category_with_long_name(self) -> None:
-        """Test creating category with very long name."""
-        long_name = 'A' * 300
-
-        income_cat = _get_or_create_category(
-            self.user,
-            long_name,
-            TransactionType.INCOME,
-        )
-        self.assertEqual(len(income_cat.name), 250)
-
-        expense_cat = _get_or_create_category(
-            self.user,
-            long_name,
-            TransactionType.EXPENSE,
-        )
-        self.assertEqual(len(expense_cat.name), 250)
-
-    def test_get_or_create_category_with_special_chars(self) -> None:
-        """Test creating category with special characters."""
-        special_name = 'Категория; с, спец. символами!'
-
-        income_cat = _get_or_create_category(
-            self.user,
-            special_name,
-            TransactionType.INCOME,
-        )
-        self.assertEqual(income_cat.name, special_name)
-
-        expense_cat = _get_or_create_category(
-            self.user,
-            special_name,
-            TransactionType.EXPENSE,
-        )
-        self.assertEqual(expense_cat.name, special_name)
 
     def _create_mock_pdf(self) -> Path:
         """Create a mock PDF file.
@@ -8831,7 +8748,7 @@ class TestBankStatementImportReliability(TestCase):
         self,
         mock_camelot: MagicMock,
     ) -> None:
-        """First row committed, second failed: rerun finishes with 1+1."""
+        """A failed batch rolls back whole: rerun finishes with 1+1."""
         self._mock_table(mock_camelot)
         upload = self._create_upload()
         service = ApplicationContainer().users.bank_statement_import_service()
@@ -8852,10 +8769,12 @@ class TestBankStatementImportReliability(TestCase):
             service.import_statement(upload)
         self.assertEqual(
             Transaction.objects.filter(account=self.account).count(),
-            1,
+            0,
         )
-
         upload.refresh_from_db()
+        self.assertEqual(upload.processed_transactions, 0)
+        self.assertEqual(upload.income_count, 0)
+        self.assertEqual(upload.expense_count, 0)
         upload.status = BankStatementUpload.Status.PROCESSING
         upload.save(update_fields=['status'])
         result = process_bank_statement_task.apply(args=[upload.pk]).get()
@@ -11160,15 +11079,19 @@ class TestBankStatementImportReliability(TestCase):
         )
         self.assertIsNone(audit.actor)
 
-        excluded = (
-            ApplicationContainer()
-            .users.statement_markup_service()
-            .exclude(
-                row.pk,
-                self.user.pk,
-                (BankStatementRow.ExclusionCode.NON_FINANCIAL_BANK_RECORD),
-            )
+        markup = ApplicationContainer().users.statement_markup_service()
+        markup.decide_many(
+            row.upload_id,
+            self.user.pk,
+            {
+                row.pk: (
+                    'skip',
+                    BankStatementRow.ExclusionCode.NON_FINANCIAL_BANK_RECORD,
+                ),
+            },
         )
+        excluded = row
+        excluded.refresh_from_db()
 
         self.assertEqual(excluded.decision, BankStatementRow.Decision.SKIPPED)
         self.assertFalse(Transaction.objects.exists())

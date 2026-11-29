@@ -10,7 +10,7 @@ Celery-задачей ``process_bank_statement_task``, которая остаё
 from __future__ import annotations
 
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from difflib import SequenceMatcher
@@ -62,6 +62,9 @@ from hasta_la_vista_money.users.services.bank_statement import (
     BankStatementParser,
     RosDorBankRowKind,
     StatementParseResult,
+)
+from hasta_la_vista_money.users.services.category_classifier import (
+    is_external_classifier,
 )
 from hasta_la_vista_money.users.services.pii_stripper import strip_pii
 from hasta_la_vista_money.users.services.statement_identity import (
@@ -290,6 +293,51 @@ class ExactObservation:
     legacy: bool = False
 
 
+@dataclass(frozen=True)
+class _PreparedRow:
+    """Statement row computed before any lock or network call."""
+
+    index: int
+    trans: dict[str, Any]
+    amount: Decimal
+    description: str
+    trans_date: datetime
+    unparsed: bool
+    source_ref: str | None
+    source_ref_strength: str
+    row_position: int
+    abs_amount: Decimal
+    match_calendar_date: bool
+    is_credit_income: bool
+    type_value: str
+    balance_change: Decimal
+    category_name: str | None
+    needs_classifier: bool
+
+
+@dataclass(frozen=True)
+class _BatchPosting:
+    """Committed counters after one batch, or a stopped run."""
+
+    upload: BankStatementUpload
+    income_count: int
+    expense_count: int
+    skipped_count: int
+    needs_transfer_count: int
+    period_from: date | None
+    period_to: date | None
+    stopped: bool = False
+
+
+@dataclass(frozen=True)
+class _LegacyBackfill:
+    """One pre-fingerprint record that a legacy match must stamp."""
+
+    row_pk: int | None
+    transaction_pk: int | None
+    fingerprint: StatementFingerprint
+
+
 class BankStatementImportService:
     """Разбирает PDF-выписку и проводит по ней финансовые движения."""
 
@@ -315,44 +363,6 @@ class BankStatementImportService:
         self.statement_row_repository = statement_row_repository
         self.identity_service = identity_service
         self.coverage_service = coverage_service
-
-    def restart_if_stale(self, upload: BankStatementUpload) -> bool:
-        """Вернуть упавшую или зависшую загрузку в очередь.
-
-        Перезапускается FAILED-загрузка и PENDING/PROCESSING, не
-        обновлявшаяся дольше ``STATEMENT_UPLOAD_STALE_MINUTES``. Переход
-        условный (по статусу и ``updated_at``), поэтому из двух
-        параллельных запросов перезапуск выигрывает только один.
-
-        Returns:
-            ``True``, если загрузку нужно поставить в очередь заново.
-        """
-        stale_after = timedelta(
-            minutes=constants.STATEMENT_UPLOAD_STALE_MINUTES,
-        )
-        in_flight = {
-            BankStatementUpload.Status.PENDING,
-            BankStatementUpload.Status.PROCESSING,
-        }
-        if upload.status == BankStatementUpload.Status.FAILED:
-            pass
-        elif (
-            upload.status not in in_flight
-            or timezone.now() - upload.updated_at <= stale_after
-        ):
-            return False
-        restarted = BankStatementUpload.objects.filter(
-            pk=upload.pk,
-            status=upload.status,
-            updated_at=upload.updated_at,
-        ).update(
-            status=BankStatementUpload.Status.PENDING,
-            error_message='',
-            updated_at=timezone.now(),
-        )
-        if restarted:
-            upload.refresh_from_db()
-        return bool(restarted)
 
     def start_run(self, upload: BankStatementUpload) -> str:
         """Assign the run identifier before the task is published.
@@ -694,6 +704,12 @@ class BankStatementImportService:
         движение: строка блокируется внутри транзакции, затем проверяется
         доказанное повторное наблюдение.
 
+        Строки проводятся батчами, а прогресс и счётчики сохраняются в
+        той же транзакции, что и движения батча: сбой внутри батча
+        откатывает и его операции, и его счётчики. Строка, которую
+        размечает внешняя модель, сначала коммитит накопленный батч,
+        чтобы модель видела его категории.
+
         Args:
             upload: Запись загрузки для сохранения прогресса.
             transactions: Список разобранных операций.
@@ -713,7 +729,6 @@ class BankStatementImportService:
         expense_count = upload.expense_count
         skipped_count = upload.skipped_count
         needs_transfer_count = upload.needs_transfer_count
-        failed_count = upload.failed_count
         resume_from = upload.processed_transactions
         batch_size = 10
         total = len(transactions)
@@ -730,7 +745,9 @@ class BankStatementImportService:
         format_version = (
             parse_result.format_version if parse_result is not None else 1
         )
-        uses_local_categories = bank in LOCAL_CATEGORY_BANKS
+        # Only the external model picks a category from the ones it sees,
+        # so only it needs the pending rows committed before its call.
+        external_classifier = is_external_classifier(self.classifier)
         if ambiguous_refs:
             with transaction.atomic():
                 active = self._lock_current_run(upload.pk, run_id)
@@ -747,6 +764,7 @@ class BankStatementImportService:
                     source_ref__in=ambiguous_refs,
                 ).update(source_ref_strength='weak')
 
+        prepared: list[_PreparedRow] = []
         for idx, trans in enumerate(transactions):
             if idx < resume_from:
                 row_date = trans.get('date')
@@ -760,338 +778,75 @@ class BankStatementImportService:
                 period_from = min(period_from or row_day, row_day)
                 period_to = max(period_to or row_day, row_day)
                 continue
-            amount = trans.get('amount')
-            description = str(trans.get('description') or '')
-            trans_date = trans.get('date')
-            unparsed = _is_unparsed(trans)
-            source_ref = trans.get('source_ref')
-            source_ref_strength = _effective_reference_strength(
-                bank,
-                trans,
-                ambiguous_refs,
+            row = self._prepare_row(
+                upload=upload,
+                trans=trans,
+                index=idx,
+                bank=bank,
+                format_version=format_version,
+                ambiguous_refs=ambiguous_refs,
             )
-            row_position = trans.get('row_position', idx)
-            abs_amount = abs(amount) if amount is not None else None
-            match_calendar_date = _match_calendar_date(bank, trans)
-            is_credit_income = (
-                amount is not None
-                and amount > 0
-                and upload.account.type_account
-                in constants.CREDIT_ACCOUNT_TYPES
-            )
-            # The unparsed branch below never posts money; the casts keep
-            # the money path typed after partial rows were separated.
-            type_value = ''
-            balance_change: Decimal = Decimal(0)
-            if amount is not None:
-                type_value = (
-                    TransactionType.INCOME
-                    if amount > 0
-                    else TransactionType.EXPENSE
-                )
-                balance_change = (
-                    cast('Decimal', abs_amount)
-                    if amount > 0
-                    else -cast('Decimal', abs_amount)
-                )
-            amount = cast('Decimal', amount)
-            trans_date = cast('datetime', trans_date)
-            abs_amount = cast('Decimal', abs_amount)
-
-            exact = None
-            if not unparsed and source_ref not in ambiguous_refs:
-                exact = self._find_exact_observation(
+            if row.needs_classifier and external_classifier and prepared:
+                # The classifier must see the categories the pending rows
+                # created, so commit them before the network call.
+                posting = self._post_batch(
                     upload=upload,
+                    rows=prepared,
+                    run_id=run_id,
                     bank=bank,
-                    source_ref=source_ref,
-                    row_position=row_position,
-                    type_value=type_value,
-                    amount=abs_amount,
-                    trans_date=trans_date,
-                    match_calendar_date=match_calendar_date,
                     format_version=format_version,
-                    source_ref_strength=source_ref_strength,
+                    ambiguous_refs=ambiguous_refs,
+                    existing_categories=existing_categories,
+                    total=total,
+                    period_from=period_from,
+                    period_to=period_to,
                 )
-
-            # The classifier is a network call: keep it out of the row
-            # transaction so a slow model does not hold it open. A
-            # Raiffeisen row is only posted by a closed local rule.
-            category_name = trans.get('category_name')
-            if (
-                category_name is None
-                and not unparsed
-                and not is_credit_income
-                and not uses_local_categories
-                and not (exact is not None and not exact.conflict)
-            ):
-                category_name = self._classify_category(
-                    strip_pii(str(description)),
-                    type_value,
-                    existing_categories,
-                )
-
-            with transaction.atomic():
-                active = self._lock_current_run(upload.pk, run_id)
-                if active is None:
+                prepared.clear()
+                if posting.stopped:
                     stopped = True
                     break
-                upload = active
-                if upload.processed_transactions > idx:
-                    income_count = upload.income_count
-                    expense_count = upload.expense_count
-                    skipped_count = upload.skipped_count
-                    needs_transfer_count = upload.needs_transfer_count
-                    failed_count = upload.failed_count
-                    continue
-                upload = self._lock_account(upload)
-                exact = None
-                if not unparsed and source_ref not in ambiguous_refs:
-                    exact = self._find_exact_observation(
-                        upload=upload,
-                        bank=bank,
-                        source_ref=source_ref,
-                        row_position=row_position,
-                        type_value=type_value,
-                        amount=abs_amount,
-                        trans_date=trans_date,
-                        match_calendar_date=match_calendar_date,
-                        format_version=format_version,
-                        source_ref_strength=source_ref_strength,
-                    )
-                if uses_local_categories and not unparsed and exact is None:
-                    existing_row = BankStatementRow.objects.filter(
-                        upload=upload,
-                        source_row_position=row_position,
-                        source_format_version=format_version,
-                    ).first()
-                    if (
-                        existing_row is not None
-                        and existing_row.transaction_id is not None
-                        and self._row_matches(
-                            existing_row,
-                            type_value=type_value,
-                            amount=abs_amount,
-                            trans_date=trans_date,
-                            match_calendar_date=match_calendar_date,
-                        )
-                    ):
-                        exact = ExactObservation(row=existing_row)
-                if unparsed:
-                    self._save_unparsed_row(
-                        upload=upload,
-                        trans=trans,
-                        row_position=row_position,
-                        bank=bank,
-                        format_version=format_version,
-                        source_ref_strength=source_ref_strength,
-                    )
-                    failed_count += 1
-                elif is_credit_income and (exact is None or exact.conflict):
-                    self._save_needs_transfer_row(
-                        upload=upload,
-                        trans=trans,
-                        row_position=row_position,
-                        bank=bank,
-                        format_version=format_version,
-                        source_ref_strength=source_ref_strength,
-                    )
-                    needs_transfer_count += 1
-                elif exact is not None and exact.conflict:
-                    self._save_manual_row(
-                        upload=upload,
-                        trans=trans,
-                        row_position=row_position,
-                        type_value=type_value,
-                        bank=bank,
-                        format_version=format_version,
-                        source_ref_strength=source_ref_strength,
-                    )
-                elif exact is not None:
-                    saved = self._save_duplicate_row(
-                        upload=upload,
-                        trans=trans,
-                        row_position=row_position,
-                        type_value=type_value,
-                        observation=exact,
-                        bank=bank,
-                        format_version=format_version,
-                        source_ref_strength=source_ref_strength,
-                    )
-                    if saved.decision == BankStatementRow.Decision.DUPLICATE:
-                        skipped_count += 1
-                else:
-                    row_category = str(category_name or FALLBACK_CATEGORY)
-                    if uses_local_categories and (
-                        category_name is None
-                        or source_ref in ambiguous_refs
-                        or self._has_unresolved_observation(
-                            upload=upload,
-                            bank=bank,
-                            source_ref=source_ref,
-                            type_value=type_value,
-                            amount=abs_amount,
-                            trans_date=trans_date,
-                        )
-                    ):
-                        self._save_observation_row(
-                            upload=upload,
-                            trans=trans,
-                            row_position=row_position,
-                            bank=bank,
-                            type_value=type_value,
-                            fingerprint=self._fingerprint(
-                                upload=upload,
-                                bank=bank,
-                                source_ref=source_ref,
-                            ),
-                            format_version=format_version,
-                            decision=BankStatementRow.Decision.AWAITING_MARKUP,
-                            suggested_category=(
-                                row_category if category_name else ''
-                            ),
-                            source_ref_strength=source_ref_strength,
-                        )
-                    else:
-                        candidates = self._rank_probable_candidates(
-                            account=upload.account,
-                            user=upload.user,
-                            type_value=type_value,
-                            abs_amount=abs_amount,
-                            trans_date=trans_date,
-                            match_calendar_date=match_calendar_date,
-                            description=strip_pii(str(description)),
-                            current_file_hash=upload.file_hash,
-                        )
-                        if candidates:
-                            self._save_probable_duplicate(
-                                upload=upload,
-                                trans=trans,
-                                candidates=candidates,
-                                type_value=type_value,
-                                row_position=row_position,
-                                category_name=row_category,
-                                match_calendar_date=match_calendar_date,
-                                bank=bank,
-                                format_version=format_version,
-                                source_ref_strength=source_ref_strength,
-                            )
-                            skipped_count += 1
-                        else:
-                            if row_category not in existing_categories:
-                                existing_categories.append(row_category)
-                            category, _created_category = (
-                                Category.objects.get_or_create(
-                                    user=upload.user,
-                                    name=row_category[
-                                        : constants.TWO_HUNDRED_FIFTY
-                                    ],
-                                    type=type_value,
-                                )
-                            )
-                            fingerprint = self._fingerprint(
-                                upload=upload,
-                                bank=bank,
-                                source_ref=source_ref,
-                            )
-                            created = Transaction.objects.create(
-                                user=upload.user,
-                                account=upload.account,
-                                category=category,
-                                type=type_value,
-                                amount=abs_amount,
-                                date=trans_date,
-                                description=strip_pii(str(description))[:250],
-                                source_ref=source_ref or None,
-                                source_file_hash=(
-                                    upload.file_hash
-                                    if (
-                                        not source_ref
-                                        or bank in WEAK_REFERENCE_BANKS
-                                    )
-                                    else None
-                                ),
-                                source_row_position=(
-                                    row_position
-                                    if (
-                                        not source_ref
-                                        or bank in WEAK_REFERENCE_BANKS
-                                    )
-                                    else None
-                                ),
-                                source_format_version=format_version,
-                                source_fingerprint=(
-                                    fingerprint.digest if fingerprint else ''
-                                ),
-                                source_fingerprint_key_version=(
-                                    fingerprint.key_version
-                                    if fingerprint
-                                    else ''
-                                ),
-                                source_fingerprint_format_version=(
-                                    fingerprint.format_version
-                                    if fingerprint
-                                    else 0
-                                ),
-                            )
-                            if uses_local_categories:
-                                self._save_autopost_row(
-                                    upload=upload,
-                                    trans=trans,
-                                    row_position=row_position,
-                                    bank=bank,
-                                    type_value=type_value,
-                                    fingerprint=fingerprint,
-                                    format_version=format_version,
-                                    transaction=created,
-                                    suggested_category=row_category,
-                                    source_ref_strength=source_ref_strength,
-                                )
-                            # Bank is source of truth: no funds check.
-                            upload.account = (
-                                BalanceService().apply_balance_delta(
-                                    upload.account,
-                                    balance_change,
-                                    check_funds=False,
-                                )
-                            )
-                            if type_value == TransactionType.INCOME:
-                                income_count += 1
-                            else:
-                                expense_count += 1
-                            row_date = trans_date.date()
-                            if period_from is None or row_date < period_from:
-                                period_from = row_date
-                            if period_to is None or row_date > period_to:
-                                period_to = row_date
-
-                upload.processed_transactions = idx + 1
-                upload.income_count = income_count
-                upload.expense_count = expense_count
-                upload.skipped_count = skipped_count
-                upload.needs_transfer_count = needs_transfer_count
-                upload.failed_count = failed_count
-                upload.progress = int((idx + 1) / total * 100)
-                upload.save(
-                    update_fields=[
-                        'processed_transactions',
-                        'income_count',
-                        'expense_count',
-                        'skipped_count',
-                        'needs_transfer_count',
-                        'failed_count',
-                        'progress',
-                        'updated_at',
-                    ],
-                )
-
-            if (idx + 1) % batch_size == 0 or idx == total - 1:
-                logger.info(
-                    'bank_statement_import_progress',
-                    upload_id=upload.pk,
-                    processed=idx + 1,
-                    total=total,
-                    progress=upload.progress,
-                )
+                upload = posting.upload
+                income_count = posting.income_count
+                expense_count = posting.expense_count
+                skipped_count = posting.skipped_count
+                needs_transfer_count = posting.needs_transfer_count
+                period_from = posting.period_from
+                period_to = posting.period_to
+            if row.needs_classifier:
+                row = self._classify_row(row, existing_categories)
+            prepared.append(row)
+            if len(prepared) < batch_size and idx + 1 != total:
+                continue
+            posting = self._post_batch(
+                upload=upload,
+                rows=prepared,
+                run_id=run_id,
+                bank=bank,
+                format_version=format_version,
+                ambiguous_refs=ambiguous_refs,
+                existing_categories=existing_categories,
+                total=total,
+                period_from=period_from,
+                period_to=period_to,
+            )
+            prepared.clear()
+            if posting.stopped:
+                stopped = True
+                break
+            upload = posting.upload
+            income_count = posting.income_count
+            expense_count = posting.expense_count
+            skipped_count = posting.skipped_count
+            needs_transfer_count = posting.needs_transfer_count
+            period_from = posting.period_from
+            period_to = posting.period_to
+            logger.info(
+                'bank_statement_import_progress',
+                upload_id=upload.pk,
+                processed=upload.processed_transactions,
+                total=total,
+                progress=upload.progress,
+            )
 
         if not stopped:
             record_statement_import_summary(
@@ -1111,18 +866,484 @@ class BankStatementImportService:
             stopped,
         )
 
+    def _prepare_row(
+        self,
+        *,
+        upload: BankStatementUpload,
+        trans: dict[str, Any],
+        index: int,
+        bank: str,
+        format_version: int,
+        ambiguous_refs: set[str],
+    ) -> _PreparedRow:
+        """Compute one row before any lock or network call is taken.
+
+        The category classifier runs later, in ``_classify_row``, after
+        the pending batch is committed.
+        """
+        uses_local_categories = bank in LOCAL_CATEGORY_BANKS
+        amount = trans.get('amount')
+        description = str(trans.get('description') or '')
+        trans_date = trans.get('date')
+        unparsed = _is_unparsed(trans)
+        source_ref = trans.get('source_ref')
+        source_ref_strength = _effective_reference_strength(
+            bank,
+            trans,
+            ambiguous_refs,
+        )
+        row_position = trans.get('row_position', index)
+        abs_amount = abs(amount) if amount is not None else None
+        match_calendar_date = _match_calendar_date(bank, trans)
+        is_credit_income = (
+            amount is not None
+            and amount > 0
+            and upload.account.type_account in constants.CREDIT_ACCOUNT_TYPES
+        )
+        # The unparsed branch below never posts money; the casts keep
+        # the money path typed after partial rows were separated.
+        type_value = ''
+        balance_change: Decimal = Decimal(0)
+        if amount is not None:
+            type_value = (
+                TransactionType.INCOME
+                if amount > 0
+                else TransactionType.EXPENSE
+            )
+            balance_change = (
+                cast('Decimal', abs_amount)
+                if amount > 0
+                else -cast('Decimal', abs_amount)
+            )
+        amount = cast('Decimal', amount)
+        trans_date = cast('datetime', trans_date)
+        abs_amount = cast('Decimal', abs_amount)
+
+        exact = None
+        if (
+            not uses_local_categories
+            and not unparsed
+            and source_ref not in ambiguous_refs
+        ):
+            exact = self._find_exact_observation(
+                upload=upload,
+                bank=bank,
+                source_ref=source_ref,
+                row_position=row_position,
+                type_value=type_value,
+                amount=abs_amount,
+                trans_date=trans_date,
+                match_calendar_date=match_calendar_date,
+                format_version=format_version,
+                source_ref_strength=source_ref_strength,
+            )
+
+        # The classifier is a network call: it runs outside the batch
+        # transaction, right after the pending rows are committed, so it
+        # sees their categories and never holds the account locked. A
+        # Raiffeisen row is only posted by a closed local rule.
+        category_name = trans.get('category_name')
+        needs_classifier = (
+            category_name is None
+            and not unparsed
+            and not is_credit_income
+            and not uses_local_categories
+            and not (exact is not None and not exact.conflict)
+        )
+        return _PreparedRow(
+            index=index,
+            trans=trans,
+            amount=amount,
+            description=description,
+            trans_date=trans_date,
+            unparsed=unparsed,
+            source_ref=source_ref,
+            source_ref_strength=source_ref_strength,
+            row_position=row_position,
+            abs_amount=abs_amount,
+            match_calendar_date=match_calendar_date,
+            is_credit_income=is_credit_income,
+            type_value=type_value,
+            balance_change=balance_change,
+            category_name=category_name,
+            needs_classifier=needs_classifier,
+        )
+
+    def _classify_row(
+        self,
+        row: _PreparedRow,
+        existing_categories: list[str],
+    ) -> _PreparedRow:
+        """Classify one row once the pending batch is committed."""
+        return replace(
+            row,
+            category_name=self._classify_category(
+                strip_pii(str(row.description)),
+                row.type_value,
+                existing_categories,
+            ),
+        )
+
+    def _post_batch(
+        self,
+        *,
+        upload: BankStatementUpload,
+        rows: list[_PreparedRow],
+        run_id: str,
+        bank: str,
+        format_version: int,
+        ambiguous_refs: set[str],
+        existing_categories: list[str],
+        total: int,
+        period_from: date | None,
+        period_to: date | None,
+    ) -> _BatchPosting:
+        """Post one prepared batch and its counters in one transaction.
+
+        A crash inside the batch rolls back both its movements and its
+        progress counters, so a resumed run always starts from a state
+        where every committed movement is already counted. Another worker
+        that already claimed part of the batch keeps its counters.
+        """
+        uses_local_categories = bank in LOCAL_CATEGORY_BANKS
+        backfills: list[_LegacyBackfill] = []
+        with transaction.atomic():
+            active = self._lock_current_run(upload.pk, run_id)
+            if active is None:
+                return _BatchPosting(
+                    upload=upload,
+                    income_count=upload.income_count,
+                    expense_count=upload.expense_count,
+                    skipped_count=upload.skipped_count,
+                    needs_transfer_count=upload.needs_transfer_count,
+                    period_from=period_from,
+                    period_to=period_to,
+                    stopped=True,
+                )
+            upload = active
+            income_count = upload.income_count
+            expense_count = upload.expense_count
+            skipped_count = upload.skipped_count
+            needs_transfer_count = upload.needs_transfer_count
+            failed_count = upload.failed_count
+            pending = [
+                row
+                for row in rows
+                if row.index >= upload.processed_transactions
+            ]
+            if pending:
+                upload = self._lock_account(upload)
+                for row in pending:
+                    exact = None
+                    if (
+                        not row.unparsed
+                        and row.source_ref not in ambiguous_refs
+                    ):
+                        exact = self._find_exact_observation(
+                            upload=upload,
+                            bank=bank,
+                            source_ref=row.source_ref,
+                            row_position=row.row_position,
+                            type_value=row.type_value,
+                            amount=row.abs_amount,
+                            trans_date=row.trans_date,
+                            match_calendar_date=row.match_calendar_date,
+                            format_version=format_version,
+                            source_ref_strength=row.source_ref_strength,
+                        )
+                    if (
+                        uses_local_categories
+                        and not row.unparsed
+                        and exact is None
+                    ):
+                        existing_row = BankStatementRow.objects.filter(
+                            upload=upload,
+                            source_row_position=row.row_position,
+                            source_format_version=format_version,
+                        ).first()
+                        if (
+                            existing_row is not None
+                            and existing_row.transaction_id is not None
+                            and self._row_matches(
+                                existing_row,
+                                type_value=row.type_value,
+                                amount=row.abs_amount,
+                                trans_date=row.trans_date,
+                                match_calendar_date=(row.match_calendar_date),
+                            )
+                        ):
+                            exact = ExactObservation(row=existing_row)
+                    if row.unparsed:
+                        self._save_unparsed_row(
+                            upload=upload,
+                            trans=row.trans,
+                            row_position=row.row_position,
+                            bank=bank,
+                            format_version=format_version,
+                            source_ref_strength=row.source_ref_strength,
+                        )
+                        failed_count += 1
+                    elif row.is_credit_income and (
+                        exact is None or exact.conflict
+                    ):
+                        self._save_needs_transfer_row(
+                            upload=upload,
+                            trans=row.trans,
+                            row_position=row.row_position,
+                            bank=bank,
+                            format_version=format_version,
+                            source_ref_strength=row.source_ref_strength,
+                        )
+                        needs_transfer_count += 1
+                    elif exact is not None and exact.conflict:
+                        self._save_manual_row(
+                            upload=upload,
+                            trans=row.trans,
+                            row_position=row.row_position,
+                            type_value=row.type_value,
+                            bank=bank,
+                            format_version=format_version,
+                            source_ref_strength=row.source_ref_strength,
+                        )
+                    elif exact is not None:
+                        saved = self._save_duplicate_row(
+                            upload=upload,
+                            trans=row.trans,
+                            row_position=row.row_position,
+                            type_value=row.type_value,
+                            observation=exact,
+                            bank=bank,
+                            format_version=format_version,
+                            source_ref_strength=row.source_ref_strength,
+                            backfills=backfills,
+                        )
+                        if (
+                            saved.decision
+                            == BankStatementRow.Decision.DUPLICATE
+                        ):
+                            skipped_count += 1
+                    else:
+                        row_category = str(
+                            row.category_name or FALLBACK_CATEGORY,
+                        )
+                        if uses_local_categories and (
+                            row.category_name is None
+                            or row.source_ref in ambiguous_refs
+                            or self._has_unresolved_observation(
+                                upload=upload,
+                                bank=bank,
+                                source_ref=row.source_ref,
+                                type_value=row.type_value,
+                                amount=row.abs_amount,
+                                trans_date=row.trans_date,
+                            )
+                        ):
+                            self._save_observation_row(
+                                upload=upload,
+                                trans=row.trans,
+                                row_position=row.row_position,
+                                bank=bank,
+                                type_value=row.type_value,
+                                fingerprint=self._fingerprint(
+                                    upload=upload,
+                                    bank=bank,
+                                    source_ref=row.source_ref,
+                                ),
+                                format_version=format_version,
+                                decision=(
+                                    BankStatementRow.Decision.AWAITING_MARKUP
+                                ),
+                                suggested_category=(
+                                    row_category if row.category_name else ''
+                                ),
+                                source_ref_strength=(row.source_ref_strength),
+                            )
+                        else:
+                            candidates = self._rank_probable_candidates(
+                                account=upload.account,
+                                user=upload.user,
+                                type_value=row.type_value,
+                                abs_amount=row.abs_amount,
+                                trans_date=row.trans_date,
+                                match_calendar_date=(row.match_calendar_date),
+                                description=strip_pii(
+                                    str(row.description),
+                                ),
+                                current_file_hash=upload.file_hash,
+                            )
+                            if candidates:
+                                self._save_probable_duplicate(
+                                    upload=upload,
+                                    trans=row.trans,
+                                    candidates=candidates,
+                                    type_value=row.type_value,
+                                    row_position=row.row_position,
+                                    category_name=row_category,
+                                    match_calendar_date=(
+                                        row.match_calendar_date
+                                    ),
+                                    bank=bank,
+                                    format_version=format_version,
+                                    source_ref_strength=(
+                                        row.source_ref_strength
+                                    ),
+                                )
+                                skipped_count += 1
+                            else:
+                                if row_category not in existing_categories:
+                                    existing_categories.append(row_category)
+                                category, _created_category = (
+                                    Category.objects.get_or_create(
+                                        user=upload.user,
+                                        name=row_category[
+                                            : constants.TWO_HUNDRED_FIFTY
+                                        ],
+                                        type=row.type_value,
+                                    )
+                                )
+                                fingerprint = self._fingerprint(
+                                    upload=upload,
+                                    bank=bank,
+                                    source_ref=row.source_ref,
+                                )
+                                created = Transaction.objects.create(
+                                    user=upload.user,
+                                    account=upload.account,
+                                    category=category,
+                                    type=row.type_value,
+                                    amount=row.abs_amount,
+                                    date=row.trans_date,
+                                    description=strip_pii(
+                                        str(row.description),
+                                    )[:250],
+                                    source_ref=row.source_ref or None,
+                                    source_file_hash=(
+                                        upload.file_hash
+                                        if (
+                                            not row.source_ref
+                                            or bank in WEAK_REFERENCE_BANKS
+                                        )
+                                        else None
+                                    ),
+                                    source_row_position=(
+                                        row.row_position
+                                        if (
+                                            not row.source_ref
+                                            or bank in WEAK_REFERENCE_BANKS
+                                        )
+                                        else None
+                                    ),
+                                    source_format_version=format_version,
+                                    source_fingerprint=(
+                                        fingerprint.digest
+                                        if fingerprint
+                                        else ''
+                                    ),
+                                    source_fingerprint_key_version=(
+                                        fingerprint.key_version
+                                        if fingerprint
+                                        else ''
+                                    ),
+                                    source_fingerprint_format_version=(
+                                        fingerprint.format_version
+                                        if fingerprint
+                                        else 0
+                                    ),
+                                )
+                                if uses_local_categories:
+                                    self._save_autopost_row(
+                                        upload=upload,
+                                        trans=row.trans,
+                                        row_position=row.row_position,
+                                        bank=bank,
+                                        type_value=row.type_value,
+                                        fingerprint=fingerprint,
+                                        format_version=format_version,
+                                        transaction=created,
+                                        suggested_category=row_category,
+                                        source_ref_strength=(
+                                            row.source_ref_strength
+                                        ),
+                                    )
+                                # Bank is source of truth: no funds check.
+                                upload.account = (
+                                    BalanceService().apply_balance_delta(
+                                        upload.account,
+                                        row.balance_change,
+                                        check_funds=False,
+                                    )
+                                )
+                                if row.type_value == TransactionType.INCOME:
+                                    income_count += 1
+                                else:
+                                    expense_count += 1
+                                row_date = row.trans_date.date()
+                                if (
+                                    period_from is None
+                                    or row_date < period_from
+                                ):
+                                    period_from = row_date
+                                if period_to is None or row_date > period_to:
+                                    period_to = row_date
+
+                # Shared legacy records of the account are stamped only
+                # after this batch's own row pass, in one pk order.
+                upload.processed_transactions = pending[-1].index + 1
+                upload.income_count = income_count
+                upload.expense_count = expense_count
+                upload.skipped_count = skipped_count
+                upload.needs_transfer_count = needs_transfer_count
+                upload.failed_count = failed_count
+                upload.progress = int(
+                    (pending[-1].index + 1) / total * 100,
+                )
+                upload.save(
+                    update_fields=[
+                        'processed_transactions',
+                        'income_count',
+                        'expense_count',
+                        'skipped_count',
+                        'needs_transfer_count',
+                        'failed_count',
+                        'progress',
+                        'updated_at',
+                    ],
+                )
+        # The batch holds the account lock, so shared legacy records are
+        # stamped only after it commits: a stamp inside would wait for a
+        # movement that a concurrent delete holds while waiting for the
+        # account. The stamp keeps the same short transaction as markup.
+        if backfills:
+            with transaction.atomic():
+                self._apply_legacy_backfills(backfills)
+        return _BatchPosting(
+            upload=upload,
+            income_count=income_count,
+            expense_count=expense_count,
+            skipped_count=skipped_count,
+            needs_transfer_count=needs_transfer_count,
+            period_from=period_from,
+            period_to=period_to,
+        )
+
     def _lock_current_run(
         self,
         upload_id: int,
         run_id: str,
+        *,
+        lock_related: bool = True,
     ) -> BankStatementUpload | None:
         """Lock the upload and keep it only while this run may write.
 
         Cleanup takes the same lock, clears the run id and marks the data
         cleaned. A resumed worker that re-reads the row after that must
         stop instead of restoring bank details or posting newer rows.
+
+        ``lock_related=False`` locks only the upload row. The markup path
+        never moves money, so it must not keep the account locked while
+        its rows are saved; the money paths keep the full lock order.
         """
-        upload = self._lock_upload(upload_id)
+        upload = self._lock_upload(upload_id, lock_related=lock_related)
         if (
             upload.retention_cleaned_at is not None
             or upload.expires_at <= timezone.now()
@@ -1131,13 +1352,27 @@ class BankStatementImportService:
             return None
         return upload
 
-    def _lock_upload(self, upload_id: int) -> BankStatementUpload:
-        """Lock the upload row: Celery retries and manual actions serialize."""
-        return (
-            BankStatementUpload.objects.select_for_update()
-            .select_related('account', 'user')
-            .get(pk=upload_id)
+    def _lock_upload(
+        self,
+        upload_id: int,
+        *,
+        lock_related: bool = True,
+    ) -> BankStatementUpload:
+        """Lock the upload row: Celery retries and manual actions serialize.
+
+        The money paths lock the account explicitly afterwards, so
+        ``lock_related`` keeps that same lock order. Without it only the
+        upload row is locked, leaving the account available to other work.
+        """
+        queryset = BankStatementUpload.objects.select_related(
+            'account',
+            'user',
         )
+        if lock_related:
+            queryset = queryset.select_for_update()
+        else:
+            queryset = queryset.select_for_update(of=('self',))
+        return queryset.get(pk=upload_id)
 
     def _lock_account(
         self,
@@ -1475,8 +1710,14 @@ class BankStatementImportService:
         bank: str,
         format_version: int,
         source_ref_strength: str | None = None,
+        backfills: list[_LegacyBackfill],
     ) -> BankStatementRow:
-        """Record an exact repeat without touching money."""
+        """Record an exact repeat without touching money.
+
+        ``backfills`` defers stamping a legacy record, so every pass
+        applies shared legacy updates in one ordered stage after its own
+        row pass.
+        """
         fingerprint = self._fingerprint(
             upload=upload,
             bank=bank,
@@ -1484,11 +1725,21 @@ class BankStatementImportService:
         )
         if source_ref_strength is None:
             source_ref_strength = _reference_strength(bank, trans)
-        if observation.legacy:
-            self._backfill_legacy_fingerprint(
-                row=observation.row,
-                transaction=observation.transaction,
-                fingerprint=fingerprint,
+        if observation.legacy and fingerprint is not None:
+            backfills.append(
+                _LegacyBackfill(
+                    row_pk=(
+                        observation.row.pk
+                        if observation.row is not None
+                        else None
+                    ),
+                    transaction_pk=(
+                        observation.transaction.pk
+                        if observation.transaction is not None
+                        else None
+                    ),
+                    fingerprint=fingerprint,
+                ),
             )
         if observation.row is None and observation.transaction is not None:
             canonical = (
@@ -1548,24 +1799,34 @@ class BankStatementImportService:
         )
 
     @staticmethod
-    def _backfill_legacy_fingerprint(
-        *,
-        row: BankStatementRow | None,
-        transaction: Transaction | None,
-        fingerprint: StatementFingerprint | None,
+    def _apply_legacy_backfills(
+        backfills: list[_LegacyBackfill],
     ) -> None:
-        """Write the active fingerprint onto one pre-fingerprint record."""
-        if fingerprint is None:
-            return
-        fields = {
-            'source_fingerprint': fingerprint.digest,
-            'source_fingerprint_key_version': fingerprint.key_version,
-            'source_fingerprint_format_version': fingerprint.format_version,
-        }
-        if row is not None and not row.source_fingerprint:
-            BankStatementRow.objects.filter(pk=row.pk).update(**fields)
-        if transaction is not None and not transaction.source_fingerprint:
-            Transaction.objects.filter(pk=transaction.pk).update(**fields)
+        """Stamp legacy records in one deterministic primary-key order.
+
+        Every pass may match the same legacy records in opposite
+        statement order. Both writers take all shared movements in
+        ascending primary-key order, then all shared rows in ascending
+        primary-key order, so neither holds one record while waiting for
+        another.
+        """
+        rows: dict[int, StatementFingerprint] = {}
+        transactions: dict[int, StatementFingerprint] = {}
+        for item in backfills:
+            if item.row_pk is not None:
+                rows[item.row_pk] = item.fingerprint
+            if item.transaction_pk is not None:
+                transactions[item.transaction_pk] = item.fingerprint
+        for pk in sorted(transactions):
+            Transaction.objects.filter(
+                pk=pk,
+                source_fingerprint='',
+            ).update(**_fingerprint_fields(transactions[pk]))
+        for pk in sorted(rows):
+            BankStatementRow.objects.filter(
+                pk=pk,
+                source_fingerprint='',
+            ).update(**_fingerprint_fields(rows[pk]))
 
     def _save_manual_row(
         self,
@@ -1879,10 +2140,17 @@ class BankStatementImportService:
             if ref and count > 1
         }
         with transaction.atomic():
-            active = self._lock_current_run(upload.pk, run_id)
+            active = self._lock_current_run(
+                upload.pk,
+                run_id,
+                lock_related=False,
+            )
             if active is None:
                 return True
-            upload = self._lock_account(active)
+            # Markup rows never move money, so the account and user are
+            # not locked for the whole row loop; the upload lock alone
+            # serializes runs.
+            upload = active
             if ambiguous_refs:
                 BankStatementRow.objects.filter(
                     upload=upload,
@@ -2027,6 +2295,7 @@ class BankStatementImportService:
             # A rerun of the same upload hits the per-upload row
             # constraint.
             BankStatementRow.objects.bulk_create(rows, ignore_conflicts=True)
+            backfills: list[_LegacyBackfill] = []
             for trans, position, exact in duplicates:
                 self._save_duplicate_row(
                     upload=upload,
@@ -2045,7 +2314,11 @@ class BankStatementImportService:
                         trans,
                         ambiguous_refs,
                     ),
+                    backfills=backfills,
                 )
+            # Shared legacy records of the account are outside the upload
+            # lock, so they are stamped only after the row pass.
+            self._apply_legacy_backfills(backfills)
             upload.processed_transactions = len(transactions)
             upload.skipped_count = (
                 len(duplicates) if replay else len(transactions) - len(rows)
@@ -2550,6 +2823,17 @@ class BankStatementImportService:
 
     def _candidate_description(self, candidate: Transaction) -> str:
         return candidate.description or str(candidate.category.name)
+
+
+def _fingerprint_fields(
+    fingerprint: StatementFingerprint,
+) -> dict[str, str | int]:
+    """Return the stored columns of one active fingerprint."""
+    return {
+        'source_fingerprint': fingerprint.digest,
+        'source_fingerprint_key_version': fingerprint.key_version,
+        'source_fingerprint_format_version': fingerprint.format_version,
+    }
 
 
 def _mutual_cancel_positions(

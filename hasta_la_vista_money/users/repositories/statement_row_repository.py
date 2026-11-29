@@ -184,7 +184,7 @@ class StatementRowRepository:
             return []
         return list(
             BankStatementUpload.objects.select_for_update(of=('self',))
-            .filter(pk__in=upload_ids)
+            .filter(pk__in=sorted(upload_ids))
             .order_by('pk'),
         )
 
@@ -380,45 +380,6 @@ class StatementRowRepository:
             row.upload = uploads[0]
         return row
 
-    def lock_owned_rows(
-        self,
-        row_ids: Sequence[int],
-        user_id: int,
-    ) -> list[BankStatementRow]:
-        """Lock the uploads of these rows, then the rows by primary key.
-
-        Deleting a movement takes every affected upload in primary-key
-        order before any row. A repeat link that locked its own upload
-        before the canonical row's upload would deadlock with it, so both
-        uploads are always taken together in one ordered query.
-
-        Raises:
-            BankStatementRow.DoesNotExist: A row is missing or foreign.
-        """
-        ordered_ids = sorted(set(row_ids))
-        upload_ids = set(
-            BankStatementRow.objects.filter(
-                pk__in=ordered_ids,
-                upload__user_id=user_id,
-                upload__account__user_id=user_id,
-            ).values_list('upload_id', flat=True),
-        )
-        uploads = self._lock_uploads(upload_ids)
-        if len(uploads) != len(upload_ids):
-            raise BankStatementRow.DoesNotExist
-        rows = list(
-            BankStatementRow.objects.select_for_update(of=('self',))
-            .select_related('upload__account', 'upload__user')
-            .filter(pk__in=ordered_ids, upload_id__in=upload_ids)
-            .order_by('pk'),
-        )
-        if len(rows) != len(ordered_ids):
-            raise BankStatementRow.DoesNotExist
-        uploads_by_id = {upload.pk: upload for upload in uploads}
-        for row in rows:
-            row.upload = uploads_by_id[row.upload_id]
-        return rows
-
     def lock_owned_row(self, row_id: int, user_id: int) -> BankStatementRow:
         """Raises ``BankStatementRow.DoesNotExist`` for a foreign row."""
         uploads = self._lock_row_uploads(row_id, user_id)
@@ -452,42 +413,6 @@ class StatementRowRepository:
                 of=('self',),
             )
             .filter(pk=transfer_id, user_id=user_id)
-            .first()
-        )
-
-    @staticmethod
-    def row_movement_ids(
-        row_id: int,
-        user_id: int,
-    ) -> tuple[int | None, int | None]:
-        """Read a row's movement ids before locking that movement."""
-        return (
-            BankStatementRow.objects.filter(
-                pk=row_id,
-                upload__user_id=user_id,
-                upload__account__user_id=user_id,
-            )
-            .values_list('transaction_id', 'transfer_id')
-            .get()
-        )
-
-    def lock_owned_transaction(
-        self,
-        transaction_id: int,
-        user_id: int,
-    ) -> Transaction | None:
-        """Lock a transaction weakly: a revision's KEY SHARE still fits.
-
-        ``FOR NO KEY UPDATE`` serializes with another such lock and with
-        ``DELETE``, but not with the ``FOR KEY SHARE`` a revision needs for
-        its ``previous_transaction`` reference, so the two cannot deadlock.
-        """
-        return (
-            Transaction.objects.select_for_update(
-                no_key=True,
-                of=('self',),
-            )
-            .filter(pk=transaction_id, user_id=user_id)
             .first()
         )
 
