@@ -75,9 +75,13 @@
     }
   }
 
-  function parseKopecks(input) {
+  function parseKopecks(input, emptyAsZero) {
     if (!input) return null;
     var raw = String(input.value).trim().replace(',', '.');
+    if (raw === '') {
+      var badInput = input.validity && input.validity.badInput;
+      return emptyAsZero && !badInput ? 0n : null;
+    }
     if (!/^\d+(\.\d{0,2})?$/.test(raw)) return null;
     var parts = raw.split('.');
     var whole = parts[0];
@@ -104,7 +108,7 @@
       var gross = parseKopecks(grossInput);
       var withholding = 0n;
       if (withholdingInput) {
-        var parsedWithholding = parseKopecks(withholdingInput);
+        var parsedWithholding = parseKopecks(withholdingInput, true);
         if (parsedWithholding === null) {
           preview.hidden = true;
           return;

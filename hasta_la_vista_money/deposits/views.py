@@ -698,12 +698,16 @@ class DepositCapitalizeInterestView(LoginRequiredMixin, View):
                 ),
             )
         except ValidationError as error:
-            messages.error(request, error.message)
-        else:
-            messages.success(
+            form.add_error(None, error)
+            return _render_deposit_detail(
                 request,
-                _('Фактическая выплата процентов подтверждена.'),
+                deposit,
+                capitalize_form=form,
             )
+        messages.success(
+            request,
+            _('Фактическая выплата процентов подтверждена.'),
+        )
         return HttpResponseRedirect(deposit.get_absolute_url())
 
 
@@ -745,9 +749,13 @@ class DepositCloseView(LoginRequiredMixin, View):
                 ),
             )
         except ValidationError as error:
-            messages.error(request, error.message)
-        else:
-            messages.success(request, _('Вклад закрыт в плановый срок.'))
+            form.add_error(None, error)
+            return _render_deposit_detail(
+                request,
+                deposit,
+                close_form=form,
+            )
+        messages.success(request, _('Вклад закрыт в плановый срок.'))
         return HttpResponseRedirect(deposit.get_absolute_url())
 
 

@@ -807,6 +807,36 @@ class CapitalizeInterestSmokeTests(TestCase):
             content,
         )
 
+    def test_service_error_renders_bound_form_with_non_field_error(
+        self,
+    ) -> None:
+        forecast = self.deposit.current_term.interest_forecasts.get(
+            confirmed=False,
+        )
+        with patch(
+            'hasta_la_vista_money.deposits.services.DepositService'
+            '.confirm_interest_payment',
+            side_effect=ValidationError('Тестовая ошибка выплаты.'),
+        ):
+            response = self.client.post(
+                reverse(
+                    'deposits:capitalize',
+                    kwargs={'pk': self.deposit.pk},
+                ),
+                {
+                    'forecast': forecast.pk,
+                    'gross': '6000.00',
+                    'withholding': '',
+                    'posting_on': timezone.localdate().isoformat(),
+                },
+            )
+
+        self.assertEqual(response.status_code, 200)
+        content = response.content.decode()
+        self.assertIn('Тестовая ошибка выплаты.', content)
+        self.assertIn('value="6000.00"', content)
+        self.assertIn(f'value="{forecast.pk}" selected', content)
+
     def test_capitalize_rejects_withholding_above_amount(self) -> None:
         response = self.client.post(
             reverse('deposits:capitalize', kwargs={'pk': self.deposit.pk}),
@@ -1043,6 +1073,32 @@ class CloseMaturedDepositSmokeTests(TestCase):
             'Удержание не может быть больше полученных процентов.',
             content,
         )
+
+    def test_service_error_renders_bound_form_with_non_field_error(
+        self,
+    ) -> None:
+        with patch(
+            'hasta_la_vista_money.deposits.services.DepositService'
+            '.close_matured_deposit',
+            side_effect=ValidationError('Тестовая ошибка закрытия.'),
+        ):
+            response = self.client.post(
+                reverse('deposits:close', kwargs={'pk': self.deposit.pk}),
+                {
+                    'destination': 'internal_account',
+                    'destination_account': str(self.destination.pk),
+                    'principal': '100000.00',
+                    'gross': '12000.00',
+                    'withholding': '1560.00',
+                    'posting_on': timezone.localdate().isoformat(),
+                },
+            )
+
+        self.assertEqual(response.status_code, 200)
+        content = response.content.decode()
+        self.assertIn('Тестовая ошибка закрытия.', content)
+        self.assertIn('value="12000.00"', content)
+        self.assertIn(str(self.destination.pk), content)
 
     def test_user_closes_matured_deposit_from_detail_card(self) -> None:
         detail_before = self.client.get(self.deposit.get_absolute_url())
