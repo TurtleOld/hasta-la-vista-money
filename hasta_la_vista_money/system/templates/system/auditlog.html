@@ -6,7 +6,7 @@
 {% block title %}{% translate 'История изменений' %}{% endblock %}
 
 {% block extra_head %}
-    <link nonce="{{ request.csp_nonce }}" rel="stylesheet" href="{% static 'system/css/auditlog.css' %}">
+    <link nonce="{{ request.csp_nonce }}" rel="stylesheet" href="{% static 'system/css/auditlog.css' %}?v={% word_hash %}">
 {% endblock %}
 
 {% block content %}
