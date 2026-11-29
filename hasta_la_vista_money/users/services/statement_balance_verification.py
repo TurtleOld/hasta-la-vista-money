@@ -9,7 +9,7 @@ audit entry; they never change money or make the balances equal.
 """
 
 from dataclasses import dataclass
-from datetime import date, datetime, time
+from datetime import datetime, time
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
@@ -65,7 +65,6 @@ class BalanceVerificationState:
     label: str
     detail: str
     moment: datetime | None
-    bank_date: date | None
     type_label: str
     currency: str
     bank_balance: Decimal | None
@@ -568,7 +567,6 @@ class StatementBalanceVerificationService:
             label=str(label),
             detail=' · '.join(str(part) for part in detail_parts),
             moment=upload.balance_moment,
-            bank_date=upload.balance_bank_date,
             type_label=str(upload.get_balance_type_display()),
             currency=upload.balance_currency,
             bank_balance=upload.statement_closing_balance,
