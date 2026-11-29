@@ -92,6 +92,13 @@ def _balance_service(
     )
 
 
+def _error_text(error: Exception) -> str:
+    """Return clean user-facing text for a denied or invalid action."""
+    if isinstance(error, ValidationError):
+        return ' '.join(str(message) for message in error.messages)
+    return str(error)
+
+
 class AccountingControlView(
     LoginRequiredMixin,
     GroupAccountMixin,
@@ -222,7 +229,8 @@ class AccountingControlView(
             except (PermissionDenied, ValidationError) as error:
                 messages.error(
                     request,
-                    str(error) or _('Не удалось изменить проверку остатка.'),
+                    _error_text(error)
+                    or _('Не удалось изменить проверку остатка.'),
                 )
         else:
             confirmed = self._update_manual_coverage(

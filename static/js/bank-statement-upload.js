@@ -221,7 +221,9 @@ import { icon } from './icons.js';
 
                 progressTitle.textContent = window.bankStatementTranslations.done;
 
-                if (data.statement_closing_balance !== null && data.statement_closing_balance !== undefined) {
+                if (data.statement_closing_balance !== null && data.statement_closing_balance !== undefined
+                    && data.account_balance_after !== null && data.account_balance_after !== undefined
+                    && data.balance_discrepancy !== null && data.balance_discrepancy !== undefined) {
                     if (reconciliationBlock) reconciliationBlock.classList.remove('hidden');
                     if (reconStatementBalance) reconStatementBalance.textContent = data.statement_closing_balance;
                     if (reconAppBalance) reconAppBalance.textContent = data.account_balance_after;

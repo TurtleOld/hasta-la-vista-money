@@ -192,14 +192,11 @@
                             <div class="statement-field">
                                 <label for="{{ coverage_form.period_start.id_for_label }}">{{ coverage_form.period_start.label }}</label>
                                 {{ coverage_form.period_start }}
-                                {% for error in coverage_form.period_start.errors %}<p class="statement-field-error">{{ error }}</p>{% endfor %}
                             </div>
                             <div class="statement-field">
                                 <label for="{{ coverage_form.period_end.id_for_label }}">{{ coverage_form.period_end.label }}</label>
                                 {{ coverage_form.period_end }}
-                                {% for error in coverage_form.period_end.errors %}<p class="statement-field-error">{{ error }}</p>{% endfor %}
                             </div>
-                            {% for error in coverage_form.non_field_errors %}<p class="statement-field-error">{{ error }}</p>{% endfor %}
                             <button type="submit" class="finances-button finances-button-secondary">{% translate 'Подтвердить период' %}</button>
                         </form>
                     {% else %}
@@ -265,6 +262,7 @@
                                         <input type="hidden" name="upload_id" value="{{ check.upload.pk }}">
                                         <input type="hidden" name="period_start" value="{{ period_start|date:'Y-m-d' }}">
                                         <input type="hidden" name="period_end" value="{{ period_end|date:'Y-m-d' }}">
+                                        {% if request.GET.group_id %}<input type="hidden" name="group_id" value="{{ request.GET.group_id }}">{% endif %}
                                         <div class="statement-field">
                                             <label for="explanation-{{ check.upload.pk }}">{% translate 'Объяснение расхождения' %}</label>
                                             <select id="explanation-{{ check.upload.pk }}" name="code" class="statement-select">
@@ -283,6 +281,7 @@
                                         <input type="hidden" name="upload_id" value="{{ check.upload.pk }}">
                                         <input type="hidden" name="period_start" value="{{ period_start|date:'Y-m-d' }}">
                                         <input type="hidden" name="period_end" value="{{ period_end|date:'Y-m-d' }}">
+                                        {% if request.GET.group_id %}<input type="hidden" name="group_id" value="{{ request.GET.group_id }}">{% endif %}
                                         <button type="submit" class="finances-button finances-button-secondary">{% translate 'Перепроверить остаток' %}</button>
                                     </form>
                                 {% endif %}
