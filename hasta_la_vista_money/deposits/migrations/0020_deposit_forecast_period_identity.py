@@ -60,19 +60,58 @@ def free_annulled_forecasts(apps, schema_editor):
                 period_ends_on=group['period_ends_on'],
             ).order_by('-confirmed', 'pk'),
         )
-        keeper = rows[0]
-        for row in rows[1:]:
+        keeper = next(
+            (row for row in rows if row.confirmed),
+            None,
+        )
+        if keeper is None:
+            keeper = next(
+                (
+                    row
+                    for row in rows
+                    if CapitalizationEvent.objects.filter(
+                        forecast_id=row.pk,
+                        reversal_of__isnull=True,
+                        reversal__isnull=True,
+                    ).exists()
+                ),
+                rows[0],
+            )
+        keeper_has_active_event = CapitalizationEvent.objects.filter(
+            forecast_id=keeper.pk,
+            reversal_of__isnull=True,
+            reversal__isnull=True,
+        ).exists()
+        for row in rows:
+            if row.pk == keeper.pk:
+                continue
             CapitalizationEvent._base_manager.filter(
                 forecast_id=row.pk,
             ).filter(
                 Q(reversal_of__isnull=False) | Q(reversal__isnull=False),
             ).update(forecast_id=keeper.pk)
-            if CapitalizationEvent.objects.filter(forecast_id=row.pk).exists():
-                continue
+            active_links = CapitalizationEvent.objects.filter(
+                forecast_id=row.pk,
+                reversal_of__isnull=True,
+                reversal__isnull=True,
+            )
+            if active_links.exists() and not keeper_has_active_event:
+                first_active = active_links.first()
+                CapitalizationEvent._base_manager.filter(
+                    pk=first_active.pk,
+                ).update(forecast_id=keeper.pk)
+                keeper_has_active_event = True
+            # Preserve the financial events; only their projection link is
+            # detached when the keeper already owns an active payout.
+            CapitalizationEvent._base_manager.filter(
+                forecast_id=row.pk,
+            ).update(forecast=None)
             Forecast.objects.filter(pk=row.pk).delete()
 
 
 class Migration(migrations.Migration):
+
+    atomic = False
 
     dependencies = [
         ('deposits', '0019_alter_depositauditevent_event_type'),

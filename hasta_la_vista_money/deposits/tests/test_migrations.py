@@ -4,7 +4,9 @@ from decimal import Decimal
 from typing import TYPE_CHECKING, cast
 
 from django.apps import apps
-from django.test import TestCase
+from django.db import IntegrityError, connection, transaction
+from django.db.migrations.executor import MigrationExecutor
+from django.test import TestCase, TransactionTestCase
 
 from config.containers import ApplicationContainer
 from hasta_la_vista_money.deposits.commands import (
@@ -13,11 +15,13 @@ from hasta_la_vista_money.deposits.commands import (
     ReverseDepositEventCommand,
 )
 from hasta_la_vista_money.deposits.models import (
+    Deposit,
     DepositCapitalizationEvent,
     DepositInterestForecast,
+    DepositRatePeriod,
     DepositTerm,
 )
-from hasta_la_vista_money.finance_account.models import Bank
+from hasta_la_vista_money.finance_account.models import Account, Bank
 from hasta_la_vista_money.users.factories import UserFactory
 
 if TYPE_CHECKING:
@@ -102,3 +106,187 @@ class LegacyAnnulledForecastMigrationTests(TestCase):
         self.assertFalse(forecast.confirmed)
         self.assertIsNone(original.forecast_id)
         self.assertEqual(reversal.forecast_id, forecast.pk)
+
+
+class ForecastPeriodMigrationExecutorTests(TransactionTestCase):
+    migrate_from = [
+        ('deposits', '0019_alter_depositauditevent_event_type'),
+    ]
+    migrate_to = [
+        ('deposits', '0020_deposit_forecast_period_identity'),
+    ]
+
+    def setUp(self) -> None:
+        self._migrate(self.migrate_from)
+        self.addCleanup(self._restore_latest)
+        self._create_legacy_data()
+        self._migrate(self.migrate_to)
+
+    @staticmethod
+    def _migrate(targets: list[tuple[str, str]]) -> None:
+        executor = MigrationExecutor(connection)
+        executor.migrate(targets)
+
+    @staticmethod
+    def _restore_latest() -> None:
+        executor = MigrationExecutor(connection)
+        executor.loader.build_graph()
+        executor.migrate(executor.loader.graph.leaf_nodes())
+
+    def _create_deposit(
+        self,
+        user: 'User',
+        name: str,
+    ) -> tuple[Deposit, DepositTerm]:
+        bank = _sberbank()
+        account = Account.objects.create_deposit(
+            user=user,
+            name_account=name,
+            bank=bank,
+            currency='RUB',
+            balance=Decimal('100000.00'),
+        )
+        deposit = Deposit.objects.create(
+            account=account,
+            name=name,
+            bank=bank,
+        )
+        term = DepositTerm.objects.create(
+            deposit=deposit,
+            opened_on=date(2026, 1, 1),
+            matures_on=date(2026, 12, 31),
+            is_current=True,
+            rate_kind=DepositTerm.RateKind.FIXED,
+        )
+        DepositRatePeriod.objects.create(
+            term=term,
+            starts_on=date(2026, 1, 1),
+            ends_on=date(2026, 12, 31),
+            annual_rate=Decimal('12.00'),
+        )
+        return deposit, term
+
+    def _create_legacy_data(self) -> None:
+        self.user = cast('User', UserFactory())
+        annulled_deposit, annulled_term = self._create_deposit(
+            self.user,
+            'Вклад с аннулированной выплатой',
+        )
+        self.annulled_forecast = DepositInterestForecast.objects.create(
+            term=annulled_term,
+            payout_on=date(2026, 12, 31),
+            amount=Decimal('1000.00'),
+            period_starts_on=date(2026, 1, 1),
+            period_ends_on=date(2026, 12, 31),
+            confirmed=True,
+        )
+        self.original_event = DepositCapitalizationEvent.objects.create(
+            deposit=annulled_deposit,
+            forecast=self.annulled_forecast,
+            destination=DepositCapitalizationEvent.Destination.CAPITALIZATION,
+            gross=Decimal('1000.00'),
+            withholding=Decimal('0.00'),
+            net=Decimal('1000.00'),
+            posting_on=date(2026, 6, 1),
+            value_on=date(2026, 6, 1),
+        )
+        self.reversal_event = DepositCapitalizationEvent.objects.create(
+            deposit=annulled_deposit,
+            forecast=None,
+            destination=DepositCapitalizationEvent.Destination.CAPITALIZATION,
+            gross=Decimal('1000.00'),
+            withholding=Decimal('0.00'),
+            net=Decimal('1000.00'),
+            posting_on=date(2026, 6, 2),
+            value_on=date(2026, 6, 2),
+            reversal_of=self.original_event,
+            reversal_reason='Ошибочная выплата.',
+        )
+
+        self.duplicate_deposit, duplicate_term = self._create_deposit(
+            self.user,
+            'Вклад с дублем периода',
+        )
+        self.duplicate_period = {
+            'period_starts_on': date(2026, 1, 1),
+            'period_ends_on': date(2026, 6, 1),
+        }
+        self.duplicate_forecast_a = DepositInterestForecast.objects.create(
+            term=duplicate_term,
+            payout_on=date(2026, 6, 1),
+            amount=Decimal('500.00'),
+            confirmed=True,
+            **self.duplicate_period,
+        )
+        self.duplicate_forecast_b = DepositInterestForecast.objects.create(
+            term=duplicate_term,
+            payout_on=date(2026, 6, 1),
+            amount=Decimal('500.00'),
+            confirmed=True,
+            **self.duplicate_period,
+        )
+        self.duplicate_event_a = DepositCapitalizationEvent.objects.create(
+            deposit=self.duplicate_deposit,
+            forecast=self.duplicate_forecast_a,
+            destination=DepositCapitalizationEvent.Destination.CAPITALIZATION,
+            gross=Decimal('500.00'),
+            withholding=Decimal('0.00'),
+            net=Decimal('500.00'),
+            posting_on=date(2026, 6, 1),
+            value_on=date(2026, 6, 1),
+        )
+        self.duplicate_event_b = DepositCapitalizationEvent.objects.create(
+            deposit=self.duplicate_deposit,
+            forecast=self.duplicate_forecast_b,
+            destination=DepositCapitalizationEvent.Destination.CAPITALIZATION,
+            gross=Decimal('500.00'),
+            withholding=Decimal('0.00'),
+            net=Decimal('500.00'),
+            posting_on=date(2026, 6, 1),
+            value_on=date(2026, 6, 1),
+        )
+
+    def test_forward_migration_repairs_legacy_rows_and_adds_constraints(
+        self,
+    ) -> None:
+        self.annulled_forecast.refresh_from_db()
+        self.original_event.refresh_from_db()
+        self.reversal_event.refresh_from_db()
+        self.assertFalse(self.annulled_forecast.confirmed)
+        self.assertIsNone(self.original_event.forecast_id)
+        self.assertEqual(
+            self.reversal_event.forecast_id,
+            self.annulled_forecast.pk,
+        )
+
+        duplicates = DepositInterestForecast.objects.filter(
+            term=self.duplicate_deposit.current_term,
+            **self.duplicate_period,
+        )
+        self.assertEqual(duplicates.count(), 1)
+        self.assertEqual(
+            DepositCapitalizationEvent.objects.filter(
+                deposit=self.duplicate_deposit,
+            ).count(),
+            2,
+        )
+        active_events = DepositCapitalizationEvent.objects.filter(
+            deposit=self.duplicate_deposit,
+            reversal_of__isnull=True,
+            reversal__isnull=True,
+        )
+        self.assertEqual(
+            active_events.exclude(forecast__isnull=True).count(),
+            1,
+        )
+
+        with (
+            self.assertRaises(IntegrityError),
+            transaction.atomic(),
+        ):
+            DepositInterestForecast.objects.create(
+                term=self.duplicate_deposit.current_term,
+                payout_on=date(2026, 6, 2),
+                amount=Decimal('1.00'),
+                **self.duplicate_period,
+            )

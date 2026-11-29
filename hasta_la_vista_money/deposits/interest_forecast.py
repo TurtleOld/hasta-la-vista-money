@@ -12,6 +12,7 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import Protocol
 
+from django.core.exceptions import ValidationError
 from django.utils.translation import gettext as _
 
 from hasta_la_vista_money.deposits.models import DepositTerm
@@ -20,7 +21,7 @@ _ACCRUAL_PRECISION = Decimal('0.00000001')
 _DEFAULT_MONEY_PRECISION = Decimal('0.01')
 _DAYS_IN_YEAR = Decimal(365)
 _WEEKEND_DAYS = frozenset({5, 6})
-_MAX_ACCRUAL_YEARS = 100
+MAX_ACCRUAL_YEARS = 100
 
 
 class ProductionCalendar(Protocol):
@@ -335,15 +336,18 @@ def monthly_payout_dates(opened_on: date, matures_on: date) -> list[date]:
     dates: list[date] = []
     year, month = opened_on.year, opened_on.month
     day_of_month = opened_on.day
-    latest_year = opened_on.year + _MAX_ACCRUAL_YEARS
+    latest_year = opened_on.year + MAX_ACCRUAL_YEARS
     while True:
         month += 1
         if month > _MONTHS_IN_YEAR:
             month = 1
             year += 1
         if year > latest_year:
-            message = 'monthly_payout_dates exceeded the maximum term length'
-            raise ValueError(message)
+            raise ValidationError(
+                _('Срок вклада не может превышать {years} лет.').format(
+                    years=MAX_ACCRUAL_YEARS,
+                ),
+            )
         candidate = _clamp_to_month(year, month, day_of_month)
         if candidate >= matures_on:
             break

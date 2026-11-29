@@ -3,6 +3,7 @@ from decimal import Decimal
 from itertools import pairwise
 from typing import NamedTuple
 
+from django.core.exceptions import ValidationError
 from django.test import SimpleTestCase
 
 from hasta_la_vista_money.deposits.interest_forecast import (
@@ -412,6 +413,10 @@ class MonthlyPayoutDatesTests(SimpleTestCase):
             monthly_payout_dates(date(2026, 2, 10), date(2026, 1, 20))
         with self.assertRaises(ValueError):
             monthly_payout_dates(date(2026, 2, 10), date(2026, 2, 10))
+
+    def test_more_than_hundred_years_raises_validation_error(self) -> None:
+        with self.assertRaises(ValidationError):
+            monthly_payout_dates(date(2026, 1, 1), date(2127, 1, 1))
 
 
 class BuildForecastTests(SimpleTestCase):

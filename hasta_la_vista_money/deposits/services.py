@@ -1,5 +1,5 @@
 import contextlib
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
@@ -35,12 +35,14 @@ from hasta_la_vista_money.deposits.commands import (
     WithdrawDepositCommand,
 )
 from hasta_la_vista_money.deposits.interest_forecast import (
+    MAX_ACCRUAL_YEARS,
     EarlyClosureRecalculationScope,
     PrincipalChange,
     ProductionCalendar,
     RateSegment,
     WeekendOnlyCalendar,
     build_forecast,
+    compute_accrued_interest,
     forecast_early_closure,
     round_to_money,
 )
@@ -421,6 +423,15 @@ class DepositService:
                 ),
             )
         if schedule != DepositTerm.PayoutScheduleKind.CUSTOM:
+            if (
+                schedule == DepositTerm.PayoutScheduleKind.MONTHLY
+                and matures_on.year > accrual_start.year + MAX_ACCRUAL_YEARS
+            ):
+                raise ValidationError(
+                    _(
+                        'Срок вклада не может превышать {years} лет.',
+                    ).format(years=MAX_ACCRUAL_YEARS),
+                )
             return
         custom_dates = forecast_terms.custom_payout_dates
         if not custom_dates:
@@ -435,11 +446,11 @@ class DepositService:
                 _('Даты индивидуального расписания не должны повторяться.'),
             )
         if any(
-            not opened_on < payout_on <= matures_on
+            not accrual_start < payout_on <= matures_on
             for payout_on in custom_dates
         ):
             raise ValidationError(
-                _('Дата выплаты должна попадать в срок вклада.'),
+                _('Дата выплаты должна попадать в срок начисления.'),
             )
 
     def _resolve_bank(self, bank: 'Bank | str') -> Bank:
@@ -976,7 +987,7 @@ class DepositService:
         with contextlib.suppress(ValidationError):
             self._recalculate_forecast_for_term(
                 event.deposit.current_term,
-                command.reversed_on,
+                event.effective_on,
             )
         return reversal
 
@@ -1280,7 +1291,7 @@ class DepositService:
         command: WithdrawDepositCommand,
     ) -> DepositPrincipalEvent:
         try:
-            deposit = self.deposit_repository.get_by_id_and_user(
+            deposit = self.deposit_repository.get_by_id_and_user_for_update(
                 command.deposit_id,
                 command.user,
             )
@@ -1379,7 +1390,7 @@ class DepositService:
         command: TopUpDepositCommand,
     ) -> DepositPrincipalEvent:
         try:
-            deposit = self.deposit_repository.get_by_id_and_user(
+            deposit = self.deposit_repository.get_by_id_and_user_for_update(
                 command.deposit_id,
                 command.user,
             )
@@ -1472,7 +1483,7 @@ class DepositService:
         command: ConfirmInterestPaymentCommand,
     ) -> DepositCapitalizationEvent:
         try:
-            deposit = self.deposit_repository.get_by_id_and_user(
+            deposit = self.deposit_repository.get_by_id_and_user_for_update(
                 command.deposit_id,
                 command.user,
             )
@@ -1595,7 +1606,7 @@ class DepositService:
                     _('Формула банка не поддерживается.'),
                 ),
             )
-        current_period_opened_on = term.opened_on
+        current_period_opened_on = term.accrual_date
         previous_payment = self.deposit_repository.get_latest_interest_event(
             deposit.pk,
             term,
@@ -1606,7 +1617,7 @@ class DepositService:
         forecast = forecast_early_closure(
             scope=scope,
             closure_on=command.closure_on,
-            term_opened_on=term.opened_on,
+            term_opened_on=term.accrual_date,
             current_period_opened_on=current_period_opened_on,
             principal=deposit.account.balance,
             withdrawn_amount=(
@@ -2279,6 +2290,16 @@ class DepositService:
             for scheduled in term.payout_schedule_dates.all()
         ]
         if (
+            term.payout_schedule_kind == DepositTerm.PayoutScheduleKind.MONTHLY
+            and term.matures_on.year
+            > term.accrual_date.year + MAX_ACCRUAL_YEARS
+        ):
+            raise ValidationError(
+                _('Срок вклада не может превышать {years} лет.').format(
+                    years=MAX_ACCRUAL_YEARS,
+                ),
+            )
+        if (
             term.payout_schedule_kind == DepositTerm.PayoutScheduleKind.CUSTOM
             and not custom_payout_dates
         ):
@@ -2344,6 +2365,54 @@ class DepositService:
                 'period_ends_on',
             ),
         )
+        last_confirmed_end = max(
+            (period_end for _start, period_end in confirmed_periods),
+            default=None,
+        )
+        if last_confirmed_end is not None and lines:
+            day_count_convention = DepositTerm.DayCountConvention(
+                term.day_count_convention,
+            )
+            last_line_index = len(lines) - 1
+            adjusted_lines = []
+            for index, line in enumerate(lines):
+                if line.period_ends_on <= last_confirmed_end:
+                    continue
+                if line.period_starts_on <= last_confirmed_end:
+                    remaining_start = last_confirmed_end + timedelta(days=1)
+                    amount, is_rate_undefined = compute_accrued_interest(
+                        remaining_start,
+                        line.period_ends_on,
+                        start_included=True,
+                        end_included=(
+                            term.accrual_end_included
+                            if index == last_line_index
+                            else True
+                        ),
+                        day_count_convention=day_count_convention,
+                        principal=Decimal(),
+                        rate_segments=rate_segments,
+                        principal_changes=principal_changes,
+                    )
+                    adjusted_lines.append(
+                        replace(
+                            line,
+                            amount=(
+                                Decimal(0)
+                                if is_rate_undefined
+                                else round_to_money(
+                                    amount,
+                                    precision=term.money_precision,
+                                    rounding=term.rounding_rule,
+                                )
+                            ),
+                            period_starts_on=remaining_start,
+                            is_rate_undefined=is_rate_undefined,
+                        ),
+                    )
+                    continue
+                adjusted_lines.append(line)
+            lines = adjusted_lines
         protected_forecasts = list(
             term.interest_forecasts.filter(
                 confirmed=False,
@@ -2357,7 +2426,9 @@ class DepositService:
                 term.pk,
                 effective_on,
             )
-            lines = [line for line in lines if line.payout_on >= effective_on]
+            lines = [
+                line for line in lines if line.period_ends_on >= effective_on
+            ]
 
         # A row released by a reversal stays referenced by its compensation
         # event, so it cannot be recreated. Refresh it in place by accrual
@@ -2372,12 +2443,13 @@ class DepositService:
             ):
                 continue
             period = (forecast.period_starts_on, forecast.period_ends_on)
-            line = line_by_period.pop(period, None)
-            if line is not None:
+            existing_line = line_by_period.get(period)
+            if existing_line is not None:
                 self.deposit_repository.update_forecast_from_line(
                     forecast.pk,
-                    line,
+                    existing_line,
                 )
+                del line_by_period[period]
                 continue
             self.deposit_repository.release_reversed_forecast_links(
                 forecast.pk,
