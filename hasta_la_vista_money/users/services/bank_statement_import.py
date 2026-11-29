@@ -1006,6 +1006,7 @@ class BankStatementImportService:
         that already claimed part of the batch keeps its counters.
         """
         uses_local_categories = bank in LOCAL_CATEGORY_BANKS
+        backfills: list[_LegacyBackfill] = []
         with transaction.atomic():
             active = self._lock_current_run(upload.pk, run_id)
             if active is None:
@@ -1032,7 +1033,6 @@ class BankStatementImportService:
             ]
             if pending:
                 upload = self._lock_account(upload)
-                backfills: list[_LegacyBackfill] = []
                 for row in pending:
                     exact = None
                     if (
@@ -1288,7 +1288,6 @@ class BankStatementImportService:
 
                 # Shared legacy records of the account are stamped only
                 # after this batch's own row pass, in one pk order.
-                self._apply_legacy_backfills(backfills)
                 upload.processed_transactions = pending[-1].index + 1
                 upload.income_count = income_count
                 upload.expense_count = expense_count
@@ -1310,6 +1309,13 @@ class BankStatementImportService:
                         'updated_at',
                     ],
                 )
+        # The batch holds the account lock, so shared legacy records are
+        # stamped only after it commits: a stamp inside would wait for a
+        # movement that a concurrent delete holds while waiting for the
+        # account. The stamp keeps the same short transaction as markup.
+        if backfills:
+            with transaction.atomic():
+                self._apply_legacy_backfills(backfills)
         return _BatchPosting(
             upload=upload,
             income_count=income_count,

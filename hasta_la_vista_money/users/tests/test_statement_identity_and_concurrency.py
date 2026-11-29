@@ -2382,7 +2382,7 @@ class StatementLockOrderTest(TestCase):
                 'balance_is_actual',
             ],
         )
-        batches: list[list[int]] = []
+        locks: list[tuple[str, list[int]]] = []
 
         def record(
             execute: Callable[..., Any],
@@ -2393,7 +2393,7 @@ class StatementLockOrderTest(TestCase):
         ) -> Any:
             upload_table = f'"{BankStatementUpload._meta.db_table}"'
             if 'FOR UPDATE' in sql and '"id" IN' in sql and upload_table in sql:
-                batches.append(list(params))
+                locks.append((sql, list(params)))
             return execute(sql, params, many, context)
 
         transaction_service = (
@@ -2405,8 +2405,13 @@ class StatementLockOrderTest(TestCase):
                 transaction_obj=self.movement,
             )
 
-        expected = sorted([self.upload.pk, other_upload.pk])
-        self.assertEqual(batches[0], expected)
+        self.assertEqual(len(locks), 1)
+        sql, params = locks[0]
+        self.assertEqual(
+            set(params),
+            {self.upload.pk, other_upload.pk},
+        )
+        self.assertIn('ORDER BY', sql)
         for upload in (self.upload, other_upload):
             upload.refresh_from_db()
             self.assertFalse(upload.balance_is_actual)

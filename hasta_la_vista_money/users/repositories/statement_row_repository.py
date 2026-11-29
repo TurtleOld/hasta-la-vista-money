@@ -184,7 +184,7 @@ class StatementRowRepository:
             return []
         return list(
             BankStatementUpload.objects.select_for_update(of=('self',))
-            .filter(pk__in=upload_ids)
+            .filter(pk__in=sorted(upload_ids))
             .order_by('pk'),
         )
 

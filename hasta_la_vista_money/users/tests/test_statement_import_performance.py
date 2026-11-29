@@ -601,3 +601,37 @@ class LegacyBackfillOrderTest(TransactionTestCase):
         autoimport_second.refresh_from_db()
         self.assertTrue(autoimport_first.source_fingerprint)
         self.assertTrue(autoimport_second.source_fingerprint)
+
+    def test_autoimport_backfill_does_not_hold_the_account_lock(self) -> None:
+        """A legacy stamp must not run under the batch account lock."""
+        upload = self._upload(self._account('Без блокировки'))
+        first, second = self._legacy_pair(upload.account)
+        account_id = upload.account_id
+        real = import_module.BankStatementImportService._apply_legacy_backfills
+        probes: list[bool] = []
+
+        def stamp(backfills: list[Any]) -> None:
+            probes.append(_row_is_locked(Account, account_id))
+            real(backfills)
+
+        with mock.patch.object(
+            import_module.BankStatementImportService,
+            '_apply_legacy_backfills',
+            new=staticmethod(stamp),
+        ):
+            self.service._process_transactions(
+                upload=upload,
+                transactions=self._reversed_rows(),
+                existing_categories=[],
+                parse_result=StatementParseResult(
+                    transactions=self._reversed_rows(),
+                    bank='synthetic-test',
+                ),
+                run_id='run-1',
+            )
+
+        self.assertEqual(probes, [False])
+        first.refresh_from_db()
+        second.refresh_from_db()
+        self.assertTrue(first.source_fingerprint)
+        self.assertTrue(second.source_fingerprint)
