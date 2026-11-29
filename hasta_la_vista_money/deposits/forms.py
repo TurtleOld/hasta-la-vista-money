@@ -674,6 +674,26 @@ class TopUpDepositForm(forms.Form):
         return str(self.cleaned_data['exception_reason']).strip()
 
 
+class AdvancedInterestFieldsMixin:
+    """Expose whether the collapsed rare fields should start expanded."""
+
+    is_bound: bool
+    data: Any
+    errors: Any
+
+    @property
+    def advanced_fields_open(self) -> bool:
+        if self.errors.get('withholding') or self.errors.get('value_on'):
+            return True
+        if not self.is_bound:
+            return False
+        withholding = (
+            str(self.data.get('withholding', '')).strip().replace(',', '.')
+        )
+        value_on = str(self.data.get('value_on', '')).strip()
+        return bool(value_on) or withholding not in ('', '0', '0.00')
+
+
 class ForecastSelect(forms.Select):
     """Render forecast options with data for client-side autofill."""
 
@@ -703,7 +723,7 @@ class ForecastSelect(forms.Select):
         return option
 
 
-class CapitalizeInterestForm(forms.Form):
+class CapitalizeInterestForm(AdvancedInterestFieldsMixin, forms.Form):
     forecast = forms.ModelChoiceField(
         queryset=DepositInterestForecast.objects.none(),
         required=False,
@@ -730,7 +750,7 @@ class CapitalizeInterestForm(forms.Form):
         help_text=_('Нужен только при выплате на другой ваш счёт.'),
     )
     gross = forms.DecimalField(
-        min_value=Decimal('0.01'),
+        min_value=constants.MIN_MONEY_AMOUNT,
         max_digits=constants.TWENTY,
         decimal_places=constants.TWO,
         label=_('Полученные проценты'),
@@ -818,7 +838,6 @@ class CapitalizeInterestForm(forms.Form):
             self.initial.setdefault('forecast', next_forecast.pk)
             self.initial.setdefault('gross', next_forecast.amount)
         self.initial.setdefault('posting_on', operation_on)
-        self.initial.setdefault('value_on', operation_on)
 
     def clean(self) -> dict[str, Any] | None:
         cleaned = super().clean()
@@ -906,7 +925,7 @@ class CapitalizeInterestForm(forms.Form):
         return True
 
 
-class CloseMaturedDepositForm(forms.Form):
+class CloseMaturedDepositForm(AdvancedInterestFieldsMixin, forms.Form):
     destination = forms.ChoiceField(
         choices=(
             (
@@ -1029,7 +1048,6 @@ class CloseMaturedDepositForm(forms.Form):
             term.deposit.account.balance,
         )
         self.initial.setdefault('posting_on', closed_on)
-        self.initial.setdefault('value_on', closed_on)
 
     def clean(self) -> dict[str, Any] | None:
         cleaned = super().clean()
@@ -1041,6 +1059,10 @@ class CloseMaturedDepositForm(forms.Form):
         posting_on = cleaned.get('posting_on')
         cleaned['value_on'] = cleaned.get('value_on') or posting_on
         value_on = cleaned['value_on']
+        earliest_on = self.term.matures_on
+        selected_forecast = cleaned.get('forecast')
+        if selected_forecast is not None:
+            earliest_on = min(earliest_on, selected_forecast.payout_on)
         if (
             destination
             == DepositCapitalizationEvent.Destination.INTERNAL_ACCOUNT
@@ -1072,7 +1094,7 @@ class CloseMaturedDepositForm(forms.Form):
             ('posting_on', posting_on),
             ('value_on', value_on),
         ):
-            if actual_on is not None and actual_on < self.term.matures_on:
+            if actual_on is not None and actual_on < earliest_on:
                 self.add_error(
                     field_name,
                     _('Дата закрытия не может быть раньше окончания срока.'),

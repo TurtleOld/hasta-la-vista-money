@@ -7,12 +7,15 @@
  * "record an unscheduled payout" (shows `reason`, hides `forecast`). This
  * is purely a display convenience — the server-side clean() in
  * CapitalizeInterestForm remains the only source of truth for which
- * fields are actually required, so hiding a field here never disables it.
+ * fields are required. Hidden fields are also disabled so a preselected
+ * forecast or a stale date is never submitted, and disabling them here
+ * can never make an invalid payload valid.
  *
- * Selecting a forecast only prefills `gross` and the operation dates from
- * the option's data attributes; the user may overwrite them. The net
- * amount preview is display-only: the server always computes
- * `net = gross - withholding` itself.
+ * Selecting a forecast only prefills `gross` and the operation date from
+ * the option's data attributes; the user may overwrite them. The value
+ * date is deliberately left empty so the server falls back to the
+ * operation date. The net amount preview is display-only: the server
+ * always computes `net = gross - withholding` itself.
  */
 (function () {
   var INTERNAL_ACCOUNT_DESTINATION = 'internal_account';
@@ -72,9 +75,22 @@
     }
   }
 
-  function parseAmount(input) {
-    if (!input) return NaN;
-    return parseFloat(input.value.replace(',', '.'));
+  function parseKopecks(input) {
+    if (!input) return null;
+    var raw = String(input.value).trim().replace(',', '.');
+    if (!/^\d+(\.\d{0,2})?$/.test(raw)) return null;
+    var parts = raw.split('.');
+    var whole = parts[0];
+    var frac = (parts[1] || '').padEnd(2, '0');
+    return BigInt(whole) * 100n + BigInt(frac);
+  }
+
+  function formatKopecks(kopecks) {
+    var negative = kopecks < 0n;
+    var absolute = negative ? -kopecks : kopecks;
+    var whole = absolute / 100n;
+    var fraction = String(absolute % 100n).padStart(2, '0');
+    return (negative ? '-' : '') + whole + ',' + fraction;
   }
 
   function initNetPreview(form) {
@@ -85,16 +101,27 @@
     if (!grossInput || !preview || !previewValue) return;
 
     function recalculate() {
-      var gross = parseAmount(grossInput);
-      var withholding = parseAmount(withholdingInput);
-      if (isNaN(withholding)) withholding = 0;
-      if (isNaN(gross)) {
+      var gross = parseKopecks(grossInput);
+      var withholding = 0n;
+      if (withholdingInput) {
+        var parsedWithholding = parseKopecks(withholdingInput);
+        if (parsedWithholding === null) {
+          preview.hidden = true;
+          return;
+        }
+        withholding = parsedWithholding;
+      }
+      if (gross === null) {
         preview.hidden = true;
         return;
       }
-      var net = Math.round((gross - withholding) * 100) / 100;
-      previewValue.textContent = net.toFixed(2).replace('.', ',');
-      preview.hidden = net < 0;
+      var net = gross - withholding;
+      if (net < 0n) {
+        preview.hidden = true;
+        return;
+      }
+      previewValue.textContent = formatKopecks(net);
+      preview.hidden = false;
     }
 
     grossInput.addEventListener('input', recalculate);
@@ -104,12 +131,20 @@
     recalculate();
   }
 
+  function setDateValue(input, value) {
+    if (!input || !value) return;
+    if (input._flatpickr) {
+      input._flatpickr.setDate(value, true);
+      return;
+    }
+    input.value = value;
+  }
+
   function initForecastAutofill(form) {
     var select = form.querySelector('[name="forecast"]');
     if (!select) return;
     var grossInput = form.querySelector('[name="gross"]');
     var postingInput = form.querySelector('[name="posting_on"]');
-    var valueInput = form.querySelector('[name="value_on"]');
 
     select.addEventListener('change', function () {
       var option = select.options[select.selectedIndex];
@@ -117,8 +152,7 @@
       var amount = option.getAttribute('data-amount');
       var payoutOn = option.getAttribute('data-payout-on');
       if (grossInput && amount !== null) grossInput.value = amount;
-      if (postingInput && payoutOn) postingInput.value = payoutOn;
-      if (valueInput && payoutOn) valueInput.value = payoutOn;
+      setDateValue(postingInput, payoutOn);
       if (grossInput) {
         grossInput.dispatchEvent(new Event('input', { bubbles: true }));
       }

@@ -1858,12 +1858,17 @@ class DepositService:
                 raise ValidationError(
                     _('Счёт назначения находится в архиве.'),
                 )
-        self._validate_closure_lifecycle(deposit, term, command)
+        forecast = self._resolve_closure_forecast(deposit, command.forecast_id)
+        self._validate_closure_lifecycle(
+            deposit,
+            term,
+            command,
+            forecast=forecast,
+        )
         self._validate_closure_interest_amounts(
             command,
             money_precision=term.money_precision,
         )
-        forecast = self._resolve_closure_forecast(deposit, command.forecast_id)
 
         account_deltas = {deposit.account.pk: -command.principal}
         if destination_account is not None:
@@ -1981,15 +1986,17 @@ class DepositService:
         deposit: Deposit,
         term: DepositTerm,
         command: CloseMaturedDepositCommand,
+        *,
+        forecast: DepositInterestForecast | None = None,
     ) -> None:
         if term.state != DepositTerm.State.MATURED:
             raise ValidationError(
                 _('Плановое закрытие доступно только после окончания срока.'),
             )
-        if (
-            command.posting_on < term.matures_on
-            or command.value_on < term.matures_on
-        ):
+        earliest_on = term.matures_on
+        if forecast is not None:
+            earliest_on = min(earliest_on, forecast.payout_on)
+        if command.posting_on < earliest_on or command.value_on < earliest_on:
             raise ValidationError(
                 _('Фактические даты закрытия не могут быть раньше срока.'),
             )
@@ -2163,7 +2170,10 @@ class DepositService:
             )
         if gross - withholding != net:
             raise ValidationError(
-                _('Чистые проценты должны равняться gross минус удержание.'),
+                _(
+                    'Сумма к зачислению должна равняться полученным '
+                    'процентам минус удержание.',
+                ),
             )
 
     def _resolve_capitalization_forecast(

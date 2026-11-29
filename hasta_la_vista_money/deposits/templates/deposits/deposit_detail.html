@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% load i18n static comma word_hash %}
+{% load i18n static comma word_hash l10n %}
 
 {% block title %}{{ deposit.name }}{% endblock %}
 
@@ -311,11 +311,12 @@
                                 {% if line.amount_adjusted_manually %}<span class="badge bg-info text-dark">{% translate 'Сумма исправлена вручную' %}</span>{% endif %}
                             </div>
                             <div class="accounts-row-name">
-                                {% if line.is_rate_undefined %}
+                                {% if line.is_rate_undefined and not line.amount_adjusted_manually %}
                                     {% translate 'Ставка периода не определена' %}
                                 {% else %}
                                     {{ line.amount|comma }}<span class="cur">{{ deposit.account.currency }}</span>
                                 {% endif %}
+                                {% if line.is_rate_undefined and line.amount_adjusted_manually %} · {% translate 'сохранена ручная сумма' %}{% endif %}
                                 {% if line.confirmed %} · {% translate 'подтверждено' %}{% endif %}
                             </div>
                             {% if is_owner and not line.confirmed and term.state != 'closed' %}
@@ -323,7 +324,7 @@
                                 {% csrf_token %}
                                 <label class="accounts-plain-label" for="forecast-amount-{{ line.pk }}">{% translate 'Сумма, если банк рассчитал иначе' %}</label>
                                 <div class="accounts-cmp-input">
-                                    <input type="number" step="0.01" min="0" required name="amount" id="forecast-amount-{{ line.pk }}" value="{{ line.amount }}">
+                                    <input type="number" step="0.01" min="0" required name="amount" id="forecast-amount-{{ line.pk }}" value="{{ line.amount|unlocalize }}">
                                 </div>
                                 <button type="submit" class="accounts-form-button accounts-form-button-secondary">{% translate 'Сохранить сумму' %}</button>
                             </form>

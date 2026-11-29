@@ -50,9 +50,6 @@
             <form method="post" data-net-preview-form>
                 {% csrf_token %}
                 <div class="accounts-cmp-body">
-                    {% if confirmation_form.non_field_errors %}
-                    <div class="accounts-cmp-section has-error">{{ confirmation_form.non_field_errors }}</div>
-                    {% endif %}
                     {% include 'deposits/_deposit_interest_fields.html' with form=confirmation_form currency=deposit.account.currency %}
                 </div>
                 <div class="accounts-composer-ft"><div class="ft-actions"><button type="submit" class="accounts-form-button accounts-form-button-primary">{% translate 'Подтвердить досрочное закрытие' %}</button></div></div>

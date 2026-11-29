@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any, cast
 
@@ -8,7 +8,10 @@ from django.utils import timezone, translation
 
 from config.containers import ApplicationContainer
 from hasta_la_vista_money import constants
-from hasta_la_vista_money.deposits.commands import CreateDepositCommand
+from hasta_la_vista_money.deposits.commands import (
+    CreateDepositCommand,
+    ForecastTerms,
+)
 from hasta_la_vista_money.deposits.forms import (
     AddFloatingRatePeriodForm,
     CapitalizeInterestForm,
@@ -467,10 +470,26 @@ class CapitalizeInterestFormTests(TestCase):
 
         form = CapitalizeInterestForm(data=data, term=term, user=user)
 
+        self.assertNotIn('value_on', form.initial)
         self.assertTrue(form.is_valid(), form.errors)
         self.assertEqual(
             form.cleaned_data['value_on'],
             date(2026, 7, 1),
+        )
+
+    def test_changed_operation_date_drives_empty_value_on(self) -> None:
+        user = cast('User', UserFactory())
+        term = _active_term(user)
+        data = self._base_data()
+        data['posting_on'] = '2026-08-15'
+        data['reason'] = 'Внеплановая выплата банка.'
+
+        form = CapitalizeInterestForm(data=data, term=term, user=user)
+
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(
+            form.cleaned_data['value_on'],
+            date(2026, 8, 15),
         )
 
     def test_withholding_cannot_exceed_received_interest(self) -> None:
@@ -484,6 +503,48 @@ class CapitalizeInterestFormTests(TestCase):
 
         self.assertFalse(form.is_valid())
         self.assertIn('withholding', form.errors)
+
+    def test_withholding_cannot_be_negative(self) -> None:
+        user = cast('User', UserFactory())
+        term = _active_term(user)
+        data = self._base_data()
+        data['withholding'] = '-1.00'
+        data['reason'] = 'Внеплановая выплата банка.'
+
+        form = CapitalizeInterestForm(data=data, term=term, user=user)
+
+        self.assertFalse(form.is_valid())
+        self.assertIn('withholding', form.errors)
+
+    def test_withholding_rejects_more_than_two_decimals(self) -> None:
+        user = cast('User', UserFactory())
+        term = _active_term(user)
+        data = self._base_data()
+        data['withholding'] = '1.234'
+        data['reason'] = 'Внеплановая выплата банка.'
+
+        form = CapitalizeInterestForm(data=data, term=term, user=user)
+
+        self.assertFalse(form.is_valid())
+        self.assertIn('withholding', form.errors)
+
+    def test_advanced_fields_start_collapsed_until_error_or_value(self) -> None:
+        user = cast('User', UserFactory())
+        term = _active_term(user)
+        unbound_form = CapitalizeInterestForm(term=term, user=user)
+        self.assertFalse(unbound_form.advanced_fields_open)
+
+        data = self._base_data()
+        data['reason'] = 'Внеплановая выплата банка.'
+        data['withholding'] = '5.00'
+        explicit_form = CapitalizeInterestForm(data=data, term=term, user=user)
+        self.assertTrue(explicit_form.is_valid(), explicit_form.errors)
+        self.assertTrue(explicit_form.advanced_fields_open)
+
+        data['withholding'] = '200.00'
+        invalid_form = CapitalizeInterestForm(data=data, term=term, user=user)
+        self.assertFalse(invalid_form.is_valid())
+        self.assertTrue(invalid_form.advanced_fields_open)
 
     def test_requires_reason_when_forecast_not_selected(self) -> None:
         """Hiding `forecast`/`reason` in the frontend scenario switch must
@@ -596,7 +657,7 @@ class CapitalizeInterestForecastAutofillTests(TestCase):
         self.assertEqual(form.initial['forecast'], forecast.pk)
         self.assertEqual(form.initial['gross'], Decimal('4321.09'))
         self.assertEqual(form.initial['posting_on'], forecast.payout_on)
-        self.assertEqual(form.initial['value_on'], forecast.payout_on)
+        self.assertNotIn('value_on', form.initial)
 
     def test_forecast_options_carry_amount_and_date_for_autofill(
         self,
@@ -663,7 +724,7 @@ class CloseMaturedDepositFormTests(TestCase):
         form = CloseMaturedDepositForm(term=term, user=user)
 
         self.assertEqual(form.initial['posting_on'], term.matures_on)
-        self.assertEqual(form.initial['value_on'], term.matures_on)
+        self.assertNotIn('value_on', form.initial)
 
     def test_net_is_derived_on_the_server_from_amount_and_withholding(
         self,
@@ -698,6 +759,63 @@ class CloseMaturedDepositFormTests(TestCase):
 
         self.assertFalse(form.is_valid())
         self.assertIn('withholding', form.errors)
+
+
+class CloseMaturedPrecedingDepositFormTests(TestCase):
+    def setUp(self) -> None:
+        self.user = cast('User', UserFactory())
+        today = timezone.localdate()
+        self.matures_on = today - timedelta(days=(today.weekday() - 5) % 7)
+        service = ApplicationContainer().deposits.deposit_service()
+        self.deposit = service.create_term_deposit(
+            CreateDepositCommand(
+                user=self.user,
+                name='Вклад с переносом выплаты назад',
+                bank=_sberbank(),
+                currency='RUB',
+                balance=Decimal('10000.00'),
+                opened_on=self.matures_on - timedelta(days=365),
+                matures_on=self.matures_on,
+                annual_rate=Decimal('10.00'),
+                rate_kind=DepositTerm.RateKind.FIXED,
+                forecast_terms=ForecastTerms(
+                    business_day_convention=(
+                        DepositTerm.BusinessDayConvention.PRECEDING
+                    ),
+                ),
+            ),
+        )
+        self.term = cast('DepositTerm', self.deposit.current_term)
+        self.forecast = self.term.interest_forecasts.get()
+
+    def test_rolled_final_forecast_date_is_allowed(self) -> None:
+        self.assertLess(self.forecast.payout_on, self.term.matures_on)
+
+        form = CloseMaturedDepositForm(
+            data={
+                'destination': 'external',
+                'forecast': self.forecast.pk,
+                'principal': str(self.term.deposit.account.balance),
+                'gross': str(self.forecast.amount),
+                'posting_on': self.forecast.payout_on.isoformat(),
+            },
+            term=self.term,
+            user=self.user,
+        )
+
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(
+            form.cleaned_data['value_on'],
+            self.forecast.payout_on,
+        )
+
+    def test_default_operation_date_is_rolled_payout(self) -> None:
+        form = CloseMaturedDepositForm(term=self.term, user=self.user)
+
+        self.assertEqual(
+            form.initial['posting_on'],
+            self.forecast.payout_on,
+        )
 
 
 class DepositFormHelpTextTests(TestCase):

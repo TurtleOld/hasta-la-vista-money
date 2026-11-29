@@ -781,6 +781,32 @@ class CapitalizeInterestSmokeTests(TestCase):
         self.assertEqual(event.net, Decimal('5220.00'))
         self.assertEqual(event.reason, 'Плановая капитализация.')
 
+    def test_invalid_form_keeps_entered_values_and_opens_rare_block(
+        self,
+    ) -> None:
+        forecast = self.deposit.current_term.interest_forecasts.get(
+            confirmed=False,
+        )
+        response = self.client.post(
+            reverse('deposits:capitalize', kwargs={'pk': self.deposit.pk}),
+            {
+                'forecast': forecast.pk,
+                'gross': '6000.00',
+                'withholding': '7000.00',
+                'posting_on': timezone.localdate().isoformat(),
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        content = response.content.decode()
+        self.assertIn('value="6000.00"', content)
+        self.assertIn(f'value="{forecast.pk}" selected', content)
+        self.assertIn('deposit-advanced" open', content)
+        self.assertIn(
+            'Удержание не может быть больше полученных процентов.',
+            content,
+        )
+
     def test_capitalize_rejects_withholding_above_amount(self) -> None:
         response = self.client.post(
             reverse('deposits:capitalize', kwargs={'pk': self.deposit.pk}),
@@ -792,7 +818,7 @@ class CapitalizeInterestSmokeTests(TestCase):
             },
         )
 
-        self.assertRedirects(response, self.deposit.get_absolute_url())
+        self.assertEqual(response.status_code, 200)
         self.deposit.account.refresh_from_db()
         self.assertEqual(self.deposit.account.balance, Decimal('100000.00'))
         self.assertFalse(
@@ -997,6 +1023,27 @@ class CloseMaturedDepositSmokeTests(TestCase):
         )
         self.assertIn('data-forecast-autofill', content)
 
+    def test_invalid_close_form_keeps_entered_values(self) -> None:
+        response = self.client.post(
+            reverse('deposits:close', kwargs={'pk': self.deposit.pk}),
+            {
+                'destination': 'external',
+                'principal': '100000.00',
+                'gross': '12000.00',
+                'withholding': '20000.00',
+                'posting_on': timezone.localdate().isoformat(),
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        content = response.content.decode()
+        self.assertIn('value="12000.00"', content)
+        self.assertIn('deposit-advanced" open', content)
+        self.assertIn(
+            'Удержание не может быть больше полученных процентов.',
+            content,
+        )
+
     def test_user_closes_matured_deposit_from_detail_card(self) -> None:
         detail_before = self.client.get(self.deposit.get_absolute_url())
         self.assertContains(detail_before, 'Закрыть вклад')
@@ -1086,6 +1133,38 @@ class ForecastAutofillAndManualAmountViewTests(TestCase):
         detail = self.client.get(self.deposit.get_absolute_url())
         self.assertContains(detail, '8888.88')
         self.assertContains(detail, 'Сумма исправлена вручную')
+
+    def test_amount_input_uses_dot_under_ru_locale(self) -> None:
+        self.forecast.amount = Decimal('12.34')
+        self.forecast.save(update_fields=['amount'])
+
+        with translation.override('ru'):
+            response = self.client.get(self.deposit.get_absolute_url())
+
+        content = response.content.decode()
+        self.assertIn('value="12.34"', content)
+        self.assertNotIn('value="12,34"', content)
+
+    def test_manual_amount_is_shown_when_rate_is_undefined(self) -> None:
+        self.forecast.is_rate_undefined = True
+        self.forecast.save(update_fields=['is_rate_undefined'])
+        self.client.post(
+            reverse(
+                'deposits:correct-forecast-amount',
+                kwargs={
+                    'pk': self.deposit.pk,
+                    'forecast_id': self.forecast.pk,
+                },
+            ),
+            {'amount': '12.34'},
+        )
+
+        response = self.client.get(self.deposit.get_absolute_url())
+
+        content = response.content.decode()
+        self.assertNotIn('Ставка периода не определена', content)
+        self.assertIn('сохранена ручная сумма', content)
+        self.assertIn('value="12.34"', content)
 
     def test_invalid_amount_is_reported_and_not_saved(self) -> None:
         response = self.client.post(
@@ -1444,6 +1523,28 @@ class EarlyClosureFractionalAmountTests(TestCase):
         self.assertContains(
             response,
             'Редкие случаи: налог и отдельная дата валютирования',
+        )
+
+    def test_hidden_field_error_opens_rare_block(self) -> None:
+        response = self.client.post(
+            self.url,
+            {
+                'destination': 'external',
+                'principal': '100000.00',
+                'gross': '32.88',
+                'withholding': '100.00',
+                'posting_on': '2026-01-02',
+                'prior_interest_adjustment': '0.00',
+                'closure_reason': 'Нужны деньги.',
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        content = response.content.decode()
+        self.assertIn('deposit-advanced" open', content)
+        self.assertIn(
+            'Удержание не может быть больше полученных процентов.',
+            content,
         )
 
     def test_full_estimate_then_close_scenario_succeeds(self) -> None:
