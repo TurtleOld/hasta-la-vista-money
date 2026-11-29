@@ -7,7 +7,7 @@ from django.contrib.auth.models import Group
 from django.core.exceptions import ValidationError
 from django.test import TestCase
 from django.urls import reverse
-from django.utils import timezone
+from django.utils import timezone, translation
 
 from config.containers import ApplicationContainer
 from hasta_la_vista_money import constants
@@ -781,15 +781,13 @@ class CapitalizeInterestSmokeTests(TestCase):
         self.assertEqual(event.net, Decimal('5220.00'))
         self.assertEqual(event.reason, 'Плановая капитализация.')
 
-    def test_capitalize_rejects_inconsistent_amounts(self) -> None:
+    def test_capitalize_rejects_withholding_above_amount(self) -> None:
         response = self.client.post(
             reverse('deposits:capitalize', kwargs={'pk': self.deposit.pk}),
             {
                 'gross': '6000.00',
-                'withholding': '780.00',
-                'net': '5000.00',
+                'withholding': '7000.00',
                 'posting_on': timezone.localdate().isoformat(),
-                'value_on': timezone.localdate().isoformat(),
                 'reason': 'Неверные суммы.',
             },
         )
@@ -985,6 +983,20 @@ class CloseMaturedDepositSmokeTests(TestCase):
             balance=Decimal('1000.00'),
         )
 
+    def test_detail_page_offers_single_amount_and_collapsible_rare_fields(
+        self,
+    ) -> None:
+        response = self.client.get(self.deposit.get_absolute_url())
+
+        content = response.content.decode()
+        self.assertIn('Полученные проценты', content)
+        self.assertIn('Дата операции', content)
+        self.assertIn(
+            'Редкие случаи: налог и отдельная дата валютирования',
+            content,
+        )
+        self.assertIn('data-forecast-autofill', content)
+
     def test_user_closes_matured_deposit_from_detail_card(self) -> None:
         detail_before = self.client.get(self.deposit.get_absolute_url())
         self.assertContains(detail_before, 'Закрыть вклад')
@@ -1011,6 +1023,166 @@ class CloseMaturedDepositSmokeTests(TestCase):
         self.assertContains(detail_after, 'Плановое закрытие')
         self.assertNotContains(detail_after, 'Пополнить вклад')
         self.assertNotContains(detail_after, 'Снять тело вклада')
+
+
+class ForecastAutofillAndManualAmountViewTests(TestCase):
+    def setUp(self) -> None:
+        self.user = cast('User', UserFactory())
+        self.client.force_login(self.user)
+        service = ApplicationContainer().deposits.deposit_service()
+        self.deposit = service.create_term_deposit(
+            CreateDepositCommand(
+                user=self.user,
+                name='Вклад для правки прогноза',
+                bank=_sberbank(),
+                currency='RUB',
+                balance=Decimal('100000.00'),
+                opened_on=date(2026, 1, 1),
+                matures_on=date(2026, 12, 31),
+                annual_rate=Decimal('12.00'),
+                rate_kind=DepositTerm.RateKind.FIXED,
+            ),
+        )
+        self.forecast = self.deposit.current_term.interest_forecasts.get(
+            confirmed=False,
+        )
+
+    def test_detail_page_offers_autofill_and_manual_amount_edit(self) -> None:
+        response = self.client.get(self.deposit.get_absolute_url())
+
+        content = response.content.decode()
+        self.assertIn('Полученные проценты', content)
+        self.assertIn('Дата операции', content)
+        self.assertIn('data-forecast-autofill', content)
+        self.assertIn('data-amount=', content)
+        self.assertIn('data-payout-on=', content)
+        self.assertIn(
+            reverse(
+                'deposits:correct-forecast-amount',
+                kwargs={
+                    'pk': self.deposit.pk,
+                    'forecast_id': self.forecast.pk,
+                },
+            ),
+            content,
+        )
+
+    def test_user_corrects_unconfirmed_forecast_amount(self) -> None:
+        response = self.client.post(
+            reverse(
+                'deposits:correct-forecast-amount',
+                kwargs={
+                    'pk': self.deposit.pk,
+                    'forecast_id': self.forecast.pk,
+                },
+            ),
+            {'amount': '8888.88'},
+        )
+
+        self.assertRedirects(response, self.deposit.get_absolute_url())
+        self.forecast.refresh_from_db()
+        self.assertEqual(self.forecast.amount, Decimal('8888.88'))
+        self.assertTrue(self.forecast.amount_adjusted_manually)
+        detail = self.client.get(self.deposit.get_absolute_url())
+        self.assertContains(detail, '8888.88')
+        self.assertContains(detail, 'Сумма исправлена вручную')
+
+    def test_invalid_amount_is_reported_and_not_saved(self) -> None:
+        response = self.client.post(
+            reverse(
+                'deposits:correct-forecast-amount',
+                kwargs={
+                    'pk': self.deposit.pk,
+                    'forecast_id': self.forecast.pk,
+                },
+            ),
+            {'amount': '-5.00'},
+            follow=True,
+        )
+
+        self.assertContains(response, 'Сумма ожидаемой выплаты')
+        self.forecast.refresh_from_db()
+        self.assertFalse(self.forecast.amount_adjusted_manually)
+
+    def test_confirmed_forecast_cannot_be_corrected(self) -> None:
+        self.forecast.confirmed = True
+        self.forecast.save(update_fields=['confirmed'])
+
+        response = self.client.post(
+            reverse(
+                'deposits:correct-forecast-amount',
+                kwargs={
+                    'pk': self.deposit.pk,
+                    'forecast_id': self.forecast.pk,
+                },
+            ),
+            {'amount': '100.00'},
+            follow=True,
+        )
+
+        self.assertContains(
+            response,
+            'Подтверждённую ожидаемую выплату нельзя изменить.',
+        )
+        self.forecast.refresh_from_db()
+        self.assertNotEqual(self.forecast.amount, Decimal('100.00'))
+
+    def test_other_user_cannot_correct_forecast_amount(self) -> None:
+        stranger = cast('User', UserFactory())
+        self.client.force_login(stranger)
+
+        response = self.client.post(
+            reverse(
+                'deposits:correct-forecast-amount',
+                kwargs={
+                    'pk': self.deposit.pk,
+                    'forecast_id': self.forecast.pk,
+                },
+            ),
+            {'amount': '100.00'},
+        )
+
+        self.assertEqual(response.status_code, 404)
+        self.forecast.refresh_from_db()
+        self.assertFalse(self.forecast.amount_adjusted_manually)
+
+
+class DepositsTranslationTests(TestCase):
+    def setUp(self) -> None:
+        self.user = cast('User', UserFactory())
+        self.client.force_login(self.user)
+        service = ApplicationContainer().deposits.deposit_service()
+        self.deposit = service.create_term_deposit(
+            CreateDepositCommand(
+                user=self.user,
+                name='Вклад для проверки переводов',
+                bank=_sberbank(),
+                currency='RUB',
+                balance=Decimal('1000.00'),
+                opened_on=date(2026, 1, 1),
+                matures_on=date(2026, 12, 31),
+                annual_rate=Decimal('10.00'),
+                rate_kind=DepositTerm.RateKind.FIXED,
+            ),
+        )
+
+    def test_deposits_interface_has_no_english_labels(self) -> None:
+        with translation.override('en'):
+            list_response = self.client.get(reverse('deposits:list'))
+            detail_response = self.client.get(
+                self.deposit.get_absolute_url(),
+            )
+            create_response = self.client.get(reverse('deposits:create'))
+
+        list_content = list_response.content.decode()
+        detail_content = detail_response.content.decode()
+        create_content = create_response.content.decode()
+        self.assertIn('Счета', list_content)
+        self.assertNotIn('Accounts', list_content)
+        self.assertIn('Срок', detail_content)
+        self.assertNotIn('>Term<', detail_content)
+        self.assertIn('Сохранить', create_content)
+        self.assertNotIn('>Save<', create_content)
 
 
 class RenewMaturedDepositSmokeTests(TestCase):
@@ -1266,8 +1438,12 @@ class EarlyClosureFractionalAmountTests(TestCase):
             Decimal('32.88'),
         )
         self.assertEqual(
-            response.context['confirmation_form'].initial['net'],
-            Decimal('32.88'),
+            response.context['confirmation_form'].initial['posting_on'],
+            date(2026, 1, 2),
+        )
+        self.assertContains(
+            response,
+            'Редкие случаи: налог и отдельная дата валютирования',
         )
 
     def test_full_estimate_then_close_scenario_succeeds(self) -> None:

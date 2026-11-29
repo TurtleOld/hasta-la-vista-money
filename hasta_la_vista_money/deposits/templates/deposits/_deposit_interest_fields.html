@@ -1,0 +1,20 @@
+{% load i18n %}
+{% for field in form %}
+    {% if field.name != 'withholding' and field.name != 'value_on' %}
+        {% include 'deposits/_form_field_section.html' with field=field %}
+    {% endif %}
+{% endfor %}
+<div class="hint" data-net-preview hidden>
+    {% translate 'К зачислению' %}: <b data-net-preview-value></b>
+    <span class="cur">{{ currency }}</span>
+</div>
+<details class="deposit-advanced">
+    <summary>{% translate 'Редкие случаи: налог и отдельная дата валютирования' %}</summary>
+    <div class="accounts-cmp-body">
+        {% for field in form %}
+            {% if field.name == 'withholding' or field.name == 'value_on' %}
+                {% include 'deposits/_form_field_section.html' with field=field %}
+            {% endif %}
+        {% endfor %}
+    </div>
+</details>

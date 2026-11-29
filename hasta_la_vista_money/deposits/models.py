@@ -734,6 +734,10 @@ class DepositInterestForecast(models.Model):
         decimal_places=constants.TWO,
         verbose_name=_('Ожидаемая сумма'),
     )
+    amount_adjusted_manually = models.BooleanField(
+        default=False,
+        verbose_name=_('Сумма скорректирована вручную'),
+    )
     period_starts_on = models.DateField(
         verbose_name=_('Начало периода начисления'),
     )

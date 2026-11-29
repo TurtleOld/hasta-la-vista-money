@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from django.forms import ChoiceField, DateField, DateInput, ModelChoiceField
 from django.test import TestCase
-from django.utils import translation
+from django.utils import timezone, translation
 
 from config.containers import ApplicationContainer
 from hasta_la_vista_money import constants
@@ -12,11 +12,14 @@ from hasta_la_vista_money.deposits.commands import CreateDepositCommand
 from hasta_la_vista_money.deposits.forms import (
     AddFloatingRatePeriodForm,
     CapitalizeInterestForm,
+    CloseMaturedDepositForm,
+    CorrectForecastAmountForm,
     CorrectPayoutScheduleForm,
     CreateDepositForm,
     RenewDepositForm,
     ReverseDepositEventForm,
     TopUpDepositForm,
+    WithdrawDepositForm,
 )
 from hasta_la_vista_money.deposits.models import (
     Deposit,
@@ -413,12 +416,12 @@ class CapitalizeInterestFormTests(TestCase):
             'destination': 'capitalization',
             'gross': '100.00',
             'withholding': '10.00',
-            'net': '90.00',
             'posting_on': '2026-07-01',
-            'value_on': '2026-07-01',
         }
 
-    def test_gross_label_states_amount_not_rate(self) -> None:
+    def test_offers_single_received_interest_amount_and_operation_date(
+        self,
+    ) -> None:
         user = cast('User', UserFactory())
         term = _active_term(user)
 
@@ -426,8 +429,61 @@ class CapitalizeInterestFormTests(TestCase):
 
         self.assertEqual(
             str(form.fields['gross'].label),
-            'Сумма начисленных процентов (в валюте вклада)',
+            'Полученные проценты',
         )
+        self.assertEqual(
+            str(form.fields['posting_on'].label),
+            'Дата операции',
+        )
+        self.assertNotIn('net', form.fields)
+        self.assertFalse(form.fields['withholding'].required)
+        self.assertFalse(form.fields['value_on'].required)
+        self.assertEqual(form.fields['withholding'].initial, Decimal(0))
+        self.assertIn(
+            'банк налог не удерживает',
+            str(
+                form.fields['gross'].help_text,
+            ),
+        )
+
+    def test_net_is_derived_on_the_server_from_amount_and_withholding(
+        self,
+    ) -> None:
+        user = cast('User', UserFactory())
+        term = _active_term(user)
+        data = self._base_data()
+        data['reason'] = 'Внеплановая выплата банка.'
+
+        form = CapitalizeInterestForm(data=data, term=term, user=user)
+
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(form.cleaned_data['net'], Decimal('90.00'))
+
+    def test_value_on_defaults_to_operation_date(self) -> None:
+        user = cast('User', UserFactory())
+        term = _active_term(user)
+        data = self._base_data()
+        data['reason'] = 'Внеплановая выплата банка.'
+
+        form = CapitalizeInterestForm(data=data, term=term, user=user)
+
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(
+            form.cleaned_data['value_on'],
+            date(2026, 7, 1),
+        )
+
+    def test_withholding_cannot_exceed_received_interest(self) -> None:
+        user = cast('User', UserFactory())
+        term = _active_term(user)
+        data = self._base_data()
+        data['withholding'] = '150.00'
+        data['reason'] = 'Внеплановая выплата банка.'
+
+        form = CapitalizeInterestForm(data=data, term=term, user=user)
+
+        self.assertFalse(form.is_valid())
+        self.assertIn('withholding', form.errors)
 
     def test_requires_reason_when_forecast_not_selected(self) -> None:
         """Hiding `forecast`/`reason` in the frontend scenario switch must
@@ -446,6 +502,38 @@ class CapitalizeInterestFormTests(TestCase):
             'Выберите ожидаемую выплату или укажите причину',
             str(form.errors),
         )
+
+    def test_reason_scenario_ignores_preselected_forecast(self) -> None:
+        user = cast('User', UserFactory())
+        term = _active_term(user)
+        forecast = term.interest_forecasts.get()
+        data = self._base_data()
+        data['forecast'] = forecast.pk
+        data['cif_scenario_switch'] = 'reason'
+        data['reason'] = 'Внеплановая выплата банка.'
+
+        form = CapitalizeInterestForm(data=data, term=term, user=user)
+
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertIsNone(form.cleaned_data['forecast'])
+        self.assertEqual(
+            form.cleaned_data['reason'],
+            'Внеплановая выплата банка.',
+        )
+
+    def test_forecast_scenario_drops_reason(self) -> None:
+        user = cast('User', UserFactory())
+        term = _active_term(user)
+        forecast = term.interest_forecasts.get()
+        data = self._base_data()
+        data['forecast'] = forecast.pk
+        data['cif_scenario_switch'] = 'forecast'
+        data['reason'] = 'Пояснение, которое не должно сохраниться.'
+
+        form = CapitalizeInterestForm(data=data, term=term, user=user)
+
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(form.cleaned_data['reason'], '')
 
     def test_reason_alone_is_sufficient_without_forecast(self) -> None:
         user = cast('User', UserFactory())
@@ -486,6 +574,193 @@ class CapitalizeInterestFormTests(TestCase):
 
         self.assertFalse(form.is_valid())
         self.assertIn('destination_account', form.errors)
+
+
+class CapitalizeInterestForecastAutofillTests(TestCase):
+    def _term_with_forecast(self) -> tuple['User', DepositTerm]:
+        user = cast('User', UserFactory())
+        term = _active_term(user)
+        forecast = term.interest_forecasts.get()
+        forecast.amount = Decimal('4321.09')
+        forecast.save(update_fields=['amount'])
+        return user, term
+
+    def test_earliest_forecast_is_preselected_with_amount_and_date(
+        self,
+    ) -> None:
+        user, term = self._term_with_forecast()
+
+        form = CapitalizeInterestForm(term=term, user=user)
+
+        forecast = term.interest_forecasts.get()
+        self.assertEqual(form.initial['forecast'], forecast.pk)
+        self.assertEqual(form.initial['gross'], Decimal('4321.09'))
+        self.assertEqual(form.initial['posting_on'], forecast.payout_on)
+        self.assertEqual(form.initial['value_on'], forecast.payout_on)
+
+    def test_forecast_options_carry_amount_and_date_for_autofill(
+        self,
+    ) -> None:
+        user, term = self._term_with_forecast()
+        forecast = term.interest_forecasts.get()
+
+        form = CapitalizeInterestForm(term=term, user=user)
+        html = str(form['forecast'])
+
+        self.assertIn('data-amount="4321.09"', html)
+        self.assertIn(
+            f'data-payout-on="{forecast.payout_on.isoformat()}"',
+            html,
+        )
+
+    def test_operation_date_defaults_to_today_without_forecast(self) -> None:
+        user = cast('User', UserFactory())
+        term = _active_term(user)
+        term.interest_forecasts.all().delete()
+
+        form = CapitalizeInterestForm(term=term, user=user)
+
+        self.assertEqual(
+            form.initial['posting_on'],
+            timezone.localdate(),
+        )
+
+
+class CloseMaturedDepositFormTests(TestCase):
+    def _bound_data(self, term: DepositTerm) -> dict[str, object]:
+        return {
+            'destination': 'external',
+            'principal': str(term.deposit.account.balance),
+            'gross': '500.00',
+            'withholding': '50.00',
+            'posting_on': term.matures_on.isoformat(),
+        }
+
+    def test_offers_single_received_interest_amount_and_operation_date(
+        self,
+    ) -> None:
+        user = cast('User', UserFactory())
+        term = _active_term(user)
+
+        form = CloseMaturedDepositForm(term=term, user=user)
+
+        self.assertEqual(
+            str(form.fields['gross'].label),
+            'Полученные проценты',
+        )
+        self.assertEqual(
+            str(form.fields['posting_on'].label),
+            'Дата операции',
+        )
+        self.assertNotIn('net', form.fields)
+        self.assertFalse(form.fields['withholding'].required)
+        self.assertFalse(form.fields['value_on'].required)
+
+    def test_default_operation_date_is_term_maturity(self) -> None:
+        user = cast('User', UserFactory())
+        term = _active_term(user)
+
+        form = CloseMaturedDepositForm(term=term, user=user)
+
+        self.assertEqual(form.initial['posting_on'], term.matures_on)
+        self.assertEqual(form.initial['value_on'], term.matures_on)
+
+    def test_net_is_derived_on_the_server_from_amount_and_withholding(
+        self,
+    ) -> None:
+        user = cast('User', UserFactory())
+        term = _active_term(user)
+
+        form = CloseMaturedDepositForm(
+            data=self._bound_data(term),
+            term=term,
+            user=user,
+        )
+
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(form.cleaned_data['net'], Decimal('450.00'))
+        self.assertEqual(
+            form.cleaned_data['value_on'],
+            term.matures_on,
+        )
+
+    def test_withholding_cannot_exceed_received_interest(self) -> None:
+        user = cast('User', UserFactory())
+        term = _active_term(user)
+        data = self._bound_data(term)
+        data['withholding'] = '600.00'
+
+        form = CloseMaturedDepositForm(
+            data=data,
+            term=term,
+            user=user,
+        )
+
+        self.assertFalse(form.is_valid())
+        self.assertIn('withholding', form.errors)
+
+
+class DepositFormHelpTextTests(TestCase):
+    def test_create_form_explains_non_obvious_fields(self) -> None:
+        form = CreateDepositForm()
+
+        for field_name in (
+            'balance',
+            'annual_rate',
+            'tracking_started_on',
+            'rate_kind',
+            'day_count_convention',
+            'payout_schedule_kind',
+            'interest_payout_destination',
+            'business_day_convention',
+            'withdrawal_allowed',
+            'top_up_allowed',
+            'early_closure_annual_rate',
+        ):
+            with self.subTest(field_name=field_name):
+                self.assertTrue(
+                    str(form.fields[field_name].help_text).strip(),
+                )
+
+    def test_money_forms_explain_operation_date_and_amount(self) -> None:
+        user = cast('User', UserFactory())
+        term = _active_term(user)
+
+        capitalize_form = CapitalizeInterestForm(term=term, user=user)
+        close_form = CloseMaturedDepositForm(term=term, user=user)
+        top_up_form = TopUpDepositForm(user=user, currency='RUB')
+        withdraw_form = WithdrawDepositForm(user=user, currency='RUB')
+
+        for form, field_name in (
+            (capitalize_form, 'posting_on'),
+            (capitalize_form, 'withholding'),
+            (close_form, 'posting_on'),
+            (close_form, 'withholding'),
+            (top_up_form, 'effective_on'),
+            (withdraw_form, 'effective_on'),
+        ):
+            with self.subTest(form=type(form).__name__, field=field_name):
+                self.assertTrue(
+                    str(form.fields[field_name].help_text).strip(),
+                )
+
+
+class CorrectForecastAmountFormTests(TestCase):
+    def test_rejects_negative_amount(self) -> None:
+        form = CorrectForecastAmountForm(data={'amount': '-1.00'})
+
+        self.assertFalse(form.is_valid())
+        self.assertIn('amount', form.errors)
+
+    def test_accepts_zero_and_positive_amounts(self) -> None:
+        for raw in ('0.00', '150.50'):
+            with self.subTest(raw=raw):
+                form = CorrectForecastAmountForm(data={'amount': raw})
+                self.assertTrue(form.is_valid(), form.errors)
+                self.assertEqual(
+                    form.cleaned_data['amount'],
+                    Decimal(raw),
+                )
 
 
 class CorrectPayoutScheduleFormTests(TestCase):

@@ -13,7 +13,7 @@
         <div class="accounts-page-hd">
             <div class="accounts-page-title"><h1>{% translate 'Срочные вклады' %}</h1></div>
             <div class="accounts-actions">
-                <a href="{% url 'finance_account:list' %}" class="accounts-btn">{% translate 'Счета' %}</a>
+                <a href="{% url 'finance_account:list' %}" class="accounts-btn">{% translate 'Счета' context 'deposits' %}</a>
                 <a href="{% url 'deposits:create' %}" class="accounts-btn accounts-btn-primary">{% translate 'Открыть вклад' %}</a>
             </div>
         </div>

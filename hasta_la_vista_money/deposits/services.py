@@ -17,6 +17,7 @@ from hasta_la_vista_money.deposits.commands import (
     CloseMaturedDepositCommand,
     CloseMaturedDepositResult,
     ConfirmInterestPaymentCommand,
+    CorrectForecastAmountCommand,
     CorrectPayoutScheduleCommand,
     CorrectPayoutScheduleResult,
     CreateDepositCommand,
@@ -2299,6 +2300,67 @@ class DepositService:
             )
         return self._recalculate_forecast_for_term(term)
 
+    @transaction.atomic
+    def correct_forecast_amount(
+        self,
+        command: CorrectForecastAmountCommand,
+    ) -> DepositInterestForecast:
+        """Correct an unconfirmed expected payout amount by hand.
+
+        The correction is projection metadata: it never changes
+        Account.balance, actual income/expense, or KPIs. A later
+        recalculation keeps the manual amount while the accrual period
+        stays the same and recomputes it otherwise.
+
+        Args:
+            command: Deposit, forecast row, and the corrected amount.
+
+        Returns:
+            The corrected forecast row.
+
+        Raises:
+            ValidationError: If the deposit or forecast is not found or
+                not owned by the user, the forecast is already confirmed,
+                the term is closed, or the amount is negative.
+        """
+        try:
+            deposit = self.deposit_repository.get_by_id_and_user_for_update(
+                command.deposit_id,
+                command.user,
+            )
+        except Deposit.DoesNotExist as error:
+            raise ValidationError(
+                _('Вклад не найден или недоступен.'),
+            ) from error
+        term = deposit.current_term
+        if term.state == DepositTerm.State.CLOSED:
+            raise ValidationError(
+                _('Прогноз закрытого вклада нельзя изменить.'),
+            )
+        if command.amount < 0:
+            raise ValidationError(
+                _('Сумма ожидаемой выплаты не может быть отрицательной.'),
+            )
+        try:
+            forecast = self.deposit_repository.get_forecast_for_update(
+                command.forecast_id,
+                term.pk,
+            )
+        except DepositInterestForecast.DoesNotExist as error:
+            raise ValidationError(
+                _(
+                    'Ожидаемая выплата не найдена или не принадлежит вкладу.',
+                ),
+            ) from error
+        if forecast.confirmed:
+            raise ValidationError(
+                _('Подтверждённую ожидаемую выплату нельзя изменить.'),
+            )
+        return self.deposit_repository.update_forecast_amount(
+            forecast.pk,
+            command.amount,
+        )
+
     def _apply_confirmed_coverage(
         self,
         term: DepositTerm,
@@ -2495,6 +2557,13 @@ class DepositService:
                 capitalization_event__isnull=False,
             ),
         )
+        manually_adjusted_amounts = {
+            (f.period_starts_on, f.period_ends_on): f.amount
+            for f in term.interest_forecasts.filter(
+                confirmed=False,
+                amount_adjusted_manually=True,
+            )
+        }
         if effective_on is None:
             self.deposit_repository.delete_unconfirmed_forecasts(term.pk)
         else:
@@ -2505,6 +2574,21 @@ class DepositService:
             lines = [
                 line for line in lines if line.period_ends_on >= effective_on
             ]
+
+        lines = [
+            (
+                replace(
+                    line,
+                    amount=manually_adjusted_amounts[
+                        (line.period_starts_on, line.period_ends_on)
+                    ],
+                )
+                if (line.period_starts_on, line.period_ends_on)
+                in manually_adjusted_amounts
+                else line
+            )
+            for line in lines
+        ]
 
         # A row released by a reversal stays referenced by its compensation
         # event, so it cannot be recreated. Refresh it in place by accrual
@@ -2539,7 +2623,11 @@ class DepositService:
             for period, line in line_by_period.items()
             if period not in confirmed_periods
         ]
-        return self.deposit_repository.create_forecast_lines(term, lines)
+        return self.deposit_repository.create_forecast_lines(
+            term,
+            lines,
+            set(manually_adjusted_amounts),
+        )
 
     def _check_principal_idempotency(
         self,

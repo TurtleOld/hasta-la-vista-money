@@ -2074,3 +2074,38 @@
     visibility: visible;
   }
 }
+
+/* Manual expected-payout amount edit inside the forecast list. */
+.deposit-forecast-edit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.deposit-forecast-edit > label {
+  flex-basis: 100%;
+  color: var(--acc-muted);
+  font-size: 0.75rem;
+}
+
+.deposit-forecast-edit .accounts-cmp-input {
+  flex: 1 1 10rem;
+}
+
+.deposit-forecast-edit .accounts-form-button {
+  flex: 0 0 auto;
+}
+
+/* Rare-case fields stay collapsed by default. */
+.deposit-advanced {
+  margin-top: 0.5rem;
+}
+
+.deposit-advanced > summary {
+  cursor: pointer;
+  color: var(--acc-muted);
+  font-size: 0.8125rem;
+  padding: 0.5rem 0;
+}

@@ -81,12 +81,21 @@ class CreateDepositForm(forms.Form):
         max_digits=6,
         decimal_places=2,
         label=_('Ставка досрочного расторжения, %'),
+        help_text=_(
+            'Ставка, которую банк применяет, если закрыть вклад раньше '
+            'срока. Если банк её не меняет, оставьте поле пустым.',
+        ),
     )
     early_closure_recalculation_scope = forms.ChoiceField(
         choices=DepositTerm.EarlyClosureRecalculationScope.choices,
         initial=DepositTerm.EarlyClosureRecalculationScope.UNSUPPORTED,
         required=False,
         label=_('Область пересчёта при досрочном расторжении'),
+        help_text=_(
+            'Как банк пересчитывает уже начисленные проценты при '
+            'досрочном закрытии. Обычно достаточно «формула банка '
+            'не поддерживается»',
+        ),
     )
     early_closure_withdrawn_amount = forms.DecimalField(
         required=False,
@@ -94,10 +103,15 @@ class CreateDepositForm(forms.Form):
         max_digits=constants.TWENTY,
         decimal_places=constants.TWO,
         label=_('Сумма для пересчёта'),
+        help_text=_(
+            'Только если банк пересчитывает проценты по части вклада. '
+            'Укажите эту часть.',
+        ),
     )
     withdrawal_allowed = forms.BooleanField(
         required=False,
         label=_('Разрешено частичное снятие'),
+        help_text=_('Отметьте, если по договору можно снимать часть денег.'),
     )
     minimum_withdrawal_amount = forms.DecimalField(
         required=False,
@@ -105,6 +119,7 @@ class CreateDepositForm(forms.Form):
         max_digits=constants.TWENTY,
         decimal_places=constants.TWO,
         label=_('Минимальная сумма снятия'),
+        help_text=_('Наименьшая сумма одного снятия по договору.'),
     )
     maximum_withdrawal_amount = forms.DecimalField(
         required=False,
@@ -112,12 +127,16 @@ class CreateDepositForm(forms.Form):
         max_digits=constants.TWENTY,
         decimal_places=constants.TWO,
         label=_('Максимальная сумма снятия'),
+        help_text=_('Наибольшая сумма одного снятия по договору.'),
     )
     withdrawal_deadline = forms.DateField(
         required=False,
         input_formats=list(constants.HTML5_DATE_INPUT_FORMATS),
         widget=_deposit_date_widget(),
         label=_('Крайний срок снятия'),
+        help_text=_(
+            'Последняя дата, когда банк разрешает частичное снятие.',
+        ),
     )
     minimum_balance = forms.DecimalField(
         required=False,
@@ -126,10 +145,14 @@ class CreateDepositForm(forms.Form):
         decimal_places=constants.TWO,
         initial=Decimal(),
         label=_('Неснижаемый остаток'),
+        help_text=_(
+            'Сумма, которая должна остаться на вкладе после снятия.',
+        ),
     )
     top_up_allowed = forms.BooleanField(
         required=False,
         label=_('Разрешено пополнение'),
+        help_text=_('Отметьте, если вклад можно пополнять.'),
     )
     minimum_top_up_amount = forms.DecimalField(
         required=False,
@@ -137,6 +160,7 @@ class CreateDepositForm(forms.Form):
         max_digits=constants.TWENTY,
         decimal_places=constants.TWO,
         label=_('Минимальная сумма пополнения'),
+        help_text=_('Наименьшая сумма одного пополнения по договору.'),
     )
     maximum_top_up_amount = forms.DecimalField(
         required=False,
@@ -144,12 +168,14 @@ class CreateDepositForm(forms.Form):
         max_digits=constants.TWENTY,
         decimal_places=constants.TWO,
         label=_('Максимальная сумма пополнения'),
+        help_text=_('Наибольшая сумма одного пополнения по договору.'),
     )
     top_up_deadline = forms.DateField(
         required=False,
         input_formats=list(constants.HTML5_DATE_INPUT_FORMATS),
         widget=_deposit_date_widget(),
         label=_('Крайний срок пополнения'),
+        help_text=_('Последняя дата, когда вклад можно пополнить.'),
     )
     maximum_balance = forms.DecimalField(
         required=False,
@@ -157,6 +183,9 @@ class CreateDepositForm(forms.Form):
         max_digits=constants.TWENTY,
         decimal_places=constants.TWO,
         label=_('Максимальный остаток после пополнения'),
+        help_text=_(
+            'Предел, выше которого банк не принимает пополнения.',
+        ),
     )
     opening_method = forms.ChoiceField(
         choices=(
@@ -170,11 +199,20 @@ class CreateDepositForm(forms.Form):
             ),
         ),
         label=_('Как начать учёт'),
+        help_text=_(
+            '«Перевести с моего счёта» — деньги уже есть в приложении. '
+            '«Внести текущий остаток» — вклад открыт в банке раньше, '
+            'и вы только начинаете его учитывать.',
+        ),
         widget=forms.RadioSelect,
     )
     rate_kind = forms.ChoiceField(
         choices=DepositTerm.RateKind.choices,
         label=_('Тип ставки'),
+        help_text=_(
+            'Фиксированная — одна ставка на весь срок. Плавающая — '
+            'ставка меняется по периодам.',
+        ),
         widget=forms.RadioSelect,
     )
     day_count_convention = forms.ChoiceField(
@@ -182,28 +220,46 @@ class CreateDepositForm(forms.Form):
         initial=DepositTerm.DayCountConvention.ACTUAL_ACTUAL,
         required=False,
         label=_('Метод расчёта дней'),
+        help_text=_(
+            'Как банк считает дни для процентов. Обычно — '
+            '«Фактические/фактические».',
+        ),
     )
     accrual_start_included = forms.BooleanField(
         required=False,
         initial=False,
         label=_('Учитывать день поступления средств'),
+        help_text=_(
+            'Обычно день, когда деньги пришли на вклад, не учитывается.',
+        ),
     )
     accrual_end_included = forms.BooleanField(
         required=False,
         initial=True,
         label=_('Учитывать день возврата вклада'),
+        help_text=_(
+            'Обычно день окончания срока входит в расчёт процентов.',
+        ),
     )
     payout_schedule_kind = forms.ChoiceField(
         choices=DepositTerm.PayoutScheduleKind.choices,
         initial=DepositTerm.PayoutScheduleKind.MATURITY,
         required=False,
         label=_('Расписание выплат'),
+        help_text=_(
+            'Когда банк выплачивает проценты: в конце срока, каждый '
+            'месяц или в свои даты.',
+        ),
     )
     interest_payout_destination = forms.ChoiceField(
         choices=DepositTerm.PayoutDestination.choices,
         initial=DepositTerm.PayoutDestination.CAPITALIZATION,
         required=False,
         label=_('Обычный способ выплаты процентов'),
+        help_text=_(
+            'Что банк обычно делает с процентами: добавляет к вкладу '
+            'или переводит на счёт.',
+        ),
     )
     custom_payout_dates = forms.CharField(
         required=False,
@@ -220,24 +276,31 @@ class CreateDepositForm(forms.Form):
         initial=DepositTerm.BusinessDayConvention.NONE,
         required=False,
         label=_('Перенос выплаты на рабочий день'),
+        help_text=_(
+            'Как банк поступает, если дата выплаты выпадает на выходной.',
+        ),
     )
     name = forms.CharField(
         max_length=constants.TWO_HUNDRED_FIFTY,
         label=_('Название вклада'),
+        help_text=_('Как вклад будет называться в приложении.'),
     )
     bank = forms.ModelChoiceField(
         queryset=Bank.objects.none(),
         label=_('Банк'),
+        help_text=_('Выберите банк из списка или добавьте свой.'),
     )
     currency = forms.ChoiceField(
         choices=currency_choices(),
         label=_('Валюта'),
+        help_text=_('Валюта вклада по договору.'),
     )
     balance = forms.DecimalField(
         min_value=0,
         max_digits=constants.TWENTY,
         decimal_places=constants.TWO,
         label=_('Тело вклада'),
+        help_text=_('Сумма, которую вы положили на вклад.'),
     )
     source_account = forms.ModelChoiceField(
         queryset=Account.objects.none(),
@@ -250,22 +313,32 @@ class CreateDepositForm(forms.Form):
         input_formats=list(constants.HTML5_DATE_INPUT_FORMATS),
         widget=_deposit_date_widget(),
         label=_('Дата начала учёта'),
+        help_text=_(
+            'Дата, с которой приложение начнёт учитывать вклад. Если '
+            'не знаете точную дату, укажите сегодняшнюю.',
+        ),
     )
     opened_on = forms.DateField(
         input_formats=list(constants.HTML5_DATE_INPUT_FORMATS),
         widget=_deposit_date_widget(),
         label=_('Дата открытия'),
+        help_text=_('Дата из договора вклада.'),
     )
     matures_on = forms.DateField(
         input_formats=list(constants.HTML5_DATE_INPUT_FORMATS),
         widget=_deposit_date_widget(),
         label=_('Дата окончания'),
+        help_text=_('Дата, когда банк вернёт вклад.'),
     )
     annual_rate = forms.DecimalField(
         min_value=constants.MIN_ANNUAL_RATE,
         max_digits=6,
         decimal_places=2,
         label=_('Фиксированная годовая ставка, %'),
+        help_text=_(
+            'Годовая ставка из договора, например 12,5. Проценты '
+            'считаются от неё автоматически.',
+        ),
     )
 
     def __init__(
@@ -550,23 +623,33 @@ class TopUpDepositForm(forms.Form):
     source_account = forms.ModelChoiceField(
         queryset=Account.objects.none(),
         label=pgettext_lazy('deposits', 'Счёт списания'),
+        help_text=_('С какого вашего счёта уйдут деньги.'),
     )
     amount = forms.DecimalField(
         min_value=constants.MIN_MONEY_AMOUNT,
         max_digits=constants.TWENTY,
         decimal_places=constants.TWO,
         label=pgettext_lazy('deposits', 'Сумма пополнения'),
+        help_text=_('Сумма, которую вы переводите на вклад.'),
     )
     effective_on = forms.DateField(
         input_formats=list(constants.HTML5_DATE_INPUT_FORMATS),
         widget=_deposit_date_widget(),
         label=_('Дата валютирования'),
+        help_text=_(
+            'Дата, с которой банк учитывает пополнение. Обычно совпадает '
+            'с датой перевода.',
+        ),
     )
     exception_reason = forms.CharField(
         required=False,
         max_length=constants.TWO_HUNDRED_FIFTY,
         widget=forms.Textarea(attrs={'rows': 2}),
         label=_('Причина фактического исключения'),
+        help_text=_(
+            'Заполняйте, только если пополнение нарушает условия вклада, '
+            'но банк его всё равно принял.',
+        ),
     )
 
     def __init__(
@@ -591,57 +674,111 @@ class TopUpDepositForm(forms.Form):
         return str(self.cleaned_data['exception_reason']).strip()
 
 
+class ForecastSelect(forms.Select):
+    """Render forecast options with data for client-side autofill."""
+
+    def create_option(
+        self,
+        name: str,
+        value: Any,
+        label: int | str,
+        selected: bool,
+        index: int,
+        subindex: int | None = None,
+        attrs: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        option = super().create_option(
+            name,
+            value,
+            label,
+            selected,
+            index,
+            subindex,
+            attrs,
+        )
+        instance = getattr(value, 'instance', None)
+        if isinstance(instance, DepositInterestForecast):
+            option['attrs']['data-amount'] = str(instance.amount)
+            option['attrs']['data-payout-on'] = instance.payout_on.isoformat()
+        return option
+
+
 class CapitalizeInterestForm(forms.Form):
     forecast = forms.ModelChoiceField(
         queryset=DepositInterestForecast.objects.none(),
         required=False,
         label=_('Ожидаемая выплата'),
+        help_text=_(
+            'Выберите строку из графика — сумма и дата подставятся '
+            'автоматически, их можно изменить вручную.',
+        ),
+        widget=ForecastSelect,
     )
     destination = forms.ChoiceField(
         choices=DepositCapitalizationEvent.Destination.choices,
         required=False,
         label=_('Фактическое назначение выплаты'),
+        help_text=_(
+            'Куда банк зачислил проценты: на этот же вклад, на ваш счёт '
+            'или внешнему получателю.',
+        ),
     )
     destination_account = forms.ModelChoiceField(
         queryset=Account.objects.none(),
         required=False,
         label=_('Собственный счёт для выплаты'),
+        help_text=_('Нужен только при выплате на другой ваш счёт.'),
     )
     gross = forms.DecimalField(
-        min_value=Decimal(0),
+        min_value=Decimal('0.01'),
         max_digits=constants.TWENTY,
         decimal_places=constants.TWO,
-        label=_('Сумма начисленных процентов (в валюте вклада)'),
+        label=_('Полученные проценты'),
+        help_text=_(
+            'Сумма процентов, которая пришла от банка. По вкладам в РФ '
+            'банк налог не удерживает — укажите всю сумму.',
+        ),
     )
     withholding = forms.DecimalField(
+        required=False,
         min_value=Decimal(0),
         max_digits=constants.TWENTY,
         decimal_places=constants.TWO,
         initial=Decimal(0),
-        label=_('Удержание (налог, в валюте вклада)'),
-    )
-    net = forms.DecimalField(
-        min_value=Decimal('0.01'),
-        max_digits=constants.TWENTY,
-        decimal_places=constants.TWO,
-        label=_('Чистое зачисление'),
-        help_text=_('Считается автоматически: сумма минус удержание.'),
+        label=_('Удержание налога'),
+        help_text=_(
+            'Заполняйте только если банк удержал налог. К зачислению '
+            'придёт сумма процентов минус удержание.',
+        ),
     )
     posting_on = forms.DateField(
         input_formats=list(constants.HTML5_DATE_INPUT_FORMATS),
         widget=_deposit_date_widget(),
-        label=_('Дата проводки'),
+        label=_('Дата операции'),
+        help_text=_(
+            'Дата, когда банк провёл выплату. Обычно это дата из '
+            'выписки или уведомления банка.',
+        ),
     )
     value_on = forms.DateField(
+        required=False,
         input_formats=list(constants.HTML5_DATE_INPUT_FORMATS),
         widget=_deposit_date_widget(),
         label=_('Дата валютирования'),
+        help_text=_(
+            'Заполняйте только если банк учитывает деньги другой датой. '
+            'Если оставить пустым, будет использована дата операции.',
+        ),
     )
     reason = forms.CharField(
         required=False,
         max_length=constants.TWO_HUNDRED_FIFTY,
         widget=forms.Textarea(attrs={'rows': 2}),
         label=_('Причина внеплановой выплаты'),
+        help_text=_(
+            'Коротко объясните, почему выплаты нет в графике. '
+            'Например: банк начислил проценты досрочно.',
+        ),
     )
 
     def __init__(
@@ -674,6 +811,14 @@ class CapitalizeInterestForm(forms.Form):
                 )
                 .exclude(pk=term.deposit.account_id)
             )
+        next_forecast = field.queryset.order_by('payout_on', 'pk').first()
+        operation_on = timezone.localdate()
+        if next_forecast is not None:
+            operation_on = next_forecast.payout_on
+            self.initial.setdefault('forecast', next_forecast.pk)
+            self.initial.setdefault('gross', next_forecast.amount)
+        self.initial.setdefault('posting_on', operation_on)
+        self.initial.setdefault('value_on', operation_on)
 
     def clean(self) -> dict[str, Any] | None:
         cleaned = super().clean()
@@ -681,15 +826,30 @@ class CapitalizeInterestForm(forms.Form):
             return cleaned
         gross = cleaned.get('gross')
         withholding = cleaned.get('withholding')
-        net = cleaned.get('net')
+        if withholding is None:
+            withholding = Decimal()
+            cleaned['withholding'] = withholding
+        scenario = (
+            str(self.data.get('cif_scenario_switch', ''))
+            if self.is_bound
+            else ''
+        )
         forecast = cleaned.get('forecast')
         reason = str(cleaned.get('reason', '')).strip()
+        if scenario == 'reason':
+            forecast = None
+            cleaned['forecast'] = None
+        elif scenario == 'forecast':
+            reason = ''
+            cleaned['reason'] = ''
         destination = (
             cleaned.get('destination') or (self.initial['destination'])
         )
         destination_account = cleaned.get('destination_account')
         cleaned['destination'] = destination
-        if gross is None or withholding is None or net is None:
+        posting_on = cleaned.get('posting_on')
+        cleaned['value_on'] = cleaned.get('value_on') or posting_on
+        if not self._derive_net(cleaned, gross, withholding):
             return cleaned
         if not forecast and not reason:
             raise ValidationError(
@@ -718,6 +878,33 @@ class CapitalizeInterestForm(forms.Form):
             )
         return cleaned
 
+    def _derive_net(
+        self,
+        cleaned: dict[str, Any],
+        gross: Any,
+        withholding: Any,
+    ) -> bool:
+        if not isinstance(gross, Decimal) or not isinstance(
+            withholding,
+            Decimal,
+        ):
+            return False
+        if withholding > gross:
+            self.add_error(
+                'withholding',
+                _('Удержание не может быть больше полученных процентов.'),
+            )
+            return False
+        net = gross - withholding
+        if net <= 0:
+            self.add_error(
+                'gross',
+                _('К зачислению должна прийти положительная сумма.'),
+            )
+            return False
+        cleaned['net'] = net
+        return True
+
 
 class CloseMaturedDepositForm(forms.Form):
     destination = forms.ChoiceField(
@@ -732,51 +919,74 @@ class CloseMaturedDepositForm(forms.Form):
             ),
         ),
         label=_('Назначение возврата'),
+        help_text=_('Куда банк вернул тело вклада и проценты.'),
     )
     destination_account = forms.ModelChoiceField(
         queryset=Account.objects.none(),
         required=False,
         label=_('Собственный счёт для возврата'),
+        help_text=_('Нужен только при возврате на другой ваш счёт.'),
     )
     forecast = forms.ModelChoiceField(
         queryset=DepositInterestForecast.objects.none(),
         required=False,
         label=_('Ожидаемая финальная выплата'),
+        help_text=_(
+            'Выберите строку из графика — сумма и дата подставятся '
+            'автоматически, их можно изменить вручную.',
+        ),
+        widget=ForecastSelect,
     )
     principal = forms.DecimalField(
         min_value=Decimal(),
         max_digits=constants.TWENTY,
         decimal_places=constants.TWO,
         label=_('Возвращаемое тело вклада'),
+        help_text=_(
+            'Сумма, которую банк вернул без процентов. Обычно совпадает '
+            'с остатком вклада.',
+        ),
     )
     gross = forms.DecimalField(
         min_value=Decimal(),
         max_digits=constants.TWENTY,
         decimal_places=constants.TWO,
-        label=_('Финальные проценты gross'),
+        label=_('Полученные проценты'),
+        help_text=_(
+            'Сумма процентов, которая пришла от банка. По вкладам в РФ '
+            'банк налог не удерживает — укажите всю сумму.',
+        ),
     )
     withholding = forms.DecimalField(
+        required=False,
         min_value=Decimal(),
         max_digits=constants.TWENTY,
         decimal_places=constants.TWO,
         initial=Decimal(),
-        label=_('Удержание'),
-    )
-    net = forms.DecimalField(
-        min_value=Decimal(),
-        max_digits=constants.TWENTY,
-        decimal_places=constants.TWO,
-        label=_('Финальные проценты net'),
+        label=_('Удержание налога'),
+        help_text=_(
+            'Заполняйте только если банк удержал налог. К зачислению '
+            'придёт сумма процентов минус удержание.',
+        ),
     )
     posting_on = forms.DateField(
         input_formats=list(constants.HTML5_DATE_INPUT_FORMATS),
         widget=_deposit_date_widget(),
-        label=_('Дата проводки'),
+        label=_('Дата операции'),
+        help_text=_(
+            'Дата, когда банк вернул вклад. По умолчанию — дата '
+            'окончания срока.',
+        ),
     )
     value_on = forms.DateField(
+        required=False,
         input_formats=list(constants.HTML5_DATE_INPUT_FORMATS),
         widget=_deposit_date_widget(),
         label=_('Дата валютирования'),
+        help_text=_(
+            'Заполняйте только если банк учитывает деньги другой датой. '
+            'Если оставить пустым, будет использована дата операции.',
+        ),
     )
 
     def __init__(
@@ -805,12 +1015,21 @@ class CloseMaturedDepositForm(forms.Form):
             confirmed=False,
             period_ends_on=term.matures_on,
         )
+        final_forecast = forecast_field.queryset.order_by(
+            'payout_on',
+            'pk',
+        ).last()
+        closed_on = term.matures_on
+        if final_forecast is not None:
+            closed_on = final_forecast.payout_on
+            self.initial.setdefault('forecast', final_forecast.pk)
+            self.initial.setdefault('gross', final_forecast.amount)
         self.initial.setdefault(
             'principal',
             term.deposit.account.balance,
         )
-        self.initial.setdefault('posting_on', timezone.localdate())
-        self.initial.setdefault('value_on', timezone.localdate())
+        self.initial.setdefault('posting_on', closed_on)
+        self.initial.setdefault('value_on', closed_on)
 
     def clean(self) -> dict[str, Any] | None:
         cleaned = super().clean()
@@ -819,11 +1038,9 @@ class CloseMaturedDepositForm(forms.Form):
         destination = cleaned.get('destination')
         account = cleaned.get('destination_account')
         principal = cleaned.get('principal')
-        gross = cleaned.get('gross')
-        withholding = cleaned.get('withholding')
-        net = cleaned.get('net')
         posting_on = cleaned.get('posting_on')
-        value_on = cleaned.get('value_on')
+        cleaned['value_on'] = cleaned.get('value_on') or posting_on
+        value_on = cleaned['value_on']
         if (
             destination
             == DepositCapitalizationEvent.Destination.INTERNAL_ACCOUNT
@@ -850,16 +1067,7 @@ class CloseMaturedDepositForm(forms.Form):
                 'principal',
                 _('Возвращаемое тело должно совпадать с остатком вклада.'),
             )
-        if (
-            isinstance(gross, Decimal)
-            and isinstance(withholding, Decimal)
-            and isinstance(net, Decimal)
-            and gross - withholding != net
-        ):
-            self.add_error(
-                'net',
-                _('Чистые проценты должны равняться gross минус удержание.'),
-            )
+        self._derive_net(cleaned)
         for field_name, actual_on in (
             ('posting_on', posting_on),
             ('value_on', value_on),
@@ -870,6 +1078,26 @@ class CloseMaturedDepositForm(forms.Form):
                     _('Дата закрытия не может быть раньше окончания срока.'),
                 )
         return cleaned
+
+    def _derive_net(self, cleaned: dict[str, Any]) -> bool:
+        gross = cleaned.get('gross')
+        withholding = cleaned.get('withholding')
+        if withholding is None:
+            withholding = Decimal()
+            cleaned['withholding'] = withholding
+        if not isinstance(gross, Decimal) or not isinstance(
+            withholding,
+            Decimal,
+        ):
+            return False
+        if withholding > gross:
+            self.add_error(
+                'withholding',
+                _('Удержание не может быть больше полученных процентов.'),
+            )
+            return False
+        cleaned['net'] = gross - withholding
+        return True
 
 
 class ForecastEarlyClosureForm(forms.Form):
@@ -929,11 +1157,9 @@ class CloseDepositEarlyForm(CloseMaturedDepositForm):
         destination = cleaned.get('destination')
         account = cleaned.get('destination_account')
         principal = cleaned.get('principal')
-        gross = cleaned.get('gross')
-        withholding = cleaned.get('withholding')
-        net = cleaned.get('net')
         posting_on = cleaned.get('posting_on')
-        value_on = cleaned.get('value_on')
+        cleaned['value_on'] = cleaned.get('value_on') or posting_on
+        value_on = cleaned['value_on']
         if (
             destination
             == DepositCapitalizationEvent.Destination.INTERNAL_ACCOUNT
@@ -960,16 +1186,7 @@ class CloseDepositEarlyForm(CloseMaturedDepositForm):
                 'principal',
                 _('Возвращаемое тело должно совпадать с остатком вклада.'),
             )
-        if (
-            isinstance(gross, Decimal)
-            and isinstance(withholding, Decimal)
-            and isinstance(net, Decimal)
-            and gross - withholding != net
-        ):
-            self.add_error(
-                'net',
-                _('Чистые проценты должны равняться gross минус удержание.'),
-            )
+        self._derive_net(cleaned)
         for field_name, actual_on in (
             ('posting_on', posting_on),
             ('value_on', value_on),
@@ -985,6 +1202,19 @@ class CloseDepositEarlyForm(CloseMaturedDepositForm):
                     ),
                 )
         return cleaned
+
+
+class CorrectForecastAmountForm(forms.Form):
+    amount = forms.DecimalField(
+        min_value=Decimal(),
+        max_digits=constants.TWENTY,
+        decimal_places=constants.TWO,
+        label=_('Сумма ожидаемой выплаты'),
+        help_text=_(
+            'Укажите сумму, которую банк рассчитал сам, если она '
+            'отличается от прогноза. Изменение сохранится в графике.',
+        ),
+    )
 
 
 class CorrectPayoutScheduleForm(forms.Form):
@@ -1055,23 +1285,33 @@ class WithdrawDepositForm(forms.Form):
     destination_account = forms.ModelChoiceField(
         queryset=Account.objects.none(),
         label=_('Счёт зачисления'),
+        help_text=_('На какой ваш счёт банк переведёт деньги.'),
     )
     amount = forms.DecimalField(
         min_value=Decimal('0.01'),
         max_digits=constants.TWENTY,
         decimal_places=constants.TWO,
         label=_('Сумма снятия'),
+        help_text=_('Часть тела вклада, которую вы снимаете.'),
     )
     effective_on = forms.DateField(
         input_formats=list(constants.HTML5_DATE_INPUT_FORMATS),
         widget=_deposit_date_widget(),
         label=_('Дата валютирования'),
+        help_text=_(
+            'Дата, с которой банк учитывает снятие. Обычно совпадает '
+            'с датой перевода.',
+        ),
     )
     exception_reason = forms.CharField(
         required=False,
         max_length=constants.TWO_HUNDRED_FIFTY,
         widget=forms.Textarea(attrs={'rows': 2}),
         label=_('Причина фактического исключения'),
+        help_text=_(
+            'Заполняйте, только если снятие нарушает условия вклада, '
+            'но банк его всё равно разрешил.',
+        ),
     )
 
     def __init__(

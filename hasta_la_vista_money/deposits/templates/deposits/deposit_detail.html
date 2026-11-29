@@ -102,17 +102,10 @@
         {% endif %}
         <section class="accounts-panel">
             <div class="accounts-panel-hd"><h2>{% translate 'Закрыть вклад' %}</h2></div>
-            <form method="post" action="{% url 'deposits:close' pk=deposit.pk %}">
+            <form method="post" action="{% url 'deposits:close' pk=deposit.pk %}" data-forecast-autofill data-net-preview-form>
                 {% csrf_token %}
                 <div class="accounts-cmp-body">
-                    {% for field in close_form %}
-                    <section class="accounts-cmp-section{% if field.errors %} has-error{% endif %}">
-                        <h3>{{ field.label }}{% if field.field.required %}<span class="req">*</span>{% endif %}</h3>
-                        <div class="accounts-cmp-input">
-                            {% include 'forms/_field.html' with field=field %}
-                        </div>
-                    </section>
-                    {% endfor %}
+                    {% include 'deposits/_deposit_interest_fields.html' with form=close_form currency=deposit.account.currency %}
                 </div>
                 <div class="accounts-composer-ft">
                     <div class="ft-actions">
@@ -135,7 +128,7 @@
         {% endif %}
         <section class="accounts-panel">
             <div class="accounts-panel-hd"><h2>{% translate 'Подтвердить выплату процентов' %}</h2></div>
-            <form method="post" action="{% url 'deposits:capitalize' pk=deposit.pk %}" data-cif-form data-cif-initial-scenario="{{ capitalize_initial_scenario }}">
+            <form method="post" action="{% url 'deposits:capitalize' pk=deposit.pk %}" data-cif-form data-forecast-autofill data-net-preview-form data-cif-initial-scenario="{{ capitalize_initial_scenario }}">
                 {% csrf_token %}
                 <div class="accounts-cmp-body">
                     <section class="accounts-cmp-section">
@@ -150,14 +143,7 @@
                             </label>
                         </div>
                     </section>
-                    {% for field in capitalize_form %}
-                    <section class="accounts-cmp-section{% if field.errors %} has-error{% endif %}">
-                        <h3>{{ field.label }}{% if field.field.required %}<span class="req">*</span>{% endif %}</h3>
-                        <div class="accounts-cmp-input">
-                            {% include 'forms/_field.html' with field=field %}
-                        </div>
-                    </section>
-                    {% endfor %}
+                    {% include 'deposits/_deposit_interest_fields.html' with form=capitalize_form currency=deposit.account.currency %}
                 </div>
                 <div class="accounts-composer-ft">
                     <div class="ft-actions">
@@ -248,7 +234,7 @@
                 <div class="accounts-row"><div class="accounts-row-content"><div class="accounts-min0"><div class="accounts-row-kind">{% translate 'Текущая годовая ставка' %}</div><div class="accounts-row-name">{% translate 'Ставка на текущий период не определена' %}</div></div></div></div>
                 {% endif %}
                 {% endwith %}
-                <div class="accounts-row"><div class="accounts-row-content"><div class="accounts-min0"><div class="accounts-row-kind">{% translate 'Срок' %}</div><div class="accounts-row-name">{{ term.opened_on|date:'d.m.Y' }} — {{ term.matures_on|date:'d.m.Y' }}</div></div></div></div>
+                <div class="accounts-row"><div class="accounts-row-content"><div class="accounts-min0"><div class="accounts-row-kind">{% translate 'Срок' context 'deposits' %}</div><div class="accounts-row-name">{{ term.opened_on|date:'d.m.Y' }} — {{ term.matures_on|date:'d.m.Y' }}</div></div></div></div>
                 <div class="accounts-row"><div class="accounts-row-content"><div class="accounts-min0"><div class="accounts-row-kind">{% translate 'Состояние' %}</div><div class="accounts-row-name">{{ term.state_label }}</div></div></div></div>
                 <div class="accounts-row"><div class="accounts-row-content"><div class="accounts-min0"><div class="accounts-row-kind">{% translate 'Досрочное расторжение' %}</div><div class="accounts-row-name">{{ term.get_early_closure_recalculation_scope_display }}{% if term.early_closure_annual_rate is not None %} · {{ term.early_closure_annual_rate }}%{% endif %}</div></div></div></div>
             </div>
@@ -322,6 +308,7 @@
                             <div class="accounts-row-kind">
                                 {{ line.payout_on|date:'d.m.Y' }}
                                 {% if line.is_date_tentative %}<span class="badge bg-warning text-dark">{% translate 'Дата ориентировочна' %}</span>{% endif %}
+                                {% if line.amount_adjusted_manually %}<span class="badge bg-info text-dark">{% translate 'Сумма исправлена вручную' %}</span>{% endif %}
                             </div>
                             <div class="accounts-row-name">
                                 {% if line.is_rate_undefined %}
@@ -331,6 +318,17 @@
                                 {% endif %}
                                 {% if line.confirmed %} · {% translate 'подтверждено' %}{% endif %}
                             </div>
+                            {% if is_owner and not line.confirmed and term.state != 'closed' %}
+                            <form method="post" action="{% url 'deposits:correct-forecast-amount' pk=deposit.pk forecast_id=line.pk %}" class="deposit-forecast-edit">
+                                {% csrf_token %}
+                                <label class="accounts-plain-label" for="forecast-amount-{{ line.pk }}">{% translate 'Сумма, если банк рассчитал иначе' %}</label>
+                                <div class="accounts-cmp-input">
+                                    <input type="number" step="0.01" min="0" required name="amount" id="forecast-amount-{{ line.pk }}" value="{{ line.amount }}">
+                                </div>
+                                <button type="submit" class="accounts-form-button accounts-form-button-secondary">{% translate 'Сохранить сумму' %}</button>
+                            </form>
+                            <div class="text-muted small">{% translate 'Ручная правка сохраняется при пересчёте, пока не изменился период начисления.' %}</div>
+                            {% endif %}
                         </div>
                     </div>
                 </div>
