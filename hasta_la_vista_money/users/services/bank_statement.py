@@ -2386,7 +2386,10 @@ class _RosDorBankParser(BaseBankStatementParser):
         try:
             logger.info('bank_statement_parse_started', parser='rosdorbank')
             result = self._parse_lines(self._read_lines())
-            result.transactions = _dedup_transactions(result.transactions)
+            result.transactions = _dedup_transactions(
+                result.transactions,
+                merge_repeated_refs=False,
+            )
             logger.info(
                 'bank_statement_parse_completed',
                 parser='rosdorbank',
