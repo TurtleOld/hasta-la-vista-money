@@ -135,8 +135,7 @@ class ForecastPeriodMigrationExecutorTests(TransactionTestCase):
                 'deposit_interest_forecast_period_unique',
             )
             cursor.execute(
-                'DROP INDEX IF EXISTS '
-                'one_actual_interest_event_per_forecast',
+                'DROP INDEX IF EXISTS one_actual_interest_event_per_forecast',
             )
             cursor.execute(
                 'CREATE UNIQUE INDEX '
