@@ -5962,3 +5962,47 @@ class EarlyClosureAccrualStartTests(TestCase):
             forecast.gross,
             cast('Decimal', expected.gross).quantize(Decimal('0.01')),
         )
+
+
+class ForecastFragmentBusinessDayTests(TestCase):
+    def test_rolled_fragment_uses_business_day_convention(self) -> None:
+        user = cast('User', UserFactory())
+        service = ApplicationContainer().deposits.deposit_service()
+        deposit = service.create_term_deposit(
+            CreateDepositCommand(
+                user=user,
+                name='Вклад с переносом фрагмента',
+                bank=_sberbank(),
+                currency='RUB',
+                balance=Decimal('100000.00'),
+                opened_on=date(2026, 1, 1),
+                matures_on=date(2026, 12, 31),
+                annual_rate=Decimal('12.00'),
+                rate_kind=DepositTerm.RateKind.FIXED,
+                forecast_terms=ForecastTerms(
+                    business_day_convention=(
+                        DepositTerm.BusinessDayConvention.FOLLOWING
+                    ),
+                ),
+            ),
+        )
+        term = deposit.current_term
+        DepositInterestForecast.objects.create(
+            term=term,
+            payout_on=date(2026, 3, 2),
+            amount=Decimal('100.00'),
+            period_starts_on=date(2026, 2, 1),
+            period_ends_on=date(2026, 3, 1),
+            confirmed=True,
+        )
+
+        service.recalculate_forecast(
+            RecalculateInterestForecastCommand(user=user, term_id=term.pk),
+        )
+
+        january_fragment = term.interest_forecasts.get(
+            period_starts_on=date(2026, 1, 1),
+            period_ends_on=date(2026, 1, 31),
+        )
+        self.assertEqual(january_fragment.payout_on, date(2026, 2, 2))
+        self.assertTrue(january_fragment.is_date_tentative)

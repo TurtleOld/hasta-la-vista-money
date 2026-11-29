@@ -6,6 +6,7 @@ day-count fractions, and the expected payout amounts. Never touches
 Account.balance or any actual income/expense.
 """
 
+import calendar
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
@@ -350,6 +351,8 @@ def monthly_payout_dates(opened_on: date, matures_on: date) -> list[date]:
                     years=MAX_ACCRUAL_YEARS,
                 ),
             )
+        if year > matures_on.year:
+            break
         candidate = _clamp_to_month(year, month, day_of_month)
         if candidate >= matures_on:
             break
@@ -362,11 +365,7 @@ _MONTHS_IN_YEAR = 12
 
 
 def _clamp_to_month(year: int, month: int, day: int) -> date:
-    if month == _MONTHS_IN_YEAR:
-        next_month_first = date(year + 1, 1, 1)
-    else:
-        next_month_first = date(year, month + 1, 1)
-    last_day_of_month = (next_month_first - timedelta(days=1)).day
+    last_day_of_month = calendar.monthrange(year, month)[1]
     return date(year, month, min(day, last_day_of_month))
 
 

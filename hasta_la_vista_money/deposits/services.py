@@ -37,6 +37,7 @@ from hasta_la_vista_money.deposits.commands import (
 from hasta_la_vista_money.deposits.interest_forecast import (
     MAX_ACCRUAL_YEARS,
     EarlyClosureRecalculationScope,
+    ForecastLine,
     PrincipalChange,
     ProductionCalendar,
     RateSegment,
@@ -44,6 +45,7 @@ from hasta_la_vista_money.deposits.interest_forecast import (
     build_forecast,
     compute_accrued_interest,
     forecast_early_closure,
+    roll_to_business_day,
     round_to_money,
 )
 from hasta_la_vista_money.deposits.models import (
@@ -2297,6 +2299,90 @@ class DepositService:
             )
         return self._recalculate_forecast_for_term(term)
 
+    def _apply_confirmed_coverage(
+        self,
+        term: DepositTerm,
+        lines: list[ForecastLine],
+        confirmed_periods: set[tuple[date, date]],
+        rate_segments: list[RateSegment],
+        principal_changes: list[PrincipalChange],
+    ) -> list[ForecastLine]:
+        """Remove already paid intervals from the generated schedule."""
+        if not confirmed_periods or not lines:
+            return lines
+        day_count_convention = DepositTerm.DayCountConvention(
+            term.day_count_convention,
+        )
+        business_day_convention = DepositTerm.BusinessDayConvention(
+            term.business_day_convention,
+        )
+        last_line_index = len(lines) - 1
+        adjusted_lines: list[ForecastLine] = []
+        for index, line in enumerate(lines):
+            for remaining_start, remaining_end in _subtract_occupied_periods(
+                line.period_starts_on,
+                line.period_ends_on,
+                confirmed_periods,
+            ):
+                if (
+                    remaining_start == line.period_starts_on
+                    and remaining_end == line.period_ends_on
+                ):
+                    adjusted_lines.append(line)
+                    continue
+                amount, is_rate_undefined = compute_accrued_interest(
+                    remaining_start,
+                    remaining_end,
+                    start_included=(
+                        term.accrual_start_included
+                        if (
+                            index == 0
+                            and remaining_start == line.period_starts_on
+                        )
+                        else True
+                    ),
+                    end_included=(
+                        term.accrual_end_included
+                        if (
+                            index == last_line_index
+                            and remaining_end == line.period_ends_on
+                        )
+                        else True
+                    ),
+                    day_count_convention=day_count_convention,
+                    principal=Decimal(),
+                    rate_segments=rate_segments,
+                    principal_changes=principal_changes,
+                )
+                payout_on = line.payout_on
+                is_date_tentative = line.is_date_tentative
+                if remaining_end != line.period_ends_on:
+                    payout_on, is_date_tentative = roll_to_business_day(
+                        remaining_end,
+                        business_day_convention,
+                        self.calendar,
+                    )
+                adjusted_lines.append(
+                    replace(
+                        line,
+                        payout_on=payout_on,
+                        amount=(
+                            Decimal(0)
+                            if is_rate_undefined
+                            else round_to_money(
+                                amount,
+                                precision=term.money_precision,
+                                rounding=term.rounding_rule,
+                            )
+                        ),
+                        period_starts_on=remaining_start,
+                        period_ends_on=remaining_end,
+                        is_rate_undefined=is_rate_undefined,
+                        is_date_tentative=is_date_tentative,
+                    ),
+                )
+        return adjusted_lines
+
     def _recalculate_forecast_for_term(
         self,
         term: DepositTerm,
@@ -2396,80 +2482,13 @@ class DepositService:
                 'period_ends_on',
             ),
         )
-        if confirmed_periods and lines:
-            day_count_convention = DepositTerm.DayCountConvention(
-                term.day_count_convention,
-            )
-            last_line_index = len(lines) - 1
-            adjusted_lines = []
-            for index, line in enumerate(lines):
-                for (
-                    remaining_start,
-                    remaining_end,
-                ) in _subtract_occupied_periods(
-                    line.period_starts_on,
-                    line.period_ends_on,
-                    confirmed_periods,
-                ):
-                    if (
-                        remaining_start == line.period_starts_on
-                        and remaining_end == line.period_ends_on
-                    ):
-                        adjusted_lines.append(line)
-                        continue
-                    amount, is_rate_undefined = compute_accrued_interest(
-                        remaining_start,
-                        remaining_end,
-                        start_included=(
-                            term.accrual_start_included
-                            if (
-                                index == 0
-                                and remaining_start == line.period_starts_on
-                            )
-                            else True
-                        ),
-                        end_included=(
-                            term.accrual_end_included
-                            if (
-                                index == last_line_index
-                                and remaining_end == line.period_ends_on
-                            )
-                            else True
-                        ),
-                        day_count_convention=day_count_convention,
-                        principal=Decimal(),
-                        rate_segments=rate_segments,
-                        principal_changes=principal_changes,
-                    )
-                    payout_on = (
-                        line.payout_on
-                        if remaining_end == line.period_ends_on
-                        else remaining_end
-                    )
-                    adjusted_lines.append(
-                        replace(
-                            line,
-                            payout_on=payout_on,
-                            amount=(
-                                Decimal(0)
-                                if is_rate_undefined
-                                else round_to_money(
-                                    amount,
-                                    precision=term.money_precision,
-                                    rounding=term.rounding_rule,
-                                )
-                            ),
-                            period_starts_on=remaining_start,
-                            period_ends_on=remaining_end,
-                            is_rate_undefined=is_rate_undefined,
-                            is_date_tentative=(
-                                line.is_date_tentative
-                                if remaining_end == line.period_ends_on
-                                else False
-                            ),
-                        ),
-                    )
-            lines = adjusted_lines
+        lines = self._apply_confirmed_coverage(
+            term,
+            lines,
+            confirmed_periods,
+            rate_segments,
+            principal_changes,
+        )
         protected_forecasts = list(
             term.interest_forecasts.filter(
                 confirmed=False,
