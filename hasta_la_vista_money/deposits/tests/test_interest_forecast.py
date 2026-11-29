@@ -633,6 +633,27 @@ class BuildForecastTests(SimpleTestCase):
         self.assertEqual(lines[0].payout_on, date(2026, 1, 5))
         self.assertTrue(lines[0].is_date_tentative)
 
+    def test_maturity_on_date_max_does_not_overflow(self) -> None:
+        lines = build_forecast(
+            opened_on=date(9999, 1, 1),
+            matures_on=date.max,
+            principal=Decimal(100000),
+            rate_segments=[
+                RateSegment(date(9999, 1, 1), date.max, Decimal(12)),
+            ],
+            day_count_convention=DepositTerm.DayCountConvention.ACTUAL_365,
+            accrual_start_included=False,
+            accrual_end_included=True,
+            payout_schedule_kind=DepositTerm.PayoutScheduleKind.MATURITY,
+            custom_payout_dates=[],
+            business_day_convention=DepositTerm.BusinessDayConvention.NONE,
+            calendar=WeekendOnlyCalendar(),
+        )
+
+        self.assertEqual(len(lines), 1)
+        self.assertEqual(lines[0].period_ends_on, date.max)
+        self.assertEqual(lines[0].payout_on, date.max)
+
     def test_accrual_starts_on_differs_from_opened_on(self) -> None:
         lines = build_forecast(
             opened_on=date(2026, 1, 1),

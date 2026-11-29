@@ -329,9 +329,10 @@ class DepositRepository:
                 Q(forecast__term=term)
                 | Q(
                     forecast__isnull=True,
-                    value_on__gte=term.opened_on,
+                    value_on__gte=term.accrual_date,
                 ),
             )
+            .filter(value_on__gte=term.accrual_date)
             .order_by('-value_on')
             .first()
         )

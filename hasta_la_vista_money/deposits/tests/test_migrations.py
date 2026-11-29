@@ -109,29 +109,65 @@ class LegacyAnnulledForecastMigrationTests(TestCase):
 
 
 class ForecastPeriodMigrationExecutorTests(TransactionTestCase):
-    migrate_from = [
-        ('deposits', '0019_alter_depositauditevent_event_type'),
-    ]
     migrate_to = [
         ('deposits', '0020_deposit_forecast_period_identity'),
     ]
 
     def setUp(self) -> None:
-        self._migrate(self.migrate_from)
-        self.addCleanup(self._restore_latest)
+        self._prepare_0019_schema()
+        self.addCleanup(self._ensure_latest)
         self._create_legacy_data()
         self._migrate(self.migrate_to)
+
+    @staticmethod
+    def _prepare_0019_schema() -> None:
+        """Emulate the 0019 schema because 0020 is intentionally irreversible.
+
+        The test database is created at the latest schema. Drop the new
+        constraints, restore the old capitalization uniqueness constraint and
+        old boolean defaults, then mark 0020 unapplied so MigrationExecutor
+        performs the real forward PostgreSQL migration below.
+        """
+        with connection.cursor() as cursor:
+            cursor.execute(
+                'ALTER TABLE deposits_depositinterestforecast '
+                'DROP CONSTRAINT IF EXISTS '
+                'deposit_interest_forecast_period_unique',
+            )
+            cursor.execute(
+                'DROP INDEX IF EXISTS '
+                'one_actual_interest_event_per_forecast',
+            )
+            cursor.execute(
+                'CREATE UNIQUE INDEX '
+                'one_actual_interest_event_per_forecast '
+                'ON deposits_depositcapitalizationevent (forecast_id) '
+                'WHERE forecast_id IS NOT NULL',
+            )
+            cursor.execute(
+                'ALTER TABLE deposits_depositterm '
+                'ALTER COLUMN accrual_start_included SET DEFAULT true',
+            )
+            cursor.execute(
+                'ALTER TABLE deposits_depositterm '
+                'ALTER COLUMN accrual_end_included SET DEFAULT false',
+            )
+            cursor.execute(
+                'DELETE FROM django_migrations '
+                "WHERE app = 'deposits' AND name = "
+                "'0020_deposit_forecast_period_identity'",
+            )
 
     @staticmethod
     def _migrate(targets: list[tuple[str, str]]) -> None:
         executor = MigrationExecutor(connection)
         executor.migrate(targets)
 
-    @staticmethod
-    def _restore_latest() -> None:
+    def _ensure_latest(self) -> None:
         executor = MigrationExecutor(connection)
         executor.loader.build_graph()
-        executor.migrate(executor.loader.graph.leaf_nodes())
+        if self.migrate_to[0] not in executor.loader.applied_migrations:
+            executor.migrate(self.migrate_to)
 
     def _create_deposit(
         self,

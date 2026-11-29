@@ -198,6 +198,8 @@ def accrual_days(
     current = first
     while current <= last:
         days.append(current)
+        if current == last:
+            break
         current += timedelta(days=1)
     return days
 
@@ -476,5 +478,7 @@ def build_forecast(
                 is_date_tentative=is_date_tentative,
             ),
         )
+        if index == last_index:
+            break
         period_start = period_end + timedelta(days=1)
     return lines

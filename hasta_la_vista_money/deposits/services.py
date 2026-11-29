@@ -80,6 +80,37 @@ class DepositOverview:
     by_currency: dict[str, dict[str, Decimal]]
 
 
+def _subtract_occupied_periods(
+    period_starts_on: date,
+    period_ends_on: date,
+    occupied_periods: set[tuple[date, date]],
+) -> list[tuple[date, date]]:
+    """Return parts of a period not covered by confirmed intervals."""
+    remaining: list[tuple[date, date]] = []
+    cursor = period_starts_on
+    for occupied_start, occupied_end in sorted(occupied_periods):
+        if occupied_end < cursor:
+            continue
+        if occupied_start > period_ends_on:
+            break
+        if occupied_start > cursor:
+            remaining.append(
+                (
+                    cursor,
+                    min(
+                        period_ends_on,
+                        occupied_start - timedelta(days=1),
+                    ),
+                ),
+            )
+        if occupied_end >= period_ends_on:
+            return remaining
+        cursor = max(cursor, occupied_end + timedelta(days=1))
+    if cursor <= period_ends_on:
+        remaining.append((cursor, period_ends_on))
+    return remaining
+
+
 class DepositService:
     def __init__(
         self,
@@ -2365,28 +2396,44 @@ class DepositService:
                 'period_ends_on',
             ),
         )
-        last_confirmed_end = max(
-            (period_end for _start, period_end in confirmed_periods),
-            default=None,
-        )
-        if last_confirmed_end is not None and lines:
+        if confirmed_periods and lines:
             day_count_convention = DepositTerm.DayCountConvention(
                 term.day_count_convention,
             )
             last_line_index = len(lines) - 1
             adjusted_lines = []
             for index, line in enumerate(lines):
-                if line.period_ends_on <= last_confirmed_end:
-                    continue
-                if line.period_starts_on <= last_confirmed_end:
-                    remaining_start = last_confirmed_end + timedelta(days=1)
+                for (
+                    remaining_start,
+                    remaining_end,
+                ) in _subtract_occupied_periods(
+                    line.period_starts_on,
+                    line.period_ends_on,
+                    confirmed_periods,
+                ):
+                    if (
+                        remaining_start == line.period_starts_on
+                        and remaining_end == line.period_ends_on
+                    ):
+                        adjusted_lines.append(line)
+                        continue
                     amount, is_rate_undefined = compute_accrued_interest(
                         remaining_start,
-                        line.period_ends_on,
-                        start_included=True,
+                        remaining_end,
+                        start_included=(
+                            term.accrual_start_included
+                            if (
+                                index == 0
+                                and remaining_start == line.period_starts_on
+                            )
+                            else True
+                        ),
                         end_included=(
                             term.accrual_end_included
-                            if index == last_line_index
+                            if (
+                                index == last_line_index
+                                and remaining_end == line.period_ends_on
+                            )
                             else True
                         ),
                         day_count_convention=day_count_convention,
@@ -2394,9 +2441,15 @@ class DepositService:
                         rate_segments=rate_segments,
                         principal_changes=principal_changes,
                     )
+                    payout_on = (
+                        line.payout_on
+                        if remaining_end == line.period_ends_on
+                        else remaining_end
+                    )
                     adjusted_lines.append(
                         replace(
                             line,
+                            payout_on=payout_on,
                             amount=(
                                 Decimal(0)
                                 if is_rate_undefined
@@ -2407,11 +2460,15 @@ class DepositService:
                                 )
                             ),
                             period_starts_on=remaining_start,
+                            period_ends_on=remaining_end,
                             is_rate_undefined=is_rate_undefined,
+                            is_date_tentative=(
+                                line.is_date_tentative
+                                if remaining_end == line.period_ends_on
+                                else False
+                            ),
                         ),
                     )
-                    continue
-                adjusted_lines.append(line)
             lines = adjusted_lines
         protected_forecasts = list(
             term.interest_forecasts.filter(

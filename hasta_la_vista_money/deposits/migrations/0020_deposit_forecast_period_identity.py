@@ -108,17 +108,20 @@ def free_annulled_forecasts(apps, schema_editor):
             ).update(forecast=None)
             Forecast.objects.filter(pk=row.pk).delete()
 
+    if schema_editor is not None and (
+        schema_editor.connection.vendor == 'postgresql'
+    ):
+        # Flush pending FK trigger events before the DDL below creates new
+        # unique indexes in the same atomic migration.
+        schema_editor.execute('SET CONSTRAINTS ALL IMMEDIATE')
+
 
 class Migration(migrations.Migration):
 
-    atomic = False
+    atomic = True
 
     dependencies = [
         ('deposits', '0019_alter_depositauditevent_event_type'),
-        (
-            'finance_account',
-            '0029_manual_statement_coverage_revocation',
-        ),
     ]
 
     operations = [
@@ -144,7 +147,7 @@ class Migration(migrations.Migration):
         ),
         migrations.RunPython(
             free_annulled_forecasts,
-            migrations.RunPython.noop,
+            reverse_code=None,
         ),
         migrations.AddConstraint(
             model_name='depositcapitalizationevent',

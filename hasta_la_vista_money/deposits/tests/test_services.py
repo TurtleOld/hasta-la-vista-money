@@ -5782,3 +5782,183 @@ class ConcurrentConfirmationLockTests(TransactionTestCase):
                 deposit=deposit,
             ).exists(),
         )
+
+
+class ConfirmedPeriodTrimmingTests(TestCase):
+    def _monthly_deposit(self, user: 'User') -> tuple[Deposit, Any]:
+        service = ApplicationContainer().deposits.deposit_service()
+        deposit = service.create_term_deposit(
+            CreateDepositCommand(
+                user=user,
+                name='Вклад с подтверждёнными месяцами',
+                bank=_sberbank(),
+                currency='RUB',
+                balance=Decimal('100000.00'),
+                opened_on=date(2026, 1, 1),
+                matures_on=date(2026, 6, 1),
+                annual_rate=Decimal('12.00'),
+                rate_kind=DepositTerm.RateKind.FIXED,
+                forecast_terms=ForecastTerms(
+                    payout_schedule_kind=(
+                        DepositTerm.PayoutScheduleKind.MONTHLY
+                    ),
+                ),
+            ),
+        )
+        return deposit, service
+
+    def _confirm(
+        self,
+        deposit: Deposit,
+        service: Any,
+        *,
+        period_ends_on: date,
+        value_on: date,
+        user: 'User',
+    ) -> DepositCapitalizationEvent:
+        forecast = deposit.current_term.interest_forecasts.get(
+            period_ends_on=period_ends_on,
+        )
+        return cast(
+            'DepositCapitalizationEvent',
+            service.confirm_interest_payment(
+                CapitalizeInterestCommand(
+                    user=user,
+                    deposit_id=deposit.pk,
+                    forecast_id=forecast.pk,
+                    gross=Decimal('1000.00'),
+                    withholding=Decimal('0.00'),
+                    net=Decimal('1000.00'),
+                    posting_on=value_on,
+                    value_on=value_on,
+                    destination=(
+                        DepositCapitalizationEvent.Destination.EXTERNAL
+                    ),
+                ),
+            ),
+        )
+
+    def test_only_february_confirmed_keeps_january_forecast(self) -> None:
+        user = cast('User', UserFactory())
+        deposit, service = self._monthly_deposit(user)
+        term = deposit.current_term
+        self._confirm(
+            deposit,
+            service,
+            period_ends_on=date(2026, 3, 1),
+            value_on=date(2026, 3, 1),
+            user=user,
+        )
+
+        service.recalculate_forecast(
+            RecalculateInterestForecastCommand(user=user, term_id=term.pk),
+        )
+
+        january = term.interest_forecasts.get(
+            period_starts_on=date(2026, 1, 1),
+            period_ends_on=date(2026, 2, 1),
+        )
+        self.assertFalse(january.confirmed)
+
+    def test_cancelling_january_keeps_its_freed_forecast_row(self) -> None:
+        user = cast('User', UserFactory())
+        deposit, service = self._monthly_deposit(user)
+        term = deposit.current_term
+        january_event = self._confirm(
+            deposit,
+            service,
+            period_ends_on=date(2026, 2, 1),
+            value_on=date(2026, 2, 1),
+            user=user,
+        )
+        self._confirm(
+            deposit,
+            service,
+            period_ends_on=date(2026, 3, 1),
+            value_on=date(2026, 3, 1),
+            user=user,
+        )
+
+        service.reverse_deposit_event(
+            ReverseDepositEventCommand(
+                user=user,
+                deposit_id=deposit.pk,
+                event_kind='interest',
+                event_id=january_event.pk,
+                reason='Январская выплата ошибочна.',
+                reversed_on=date(2026, 2, 2),
+            ),
+        )
+
+        january = term.interest_forecasts.get(
+            period_starts_on=date(2026, 1, 1),
+            period_ends_on=date(2026, 2, 1),
+        )
+        self.assertFalse(january.confirmed)
+
+
+class EarlyClosureAccrualStartTests(TestCase):
+    def test_payout_before_accrual_date_does_not_start_current_period(
+        self,
+    ) -> None:
+        user = cast('User', UserFactory())
+        service = ApplicationContainer().deposits.deposit_service()
+        deposit = service.create_term_deposit(
+            CreateDepositCommand(
+                user=user,
+                name='Вклад с поздним началом начисления',
+                bank=_sberbank(),
+                currency='RUB',
+                balance=Decimal('100000.00'),
+                opened_on=date(2026, 1, 1),
+                matures_on=date(2026, 12, 31),
+                annual_rate=Decimal('12.00'),
+                rate_kind=DepositTerm.RateKind.FIXED,
+                forecast_terms=ForecastTerms(
+                    interest_accrual_starts_on=date(2026, 3, 1),
+                ),
+                early_closure_terms=EarlyClosureTerms(
+                    annual_rate=Decimal('1.00'),
+                    recalculation_scope=(
+                        DepositTerm.EarlyClosureRecalculationScope.CURRENT_PERIOD
+                    ),
+                ),
+            ),
+        )
+        service.capitalize_interest(
+            CapitalizeInterestCommand(
+                user=user,
+                deposit_id=deposit.pk,
+                gross=Decimal('100.00'),
+                withholding=Decimal('0.00'),
+                net=Decimal('100.00'),
+                posting_on=date(2026, 2, 1),
+                value_on=date(2026, 2, 1),
+                reason='Выплата до начала начисления.',
+                destination=DepositCapitalizationEvent.Destination.EXTERNAL,
+            ),
+        )
+
+        forecast = service.forecast_early_closure(
+            ForecastEarlyClosureCommand(
+                user=user,
+                deposit_id=deposit.pk,
+                closure_on=date(2026, 4, 1),
+            ),
+        )
+        expected = forecast_early_closure(
+            scope=EarlyClosureRecalculationScope.CURRENT_PERIOD,
+            closure_on=date(2026, 4, 1),
+            term_opened_on=date(2026, 3, 1),
+            current_period_opened_on=date(2026, 3, 1),
+            principal=Decimal('100000.00'),
+            withdrawn_amount=Decimal('100000.00'),
+            annual_rate=Decimal('1.00'),
+            day_count_convention=(DepositTerm.DayCountConvention.ACTUAL_ACTUAL),
+            accrual_start_included=False,
+            accrual_end_included=True,
+        )
+        self.assertEqual(
+            forecast.gross,
+            cast('Decimal', expected.gross).quantize(Decimal('0.01')),
+        )
