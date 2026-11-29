@@ -18,6 +18,7 @@ from hasta_la_vista_money.finance_account.services.balance_service import (
     BalanceService,
 )
 from hasta_la_vista_money.transactions.models import (
+    Category,
     Transaction,
     TransactionType,
 )
@@ -341,3 +342,114 @@ class MarkupAccountLockTest(TransactionTestCase):
         self.assertFalse(stopped)
         self.assertEqual(observations, [(True, False)])
         self.assertEqual(BankStatementRow.objects.count(), 3)
+
+
+class MarkupLegacyBackfillTest(TransactionTestCase):
+    """A markup stamps shared legacy records after its own row pass."""
+
+    def setUp(self) -> None:
+        self.user = cast('User', UserFactory())
+        self.account = Account.objects.create(
+            user=self.user,
+            name_account='Счёт',
+            balance=Decimal('10000.00'),
+            currency='RUB',
+        )
+        self.upload = BankStatementUpload.objects.create(
+            user=self.user,
+            account=self.account,
+            pdf_file='statement.pdf',
+            celery_task_id='run-1',
+        )
+        self.service = (
+            ApplicationContainer().users.bank_statement_import_service()
+        )
+        category = Category.objects.create(
+            user=self.user,
+            name='Продукты',
+            type=TransactionType.EXPENSE,
+        )
+        self.first = Transaction.objects.create(
+            user=self.user,
+            account=self.account,
+            category=category,
+            type=TransactionType.EXPENSE,
+            amount=Decimal('100.00'),
+            date=WHEN,
+            source_ref='legacy-first',
+        )
+        self.second = Transaction.objects.create(
+            user=self.user,
+            account=self.account,
+            category=category,
+            type=TransactionType.EXPENSE,
+            amount=Decimal('200.00'),
+            date=WHEN + timedelta(minutes=1),
+            source_ref='legacy-second',
+        )
+
+    def test_legacy_backfill_waits_for_the_row_pass(self) -> None:
+        transactions = [
+            {
+                'date': WHEN + timedelta(minutes=1),
+                'amount': Decimal('-200.00'),
+                'description': 'Второй',
+                'source_ref': 'legacy-second',
+                'source_ref_strength': 'strong',
+                'row_position': 0,
+            },
+            {
+                'date': WHEN,
+                'amount': Decimal('-100.00'),
+                'description': 'Первый',
+                'source_ref': 'legacy-first',
+                'source_ref_strength': 'strong',
+                'row_position': 1,
+            },
+        ]
+        parse_result = StatementParseResult(
+            transactions=transactions,
+            bank='synthetic-test',
+            requires_markup=True,
+        )
+        original = self.service._find_exact_observation
+        probes: list[tuple[bool, int]] = []
+
+        def probe(*args: Any, **kwargs: Any) -> Any:
+            if not probes:
+                probes.append(
+                    (
+                        _row_is_locked(Account, self.account.pk),
+                        Transaction.objects.filter(
+                            pk__in=(self.first.pk, self.second.pk),
+                            source_fingerprint='',
+                        ).count(),
+                    ),
+                )
+            return original(*args, **kwargs)
+
+        with mock.patch.object(
+            self.service,
+            '_find_exact_observation',
+            side_effect=probe,
+        ):
+            stopped = self.service._save_markup_rows(
+                self.upload,
+                transactions,
+                parse_result,
+                recognize_known=True,
+                run_id='run-1',
+            )
+
+        self.assertFalse(stopped)
+        self.assertEqual(probes, [(False, 2)])
+        self.first.refresh_from_db()
+        self.second.refresh_from_db()
+        self.assertTrue(self.first.source_fingerprint)
+        self.assertTrue(self.second.source_fingerprint)
+        rows = BankStatementRow.objects.filter(upload=self.upload)
+        self.assertEqual(rows.count(), 2)
+        self.assertEqual(
+            set(rows.values_list('decision', flat=True)),
+            {BankStatementRow.Decision.LINKED},
+        )

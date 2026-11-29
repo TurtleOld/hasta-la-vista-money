@@ -121,3 +121,12 @@ class ExternalModelCategoryClassifier:
                 exc_info=True,
             )
             return description
+
+
+def is_external_classifier(classifier: CategoryClassifier) -> bool:
+    """Return whether the classifier chooses from the visible categories.
+
+    Only the external model can reuse a category another row of the same
+    statement just created, so only it needs committed rows first.
+    """
+    return isinstance(classifier, ExternalModelCategoryClassifier)

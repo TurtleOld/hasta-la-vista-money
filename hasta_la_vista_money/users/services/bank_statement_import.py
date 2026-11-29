@@ -10,7 +10,7 @@ Celery-задачей ``process_bank_statement_task``, которая остаё
 from __future__ import annotations
 
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from difflib import SequenceMatcher
@@ -62,6 +62,9 @@ from hasta_la_vista_money.users.services.bank_statement import (
     BankStatementParser,
     RosDorBankRowKind,
     StatementParseResult,
+)
+from hasta_la_vista_money.users.services.category_classifier import (
+    is_external_classifier,
 )
 from hasta_la_vista_money.users.services.pii_stripper import strip_pii
 from hasta_la_vista_money.users.services.statement_identity import (
@@ -292,7 +295,7 @@ class ExactObservation:
 
 @dataclass(frozen=True)
 class _PreparedRow:
-    """Statement row computed and classified before any lock is taken."""
+    """Statement row computed before any lock or network call."""
 
     index: int
     trans: dict[str, Any]
@@ -309,6 +312,7 @@ class _PreparedRow:
     type_value: str
     balance_change: Decimal
     category_name: str | None
+    needs_classifier: bool
 
 
 @dataclass(frozen=True)
@@ -323,6 +327,15 @@ class _BatchPosting:
     period_from: date | None
     period_to: date | None
     stopped: bool = False
+
+
+@dataclass(frozen=True)
+class _LegacyBackfill:
+    """One pre-fingerprint record that a legacy match must stamp."""
+
+    row_pk: int | None
+    transaction_pk: int | None
+    fingerprint: StatementFingerprint
 
 
 class BankStatementImportService:
@@ -693,7 +706,9 @@ class BankStatementImportService:
 
         Строки проводятся батчами, а прогресс и счётчики сохраняются в
         той же транзакции, что и движения батча: сбой внутри батча
-        откатывает и его операции, и его счётчики.
+        откатывает и его операции, и его счётчики. Строка, которую
+        размечает внешняя модель, сначала коммитит накопленный батч,
+        чтобы модель видела его категории.
 
         Args:
             upload: Запись загрузки для сохранения прогресса.
@@ -730,6 +745,9 @@ class BankStatementImportService:
         format_version = (
             parse_result.format_version if parse_result is not None else 1
         )
+        # Only the external model picks a category from the ones it sees,
+        # so only it needs the pending rows committed before its call.
+        external_classifier = is_external_classifier(self.classifier)
         if ambiguous_refs:
             with transaction.atomic():
                 active = self._lock_current_run(upload.pk, run_id)
@@ -760,17 +778,43 @@ class BankStatementImportService:
                 period_from = min(period_from or row_day, row_day)
                 period_to = max(period_to or row_day, row_day)
                 continue
-            prepared.append(
-                self._prepare_row(
+            row = self._prepare_row(
+                upload=upload,
+                trans=trans,
+                index=idx,
+                bank=bank,
+                format_version=format_version,
+                ambiguous_refs=ambiguous_refs,
+            )
+            if row.needs_classifier and external_classifier and prepared:
+                # The classifier must see the categories the pending rows
+                # created, so commit them before the network call.
+                posting = self._post_batch(
                     upload=upload,
-                    trans=trans,
-                    index=idx,
+                    rows=prepared,
+                    run_id=run_id,
                     bank=bank,
                     format_version=format_version,
                     ambiguous_refs=ambiguous_refs,
                     existing_categories=existing_categories,
-                ),
-            )
+                    total=total,
+                    period_from=period_from,
+                    period_to=period_to,
+                )
+                prepared.clear()
+                if posting.stopped:
+                    stopped = True
+                    break
+                upload = posting.upload
+                income_count = posting.income_count
+                expense_count = posting.expense_count
+                skipped_count = posting.skipped_count
+                needs_transfer_count = posting.needs_transfer_count
+                period_from = posting.period_from
+                period_to = posting.period_to
+            if row.needs_classifier:
+                row = self._classify_row(row, existing_categories)
+            prepared.append(row)
             if len(prepared) < batch_size and idx + 1 != total:
                 continue
             posting = self._post_batch(
@@ -831,9 +875,12 @@ class BankStatementImportService:
         bank: str,
         format_version: int,
         ambiguous_refs: set[str],
-        existing_categories: list[str],
     ) -> _PreparedRow:
-        """Compute one row and classify it before any lock is taken."""
+        """Compute one row before any lock or network call is taken.
+
+        The category classifier runs later, in ``_classify_row``, after
+        the pending batch is committed.
+        """
         uses_local_categories = bank in LOCAL_CATEGORY_BANKS
         amount = trans.get('amount')
         description = str(trans.get('description') or '')
@@ -891,22 +938,18 @@ class BankStatementImportService:
                 source_ref_strength=source_ref_strength,
             )
 
-        # The classifier is a network call: keep it out of the batch
-        # transaction so a slow model never holds the account locked. A
+        # The classifier is a network call: it runs outside the batch
+        # transaction, right after the pending rows are committed, so it
+        # sees their categories and never holds the account locked. A
         # Raiffeisen row is only posted by a closed local rule.
         category_name = trans.get('category_name')
-        if (
+        needs_classifier = (
             category_name is None
             and not unparsed
             and not is_credit_income
             and not uses_local_categories
             and not (exact is not None and not exact.conflict)
-        ):
-            category_name = self._classify_category(
-                strip_pii(str(description)),
-                type_value,
-                existing_categories,
-            )
+        )
         return _PreparedRow(
             index=index,
             trans=trans,
@@ -923,6 +966,22 @@ class BankStatementImportService:
             type_value=type_value,
             balance_change=balance_change,
             category_name=category_name,
+            needs_classifier=needs_classifier,
+        )
+
+    def _classify_row(
+        self,
+        row: _PreparedRow,
+        existing_categories: list[str],
+    ) -> _PreparedRow:
+        """Classify one row once the pending batch is committed."""
+        return replace(
+            row,
+            category_name=self._classify_category(
+                strip_pii(str(row.description)),
+                row.type_value,
+                existing_categories,
+            ),
         )
 
     def _post_batch(
@@ -1640,8 +1699,13 @@ class BankStatementImportService:
         bank: str,
         format_version: int,
         source_ref_strength: str | None = None,
+        backfills: list[_LegacyBackfill] | None = None,
     ) -> BankStatementRow:
-        """Record an exact repeat without touching money."""
+        """Record an exact repeat without touching money.
+
+        ``backfills`` defers stamping a legacy record, so a markup pass
+        can apply every shared legacy update in one ordered stage.
+        """
         fingerprint = self._fingerprint(
             upload=upload,
             bank=bank,
@@ -1650,11 +1714,28 @@ class BankStatementImportService:
         if source_ref_strength is None:
             source_ref_strength = _reference_strength(bank, trans)
         if observation.legacy:
-            self._backfill_legacy_fingerprint(
-                row=observation.row,
-                transaction=observation.transaction,
-                fingerprint=fingerprint,
-            )
+            if backfills is None:
+                self._backfill_legacy_fingerprint(
+                    row=observation.row,
+                    transaction=observation.transaction,
+                    fingerprint=fingerprint,
+                )
+            elif fingerprint is not None:
+                backfills.append(
+                    _LegacyBackfill(
+                        row_pk=(
+                            observation.row.pk
+                            if observation.row is not None
+                            else None
+                        ),
+                        transaction_pk=(
+                            observation.transaction.pk
+                            if observation.transaction is not None
+                            else None
+                        ),
+                        fingerprint=fingerprint,
+                    ),
+                )
         if observation.row is None and observation.transaction is not None:
             canonical = (
                 BankStatementRow.objects.filter(
@@ -1722,15 +1803,40 @@ class BankStatementImportService:
         """Write the active fingerprint onto one pre-fingerprint record."""
         if fingerprint is None:
             return
-        fields = {
-            'source_fingerprint': fingerprint.digest,
-            'source_fingerprint_key_version': fingerprint.key_version,
-            'source_fingerprint_format_version': fingerprint.format_version,
-        }
+        fields = _fingerprint_fields(fingerprint)
         if row is not None and not row.source_fingerprint:
             BankStatementRow.objects.filter(pk=row.pk).update(**fields)
         if transaction is not None and not transaction.source_fingerprint:
             Transaction.objects.filter(pk=transaction.pk).update(**fields)
+
+    @staticmethod
+    def _apply_legacy_backfills(
+        backfills: list[_LegacyBackfill],
+    ) -> None:
+        """Stamp legacy records in one deterministic primary-key order.
+
+        Concurrent markups of one account may match the same legacy
+        records in opposite statement order. Both writers take every
+        shared record in ascending primary-key order after their own row
+        pass, so neither holds one record while waiting for another.
+        """
+        rows: dict[int, StatementFingerprint] = {}
+        transactions: dict[int, StatementFingerprint] = {}
+        for item in backfills:
+            if item.row_pk is not None:
+                rows[item.row_pk] = item.fingerprint
+            if item.transaction_pk is not None:
+                transactions[item.transaction_pk] = item.fingerprint
+        for pk in sorted(rows):
+            BankStatementRow.objects.filter(
+                pk=pk,
+                source_fingerprint='',
+            ).update(**_fingerprint_fields(rows[pk]))
+        for pk in sorted(transactions):
+            Transaction.objects.filter(
+                pk=pk,
+                source_fingerprint='',
+            ).update(**_fingerprint_fields(transactions[pk]))
 
     def _save_manual_row(
         self,
@@ -2199,6 +2305,7 @@ class BankStatementImportService:
             # A rerun of the same upload hits the per-upload row
             # constraint.
             BankStatementRow.objects.bulk_create(rows, ignore_conflicts=True)
+            backfills: list[_LegacyBackfill] = []
             for trans, position, exact in duplicates:
                 self._save_duplicate_row(
                     upload=upload,
@@ -2217,7 +2324,11 @@ class BankStatementImportService:
                         trans,
                         ambiguous_refs,
                     ),
+                    backfills=backfills,
                 )
+            # Shared legacy records of the account are outside the upload
+            # lock, so they are stamped only after the row pass.
+            self._apply_legacy_backfills(backfills)
             upload.processed_transactions = len(transactions)
             upload.skipped_count = (
                 len(duplicates) if replay else len(transactions) - len(rows)
@@ -2722,6 +2833,17 @@ class BankStatementImportService:
 
     def _candidate_description(self, candidate: Transaction) -> str:
         return candidate.description or str(candidate.category.name)
+
+
+def _fingerprint_fields(
+    fingerprint: StatementFingerprint,
+) -> dict[str, str | int]:
+    """Return the stored columns of one active fingerprint."""
+    return {
+        'source_fingerprint': fingerprint.digest,
+        'source_fingerprint_key_version': fingerprint.key_version,
+        'source_fingerprint_format_version': fingerprint.format_version,
+    }
 
 
 def _mutual_cancel_positions(

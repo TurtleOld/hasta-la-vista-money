@@ -3,6 +3,7 @@
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any, ClassVar
+from unittest import mock
 
 from django.db import connection
 from django.test import TestCase
@@ -14,9 +15,16 @@ from hasta_la_vista_money.transactions.models import (
     Transaction,
     TransactionType,
 )
-from hasta_la_vista_money.users.models import BankStatementUpload, User
+from hasta_la_vista_money.users.models import (
+    BankStatementRow,
+    BankStatementUpload,
+    User,
+)
 from hasta_la_vista_money.users.services.bank_statement import (
     StatementParseResult,
+)
+from hasta_la_vista_money.users.services.category_classifier import (
+    ExternalModelCategoryClassifier,
 )
 
 
@@ -119,3 +127,45 @@ class BankStatementImportClassifierTests(TestCase):
         )
 
         self.assertEqual(self.classifier.atomic_depths, [])
+
+    def test_second_row_sees_category_created_by_first_row(self) -> None:
+        prompts: list[str] = []
+
+        def complete(
+            *,
+            messages: list[dict[str, str]],
+            **_: object,
+        ) -> dict[str, object]:
+            prompt = messages[-1]['content']
+            prompts.append(prompt)
+            category = 'Кофе' if 'нет' not in prompt else 'Кафе'
+            return {'choices': [{'message': {'content': category}}]}
+
+        transport = mock.MagicMock()
+        transport.complete.side_effect = complete
+        classifier = ExternalModelCategoryClassifier(transport=transport)
+        ApplicationContainer.users.category_classifier.override(classifier)
+        self.addCleanup(
+            ApplicationContainer.users.category_classifier.reset_override,
+        )
+        service = ApplicationContainer().users.bank_statement_import_service()
+
+        service._process_transactions(
+            upload=self.upload,
+            transactions=self._rows(),
+            existing_categories=[],
+            parse_result=StatementParseResult(bank='testbank'),
+        )
+
+        self.assertEqual(len(prompts), 2)
+        self.assertIn('нет', prompts[0])
+        self.assertIn('Кафе', prompts[1])
+        self.assertEqual(
+            Transaction.objects.get(description='Кофейня').category.name,
+            'Кафе',
+        )
+        row = BankStatementRow.objects.get(
+            upload=self.upload,
+            source_row_position=1,
+        )
+        self.assertEqual(row.suggested_category, 'Кофе')
