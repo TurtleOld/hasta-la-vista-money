@@ -44,6 +44,15 @@ def has_open_rows(upload: BankStatementUpload) -> bool:
     return open_rows(upload).exists()
 
 
+def is_empty_parse(upload: BankStatementUpload) -> bool:
+    """Return whether a finished run found no operations at all."""
+    return upload.total_transactions == 0 and upload.status in {
+        BankStatementUpload.Status.AWAITING_CONFIRMATION,
+        BankStatementUpload.Status.COMPLETED,
+        BankStatementUpload.Status.COMPLETED_WITH_UNRESOLVED,
+    }
+
+
 def is_statement_complete(upload: BankStatementUpload) -> bool:
     """Return whether saved rows prove a complete, non-empty parse."""
     rows = BankStatementRow.objects.filter(upload=upload)

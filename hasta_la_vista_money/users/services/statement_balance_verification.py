@@ -31,6 +31,7 @@ from hasta_la_vista_money.system.services.audit_context import (
 from hasta_la_vista_money.users.models import BankStatementUpload
 from hasta_la_vista_money.users.services.statement_completion import (
     has_open_rows,
+    is_empty_parse,
 )
 
 if TYPE_CHECKING:
@@ -401,6 +402,10 @@ class StatementBalanceVerificationService:
                 raise ValidationError(
                     _('Неразрешённая структурная ошибка файла не объясняется.'),
                 )
+            if is_empty_parse(upload):
+                raise ValidationError(
+                    _('Пустой разбор не объясняет расхождение остатка.'),
+                )
             reason = self._stale_reason(upload, account)
             if reason or not upload.balance_is_actual:
                 raise ValidationError(
@@ -553,6 +558,9 @@ class StatementBalanceVerificationService:
                 and result == BankStatementUpload.BalanceResult.DISCREPANCY
                 and not explanation_code
                 and upload.retention_cleaned_at is None
+                and upload.status != BankStatementUpload.Status.FAILED
+                and not upload.error_message
+                and not is_empty_parse(upload)
             ),
             explanation_code=explanation_code,
             explanation_label=explanation_label,

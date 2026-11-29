@@ -2812,6 +2812,406 @@ class TestBankStatementReconciliationView(TestCase):
         self.assertEqual(self.account.balance, before_balance)
         self.assertEqual(Transaction.objects.count(), before_transactions)
 
+    def _balance_ready_upload(self) -> None:
+        """Give the upload a comparable closing balance."""
+        self.upload.statement_closing_balance = Decimal('880.00')
+        self.upload.balance_moment = timezone.now()
+        self.upload.balance_currency = 'RUB'
+        self.upload.balance_type = BankStatementUpload.BalanceType.EXACT_MOMENT
+        self.upload.save(
+            update_fields=[
+                'statement_closing_balance',
+                'balance_moment',
+                'balance_currency',
+                'balance_type',
+            ],
+        )
+
+    def _resolve_row(self) -> None:
+        """Resolve the only row so the balance can be compared."""
+        self.row.decision = BankStatementRow.Decision.LINKED
+        self.row.decided_at = timezone.now()
+        self.row.save(update_fields=['decision', 'decided_at'])
+
+    def _messages(self, response: Any) -> list[str]:
+        return [str(message) for message in get_messages(response.wsgi_request)]
+
+    def _explain_params(self, code: str) -> dict[str, str | int]:
+        today = timezone.localdate()
+        return {
+            'action': 'explain_balance',
+            'account': self.account.pk,
+            'upload_id': self.upload.pk,
+            'code': code,
+            'period_start': today.replace(day=1).isoformat(),
+            'period_end': today.isoformat(),
+        }
+
+    def _recheck_params(self) -> dict[str, str | int]:
+        today = timezone.localdate()
+        return {
+            'action': 'recheck_balance',
+            'account': self.account.pk,
+            'upload_id': self.upload.pk,
+            'period_start': today.replace(day=1).isoformat(),
+            'period_end': today.isoformat(),
+        }
+
+    def test_owner_rechecks_balance_without_money(self) -> None:
+        self._balance_ready_upload()
+        self._resolve_row()
+        before_balance = self.account.balance
+        before_transactions = Transaction.objects.count()
+
+        response = self.client.post(
+            reverse('finance_account:accounting_control'),
+            self._recheck_params(),
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.upload.refresh_from_db()
+        self.assertEqual(
+            self.upload.balance_result,
+            BankStatementUpload.BalanceResult.DISCREPANCY,
+        )
+        self.assertTrue(self.upload.balance_is_actual)
+        self.assertEqual(self.upload.balance_reason, '')
+        self.account.refresh_from_db()
+        self.assertEqual(self.account.balance, before_balance)
+        self.assertEqual(Transaction.objects.count(), before_transactions)
+        self.assertIn(
+            'Проверка остатка пересчитана.',
+            self._messages(response),
+        )
+
+    def test_recheck_rejects_cleaned_statement(self) -> None:
+        self._balance_ready_upload()
+        self.upload.retention_cleaned_at = timezone.now()
+        self.upload.save(update_fields=['retention_cleaned_at'])
+
+        response = self.client.post(
+            reverse('finance_account:accounting_control'),
+            self._recheck_params(),
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(
+            'Банковские данные очищены: проверка недоступна.',
+            self._messages(response),
+        )
+        self.upload.refresh_from_db()
+        self.assertEqual(
+            self.upload.balance_result,
+            BankStatementUpload.BalanceResult.NOT_CHECKED,
+        )
+
+    def test_recheck_rejects_foreign_and_malformed_upload(self) -> None:
+        foreign_account = Account.objects.create(
+            user=self.other_user,
+            name_account='Чужой',
+            balance=Decimal('10.00'),
+            currency='RUB',
+        )
+        foreign = BankStatementUpload.objects.create(
+            user=self.other_user,
+            account=foreign_account,
+            pdf_file='bank_statements/foreign.pdf',
+            status=BankStatementUpload.Status.COMPLETED,
+            total_transactions=1,
+        )
+
+        foreign_response = self.client.post(
+            reverse('finance_account:accounting_control'),
+            {**self._recheck_params(), 'upload_id': foreign.pk},
+        )
+        malformed_response = self.client.post(
+            reverse('finance_account:accounting_control'),
+            {**self._recheck_params(), 'upload_id': 'not-a-number'},
+        )
+
+        self.assertEqual(foreign_response.status_code, 404)
+        self.assertEqual(malformed_response.status_code, 404)
+        foreign.refresh_from_db()
+        self.assertEqual(
+            foreign.balance_result,
+            BankStatementUpload.BalanceResult.NOT_CHECKED,
+        )
+
+    def test_explanation_error_messages_are_plain_text(self) -> None:
+        self._balance_ready_upload()
+        self._resolve_row()
+        users = ApplicationContainer().users
+        service = users.statement_balance_verification_service()
+        service.verify(self.upload)
+        valid_code = (
+            BankStatementUpload.ExplanationCode.BANK_POSTING_DATE_DIFFERENCE
+        )
+        cases = {
+            'invalid-code': (
+                self._explain_params('unknown-code'),
+                'Выберите утверждённый код объяснения.',
+            ),
+            'failed-statement': (
+                self._explain_params(valid_code),
+                'Неразрешённая структурная ошибка файла не объясняется.',
+            ),
+            'cleaned-statement': (
+                self._explain_params(valid_code),
+                'Банковские данные очищены: объяснение недоступно.',
+            ),
+        }
+
+        for case, (params, expected) in cases.items():
+            with self.subTest(case=case):
+                if case == 'failed-statement':
+                    BankStatementUpload.objects.filter(
+                        pk=self.upload.pk,
+                    ).update(
+                        status=BankStatementUpload.Status.FAILED,
+                        error_message='Структура файла не разрешена',
+                    )
+                if case == 'cleaned-statement':
+                    BankStatementUpload.objects.filter(
+                        pk=self.upload.pk,
+                    ).update(
+                        retention_cleaned_at=timezone.now(),
+                    )
+                response = self.client.post(
+                    reverse('finance_account:accounting_control'),
+                    params,
+                )
+                messages = self._messages(response)
+                self.assertEqual(response.status_code, 302)
+                self.assertIn(expected, messages)
+                for message in messages:
+                    self.assertNotIn('[', message)
+                    self.assertNotIn("'", message)
+
+    def test_accounting_control_hides_explanation_for_error_statement(
+        self,
+    ) -> None:
+        today = timezone.localdate()
+        self._balance_ready_upload()
+        self._resolve_row()
+        users = ApplicationContainer().users
+        service = users.statement_balance_verification_service()
+        service.verify(self.upload)
+        BankStatementUpload.objects.filter(pk=self.upload.pk).update(
+            status=BankStatementUpload.Status.FAILED,
+            error_message='Структура файла не разрешена',
+        )
+
+        response = self.client.get(
+            reverse('finance_account:accounting_control'),
+            {
+                'account': str(self.account.pk),
+                'period_start': today.replace(day=1).isoformat(),
+                'period_end': today.isoformat(),
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, 'Объяснить расхождение')
+        checks = response.context['control'].balance_checks
+        self.assertEqual(len(checks), 1)
+        self.assertFalse(checks[0].can_explain)
+
+    def test_accounting_control_hides_explanation_for_empty_parse(self) -> None:
+        today = timezone.localdate()
+        empty = BankStatementUpload.objects.create(
+            user=self.user,
+            account=self.account,
+            pdf_file='bank_statements/empty-parse.pdf',
+            total_transactions=0,
+            status=BankStatementUpload.Status.COMPLETED,
+            statement_period_from=today.replace(day=1),
+            statement_period_to=today,
+            statement_closing_balance=Decimal('880.00'),
+            balance_moment=timezone.now(),
+            balance_currency='RUB',
+            balance_type=BankStatementUpload.BalanceType.EXACT_MOMENT,
+            balance_result=BankStatementUpload.BalanceResult.DISCREPANCY,
+            balance_is_actual=True,
+            account_balance_after=Decimal('1000.00'),
+            balance_discrepancy=Decimal('-120.00'),
+            balance_checked_at=timezone.now(),
+        )
+
+        response = self.client.get(
+            reverse('finance_account:accounting_control'),
+            {
+                'account': str(self.account.pk),
+                'period_start': today.replace(day=1).isoformat(),
+                'period_end': today.isoformat(),
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, 'Объяснить расхождение')
+        checks = {
+            check.upload.pk: check
+            for check in response.context['control'].balance_checks
+        }
+        self.assertFalse(checks[empty.pk].can_explain)
+
+    def test_balance_forms_keep_family_group_context(self) -> None:
+        today = timezone.localdate()
+        group = Group.objects.create(name='Семья')
+        FamilyGroupMembership.objects.create(
+            group=group,
+            user=self.user,
+            role=FamilyGroupMembership.Role.OWNER,
+        )
+        self._balance_ready_upload()
+        self._resolve_row()
+        users = ApplicationContainer().users
+        service = users.statement_balance_verification_service()
+        service.verify(self.upload)
+        code = BankStatementUpload.ExplanationCode.BANK_POSTING_DATE_DIFFERENCE
+        BankStatementUpload.objects.create(
+            user=self.user,
+            account=self.account,
+            pdf_file='bank_statements/unchecked.pdf',
+            total_transactions=1,
+            statement_period_from=today.replace(day=1),
+            statement_period_to=today,
+            status=BankStatementUpload.Status.COMPLETED,
+        )
+
+        response = self.client.get(
+            reverse('finance_account:accounting_control'),
+            {
+                'account': str(self.account.pk),
+                'period_start': today.replace(day=1).isoformat(),
+                'period_end': today.isoformat(),
+                'group_id': str(group.pk),
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Объяснить расхождение')
+        self.assertContains(response, 'Перепроверить остаток')
+        self.assertEqual(response.content.count(b'name="group_id"'), 4)
+
+        posted = self.client.post(
+            reverse('finance_account:accounting_control'),
+            {
+                **self._explain_params(code),
+                'group_id': group.pk,
+            },
+        )
+        self.assertEqual(posted.status_code, 302)
+        self.assertIn(f'group_id={group.pk}', posted['Location'])
+
+        rechecked = self.client.post(
+            reverse('finance_account:accounting_control'),
+            {**self._recheck_params(), 'group_id': group.pk},
+        )
+        self.assertEqual(rechecked.status_code, 302)
+        self.assertIn(f'group_id={group.pk}', rechecked['Location'])
+
+    def test_unchecked_upload_decides_mixed_period_balance(self) -> None:
+        today = timezone.localdate()
+        self._balance_ready_upload()
+        self.upload.statement_closing_balance = self.account.balance
+        self.upload.save(update_fields=['statement_closing_balance'])
+        self._resolve_row()
+        users = ApplicationContainer().users
+        service = users.statement_balance_verification_service()
+        service.verify(self.upload)
+        self.upload.refresh_from_db()
+        self.assertEqual(
+            self.upload.balance_result,
+            BankStatementUpload.BalanceResult.MATCHED,
+        )
+        unchecked = BankStatementUpload.objects.create(
+            user=self.user,
+            account=self.account,
+            pdf_file='bank_statements/unchecked.pdf',
+            total_transactions=1,
+            statement_period_from=today.replace(day=1),
+            statement_period_to=today,
+            status=BankStatementUpload.Status.COMPLETED,
+        )
+
+        response = self.client.get(
+            reverse('finance_account:accounting_control'),
+            {
+                'account': str(self.account.pk),
+                'period_start': today.replace(day=1).isoformat(),
+                'period_end': today.isoformat(),
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        control = response.context['control']
+        self.assertEqual(control.balance.label, 'Не проверено')
+        self.assertFalse(control.balance.has_amounts)
+        self.assertEqual(control.balance.detail, '')
+        checks = {check.upload.pk: check for check in control.balance_checks}
+        self.assertFalse(checks[unchecked.pk].has_amounts)
+        self.assertTrue(checks[self.upload.pk].has_amounts)
+
+    def test_explanation_rejects_empty_parse_on_post(self) -> None:
+        today = timezone.localdate()
+        empty = BankStatementUpload.objects.create(
+            user=self.user,
+            account=self.account,
+            pdf_file='bank_statements/empty-parse.pdf',
+            total_transactions=0,
+            status=BankStatementUpload.Status.COMPLETED,
+            statement_period_from=today.replace(day=1),
+            statement_period_to=today,
+            statement_closing_balance=Decimal('880.00'),
+            balance_moment=timezone.now(),
+            balance_currency='RUB',
+            balance_type=BankStatementUpload.BalanceType.EXACT_MOMENT,
+            balance_result=BankStatementUpload.BalanceResult.DISCREPANCY,
+            balance_is_actual=True,
+            account_balance_after=Decimal('1000.00'),
+            balance_discrepancy=Decimal('-120.00'),
+            balance_checked_at=timezone.now(),
+        )
+        code = BankStatementUpload.ExplanationCode.BANK_POSTING_DATE_DIFFERENCE
+
+        response = self.client.post(
+            reverse('finance_account:accounting_control'),
+            {**self._explain_params(code), 'upload_id': empty.pk},
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(
+            'Пустой разбор не объясняет расхождение остатка.',
+            self._messages(response),
+        )
+        empty.refresh_from_db()
+        self.assertEqual(empty.balance_explanation_code, '')
+
+    def test_explanation_rejects_statement_with_error_on_post(self) -> None:
+        self._balance_ready_upload()
+        self._resolve_row()
+        users = ApplicationContainer().users
+        service = users.statement_balance_verification_service()
+        service.verify(self.upload)
+        BankStatementUpload.objects.filter(pk=self.upload.pk).update(
+            status=BankStatementUpload.Status.COMPLETED,
+            error_message='Структура файла не разрешена',
+        )
+        code = BankStatementUpload.ExplanationCode.BANK_POSTING_DATE_DIFFERENCE
+
+        response = self.client.post(
+            reverse('finance_account:accounting_control'),
+            self._explain_params(code),
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(
+            'Неразрешённая структурная ошибка файла не объясняется.',
+            self._messages(response),
+        )
+        self.upload.refresh_from_db()
+        self.assertEqual(self.upload.balance_explanation_code, '')
+
 
 class TestBankStatementUploadHistory(TestCase):
     fixtures: list[str] = ['users.yaml']
