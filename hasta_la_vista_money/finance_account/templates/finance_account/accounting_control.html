@@ -213,9 +213,11 @@
                         <div class="statement-history-row">
                             <div>
                                 <p class="finances-row-title">{{ row.get_exclusion_code_display }}</p>
-                                <p class="statement-help">{{ row.transaction_date|date:'d.m.Y' }} · {{ row.decided_at|date:'d.m.Y H:i' }}</p>
+                                <p class="statement-help">{% if row.transaction_date %}{{ row.transaction_date|date:'d.m.Y' }} · {% endif %}{{ row.decided_at|date:'d.m.Y H:i' }}</p>
                             </div>
-                            <div class="finances-row-amount">{{ row.amount|floatformat:2 }} {{ selected_account.currency }}</div>
+                            {% if row.amount is not None %}
+                                <div class="finances-row-amount">{{ row.amount|floatformat:2 }} {{ selected_account.currency }}</div>
+                            {% endif %}
                         </div>
                     {% empty %}
                         <p class="statement-help">{% translate 'Оговорки полноты' %}: {% translate 'подтверждённых исключений нет.' %}</p>

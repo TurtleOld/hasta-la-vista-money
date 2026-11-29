@@ -200,7 +200,7 @@ class AccountingControlService:
         )
         balance_checks = tuple(
             self._balance_verification_service.describe(
-                self._balance_verification_service.refresh_actuality(upload),
+                self._balance_verification_service.inspect_actuality(upload),
             )
             for upload in uploads
         )

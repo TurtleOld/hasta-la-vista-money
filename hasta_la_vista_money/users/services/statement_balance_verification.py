@@ -162,7 +162,12 @@ class StatementBalanceVerificationService:
         ):
             self.verify(upload)
 
-    def verify(self, upload: BankStatementUpload) -> BankStatementUpload:
+    def verify(
+        self,
+        upload: BankStatementUpload,
+        *,
+        strict: bool = False,
+    ) -> BankStatementUpload:
         """Recompute and store the balance result for one upload.
 
         A failed comparison keeps the last proven result and its amounts,
@@ -173,6 +178,7 @@ class StatementBalanceVerificationService:
 
         Args:
             upload: Statement upload whose closing balance is checked.
+            strict: Raise ``ValidationError`` when bank data was cleaned.
 
         Returns:
             The refreshed upload with its stored verification.
@@ -184,6 +190,12 @@ class StatementBalanceVerificationService:
                 .get(pk=upload.pk)
             )
             if upload.retention_cleaned_at is not None:
+                if strict:
+                    raise ValidationError(
+                        _(
+                            'Банковские данные очищены: проверка недоступна.',
+                        ),
+                    )
                 return upload
             account = Account.objects.select_for_update().get(
                 pk=upload.account_id,
@@ -276,6 +288,23 @@ class StatementBalanceVerificationService:
         upload.balance_explained_by = explained_by
         return upload
 
+    def inspect_actuality(
+        self,
+        upload: BankStatementUpload,
+    ) -> BankStatementUpload:
+        """Evaluate staleness in memory without writing or locking.
+
+        Used on GET views so inspecting accounting control never opens a
+        write transaction or contends for the account lock.
+        """
+        if not upload.balance_is_actual:
+            return upload
+        reason = self._stale_reason(upload, upload.account)
+        if reason:
+            upload.balance_is_actual = False
+            upload.balance_reason = reason
+        return upload
+
     def refresh_actuality(
         self,
         upload: BankStatementUpload,
@@ -291,10 +320,6 @@ class StatementBalanceVerificationService:
         Returns:
             The upload, refreshed after any staleness update.
         """
-        upload = BankStatementUpload.objects.select_related(
-            'account',
-            'balance_explained_by',
-        ).get(pk=upload.pk)
         if not upload.balance_is_actual:
             return upload
         # A read never locks the account or the upload: the write
@@ -380,7 +405,7 @@ class StatementBalanceVerificationService:
             )
         with transaction.atomic():
             upload = (
-                BankStatementUpload.objects.select_for_update()
+                BankStatementUpload.objects.select_for_update(of=('self',))
                 .select_related('account')
                 .get(pk=upload.pk)
             )

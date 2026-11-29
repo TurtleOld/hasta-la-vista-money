@@ -218,6 +218,7 @@ class BankStatementReconciliationService:
         candidate_id: int | None = None,
         *,
         require_unique: bool = False,
+        finalize: bool = True,
     ) -> BankStatementRow:
         # A movement is locked before the statement: deleting a movement
         # takes it first and only then the statement rows and uploads, so
@@ -288,9 +289,10 @@ class BankStatementReconciliationService:
             transaction=row.transaction,
             transfer=row.transfer,
         )
-        self.refresh_outcome_counts(upload)
-        if self._balance_verification_service is not None:
-            self._balance_verification_service.verify_completed(upload)
+        if finalize:
+            self.refresh_outcome_counts(upload)
+            if self._balance_verification_service is not None:
+                self._balance_verification_service.verify_completed(upload)
         return row
 
     def _apply_linked_decision(
@@ -408,42 +410,70 @@ class BankStatementReconciliationService:
         decided independently.
         """
         results = []
+        decided = False
         with audit_operation(
             kind=AuditOperationKind.STATEMENT_IMPORT_RESOLUTION,
         ):
-            for row_id in dict.fromkeys(row_ids):
-                try:
-                    BankStatementRow.objects.only('pk').get(
-                        pk=row_id,
-                        upload_id=upload_id,
-                        upload__user_id=user_id,
-                        upload__account__user_id=user_id,
-                    )
-                    if decision == BankStatementRow.Decision.LINKED:
-                        self._decide_linked_if_unique(
-                            row_id,
-                            user_id,
-                            upload_id,
+            try:
+                for row_id in dict.fromkeys(row_ids):
+                    try:
+                        BankStatementRow.objects.only('pk').get(
+                            pk=row_id,
+                            upload_id=upload_id,
+                            upload__user_id=user_id,
+                            upload__account__user_id=user_id,
                         )
-                    else:
-                        self._decide(row_id, decision, user_id)
-                    results.append(BulkDecisionResult(row_id, decision))
-                except BankStatementRow.DoesNotExist:
-                    results.append(BulkDecisionResult(row_id, 'not_found'))
-                except StaleStatementCandidateError:
-                    results.append(BulkDecisionResult(row_id, 'stale'))
-                except AmbiguousStatementCandidateError:
-                    results.append(BulkDecisionResult(row_id, 'ambiguous'))
-                except ReconciliationExpiredError:
-                    results.append(BulkDecisionResult(row_id, 'expired'))
-                except (
-                    InvalidReconciliationDecisionError,
-                    ReconciliationDecisionConflictError,
-                ):
-                    results.append(BulkDecisionResult(row_id, 'conflict'))
-                except DatabaseError:
-                    results.append(BulkDecisionResult(row_id, 'error'))
+                        if decision == BankStatementRow.Decision.LINKED:
+                            self._decide_linked_if_unique(
+                                row_id,
+                                user_id,
+                                upload_id,
+                                finalize=False,
+                            )
+                        else:
+                            self._decide(
+                                row_id,
+                                decision,
+                                user_id,
+                                finalize=False,
+                            )
+                        decided = True
+                        results.append(BulkDecisionResult(row_id, decision))
+                    except BankStatementRow.DoesNotExist:
+                        results.append(BulkDecisionResult(row_id, 'not_found'))
+                    except StaleStatementCandidateError:
+                        results.append(BulkDecisionResult(row_id, 'stale'))
+                    except AmbiguousStatementCandidateError:
+                        results.append(BulkDecisionResult(row_id, 'ambiguous'))
+                    except ReconciliationExpiredError:
+                        results.append(BulkDecisionResult(row_id, 'expired'))
+                    except (
+                        InvalidReconciliationDecisionError,
+                        ReconciliationDecisionConflictError,
+                    ):
+                        results.append(BulkDecisionResult(row_id, 'conflict'))
+                    except DatabaseError:
+                        results.append(BulkDecisionResult(row_id, 'error'))
+            finally:
+                if decided:
+                    self._finalize_upload(upload_id, user_id)
         return results
+
+    def _finalize_upload(self, upload_id: int, user_id: int) -> None:
+        upload = (
+            BankStatementUpload.objects.filter(
+                pk=upload_id,
+                user_id=user_id,
+                account__user_id=user_id,
+            )
+            .select_related('account')
+            .first()
+        )
+        if upload is None:
+            return
+        self.refresh_outcome_counts(upload)
+        if self._balance_verification_service is not None:
+            self._balance_verification_service.verify_completed(upload)
 
     @transaction.atomic
     def _decide_linked_if_unique(
@@ -451,6 +481,8 @@ class BankStatementReconciliationService:
         row_id: int,
         user_id: int,
         upload_id: int,
+        *,
+        finalize: bool = True,
     ) -> BankStatementRow:
         # The candidate is discovered before any statement lock: locking a
         # movement must come before the upload and row locks (see _decide).
@@ -480,6 +512,7 @@ class BankStatementReconciliationService:
             user_id,
             candidate_ids[0],
             require_unique=True,
+            finalize=finalize,
         )
 
     @staticmethod
@@ -535,21 +568,16 @@ class BankStatementReconciliationService:
                 raise _RevisionRetryError(transfer_id)
 
     @staticmethod
-    def _lock_upload(
-        row_id: int,
-        user_id: int,
-        upload_id: int | None = None,
-    ) -> BankStatementUpload:
-        uploads = BankStatementUpload.objects.select_for_update(
-            of=('self',),
-        ).filter(
-            statement_rows__pk=row_id,
-            user_id=user_id,
-            account__user_id=user_id,
+    def _lock_upload(row_id: int, user_id: int) -> BankStatementUpload:
+        return (
+            BankStatementUpload.objects.select_for_update(of=('self',))
+            .filter(
+                statement_rows__pk=row_id,
+                user_id=user_id,
+                account__user_id=user_id,
+            )
+            .get()
         )
-        if upload_id is not None:
-            uploads = uploads.filter(pk=upload_id)
-        return uploads.get()
 
     @staticmethod
     @transaction.atomic
@@ -557,7 +585,13 @@ class BankStatementReconciliationService:
         """Synchronize persisted row outcomes with the upload under its lock."""
         upload.refresh_from_db(
             from_queryset=BankStatementUpload.objects.select_for_update(),
-            fields=['status', 'retention_cleaned_at', 'total_transactions'],
+            fields=[
+                'status',
+                'retention_cleaned_at',
+                'total_transactions',
+                'income_count',
+                'expense_count',
+            ],
         )
         decisions = (
             BankStatementRow.objects.filter(upload=upload)
@@ -874,10 +908,14 @@ class BankStatementReconciliationService:
             description=row.description,
             source_ref=row.source_ref,
             source_file_hash=(
-                row.upload.file_hash if not row.source_ref else None
+                row.upload.file_hash or None
+                if not row.source_ref or row.source_ref_strength != 'strong'
+                else None
             ),
             source_row_position=(
-                row.source_row_position if not row.source_ref else None
+                row.source_row_position
+                if not row.source_ref or row.source_ref_strength != 'strong'
+                else None
             ),
             source_format_version=row.source_format_version,
             source_fingerprint=row.source_fingerprint,

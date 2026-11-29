@@ -145,11 +145,14 @@ class UsersContainer(containers.DeclarativeContainer):
         balance_history_service=balance_history_service,
     )
 
+    account_repository = providers.Singleton(AccountRepository)
+    balance_service = providers.Factory(BalanceService)
+
     bank_statement_reconciliation_service: providers.Factory[
         BankStatementReconciliationServiceProtocol
     ] = providers.Factory(
         BankStatementReconciliationService,
-        balance_service=providers.Factory(BalanceService),
+        balance_service=balance_service,
         balance_verification_service=statement_balance_verification_service,
     )
 
@@ -181,8 +184,8 @@ class UsersContainer(containers.DeclarativeContainer):
         StatementMarkupServiceProtocol
     ] = providers.Factory(
         StatementMarkupService,
-        balance_service=providers.Factory(BalanceService),
-        account_repository=providers.Singleton(AccountRepository),
+        balance_service=balance_service,
+        account_repository=account_repository,
         transfer_log_repository=providers.Singleton(
             TransferMoneyLogRepository,
         ),
@@ -195,8 +198,9 @@ class UsersContainer(containers.DeclarativeContainer):
     ] = providers.Factory(
         BankStatementImportService,
         classifier=category_classifier,
-        account_repository=providers.Singleton(AccountRepository),
+        account_repository=account_repository,
         statement_row_repository=statement_row_repository,
         identity_service=statement_identity_service,
         coverage_service=statement_coverage_service,
+        balance_service=balance_service,
     )
