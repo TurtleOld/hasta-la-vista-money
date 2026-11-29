@@ -426,6 +426,15 @@ def _build_operation(
         )
         if import_operation is not None:
             return import_operation
+    upload_operation = _build_statement_upload_operation(
+        group_key,
+        entries,
+        created_at,
+        operation_kind,
+        archival=archival,
+    )
+    if upload_operation is not None:
+        return upload_operation
     return _render_full_operation(
         group_key,
         entries,
@@ -478,6 +487,66 @@ def _render_full_operation(
 
 
 _STATEMENT_IMPORT_PREVIEW_LIMIT: Final = 10
+_STATEMENT_UPLOAD_LABEL: Final = 'users.BankStatementUpload'
+
+
+def _build_statement_upload_operation(
+    group_key: str,
+    entries: list[AuditLog],
+    created_at: datetime,
+    operation_kind: AuditOperationKind | None,
+    *,
+    archival: bool,
+) -> RenderedOperation | None:
+    """Render statement retention and balance explanation entries."""
+    upload_entry = next(
+        (
+            entry
+            for entry in entries
+            if entry.model_name == _STATEMENT_UPLOAD_LABEL
+        ),
+        None,
+    )
+    if upload_entry is None:
+        return None
+    diff = upload_entry.diff or {}
+    account_slot = (
+        _gettext('Счёт «%(name)s»') % {'name': upload_entry.object_name}
+        if upload_entry.object_name
+        else ''
+    )
+    if operation_kind is AuditOperationKind.STATEMENT_RETENTION or (
+        'retention_cleaned_at' in diff
+    ):
+        title = str(_KIND_TITLES[AuditOperationKind.STATEMENT_RETENTION])
+        rows = int(diff.get('rows', 0))
+        unresolved = int(diff.get('unresolved', 0))
+        slots = [
+            account_slot,
+            _gettext('строк %(rows)s, нерешённых %(unresolved)s')
+            % {'rows': rows, 'unresolved': unresolved},
+        ]
+    elif 'explanation_code' in diff:
+        title = str(_('Объяснение расхождения остатка'))
+        slots = [
+            account_slot,
+            str(diff.get('explanation_code') or ''),
+        ]
+    else:
+        return None
+    return RenderedOperation(
+        group_key=group_key,
+        title=title,
+        created_at=created_at,
+        archival=archival,
+        url_key=_anchor_url_key(entries, archival=archival),
+        caption=' · '.join(slot for slot in slots if slot),
+        entries=[],
+        balance_chips=[],
+        total=None,
+        force_has_changes=True,
+        owner=entries[0].user,
+    )
 
 
 def _build_statement_import_operation(
@@ -659,7 +728,8 @@ def get_operation_detail(
     )
     if not entries:
         return None
-    if _operation_kind_of(entries) is AuditOperationKind.STATEMENT_IMPORT:
+    operation_kind = _operation_kind_of(entries)
+    if operation_kind is AuditOperationKind.STATEMENT_IMPORT:
         import_operation = _build_statement_import_operation(
             str(key),
             entries,
@@ -667,6 +737,15 @@ def get_operation_detail(
         )
         if import_operation is not None:
             return import_operation
+    upload_operation = _build_statement_upload_operation(
+        str(key),
+        entries,
+        entries[0].created_at,
+        operation_kind,
+        archival=False,
+    )
+    if upload_operation is not None:
+        return upload_operation
     return _render_full_operation(
         str(key),
         entries,

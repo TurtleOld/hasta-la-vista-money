@@ -11,6 +11,7 @@ from hasta_la_vista_money.system.services.audit_context import (
     current_operation_id,
     current_operation_kind,
 )
+from hasta_la_vista_money.system.services.audit_feed import list_operations
 from hasta_la_vista_money.users.models import User
 
 ACCOUNT_LABEL = 'finance_account.Account'
@@ -224,3 +225,53 @@ class AuditLogOrderingTieBreakTests(TestCase):
             AuditLog.objects.filter(pk__in=[first.pk, second.pk]),
         )
         self.assertEqual(ordered, [second, first])
+
+    def test_statement_retention_and_explanation_appear_in_audit_feed(
+        self,
+    ) -> None:
+        user = User.objects.create_user(username='statement-audit-feed-user')
+        with audit_operation(kind=AuditOperationKind.STATEMENT_RETENTION):
+            AuditLog.objects.create(
+                user=user,
+                model_name='users.BankStatementUpload',
+                object_pk='10',
+                object_name='Основной счёт',
+                action=AuditLog.Action.DELETE,
+                diff={
+                    'v': 2,
+                    'retention_cleaned_at': {
+                        'old': None,
+                        'new': '2026-04-01T00:00:00+00:00',
+                    },
+                    'rows': 5,
+                    'unresolved': 1,
+                },
+                operation_id=current_operation_id(),
+                kind=AuditOperationKind.STATEMENT_RETENTION,
+            )
+        with audit_operation(
+            kind=AuditOperationKind.STATEMENT_IMPORT_RESOLUTION,
+        ):
+            AuditLog.objects.create(
+                user=user,
+                model_name='users.BankStatementUpload',
+                object_pk='10',
+                object_name='Основной счёт',
+                action=AuditLog.Action.UPDATE,
+                diff={
+                    'explanation_code': 'bank_posting_date_difference',
+                    'completeness': 'confirmed_with_caveats',
+                },
+                operation_id=current_operation_id(),
+                kind=AuditOperationKind.STATEMENT_IMPORT_RESOLUTION,
+            )
+
+        page = list_operations(
+            AuditLog.objects.filter(user=user),
+            page=1,
+            page_size=20,
+        )
+        titles = [operation.title for operation in page.operations]
+        self.assertEqual(len(titles), 2)
+        self.assertIn('Очистка банковских данных', titles)
+        self.assertIn('Объяснение расхождения остатка', titles)

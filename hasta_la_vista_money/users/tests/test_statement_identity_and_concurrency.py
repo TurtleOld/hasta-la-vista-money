@@ -4599,3 +4599,308 @@ class TransferAuditProvenanceRetentionTest(TestCase):
             BankStatementUpload.BalanceReason.BANK_DATA_CLEANED,
         )
         self.assertFalse(upload.balance_is_actual)
+
+    def test_replay_after_retention_restores_expired_rows_by_workflow(
+        self,
+    ) -> None:
+        container = ApplicationContainer()
+        import_service = container.users.bank_statement_import_service()
+        retention_service = container.users.bank_statement_retention_service()
+        when = datetime(2026, 3, 10, 12, 0, tzinfo=UTC)
+
+        # 1) Markup bank (requires_markup=True) -> reopens as AWAITING_MARKUP.
+        markup_upload = BankStatementUpload.objects.create(
+            user=self.user,
+            account=self.account,
+            file_hash='replay-markup-hash',
+            status=BankStatementUpload.Status.AWAITING_CONFIRMATION,
+            expires_at=timezone.now(),
+        )
+        markup_row = BankStatementRow.objects.create(
+            upload=markup_upload,
+            transaction_type=BankStatementRow.TransactionType.EXPENSE,
+            transaction_date=when,
+            amount=Decimal('250.00'),
+            description='Кофейня',
+            source_ref='rdb-1',
+            source_ref_strength='strong',
+            source_row_position=0,
+            source_format_version=1,
+            decision=BankStatementRow.Decision.AWAITING_MARKUP,
+        )
+        retention_service.cleanup_expired()
+        markup_row.refresh_from_db()
+        self.assertEqual(
+            markup_row.decision,
+            BankStatementRow.Decision.EXPIRED,
+        )
+        import_service.prepare_known_replay(
+            markup_upload,
+            SimpleUploadedFile('rdb.pdf', b'%PDF-1.4 rdb'),
+        )
+        import_service._save_markup_rows(
+            markup_upload,
+            [
+                {
+                    'date': when,
+                    'amount': Decimal('-250.00'),
+                    'description': 'Кофейня',
+                    'source_ref': 'rdb-1',
+                    'source_ref_strength': 'strong',
+                    'row_position': 0,
+                },
+            ],
+            StatementParseResult(
+                transactions=[],
+                bank='rosdorbank',
+                format_version=1,
+                requires_markup=True,
+            ),
+            recognize_known=True,
+            restore_existing=True,
+            run_id=markup_upload.celery_task_id,
+        )
+        markup_row.refresh_from_db()
+        self.assertEqual(
+            markup_row.decision,
+            BankStatementRow.Decision.AWAITING_MARKUP,
+        )
+
+        # 2) Credit card repayment -> reopens as NEEDS_TRANSFER.
+        credit_account = Account.objects.create(
+            user=self.user,
+            name_account='Кредитная карта',
+            type_account='CreditCard',
+            balance=Decimal('0.00'),
+        )
+        credit_upload = BankStatementUpload.objects.create(
+            user=self.user,
+            account=credit_account,
+            file_hash='replay-credit-hash',
+            status=BankStatementUpload.Status.AWAITING_CONFIRMATION,
+            expires_at=timezone.now(),
+        )
+        credit_row = BankStatementRow.objects.create(
+            upload=credit_upload,
+            transaction_type=BankStatementRow.TransactionType.INCOME,
+            transaction_date=when,
+            amount=Decimal('1000.00'),
+            description='Погашение',
+            source_ref='cc-1',
+            source_ref_strength='strong',
+            source_row_position=0,
+            source_format_version=1,
+            decision=BankStatementRow.Decision.NEEDS_TRANSFER,
+        )
+        retention_service.cleanup_expired()
+        credit_row.refresh_from_db()
+        self.assertEqual(
+            credit_row.decision,
+            BankStatementRow.Decision.EXPIRED,
+        )
+        import_service.prepare_known_replay(
+            credit_upload,
+            SimpleUploadedFile('cc.pdf', b'%PDF-1.4 cc'),
+        )
+        import_service._save_markup_rows(
+            credit_upload,
+            [
+                {
+                    'date': when,
+                    'amount': Decimal('1000.00'),
+                    'description': 'Погашение',
+                    'source_ref': 'cc-1',
+                    'source_ref_strength': 'strong',
+                    'row_position': 0,
+                },
+            ],
+            StatementParseResult(
+                transactions=[],
+                bank='sberbank',
+                format_version=1,
+                requires_markup=False,
+            ),
+            recognize_known=True,
+            restore_existing=True,
+            run_id=credit_upload.celery_task_id,
+        )
+        credit_row.refresh_from_db()
+        self.assertEqual(
+            credit_row.decision,
+            BankStatementRow.Decision.NEEDS_TRANSFER,
+        )
+
+        # 3) Probable duplicate -> reopens as PENDING with category & candidate.
+        category = Category.objects.create(
+            user=self.user,
+            name='Продукты',
+            type=TransactionType.EXPENSE,
+        )
+        existing_tx = Transaction.objects.create(
+            user=self.user,
+            account=self.account,
+            category=category,
+            type=TransactionType.EXPENSE,
+            amount=Decimal('500.00'),
+            date=when,
+            description='Магазин',
+        )
+        dup_upload = BankStatementUpload.objects.create(
+            user=self.user,
+            account=self.account,
+            file_hash='replay-dup-hash',
+            status=BankStatementUpload.Status.AWAITING_CONFIRMATION,
+            expires_at=timezone.now(),
+        )
+        dup_row = BankStatementRow.objects.create(
+            upload=dup_upload,
+            transaction_type=BankStatementRow.TransactionType.EXPENSE,
+            transaction_date=when,
+            amount=Decimal('500.00'),
+            description='Магазин',
+            suggested_category='Продукты',
+            source_ref='dup-1',
+            source_ref_strength='weak',
+            source_row_position=0,
+            source_format_version=1,
+            decision=BankStatementRow.Decision.PENDING,
+        )
+        retention_service.cleanup_expired()
+        dup_row.refresh_from_db()
+        self.assertEqual(dup_row.decision, BankStatementRow.Decision.EXPIRED)
+        self.assertEqual(dup_row.suggested_category, '')
+        import_service.prepare_known_replay(
+            dup_upload,
+            SimpleUploadedFile('dup.pdf', b'%PDF-1.4 dup'),
+        )
+        import_service._save_markup_rows(
+            dup_upload,
+            [
+                {
+                    'date': when,
+                    'amount': Decimal('-500.00'),
+                    'description': 'Магазин',
+                    'source_ref': 'dup-1',
+                    'source_ref_strength': 'weak',
+                    'row_position': 0,
+                },
+            ],
+            StatementParseResult(
+                transactions=[],
+                bank='raiffeisen',
+                format_version=1,
+                requires_markup=False,
+            ),
+            recognize_known=True,
+            restore_existing=True,
+            run_id=dup_upload.celery_task_id,
+        )
+        dup_row.refresh_from_db()
+        self.assertEqual(dup_row.decision, BankStatementRow.Decision.PENDING)
+        self.assertNotEqual(dup_row.suggested_category, '')
+        self.assertEqual(dup_row.candidate_id, existing_tx.pk)
+        self.assertTrue(
+            dup_row.candidates.filter(transaction=existing_tx).exists(),
+        )
+
+    def test_replay_resets_cleaned_balance_reason_and_recognizes_rotated_key(
+        self,
+    ) -> None:
+        container = ApplicationContainer()
+        retention_service = container.users.bank_statement_retention_service()
+        when = datetime(2026, 3, 15, 12, 0, tzinfo=UTC)
+
+        with override_settings(
+            STATEMENT_FINGERPRINT_KEYS={'k1': 'secret-one'},
+            STATEMENT_FINGERPRINT_ACTIVE_KEY='k1',
+            STATEMENT_FINGERPRINT_FORMAT_VERSION=1,
+        ):
+            identity = container.users.statement_identity_service()
+            fp1 = identity.fingerprint(
+                bank='rosdorbank',
+                account_id=self.account.pk,
+                source_ref='rot-ref-1',
+            )
+            if fp1 is None:
+                self.fail('Expected fingerprint under k1')
+            upload = BankStatementUpload.objects.create(
+                user=self.user,
+                account=self.account,
+                file_hash='rotated-replay-hash',
+                status=BankStatementUpload.Status.AWAITING_CONFIRMATION,
+                balance_result=BankStatementUpload.BalanceResult.DISCREPANCY,
+                balance_explanation_code=(
+                    BankStatementUpload.ExplanationCode.BANK_POSTING_DATE_DIFFERENCE
+                ),
+                balance_reason=(
+                    BankStatementUpload.BalanceReason.BANK_DATA_CLEANED
+                ),
+                balance_is_actual=False,
+                expires_at=timezone.now(),
+            )
+            row = BankStatementRow.objects.create(
+                upload=upload,
+                transaction_type=BankStatementRow.TransactionType.EXPENSE,
+                transaction_date=when,
+                amount=Decimal('300.00'),
+                description='Операция',
+                source_ref='rot-ref-1',
+                source_ref_strength='strong',
+                source_row_position=0,
+                source_format_version=1,
+                source_fingerprint=fp1.digest,
+                source_fingerprint_key_version=fp1.key_version,
+                source_fingerprint_format_version=fp1.format_version,
+                decision=BankStatementRow.Decision.AWAITING_MARKUP,
+            )
+            retention_service.cleanup_expired()
+
+        with override_settings(
+            STATEMENT_FINGERPRINT_KEYS={
+                'k1': 'secret-one',
+                'k2': 'secret-two',
+            },
+            STATEMENT_FINGERPRINT_ACTIVE_KEY='k2',
+            STATEMENT_FINGERPRINT_FORMAT_VERSION=1,
+        ):
+            rotated_import = container.users.bank_statement_import_service()
+            rotated_import.prepare_known_replay(
+                upload,
+                SimpleUploadedFile('rot.pdf', b'%PDF-1.4 rot'),
+            )
+            upload.refresh_from_db()
+            self.assertEqual(upload.balance_reason, '')
+            self.assertFalse(upload.balance_is_actual)
+
+            rotated_import._save_markup_rows(
+                upload,
+                [
+                    {
+                        'date': when,
+                        'amount': Decimal('-300.00'),
+                        'description': 'Операция',
+                        'source_ref': 'rot-ref-1',
+                        'source_ref_strength': 'strong',
+                        'row_position': 1,
+                    },
+                ],
+                StatementParseResult(
+                    transactions=[],
+                    bank='rosdorbank',
+                    format_version=2,
+                    requires_markup=True,
+                ),
+                recognize_known=True,
+                restore_existing=True,
+                run_id=upload.celery_task_id,
+            )
+            self.assertEqual(
+                BankStatementRow.objects.filter(upload=upload).count(),
+                1,
+            )
+            row.refresh_from_db()
+            self.assertEqual(row.source_fingerprint_key_version, 'k2')
+            self.assertEqual(
+                row.decision,
+                BankStatementRow.Decision.AWAITING_MARKUP,
+            )

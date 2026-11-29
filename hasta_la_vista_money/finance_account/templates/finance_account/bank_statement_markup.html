@@ -90,7 +90,7 @@
                             {% endif %}
                         </div>
                         <div class="finances-row-amount {% if row.transaction_type == 'income' %}finances-positive{% else %}finances-negative{% endif %}">
-                            {% if row.transaction_type == 'income' %}+{% else %}-{% endif %}{{ row.amount|floatformat:2 }} ₽
+                            {% if row.transaction_type == 'income' %}+{% else %}-{% endif %}{{ row.amount|floatformat:2 }} {{ upload.account.currency }}
                         </div>
                         <div class="markup-actions">
                             <select name="category-{{ row.pk }}" id="category-{{ row.pk }}" class="markup-select category-select-{{ row.transaction_type }}" aria-label="{% translate 'Категория…' %}">

@@ -85,13 +85,10 @@ ROSDORBANK_BANK_NAME = 'ПАО "РосДорБанк"'
 ROSDORBANK_STATEMENT_TITLE = 'Выписка по счету'
 
 # Raiffeisen column indices
-RAIFFEISEN_NUM_COL = 0
-RAIFFEISEN_DATE_COL = 1
 RAIFFEISEN_DOC_COL = 2
 RAIFFEISEN_INCOME_COL = 3
 RAIFFEISEN_EXPENSE_COL = 4
 RAIFFEISEN_DESCRIPTION_COL = 5
-RAIFFEISEN_CARD_COL = 6
 # Some stream tables collapse the statement into four columns:
 # [0]=date and document/number | [1]=amount | [2]=details | [3]=card
 RAIFFEISEN_COMPACT_COLUMNS = 4
@@ -208,7 +205,6 @@ def raiffeisen_local_category(
 SBERBANK_DATE_COL = 0
 SBERBANK_CATEGORY_COL = 1
 SBERBANK_AMOUNT_COL = 2
-SBERBANK_BALANCE_COL = 3
 SBERBANK_PERIOD_PATTERN = re.compile(
     r'За период\s+(\d{2}\.\d{2}\.\d{4})\s*[—–-]\s*(\d{2}\.\d{2}\.\d{4})',
 )
@@ -1538,37 +1534,6 @@ class _RaiffeisenBankParser(_GenericBankParser):
             end,
         )
         return description
-
-    def _unsupported_row(
-        self,
-        row: pd.Series,
-        df: pd.DataFrame,
-        index: int,
-    ) -> dict[str, Any]:
-        """Return a visible fragment for a row the parser cannot complete."""
-        description = self._clean_description(
-            self._extract_description(
-                row,
-                df,
-                index,
-                RAIFFEISEN_DESCRIPTION_COL,
-            ),
-        )
-        if not description:
-            description = ' '.join(
-                str(value).strip()
-                for value in row
-                if str(value).strip() and str(value).strip() != 'nan'
-            )
-        return {
-            'date': self._extract_date_from_context(df, index),
-            'amount': self._extract_amount_from_row(row),
-            'description': description[:250],
-            'source_ref': self._extract_source_ref(row),
-            'source_ref_strength': 'weak',
-            'category_name': None,
-            'parse_issue': 'unsupported',
-        }
 
 
 # ---------------------------------------------------------------------------

@@ -346,9 +346,16 @@ class StatementBalanceVerificationServiceProtocol(Protocol):
     def verify(
         self,
         upload: BankStatementUpload,
+        *,
+        strict: bool = False,
     ) -> BankStatementUpload: ...
 
     def verify_completed(self, upload: BankStatementUpload) -> None: ...
+
+    def inspect_actuality(
+        self,
+        upload: BankStatementUpload,
+    ) -> BankStatementUpload: ...
 
     def refresh_actuality(
         self,

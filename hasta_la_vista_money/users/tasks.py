@@ -93,7 +93,7 @@ def _lock_active_run(
     or status back, so the caller finalizes only a non-null result.
     """
     upload = (
-        BankStatementUpload.objects.select_for_update()
+        BankStatementUpload.objects.select_for_update(of=('self',))
         .select_related('account', 'user')
         .get(pk=upload_id)
     )
@@ -340,7 +340,7 @@ def _claim_run(
     """
     with transaction.atomic():
         upload = (
-            BankStatementUpload.objects.select_for_update()
+            BankStatementUpload.objects.select_for_update(of=('self',))
             .select_related('account', 'user')
             .get(pk=upload_id)
         )
