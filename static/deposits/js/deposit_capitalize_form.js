@@ -169,11 +169,21 @@
     var select = form.querySelector('[name="forecast"]');
     if (!select) return;
     var grossInput = form.querySelector('[name="gross"]');
+    var scenarioRadios = form.querySelectorAll('[data-cif-scenario-radio]');
+
+    function activateForecastScenario() {
+      scenarioRadios.forEach(function (radio) {
+        if (radio.value !== 'forecast' || radio.checked) return;
+        radio.checked = true;
+        radio.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+    }
 
     function applyForecast(forecastId) {
       if (!forecastId) return false;
       for (var i = 0; i < select.options.length; i += 1) {
         if (select.options[i].value !== String(forecastId)) continue;
+        activateForecastScenario();
         select.value = String(forecastId);
         select.dispatchEvent(new Event('change', { bubbles: true }));
         form.scrollIntoView({ behavior: 'smooth', block: 'start' });

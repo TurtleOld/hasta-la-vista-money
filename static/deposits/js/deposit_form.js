@@ -47,7 +47,15 @@
     var root = document.querySelector('[data-qb-root]');
     if (!root) return;
 
-    var config = window.HLVM_DEPOSIT_FORM_CONFIG || {};
+    var csrfInput = depositForm
+      ? depositForm.querySelector('input[name="csrfmiddlewaretoken"]')
+      : null;
+    var config = {
+      quickBankUrl: depositForm
+        ? depositForm.getAttribute('data-quick-bank-url') || ''
+        : '',
+      csrfToken: csrfInput ? csrfInput.value : '',
+    };
     var section = root.closest('section');
     var select = section ? section.querySelector('select') : null;
     var toggleBtn = root.querySelector('[data-qb-toggle]');

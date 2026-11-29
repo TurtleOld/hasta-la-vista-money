@@ -2135,7 +2135,7 @@
   border-color: var(--acc-border-2);
 }
 
-.deposit-choice.is-selected {
+.deposit-choice:has(input[type='radio']:checked) {
   background: color-mix(in oklab, var(--acc-accent) 8%, var(--acc-surface-2));
   border-color: color-mix(in oklab, var(--acc-accent) 45%, var(--acc-border));
 }

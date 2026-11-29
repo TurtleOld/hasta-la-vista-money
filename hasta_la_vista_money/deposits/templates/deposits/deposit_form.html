@@ -15,7 +15,7 @@
         <b>{% translate 'Новый вклад' %}</b>
     </div>
     <div class="accounts-composer-shell">
-        <form class="accounts-composer-card" method="post" data-deposit-form>
+        <form class="accounts-composer-card" method="post" data-deposit-form data-quick-bank-url="{% url 'finance_account:quick_bank' %}">
             {% csrf_token %}
             <div class="accounts-composer-hd">
                 <h1>{% translate 'Новый срочный вклад' %}</h1>
@@ -29,7 +29,7 @@
                     <h3>{{ form.opening_method.label }}<span class="req">*</span></h3>
                     <div class="deposit-choice-group">
                         {% for option in form.opening_method_options %}
-                        <label class="deposit-choice{% if option.value == form.selected_opening_method %} is-selected{% endif %}">
+                        <label class="deposit-choice">
                             <input type="radio" name="opening_method" value="{{ option.value }}"{% if option.value == form.selected_opening_method %} checked{% endif %}>
                             <span class="deposit-choice-body">
                                 <b>{{ option.title }}</b>
@@ -43,7 +43,7 @@
                     {% endfor %}
                 </section>
                 {% for field in form.opening_detail_fields %}
-                    <section data-deposit-opening-group="{% if field.name == 'source_account' %}funding{% else %}existing{% endif %}" class="accounts-cmp-section{% if field.errors %} has-error{% endif %}{% if field.name == 'source_account' and form.selected_opening_method != 'funding' %} is-hidden-icon{% endif %}{% if field.name == 'tracking_started_on' and form.selected_opening_method == 'funding' %} is-hidden-icon{% endif %}">
+                    <section data-deposit-opening-group="{% if field.name == 'source_account' %}funding{% else %}opening_position{% endif %}" class="accounts-cmp-section{% if field.errors %} has-error{% endif %}{% if field.name == 'source_account' and form.selected_opening_method != 'funding' %} is-hidden-icon{% endif %}{% if field.name == 'tracking_started_on' and form.selected_opening_method == 'funding' %} is-hidden-icon{% endif %}">
                         <h3>{{ field.label }}{% if field.field.required %}<span class="req">*</span>{% endif %}</h3>
                         <div class="accounts-cmp-input">
                             {% include 'forms/_field.html' with field=field %}
@@ -89,12 +89,6 @@
     </div>
 </main>
 
-<script nonce="{{ request.csp_nonce }}">
-    window.HLVM_DEPOSIT_FORM_CONFIG = {
-        quickBankUrl: "{% url 'finance_account:quick_bank' %}",
-        csrfToken: "{{ csrf_token }}",
-    };
-</script>
 {% endblock %}
 
 {% block extra_js %}

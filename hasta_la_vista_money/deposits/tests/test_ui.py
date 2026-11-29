@@ -2,14 +2,25 @@ import re
 from datetime import timedelta
 from decimal import Decimal
 from typing import TYPE_CHECKING, cast
+from unittest.mock import patch
 
+from django.core.exceptions import ValidationError
+from django.db import connection
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
 from config.containers import ApplicationContainer
-from hasta_la_vista_money.deposits.commands import CreateDepositCommand
-from hasta_la_vista_money.deposits.models import DepositTerm
+from hasta_la_vista_money.deposits.commands import (
+    CreateDepositCommand,
+    ForecastTerms,
+)
+from hasta_la_vista_money.deposits.models import (
+    Deposit,
+    DepositPrincipalEvent,
+    DepositTerm,
+)
 from hasta_la_vista_money.finance_account.models import Account, Bank
 from hasta_la_vista_money.users.factories import UserFactory
 
@@ -80,7 +91,10 @@ class DepositCreateFormLayoutTests(TestCase):
         self.assertContains(response, 'задним числом')
         content = response.content.decode()
         funding = _tag_for(content, 'data-deposit-opening-group="funding"')
-        existing = _tag_for(content, 'data-deposit-opening-group="existing"')
+        existing = _tag_for(
+            content,
+            'data-deposit-opening-group="opening_position"',
+        )
         if funding is None or existing is None:
             self.fail('Opening method groups are missing.')
         self.assertNotIn('is-hidden-icon', funding)
@@ -97,7 +111,10 @@ class DepositCreateFormLayoutTests(TestCase):
         self.assertEqual(response.status_code, 200)
         content = response.content.decode()
         funding = _tag_for(content, 'data-deposit-opening-group="funding"')
-        existing = _tag_for(content, 'data-deposit-opening-group="existing"')
+        existing = _tag_for(
+            content,
+            'data-deposit-opening-group="opening_position"',
+        )
         if funding is None or existing is None:
             self.fail('Opening method groups are missing.')
         self.assertIn('is-hidden-icon', funding)
@@ -123,6 +140,28 @@ class DepositCreateFormLayoutTests(TestCase):
             response,
             'Для индивидуального расписания укажите хотя бы одну',
         )
+
+    def test_opening_position_without_source_account_creates_deposit(
+        self,
+    ) -> None:
+        response = self.client.post(self.url, self._base_data())
+
+        deposit = Deposit.objects.get(account__user=self.user)
+        self.assertRedirects(response, deposit.get_absolute_url())
+        event = DepositPrincipalEvent.objects.get(deposit=deposit)
+        self.assertEqual(
+            event.type,
+            DepositPrincipalEvent.Type.OPENING_POSITION,
+        )
+
+    def test_quick_bank_url_is_passed_through_data_attribute(self) -> None:
+        response = self.client.get(self.url)
+
+        self.assertContains(
+            response,
+            f'data-quick-bank-url="{reverse("finance_account:quick_bank")}"',
+        )
+        self.assertNotContains(response, 'window.HLVM_DEPOSIT_FORM_CONFIG')
 
 
 class DepositDetailLayoutTests(TestCase):
@@ -207,6 +246,16 @@ class DepositDetailLayoutTests(TestCase):
             response,
             f'value="{forecast.pk}" selected',
         )
+
+    def test_invalid_forecast_query_parameter_is_ignored(self) -> None:
+        for raw_value in ('²', '99999999999999999999999'):
+            with self.subTest(raw_value=raw_value):
+                response = self.client.get(
+                    f'{self.deposit.get_absolute_url()}?forecast={raw_value}',
+                )
+
+                self.assertEqual(response.status_code, 200)
+                self.assertFalse(response.context['capitalize_prefilled'])
 
     def test_term_history_does_not_duplicate_forecast_rows(self) -> None:
         content = self._content()
@@ -313,6 +362,40 @@ class DepositListLayoutTests(TestCase):
         self.assertIn('Ближайшая выплата', card)
         self.assertIn('250 000.00', card)
 
+    def _create_deposits(self, count: int) -> None:
+        service = ApplicationContainer().deposits.deposit_service()
+        for index in range(count):
+            opened_on = timezone.localdate() - timedelta(days=10 + index)
+            service.create_term_deposit(
+                CreateDepositCommand(
+                    user=self.user,
+                    name=f'Вклад {index}',
+                    bank=_sberbank(),
+                    currency='RUB',
+                    balance=Decimal('10000.00'),
+                    opened_on=opened_on,
+                    matures_on=opened_on + timedelta(days=365),
+                    annual_rate=Decimal('12.00'),
+                    rate_kind=DepositTerm.RateKind.FIXED,
+                ),
+            )
+
+    def test_list_query_count_does_not_grow_with_deposit_count(self) -> None:
+        self._create_deposits(1)
+        with CaptureQueriesContext(connection) as single_deposit_queries:
+            self.client.get(self.url)
+
+        self._create_deposits(3)
+        with CaptureQueriesContext(connection) as four_deposit_queries:
+            self.client.get(self.url)
+
+        self.assertEqual(
+            len(single_deposit_queries),
+            len(four_deposit_queries),
+        )
+        with self.assertNumQueries(len(single_deposit_queries)):
+            self.client.get(self.url)
+
     def test_empty_state_prompts_to_open_deposit(self) -> None:
         response = self.client.get(self.url)
 
@@ -323,3 +406,357 @@ class DepositListLayoutTests(TestCase):
             content[empty - 1000 : empty + 1000],
         )
         self.assertIn('data-deposit-empty', content)
+
+
+class DepositDetailFormErrorTests(TestCase):
+    def setUp(self) -> None:
+        self.user = cast('User', UserFactory())
+        self.client.force_login(self.user)
+        self.service = ApplicationContainer().deposits.deposit_service()
+        opened_on = timezone.localdate() - timedelta(days=30)
+        self.deposit = self.service.create_term_deposit(
+            CreateDepositCommand(
+                user=self.user,
+                name='Вклад с вторичными формами',
+                bank=_sberbank(),
+                currency='RUB',
+                balance=Decimal('100000.00'),
+                opened_on=opened_on,
+                matures_on=opened_on + timedelta(days=335),
+                annual_rate=Decimal('12.00'),
+                rate_kind=DepositTerm.RateKind.FIXED,
+            ),
+        )
+        self.term = self.deposit.current_term
+        self.term.top_up_allowed = True
+        self.term.withdrawal_allowed = True
+        self.term.save(update_fields=['top_up_allowed', 'withdrawal_allowed'])
+        self.source = Account.objects.create(
+            user=self.user,
+            name_account='Счёт пополнения',
+            currency='RUB',
+            balance=Decimal('50000.00'),
+        )
+        self.destination = Account.objects.create(
+            user=self.user,
+            name_account='Счёт снятия',
+            currency='RUB',
+            balance=Decimal('0.00'),
+        )
+        self.forecast = self.term.interest_forecasts.get(confirmed=False)
+
+    def test_invalid_forecast_amount_keeps_value_and_opens_row(self) -> None:
+        response = self.client.post(
+            reverse(
+                'deposits:correct-forecast-amount',
+                kwargs={
+                    'pk': self.deposit.pk,
+                    'forecast_id': self.forecast.pk,
+                },
+            ),
+            {'amount': '-5.00'},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        content = response.content.decode()
+        adjust = _tag_for(
+            content,
+            'data-forecast-adjust',
+        )
+        if adjust is None:
+            self.fail('Forecast adjustment block is missing.')
+        self.assertIn('open', adjust)
+        self.assertIn('value="-5.00"', content)
+        self.assertIn('Сумма ожидаемой выплаты', content)
+
+    def test_service_error_on_forecast_amount_opens_row(self) -> None:
+        with patch(
+            'hasta_la_vista_money.deposits.services.DepositService'
+            '.correct_forecast_amount',
+            side_effect=ValidationError('Тестовая ошибка суммы.'),
+        ):
+            response = self.client.post(
+                reverse(
+                    'deposits:correct-forecast-amount',
+                    kwargs={
+                        'pk': self.deposit.pk,
+                        'forecast_id': self.forecast.pk,
+                    },
+                ),
+                {'amount': '100.00'},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        content = response.content.decode()
+        adjust = _tag_for(content, 'data-forecast-adjust')
+        if adjust is None:
+            self.fail('Forecast adjustment block is missing.')
+        self.assertIn('open', adjust)
+        self.assertIn('Тестовая ошибка суммы.', content)
+        self.assertIn('value="100.00"', content)
+
+    def test_invalid_schedule_keeps_input_and_opens_rare_actions(
+        self,
+    ) -> None:
+        response = self.client.post(
+            reverse(
+                'deposits:correct-schedule',
+                kwargs={'pk': self.deposit.pk, 'term_id': self.term.pk},
+            ),
+            {'payout_schedule_kind': 'unknown'},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        content = response.content.decode()
+        rare = _tag_for(content, 'data-deposit-secondary="rare-actions"')
+        if rare is None:
+            self.fail('Rare actions block is missing.')
+        self.assertIn('open', rare)
+        self.assertIn('Исправить расписание выплат', content)
+
+    def test_service_error_on_schedule_opens_rare_actions(self) -> None:
+        with patch(
+            'hasta_la_vista_money.deposits.services.DepositService'
+            '.correct_payout_schedule',
+            side_effect=ValidationError('Тестовая ошибка расписания.'),
+        ):
+            response = self.client.post(
+                reverse(
+                    'deposits:correct-schedule',
+                    kwargs={'pk': self.deposit.pk, 'term_id': self.term.pk},
+                ),
+                {
+                    'payout_schedule_kind': 'monthly',
+                    'interest_payout_destination': 'internal_account',
+                },
+            )
+
+        self.assertEqual(response.status_code, 200)
+        content = response.content.decode()
+        rare = _tag_for(content, 'data-deposit-secondary="rare-actions"')
+        if rare is None:
+            self.fail('Rare actions block is missing.')
+        self.assertIn('open', rare)
+        self.assertIn('Тестовая ошибка расписания.', content)
+
+    def test_invalid_top_up_keeps_input_and_opens_section(self) -> None:
+        response = self.client.post(
+            reverse('deposits:top-up', kwargs={'pk': self.deposit.pk}),
+            {},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        content = response.content.decode()
+        top_up = _tag_for(content, 'data-deposit-secondary="top-up"')
+        if top_up is None:
+            self.fail('Top-up section is missing.')
+        self.assertIn('open', top_up)
+        self.assertIn('Сумма пополнения', content)
+
+    def test_service_error_on_top_up_keeps_input(self) -> None:
+        with patch(
+            'hasta_la_vista_money.deposits.services.DepositService'
+            '.top_up_deposit_principal',
+            side_effect=ValidationError('Тестовая ошибка пополнения.'),
+        ):
+            response = self.client.post(
+                reverse('deposits:top-up', kwargs={'pk': self.deposit.pk}),
+                {
+                    'source_account': str(self.source.pk),
+                    'amount': '250.00',
+                    'effective_on': timezone.localdate().isoformat(),
+                },
+            )
+
+        self.assertEqual(response.status_code, 200)
+        content = response.content.decode()
+        top_up = _tag_for(content, 'data-deposit-secondary="top-up"')
+        if top_up is None:
+            self.fail('Top-up section is missing.')
+        self.assertIn('open', top_up)
+        self.assertIn('Тестовая ошибка пополнения.', content)
+        self.assertIn('value="250.00"', content)
+
+    def test_invalid_withdraw_keeps_input_and_opens_section(self) -> None:
+        response = self.client.post(
+            reverse('deposits:withdraw', kwargs={'pk': self.deposit.pk}),
+            {},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        content = response.content.decode()
+        withdraw = _tag_for(content, 'data-deposit-secondary="withdraw"')
+        if withdraw is None:
+            self.fail('Withdraw section is missing.')
+        self.assertIn('open', withdraw)
+        self.assertIn('Сумма снятия', content)
+
+    def test_service_error_on_withdraw_keeps_input(self) -> None:
+        with patch(
+            'hasta_la_vista_money.deposits.services.DepositService'
+            '.withdraw_deposit_principal',
+            side_effect=ValidationError('Тестовая ошибка снятия.'),
+        ):
+            response = self.client.post(
+                reverse('deposits:withdraw', kwargs={'pk': self.deposit.pk}),
+                {
+                    'destination_account': str(self.destination.pk),
+                    'amount': '100.00',
+                    'effective_on': timezone.localdate().isoformat(),
+                },
+            )
+
+        self.assertEqual(response.status_code, 200)
+        content = response.content.decode()
+        withdraw = _tag_for(content, 'data-deposit-secondary="withdraw"')
+        if withdraw is None:
+            self.fail('Withdraw section is missing.')
+        self.assertIn('open', withdraw)
+        self.assertIn('Тестовая ошибка снятия.', content)
+        self.assertIn('value="100.00"', content)
+
+
+class MaturedDepositPastPayoutTests(TestCase):
+    def setUp(self) -> None:
+        self.user = cast('User', UserFactory())
+        self.client.force_login(self.user)
+        self.service = ApplicationContainer().deposits.deposit_service()
+        self.matures_on = timezone.localdate()
+        self.deposit = self.service.create_term_deposit(
+            CreateDepositCommand(
+                user=self.user,
+                name='Вклад с прошлыми выплатами',
+                bank=_sberbank(),
+                currency='RUB',
+                balance=Decimal('100000.00'),
+                opened_on=self.matures_on - timedelta(days=120),
+                matures_on=self.matures_on,
+                annual_rate=Decimal('12.00'),
+                rate_kind=DepositTerm.RateKind.FIXED,
+                forecast_terms=ForecastTerms(
+                    payout_schedule_kind=(
+                        DepositTerm.PayoutScheduleKind.MONTHLY
+                    ),
+                ),
+            ),
+        )
+        self.term = self.deposit.current_term
+        self.past_forecast = next(
+            line
+            for line in self.term.interest_forecasts.filter(confirmed=False)
+            if line.period_ends_on != self.term.matures_on
+        )
+
+    def test_matured_deposit_offers_separate_past_payout_confirmation(
+        self,
+    ) -> None:
+        response = self.client.get(self.deposit.get_absolute_url())
+
+        content = response.content.decode()
+        past = _tag_for(content, 'data-deposit-secondary="past-payouts"')
+        if past is None:
+            self.fail('Past payouts section is missing.')
+        self.assertIn('Подтвердить прошлые выплаты', content)
+        self.assertIn(f'?forecast={self.past_forecast.pk}#capitalize', content)
+
+    def test_user_confirms_past_payout_without_closing_deposit(self) -> None:
+        response = self.client.post(
+            reverse('deposits:capitalize', kwargs={'pk': self.deposit.pk}),
+            {
+                'forecast': str(self.past_forecast.pk),
+                'gross': str(self.past_forecast.amount),
+                'withholding': '0.00',
+                'posting_on': self.past_forecast.payout_on.isoformat(),
+            },
+        )
+
+        self.assertRedirects(response, self.deposit.get_absolute_url())
+        self.past_forecast.refresh_from_db()
+        self.assertTrue(self.past_forecast.confirmed)
+
+    def test_invalid_past_payout_form_opens_section(self) -> None:
+        response = self.client.post(
+            reverse('deposits:capitalize', kwargs={'pk': self.deposit.pk}),
+            {
+                'forecast': str(self.past_forecast.pk),
+                'gross': '',
+                'posting_on': self.past_forecast.payout_on.isoformat(),
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        content = response.content.decode()
+        past = _tag_for(content, 'data-deposit-secondary="past-payouts"')
+        if past is None:
+            self.fail('Past payouts section is missing.')
+        self.assertIn('open', past)
+        self.assertIn(
+            f'value="{self.past_forecast.pk}" selected',
+            content,
+        )
+
+
+class PlannedDepositDetailTests(TestCase):
+    def setUp(self) -> None:
+        self.user = cast('User', UserFactory())
+        self.client.force_login(self.user)
+        self.service = ApplicationContainer().deposits.deposit_service()
+        opened_on = timezone.localdate() + timedelta(days=30)
+        self.deposit = self.service.create_term_deposit(
+            CreateDepositCommand(
+                user=self.user,
+                name='Запланированный вклад',
+                bank=_sberbank(),
+                currency='RUB',
+                balance=Decimal('100000.00'),
+                opened_on=opened_on,
+                matures_on=opened_on + timedelta(days=180),
+                annual_rate=Decimal('12.00'),
+                rate_kind=DepositTerm.RateKind.FIXED,
+                forecast_terms=ForecastTerms(
+                    payout_schedule_kind=(
+                        DepositTerm.PayoutScheduleKind.MONTHLY
+                    ),
+                    business_day_convention=(
+                        DepositTerm.BusinessDayConvention.PRECEDING
+                    ),
+                ),
+            ),
+        )
+        self.term = self.deposit.current_term
+        self.term.top_up_allowed = True
+        self.term.withdrawal_allowed = True
+        self.term.save(update_fields=['top_up_allowed', 'withdrawal_allowed'])
+
+    def test_planned_deposit_restores_operation_forms(self) -> None:
+        response = self.client.get(self.deposit.get_absolute_url())
+
+        content = response.content.decode()
+        self.assertIn('Запланирован', content)
+        self.assertIn('Подтвердить выплату процентов', content)
+        self.assertIn('Пополнить вклад', content)
+        self.assertIn('Снять тело вклада', content)
+        self.assertNotIn('Оценить досрочное закрытие', content)
+
+    def test_planned_deposit_confirms_expected_payout(self) -> None:
+        forecast = (
+            self.term.interest_forecasts.filter(confirmed=False)
+            .order_by('payout_on', 'pk')
+            .first()
+        )
+        if forecast is None:
+            self.fail('Expected payout forecast is missing.')
+
+        response = self.client.post(
+            reverse('deposits:capitalize', kwargs={'pk': self.deposit.pk}),
+            {
+                'forecast': str(forecast.pk),
+                'gross': str(forecast.amount),
+                'withholding': '0.00',
+                'posting_on': forecast.payout_on.isoformat(),
+            },
+        )
+
+        self.assertRedirects(response, self.deposit.get_absolute_url())
+        forecast.refresh_from_db()
+        self.assertTrue(forecast.confirmed)
