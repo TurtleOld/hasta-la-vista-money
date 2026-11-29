@@ -510,7 +510,6 @@
   text-decoration: underline;
 }
 
-/* Bank statement reconciliation page */
 .statement-reconciliation .recon-warning {
   background: color-mix(in oklab, var(--color-warning, #d97706) 12%, transparent);
   border: 1px solid color-mix(in oklab, var(--color-warning, #d97706) 40%, transparent);
