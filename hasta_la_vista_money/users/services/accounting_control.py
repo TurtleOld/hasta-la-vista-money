@@ -24,6 +24,9 @@ from hasta_la_vista_money.users.services.statement_balance_verification import (
     BalanceVerificationState,
     StatementBalanceVerificationService,
 )
+from hasta_la_vista_money.users.services.statement_completion import (
+    is_empty_parse,
+)
 from hasta_la_vista_money.users.services.statement_coverage import (
     CoverageSummary,
     StatementCoverageService,
@@ -239,7 +242,6 @@ class AccountingControlService:
     ) -> BalanceCheck:
         """Aggregate per-upload checks without hiding an unexplained gap."""
         active = [check for check in checks if check.checked]
-        latest = active[0] if active else None
         unchecked = any(not check.checked for check in checks)
         blocks = any(check.blocks_final_reconciliation for check in checks)
         stale = any(not check.actual for check in active)
@@ -255,43 +257,65 @@ class AccountingControlService:
             for check in active
         )
         result: str
-        if not latest:
+        decisive: BalanceVerificationState | None
+        if not active:
+            decisive = None
             label = _('Не проверено')
             result = BankStatementUpload.BalanceResult.NOT_CHECKED
         elif blocks:
+            decisive = next(
+                check for check in active if check.blocks_final_reconciliation
+            )
             label = _('Расхождение')
             result = BankStatementUpload.BalanceResult.DISCREPANCY
         elif unchecked:
+            decisive = active[0]
             label = _('Не проверено')
             result = BankStatementUpload.BalanceResult.NOT_CHECKED
         elif stale:
+            decisive = next(check for check in active if not check.actual)
             label = _('Требует перепроверки')
-            result = latest.result
+            result = decisive.result
         elif explained:
+            decisive = next(
+                check
+                for check in active
+                if check.result == BankStatementUpload.BalanceResult.DISCREPANCY
+                and check.explanation_code
+                and check.actual
+            )
             label = _('Расхождение объяснено')
             result = BankStatementUpload.BalanceResult.DISCREPANCY
         elif matched:
+            decisive = next(
+                check
+                for check in active
+                if check.result == BankStatementUpload.BalanceResult.MATCHED
+                and check.actual
+            )
             label = _('Совпадает')
             result = BankStatementUpload.BalanceResult.MATCHED
         else:
+            decisive = active[0]
             label = _('Не проверено')
             result = BankStatementUpload.BalanceResult.NOT_CHECKED
-        details = tuple(check.detail for check in active if check.detail)
         return BalanceCheck(
             checked=bool(active) and not unchecked,
             actual=bool(active) and not stale and not unchecked,
             result=result,
-            reason=latest.reason if latest else '',
+            reason=decisive.reason if decisive else '',
             label=str(label),
-            detail=' · '.join(details),
-            moment=latest.moment if latest else None,
-            currency=latest.currency if latest else '',
-            bank_balance=latest.bank_balance if latest else None,
-            ledger_balance=latest.ledger_balance if latest else None,
-            discrepancy=latest.discrepancy if latest else None,
-            has_amounts=latest.has_amounts if latest else False,
-            explanation_code=latest.explanation_code if latest else '',
-            explanation_completeness=(latest.completeness if latest else ''),
+            detail=decisive.detail if decisive else '',
+            moment=decisive.moment if decisive else None,
+            currency=decisive.currency if decisive else '',
+            bank_balance=decisive.bank_balance if decisive else None,
+            ledger_balance=decisive.ledger_balance if decisive else None,
+            discrepancy=decisive.discrepancy if decisive else None,
+            has_amounts=decisive.has_amounts if decisive else False,
+            explanation_code=decisive.explanation_code if decisive else '',
+            explanation_completeness=(
+                decisive.completeness if decisive else ''
+            ),
             blocks_final_reconciliation=blocks,
         )
 
@@ -381,11 +405,7 @@ class AccountingControlService:
             }
         else:
             legacy_label = ''
-        empty_parse = upload.total_transactions == 0 and upload.status in {
-            BankStatementUpload.Status.AWAITING_CONFIRMATION,
-            BankStatementUpload.Status.COMPLETED,
-            BankStatementUpload.Status.COMPLETED_WITH_UNRESOLVED,
-        }
+        empty_parse = is_empty_parse(upload)
         return UploadControl(
             upload=upload,
             has_markup_rows=has_markup_rows,

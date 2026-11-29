@@ -36,6 +36,12 @@ from hasta_la_vista_money.users.models import (
     BankStatementUpload,
     FamilyGroupMembership,
 )
+from hasta_la_vista_money.users.services.accounting_control import (
+    AccountingControlService,
+)
+from hasta_la_vista_money.users.services.statement_balance_verification import (
+    BalanceVerificationState,
+)
 
 if TYPE_CHECKING:
     from hasta_la_vista_money.users.models import User as UserType
@@ -344,6 +350,70 @@ class TestAccountServices(TestCase):
             exclusion_code=exclusion_code,
             kind=kind,
         )
+
+    def test_balance_summary_takes_amounts_from_the_blocking_check(
+        self,
+    ) -> None:
+        """A blocking gap keeps its own amounts and explanation details."""
+        snapshot = BankStatementUpload()
+        blocking = BalanceVerificationState(
+            upload=snapshot,
+            checked=True,
+            actual=False,
+            result=BankStatementUpload.BalanceResult.DISCREPANCY,
+            reason=BankStatementUpload.BalanceReason.MONEY_OR_DATE_CHANGED,
+            label='Расхождение',
+            detail='Расхождение 500.00 RUB',
+            moment=None,
+            bank_date=None,
+            type_label='Момент',
+            currency='RUB',
+            bank_balance=Decimal('900.00'),
+            ledger_balance=Decimal('400.00'),
+            discrepancy=Decimal('500.00'),
+            has_amounts=True,
+            can_explain=False,
+            explanation_code='',
+            explanation_label='',
+            completeness='',
+            explained_by=None,
+            explained_at=None,
+            blocks_final_reconciliation=True,
+        )
+        matched = BalanceVerificationState(
+            upload=snapshot,
+            checked=True,
+            actual=True,
+            result=BankStatementUpload.BalanceResult.MATCHED,
+            reason='',
+            label='Совпадает',
+            detail='Совпадает',
+            moment=timezone.now(),
+            bank_date=None,
+            type_label='Момент',
+            currency='RUB',
+            bank_balance=Decimal('400.00'),
+            ledger_balance=Decimal('400.00'),
+            discrepancy=Decimal('0.00'),
+            has_amounts=True,
+            can_explain=False,
+            explanation_code='',
+            explanation_label='',
+            completeness='',
+            explained_by=None,
+            explained_at=None,
+            blocks_final_reconciliation=False,
+        )
+
+        summary = AccountingControlService._balance_summary(
+            (matched, blocking),
+        )
+
+        self.assertEqual(summary.label, 'Расхождение')
+        self.assertEqual(summary.bank_balance, Decimal('900.00'))
+        self.assertEqual(summary.ledger_balance, Decimal('400.00'))
+        self.assertEqual(summary.discrepancy, Decimal('500.00'))
+        self.assertEqual(summary.detail, 'Расхождение 500.00 RUB')
 
     def test_explicit_statement_period_records_coverage(self) -> None:
         upload = self._upload(total_transactions=1)
