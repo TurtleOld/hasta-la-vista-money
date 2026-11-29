@@ -1453,6 +1453,23 @@ class StatementBulkMarkupTest(StatementMarkupFixture):
         )
         self.assertEqual(logs.values('operation_id').distinct().count(), 1)
 
+    def test_post_many_finalizes_upload_once(self) -> None:
+        rows = [self._row(1), self._row(2), self._row(3)]
+        category = self._category('Продукты')
+
+        with mock.patch.object(
+            self.service,
+            '_finalize',
+            wraps=self.service._finalize,
+        ) as finalize_spy:
+            self.service.post_many(
+                [row.pk for row in rows],
+                self.user.pk,
+                category.pk,
+            )
+
+        self.assertEqual(finalize_spy.call_count, 1)
+
     def test_mixed_directions_are_rejected_without_changes(self) -> None:
         rows = [self._row(1), self._row(2, transaction_type='income')]
         category = self._category('Продукты')

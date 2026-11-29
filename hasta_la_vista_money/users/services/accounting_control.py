@@ -5,7 +5,7 @@ the balance check are reported separately. No measurement proves another.
 """
 
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
@@ -83,13 +83,10 @@ class BalanceCheck:
     reason: str
     label: str
     detail: str
-    moment: datetime | None
-    currency: str
     bank_balance: Decimal | None
     ledger_balance: Decimal | None
     discrepancy: Decimal | None
     has_amounts: bool
-    explanation_code: str
     explanation_completeness: str
     blocks_final_reconciliation: bool
 
@@ -306,13 +303,10 @@ class AccountingControlService:
             reason=decisive.reason if decisive else '',
             label=str(label),
             detail=decisive.detail if decisive else '',
-            moment=decisive.moment if decisive else None,
-            currency=decisive.currency if decisive else '',
             bank_balance=decisive.bank_balance if decisive else None,
             ledger_balance=decisive.ledger_balance if decisive else None,
             discrepancy=decisive.discrepancy if decisive else None,
             has_amounts=decisive.has_amounts if decisive else False,
-            explanation_code=decisive.explanation_code if decisive else '',
             explanation_completeness=(
                 decisive.completeness if decisive else ''
             ),

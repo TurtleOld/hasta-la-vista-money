@@ -6,14 +6,11 @@ expenses; without it the queryset spans both.
 """
 
 from datetime import date, datetime, time
-from typing import Any
 
-from django.db.models import QuerySet, Sum
-from django.db.models.functions import TruncMonth
+from django.db.models import QuerySet
 from django.utils import timezone
 
-from hasta_la_vista_money.finance_account.models import Account
-from hasta_la_vista_money.transactions.models import Category, Transaction
+from hasta_la_vista_money.transactions.models import Transaction
 from hasta_la_vista_money.users.models import User
 
 
@@ -55,70 +52,6 @@ class TransactionRepository:
             qs = qs.filter(type=type_value)
         return qs
 
-    def get_by_period(
-        self,
-        user: User,
-        start_date: date,
-        end_date: date,
-        type_value: str | None = None,
-    ) -> QuerySet[Transaction]:
-        """Return transactions for a user within a date period."""
-        qs = Transaction.objects.for_user(user).for_period(
-            start_date,
-            end_date,
-        )
-        if type_value is not None:
-            qs = qs.filter(type=type_value)
-        return qs
-
-    def filter_by_user_and_date_range(
-        self,
-        user: User,
-        start_date: datetime,
-        end_date: datetime,
-        type_value: str | None = None,
-    ) -> QuerySet[Transaction]:
-        """Filter transactions by user and a datetime range."""
-        qs = Transaction.objects.filter(
-            user=user,
-            date__gte=start_date,
-            date__lte=end_date,
-        )
-        if type_value is not None:
-            qs = qs.filter(type=type_value)
-        return qs
-
-    def get_by_category(
-        self,
-        user: User,
-        category: Category,
-    ) -> QuerySet[Transaction]:
-        """Return transactions for the given category or its descendants."""
-        return Transaction.objects.for_user(user).for_category(category)
-
-    def get_by_account(
-        self,
-        user: User,
-        account_id: int,
-        type_value: str | None = None,
-    ) -> QuerySet[Transaction]:
-        """Return transactions for a user filtered by account id."""
-        qs = Transaction.objects.for_user(user).filter(account_id=account_id)
-        if type_value is not None:
-            qs = qs.filter(type=type_value)
-        return qs
-
-    def filter_by_account(
-        self,
-        account: Account,
-        type_value: str | None = None,
-    ) -> QuerySet[Transaction]:
-        """Return transactions for the account ordered by date."""
-        qs = Transaction.objects.filter(account=account).order_by('date')
-        if type_value is not None:
-            qs = qs.filter(type=type_value)
-        return qs
-
     def create_transaction(self, **kwargs: object) -> Transaction:
         """Create a transaction, normalising the ``date`` value."""
         if 'date' in kwargs:
@@ -143,83 +76,3 @@ class TransactionRepository:
     def filter_analytical(self, **kwargs: object) -> QuerySet[Transaction]:
         """Filter transactions for analytics, without balance adjustments."""
         return Transaction.objects.without_adjustments().filter(**kwargs)
-
-    def filter_with_select_related(
-        self,
-        *related_fields: str,
-        **kwargs: object,
-    ) -> QuerySet[Transaction]:
-        """Filter with ``select_related`` for the given fields."""
-        return Transaction.objects.filter(**kwargs).select_related(
-            *related_fields,
-        )
-
-    def get_aggregated_by_date(
-        self,
-        user: User,
-        type_value: str | None = None,
-    ) -> QuerySet[Transaction, dict[str, Any]]:
-        """Return transactions aggregated by date for charts."""
-        qs = Transaction.objects.filter(user=user)
-        if type_value is not None:
-            qs = qs.filter(type=type_value)
-        return (
-            qs.values('date')
-            .annotate(total_amount=Sum('amount'))
-            .order_by('date')
-        )
-
-    def get_top_categories(
-        self,
-        user: User,
-        year_start: datetime,
-        type_value: str | None = None,
-        limit: int = 10,
-    ) -> QuerySet[Transaction, dict[str, Any]]:
-        """Return the top-N categories by total amount."""
-        qs = Transaction.objects.filter(user=user, date__gte=year_start)
-        if type_value is not None:
-            qs = qs.filter(type=type_value)
-        return (
-            qs.values('category__id', 'category__name')
-            .annotate(total=Sum('amount'))
-            .order_by('-total')[:limit]
-        )
-
-    def filter_by_user_category_and_month(
-        self,
-        user: User,
-        category: Category,
-        month: date,
-    ) -> QuerySet[Transaction]:
-        """Return transactions for a user/category in a specific month."""
-        return Transaction.objects.filter(
-            user=user,
-            category=category,
-            date__year=month.year,
-            date__month=month.month,
-        ).select_related('user', 'category')
-
-    def aggregate_by_month(
-        self,
-        user: User,
-        account: Account | None = None,
-        start_date: datetime | None = None,
-        end_date: datetime | None = None,
-        type_value: str | None = None,
-    ) -> QuerySet[Transaction, dict[str, Any]]:
-        """Aggregate transactions by month (used by balance-trend service)."""
-        qs = Transaction.objects.filter(user=user)
-        if account is not None:
-            qs = qs.filter(account=account)
-        if start_date is not None:
-            qs = qs.filter(date__gte=start_date)
-        if end_date is not None:
-            qs = qs.filter(date__lte=end_date)
-        if type_value is not None:
-            qs = qs.filter(type=type_value)
-        return (
-            qs.annotate(month=TruncMonth('date'))
-            .values('month')
-            .annotate(total=Sum('amount'))
-        )

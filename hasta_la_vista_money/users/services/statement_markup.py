@@ -271,9 +271,11 @@ class StatementMarkupService:
         category_id: int | None,
     ) -> list[BankStatementRow]:
         """Post rows of one direction with one category, all or nothing."""
-        rows = BankStatementRow.objects.filter(
-            pk__in=row_ids,
-            upload__user_id=user_id,
+        rows = list(
+            BankStatementRow.objects.filter(
+                pk__in=row_ids,
+                upload__user_id=user_id,
+            ).select_related('upload'),
         )
         kinds = {row.kind for row in rows}
         types = {row.transaction_type for row in rows}
@@ -285,10 +287,20 @@ class StatementMarkupService:
         ):
             raise StatementMarkupConflictError('selection')
         with audit_operation(kind=AuditOperationKind.STATEMENT_MARKUP):
-            return [
-                self._decide(row_id, user_id, category_id, skip=False)
+            posted = [
+                self._decide(
+                    row_id,
+                    user_id,
+                    category_id,
+                    skip=False,
+                    finalize=False,
+                )
                 for row_id in row_ids
             ]
+            uploads = {row.upload_id: row.upload for row in rows}
+            for upload_id in sorted(uploads):
+                self._finalize(uploads[upload_id])
+            return posted
 
     def post_remembered(
         self,

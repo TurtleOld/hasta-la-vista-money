@@ -169,39 +169,6 @@ class TransactionRepositoryTest(TestCase):
             [self.income_jan],
         )
 
-    def test_get_by_period_filters_by_range(self) -> None:
-        result = self.repo.get_by_period(
-            self.user,
-            date(2026, 2, 1),
-            date(2026, 2, 28),
-        )
-        self.assertEqual(list(result), [self.expense_feb])
-
-    def test_filter_by_user_and_date_range_with_type(self) -> None:
-        result = self.repo.filter_by_user_and_date_range(
-            self.user,
-            datetime(2026, 1, 1, tzinfo=UTC),
-            datetime(2026, 12, 31, tzinfo=UTC),
-            type_value='expense',
-        )
-        self.assertEqual(list(result), [self.expense_feb])
-
-    def test_get_by_category(self) -> None:
-        result = self.repo.get_by_category(self.user, self.expense_category)
-        self.assertEqual(list(result), [self.expense_feb])
-
-    def test_get_by_account(self) -> None:
-        result = self.repo.get_by_account(
-            self.user,
-            self.account.pk,
-            type_value='income',
-        )
-        self.assertEqual(list(result), [self.income_jan])
-
-    def test_filter_by_account(self) -> None:
-        result = self.repo.filter_by_account(self.account)
-        self.assertEqual(result.count(), 2)
-
     def test_create_transaction_normalises_naive_date(self) -> None:
         created = self.repo.create_transaction(
             user=self.user,
@@ -226,44 +193,3 @@ class TransactionRepositoryTest(TestCase):
             type='income',
         )
         self.assertIsNotNone(created.date.tzinfo)
-
-    def test_filter_with_select_related(self) -> None:
-        result = self.repo.filter_with_select_related(
-            'category',
-            user=self.user,
-        )
-        self.assertEqual(result.count(), 2)
-
-    def test_get_aggregated_by_date(self) -> None:
-        rows = list(self.repo.get_aggregated_by_date(self.user))
-        self.assertEqual(len(rows), 2)
-
-    def test_get_top_categories(self) -> None:
-        rows = list(
-            self.repo.get_top_categories(
-                self.user,
-                datetime(2026, 1, 1, tzinfo=UTC),
-                type_value='expense',
-            ),
-        )
-        self.assertEqual(rows[0]['category__id'], self.expense_category.pk)
-
-    def test_filter_by_user_category_and_month(self) -> None:
-        result = self.repo.filter_by_user_category_and_month(
-            self.user,
-            self.expense_category,
-            date(2026, 2, 1),
-        )
-        self.assertEqual(list(result), [self.expense_feb])
-
-    def test_aggregate_by_month(self) -> None:
-        rows = list(
-            self.repo.aggregate_by_month(
-                self.user,
-                account=self.account,
-                start_date=datetime(2026, 1, 1, tzinfo=UTC),
-                end_date=datetime(2026, 12, 31, tzinfo=UTC),
-                type_value='expense',
-            ),
-        )
-        self.assertEqual(rows[0]['total'], Decimal('200.00'))
