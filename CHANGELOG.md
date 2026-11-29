@@ -1,5 +1,12 @@
 # История изменений
 
+## [2.26.1](https://github.com/TurtleOld/hasta-la-vista-money/compare/v2.26.0...v2.26.1) (2026-11-29)
+
+
+### 🐛 Исправления
+
+* **finance_account:** restore statement reconciliation styles, control icon, and audit chips ([#1228](https://github.com/TurtleOld/hasta-la-vista-money/issues/1228)) ([af752da](https://github.com/TurtleOld/hasta-la-vista-money/commit/af752da179aad287482e7441884f1b4c1934666b))
+
 ## [2.26.0](https://github.com/TurtleOld/hasta-la-vista-money/compare/v2.25.0...v2.26.0) (2026-11-29)
 
 

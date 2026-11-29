@@ -1780,6 +1780,29 @@ class StatementRowExclusionTest(StatementMarkupFixture):
             [item.pk for item in response.context['page_obj']],
         )
 
+    def test_reconciliation_page_loads_project_statement_styles(self) -> None:
+        row = self._row(1)
+        self._exclude(row)
+        self.client.force_login(self.user)
+
+        response = self.client.get(
+            reverse(
+                'finance_account:bank_statement_reconciliation',
+                args=[self.upload.pk],
+            ),
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'transactions/css/transactions.css')
+        self.assertContains(response, 'finance_account/css/bank-statement.css')
+        self.assertContains(response, 'finances-app statement-markup')
+        self.assertContains(response, 'composer-card markup-exclusions')
+        self.assertNotContains(response, 'bg-blue-600')
+        self.assertRegex(
+            response.content.decode(),
+            r'<script\s+nonce="[^"]*"\s+src="[^"]*bank-statement-reconciliation\.js',
+        )
+
     def test_undo_exclusion_returns_the_row_without_money(self) -> None:
         self.upload.statement_closing_balance = Decimal('1000.00')
         self.upload.balance_moment = timezone.now()

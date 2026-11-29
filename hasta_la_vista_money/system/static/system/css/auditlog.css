@@ -99,16 +99,28 @@ a.audit-chip-btn {
   gap: 0.35rem;
 }
 
+a.audit-chip-btn {
+  justify-content: center;
+  padding: 0 0.9rem;
+}
+
+button.audit-chip-btn:hover,
+a.audit-chip-btn:not(.audit-chip-btn--on):not(.audit-chip-btn--reset):hover {
+  border-color: var(--audit-accent);
+}
+
 .audit-chip-btn--on {
   background: var(--audit-accent);
   border-color: var(--audit-accent);
   color: #fff;
+}
+
+span.audit-chip-btn--on {
   padding-right: 0.3rem;
 }
 
 .audit-chip-btn--reset {
   color: var(--audit-muted);
-  padding: 0 0.9rem;
 }
 
 .audit-chip-btn--reset:hover {
