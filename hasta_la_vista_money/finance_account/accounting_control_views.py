@@ -142,6 +142,26 @@ class AccountingControlView(
             else None
         )
         writable = selected is not None and can_write(user, selected)
+        has_technical_attention = control is not None and any(
+            item.empty_parse
+            or item.requires_legacy_review
+            or item.upload.status == BankStatementUpload.Status.FAILED
+            for item in control.uploads
+        )
+        has_unavailable_data = control is not None and any(
+            not item.data_available for item in control.uploads
+        )
+        has_any_rows = control is not None and any(
+            (
+                control.rows.awaiting_markup,
+                control.rows.pending,
+                control.rows.needs_transfer,
+                control.rows.resolved,
+                control.rows.duplicates,
+                control.rows.legacy_skips,
+                control.rows.expired,
+            ),
+        )
         context.update(
             {
                 'accounts': accounts,
@@ -150,6 +170,9 @@ class AccountingControlView(
                 'period_end': period_end,
                 'control': control,
                 'can_write': writable,
+                'has_technical_attention': has_technical_attention,
+                'has_unavailable_data': has_unavailable_data,
+                'has_any_rows': has_any_rows,
                 'coverage_form': (
                     ManualCoverageForm(
                         initial={
