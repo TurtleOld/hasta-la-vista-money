@@ -1,3 +1,8 @@
+.finances-app.statement-control {
+  font-family: var(--font-family-sans);
+  font-feature-settings: normal;
+}
+
 .statement-control .control-toolbar {
   display: flex;
   justify-content: flex-end;
@@ -21,16 +26,120 @@
   padding-inline-end: 0.875rem;
 }
 
-.statement-control .control-measurements {
-  column-count: 2;
-  column-gap: 1rem;
+.statement-control .control-guide {
+  margin-bottom: 1rem;
+  padding: 0.875rem 1.25rem;
+}
+
+.statement-control .control-guide-summary {
+  align-items: center;
+  cursor: pointer;
+  display: flex;
+  font-weight: 600;
+  gap: 0.5rem;
+  justify-content: space-between;
+  list-style: none;
+}
+
+.statement-control .control-guide-summary::-webkit-details-marker {
+  display: none;
+}
+
+.statement-control .control-guide-badge {
+  border: 1px solid var(--finances-border);
+  border-radius: 999px;
+  color: var(--finances-muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+  padding: 0.15rem 0.6rem;
+}
+
+.statement-control .control-guide-body {
+  border-top: 1px solid var(--finances-border);
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+}
+
+.statement-control .control-guide-steps {
+  color: var(--finances-muted);
+  display: grid;
+  font-size: 0.875rem;
+  gap: 0.4rem;
+  margin: 0.5rem 0 0;
+  padding-left: 1.25rem;
+}
+
+.statement-control .control-guide-steps strong {
+  color: var(--finances-text);
+}
+
+.statement-control .control-primary {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-bottom: 1rem;
+}
+
+.statement-control .control-secondary {
+  display: grid;
+  gap: 0.75rem;
 }
 
 .statement-control .control-card {
-  break-inside: avoid;
-  margin-bottom: 1rem;
+  margin-bottom: 0;
   min-width: 0;
   padding: 1rem 1.25rem 1.25rem;
+}
+
+.statement-control .control-hint {
+  color: var(--finances-muted);
+  font-size: 0.85rem;
+  line-height: 1.45;
+  margin: 0 0 0.75rem;
+}
+
+.statement-control .control-note-toggle {
+  border-top: 1px solid var(--finances-border);
+  margin-top: 0.75rem;
+  padding-top: 0.6rem;
+}
+
+.statement-control .control-note-toggle summary {
+  color: var(--finances-muted);
+  cursor: pointer;
+  font-size: 0.8rem;
+}
+
+.statement-control .control-details {
+  padding: 0.875rem 1.25rem;
+}
+
+.statement-control .control-details-summary {
+  align-items: center;
+  cursor: pointer;
+  display: flex;
+  gap: 0.75rem;
+  justify-content: space-between;
+  list-style: none;
+}
+
+.statement-control .control-details-summary::-webkit-details-marker {
+  display: none;
+}
+
+.statement-control .control-details[open] .control-details-summary {
+  border-bottom: 1px solid var(--finances-border);
+  margin-bottom: 0.75rem;
+  padding-bottom: 0.65rem;
+}
+
+.statement-control .control-details-meta {
+  border: 1px solid var(--finances-border);
+  border-radius: 999px;
+  color: var(--finances-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 0.1rem 0.55rem;
 }
 
 .statement-control .control-card > .composer-hd {
@@ -40,8 +149,9 @@
 }
 
 .statement-control .control-card h2 {
-  font-size: 1.125rem;
+  font-size: 1.05rem;
   line-height: 1.35;
+  margin: 0;
 }
 
 .statement-control .control-card .statement-history-row {
@@ -52,9 +162,9 @@
   padding-inline: 0;
 }
 
-@media (max-width: 54rem) {
-  .statement-control .control-measurements {
-    column-count: 1;
+@media (max-width: 64rem) {
+  .statement-control .control-primary {
+    grid-template-columns: 1fr;
   }
 }
 
