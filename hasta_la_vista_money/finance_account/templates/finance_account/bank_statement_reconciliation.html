@@ -1,131 +1,221 @@
 {% extends 'base.html' %}
-{% load i18n static %}
+{% load i18n static word_hash %}
 
 {% block title %}{% translate 'Сверка выписки' %}{% endblock %}
 
+{% block extra_head %}
+    <link nonce="{{ request.csp_nonce }}" rel="stylesheet" href="{% static 'transactions/css/transactions.css' %}">
+    <link nonce="{{ request.csp_nonce }}" rel="stylesheet" href="{% static 'finance_account/css/bank-statement.css' %}?v={% word_hash %}">
+{% endblock %}
+
 {% block content %}
-<div class="container mx-auto max-w-5xl px-4 py-8">
-    <h1 class="mb-6 text-2xl font-semibold">{% translate 'Сверка выписки' %}</h1>
-    <p class="mb-5 text-sm text-gray-600 dark:text-gray-300">
-        {% translate 'Решения доступны до' %} {{ upload.expires_at|date:'d.m.Y H:i' }}.
-    </p>
-    {% if overlap_warning %}
-        <p class="mb-5 rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900" role="alert">
-            {% translate 'Период этой выписки пересекается с уже загруженной выпиской этого счёта и банка. Повторная загрузка идёт в режиме сверки: новые строки требуют решения, автоматического проведения нет.' %}
-        </p>
-    {% endif %}
-    <nav class="mb-6 flex flex-wrap gap-2" aria-label="{% translate 'Фильтр решений' %}">
-        <a href="?outcome=all" class="rounded px-3 py-2 {% if outcome == 'all' %}bg-blue-600 text-white{% else %}border border-gray-300{% endif %}">{% translate 'Все' %}</a>
-        <a href="?outcome=pending" class="rounded px-3 py-2 {% if outcome == 'pending' %}bg-blue-600 text-white{% else %}border border-gray-300{% endif %}">{% translate 'Нерешённые' %}</a>
-        <a href="?outcome=linked" class="rounded px-3 py-2 {% if outcome == 'linked' %}bg-blue-600 text-white{% else %}border border-gray-300{% endif %}">{% translate 'Уже учтённые' %}</a>
-        <a href="?outcome=new" class="rounded px-3 py-2 {% if outcome == 'new' %}bg-blue-600 text-white{% else %}border border-gray-300{% endif %}">{% translate 'Новые операции' %}</a>
-    </nav>
-    {% if outcome == 'pending' %}
-        <form id="bulk-form"
-              class="mb-6 rounded-lg border border-gray-200 p-4 dark:border-gray-700"
-              method="post"
-              action="{% url 'finance_account:bank_statement_reconciliation_bulk' upload.pk %}"
-              data-linked="{% translate 'Связана с единственным актуальным кандидатом' %}"
-              data-new="{% translate 'Импортирована как новая операция' %}"
-              data-ambiguous="{% translate 'Не обработана: найдено несколько кандидатов' %}"
-              data-stale="{% translate 'Не обработана: актуальный кандидат отсутствует' %}"
-              data-conflict="{% translate 'Не обработана: решение конфликтует с текущим состоянием' %}"
-              data-error="{% translate 'Не обработана из-за внутренней ошибки' %}"
-              data-expired="{% translate 'Не обработана: срок сверки истёк' %}"
-              data-not-found="{% translate 'Не обработана: строка недоступна' %}"
-              data-summary="{% translate 'Итоги' %}"
-              data-imported="{% translate 'импортировано' %}"
-              data-linked-count="{% translate 'связано' %}"
-              data-awaiting="{% translate 'ожидает решения' %}"
-              data-expired-count="{% translate 'срок истёк' %}">
-            {% csrf_token %}
-            <div class="flex flex-wrap items-center gap-3">
-                <button class="rounded bg-blue-600 px-4 py-2 text-white" type="submit" name="decision" value="linked">{% translate 'Массово: уже учтены' %}</button>
-                <button class="rounded border border-gray-300 px-4 py-2" type="submit" name="decision" value="new">{% translate 'Массово: импортировать как новые' %}</button>
-                <label class="flex items-center gap-2 text-sm">
-                    <input type="checkbox" name="confirm_risk" value="true">
-                    {% translate 'Подтверждаю риск создания новых операций' %}
-                </label>
+<main class="finances-app statement-markup statement-reconciliation">
+    <div class="finances-wrap">
+        <div class="composer-crumb">
+            <a href="{% url 'finance_account:bank_statement_upload' %}">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+                {% translate 'Загрузки выписок' %}
+            </a>
+            <span class="sep">·</span>
+            <b>{% translate 'Сверка выписки' %}</b>
+        </div>
+
+        <header class="finances-header">
+            <div>
+                <div class="finances-kicker">{% translate 'Финансы' %}</div>
+                <h1 class="finances-title">{% translate 'Сверка выписки' %}</h1>
+                <p class="finances-muted mt-3">
+                    {{ upload.account.name_account }} · {% translate 'Решения доступны до' %} {{ upload.expires_at|date:'d.m.Y H:i' }}.
+                </p>
             </div>
-            <div id="bulk-results" class="mt-3 grid gap-2" aria-live="polite"></div>
-        </form>
-    {% endif %}
-    {% for row in page_obj %}
-        <section class="mb-6 rounded-lg border border-gray-200 p-5 dark:border-gray-700">
-            {% if outcome == 'pending' %}
-                <label class="mb-4 flex items-center gap-2 font-medium">
-                    <input form="bulk-form" type="checkbox" name="rows" value="{{ row.pk }}">
-                    {% translate 'Выбрать строку для массового решения' %}
-                </label>
-            {% endif %}
-            <div class="grid gap-5 md:grid-cols-2">
-                <div>
-                    <h2 class="mb-3 font-semibold">{% translate 'Строка выписки' %}</h2>
-                    {% if outcome == 'all' %}<p class="mb-2 text-sm font-medium">{{ row.get_decision_display }}</p>{% endif %}
-                    <p>{{ row.transaction_date|date:'d.m.Y H:i' }}</p>
-                    <p>{{ row.amount }} {{ upload.account.currency }}</p>
-                    <p>{{ row.get_transaction_type_display }}</p>
-                    <p>{{ row.suggested_category }}</p>
-                    <p>{{ row.description }}</p>
-                </div>
-                <div>
-                    <h2 class="mb-3 font-semibold">{% translate 'Учтённые операции' %}</h2>
-                    {% for candidate in row.candidates.all %}
-                        <label class="mb-3 grid gap-1 rounded border border-gray-200 p-3 dark:border-gray-700 sm:grid-cols-2">
-                            <input form="linked-{{ row.pk }}" type="radio" name="candidate" value="{{ candidate.pk }}" {% if forloop.first and forloop.last %}checked{% endif %} required>
-                            {% if candidate.transaction %}
-                                <span>{{ candidate.transaction.date|date:'d.m.Y H:i' }}</span>
-                                <span>{{ candidate.transaction.amount }} {{ upload.account.currency }}</span>
-                                <span>{{ candidate.transaction.get_type_display }}</span>
-                                <span>{{ candidate.transaction.category.name }}</span>
-                            {% elif candidate.transfer %}
-                                <span>{{ candidate.transfer.exchange_date|date:'d.m.Y H:i' }}</span>
-                                <span>{{ candidate.transfer.amount }} {{ upload.account.currency }}</span>
-                                <span>{% translate 'Перевод' %}</span>
-                                <span>{{ candidate.transfer.from_account.name_account }} → {{ candidate.transfer.to_account.name_account }}</span>
-                            {% endif %}
-                            <span>{{ candidate.description }}</span>
-                        </label>
-                    {% endfor %}
-                </div>
+            <div class="finances-actions">
+                <a href="{% url 'finance_account:accounting_control' %}" class="finances-button finances-button-secondary">
+                    {% include 'partials/_icon.html' with icon='check-circle' class='mr-1' %}
+                    {% translate 'Контроль учёта' %}
+                </a>
+                <a href="{% url 'finance_account:bank_statement_upload' %}" class="finances-button finances-button-secondary">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+                    {% translate 'Загрузки выписок' %}
+                </a>
             </div>
-            {% if row.decision == 'pending' %}
-                <div class="mt-5 flex flex-wrap gap-3">
-                    <form id="linked-{{ row.pk }}" method="post" action="{% url 'finance_account:bank_statement_reconciliation_decide' upload.pk row.pk %}">
-                        {% csrf_token %}
-                        <input type="hidden" name="decision" value="linked">
-                        <button class="rounded bg-blue-600 px-4 py-2 text-white" type="submit">
-                            {% translate 'Уже учтена' %}
-                        </button>
-                    </form>
-                    <form method="post" action="{% url 'finance_account:bank_statement_reconciliation_decide' upload.pk row.pk %}">
-                        {% csrf_token %}
-                        <input type="hidden" name="decision" value="new">
-                        <button class="rounded border border-gray-300 px-4 py-2" type="submit">
-                            {% translate 'Новая операция' %}
-                        </button>
-                    </form>
-                </div>
-            {% elif row.decision == 'linked' %}
-                <form class="mt-5" method="post" action="{% url 'finance_account:bank_statement_reconciliation_revise' upload.pk row.pk %}">
-                    {% csrf_token %}
-                    <button class="rounded border border-gray-300 px-4 py-2" type="submit">{% translate 'Пересмотреть и импортировать как новую' %}</button>
-                </form>
-            {% elif row.decision == 'new' %}
-                <p class="mt-5 text-sm text-gray-600 dark:text-gray-300">{% translate 'Связать эту строку с существующей операцией нельзя до появления безопасного аннулирования финансовых движений.' %}</p>
-            {% endif %}
-        </section>
-    {% empty %}
-        <p>{% translate 'Нет строк для сверки.' %}</p>
-    {% endfor %}
-    {% include 'finance_account/partials/_statement_exclusions.html' %}
-    {% if page_obj.paginator.num_pages > 1 %}
-        <nav class="mt-6 flex items-center justify-between" aria-label="{% translate 'Страницы сверки' %}">
-            {% if page_obj.has_previous %}<a href="?outcome={{ outcome }}&page={{ page_obj.previous_page_number }}">{% translate 'Назад' %}</a>{% else %}<span></span>{% endif %}
-            <span>{{ page_obj.number }} / {{ page_obj.paginator.num_pages }}</span>
-            {% if page_obj.has_next %}<a href="?outcome={{ outcome }}&page={{ page_obj.next_page_number }}">{% translate 'Далее' %}</a>{% endif %}
+        </header>
+
+        {% if overlap_warning %}
+            <div class="recon-warning" role="alert">
+                {% translate 'Период этой выписки пересекается с уже загруженной выпиской этого счёта и банка. Повторная загрузка идёт в режиме сверки: новые строки требуют решения, автоматического проведения нет.' %}
+            </div>
+        {% endif %}
+
+        <nav class="recon-filters" aria-label="{% translate 'Фильтр решений' %}">
+            <a href="?outcome=all" class="finances-chip {% if outcome == 'all' %}is-active{% endif %}">{% translate 'Все' %}</a>
+            <a href="?outcome=pending" class="finances-chip {% if outcome == 'pending' %}is-active{% endif %}">{% translate 'Нерешённые' %}</a>
+            <a href="?outcome=linked" class="finances-chip {% if outcome == 'linked' %}is-active{% endif %}">{% translate 'Уже учтённые' %}</a>
+            <a href="?outcome=new" class="finances-chip {% if outcome == 'new' %}is-active{% endif %}">{% translate 'Новые операции' %}</a>
         </nav>
-    {% endif %}
-</div>
-<script src="{% static 'js/dist/pages/bank-statement-reconciliation.js' %}" defer></script>
+
+        {% if outcome == 'pending' %}
+            <form id="bulk-form"
+                  class="composer-card recon-bulk"
+                  method="post"
+                  action="{% url 'finance_account:bank_statement_reconciliation_bulk' upload.pk %}"
+                  data-linked="{% translate 'Связана с единственным актуальным кандидатом' %}"
+                  data-new="{% translate 'Импортирована как новая операция' %}"
+                  data-ambiguous="{% translate 'Не обработана: найдено несколько кандидатов' %}"
+                  data-stale="{% translate 'Не обработана: актуальный кандидат отсутствует' %}"
+                  data-conflict="{% translate 'Не обработана: решение конфликтует с текущим состоянием' %}"
+                  data-error="{% translate 'Не обработана из-за внутренней ошибки' %}"
+                  data-expired="{% translate 'Не обработана: срок сверки истёк' %}"
+                  data-not-found="{% translate 'Не обработана: строка недоступна' %}"
+                  data-summary="{% translate 'Итоги' %}"
+                  data-imported="{% translate 'импортировано' %}"
+                  data-linked-count="{% translate 'связано' %}"
+                  data-awaiting="{% translate 'ожидает решения' %}"
+                  data-expired-count="{% translate 'срок истёк' %}">
+                {% csrf_token %}
+                <div class="recon-bulk-controls">
+                    <button class="finances-button finances-button-primary" type="submit" name="decision" value="linked">{% translate 'Массово: уже учтены' %}</button>
+                    <button class="finances-button finances-button-secondary" type="submit" name="decision" value="new">{% translate 'Массово: импортировать как новые' %}</button>
+                    <label class="markup-check-all">
+                        <input type="checkbox" name="confirm_risk" value="true">
+                        {% translate 'Подтверждаю риск создания новых операций' %}
+                    </label>
+                </div>
+                <div id="bulk-results" class="recon-bulk-results" aria-live="polite"></div>
+            </form>
+        {% endif %}
+
+        {% for row in page_obj %}
+            <section class="composer-card recon-card">
+                <div class="composer-hd recon-card-hd">
+                    <div class="recon-card-title-group">
+                        {% if outcome == 'pending' %}
+                            <label class="markup-check-all">
+                                <input form="bulk-form" type="checkbox" name="rows" value="{{ row.pk }}">
+                                {% translate 'Выбрать строку для массового решения' %}
+                            </label>
+                        {% else %}
+                            <span class="recon-card-desc">{{ row.description }}</span>
+                        {% endif %}
+                        {% if outcome == 'all' %}
+                            <span class="recon-badge">{{ row.get_decision_display }}</span>
+                        {% endif %}
+                    </div>
+                    <div class="finances-row-amount {% if row.transaction_type == 'income' %}finances-positive{% else %}finances-negative{% endif %}">
+                        {% if row.transaction_type == 'income' %}+{% else %}-{% endif %}{{ row.amount|floatformat:2 }} {{ upload.account.currency }}
+                    </div>
+                </div>
+
+                <div class="recon-grid">
+                    <div class="recon-col">
+                        <h2 class="recon-col-title">{% translate 'Строка выписки' %}</h2>
+                        <dl class="recon-meta">
+                            <div>
+                                <dt>{% translate 'Дата' %}</dt>
+                                <dd>{{ row.transaction_date|date:'d.m.Y H:i' }}</dd>
+                            </div>
+                            <div>
+                                <dt>{% translate 'Сумма' %}</dt>
+                                <dd>{{ row.amount }} {{ upload.account.currency }}</dd>
+                            </div>
+                            <div>
+                                <dt>{% translate 'Тип' %}</dt>
+                                <dd>{{ row.get_transaction_type_display }}</dd>
+                            </div>
+                            {% if row.suggested_category %}
+                                <div>
+                                    <dt>{% translate 'Категория' %}</dt>
+                                    <dd>{{ row.suggested_category }}</dd>
+                                </div>
+                            {% endif %}
+                            <div class="recon-meta-full">
+                                <dt>{% translate 'Описание' %}</dt>
+                                <dd>{{ row.description }}</dd>
+                            </div>
+                        </dl>
+                    </div>
+                    <div class="recon-col">
+                        <h2 class="recon-col-title">{% translate 'Учтённые операции' %}</h2>
+                        <div class="recon-candidates">
+                            {% for candidate in row.candidates.all %}
+                                <label class="recon-candidate">
+                                    <input form="linked-{{ row.pk }}" type="radio" name="candidate" value="{{ candidate.pk }}" {% if forloop.first and forloop.last %}checked{% endif %} required>
+                                    <div class="recon-candidate-body">
+                                        {% if candidate.transaction %}
+                                            <div class="finances-row-title">{{ candidate.transaction.category.name }}</div>
+                                            <div class="finances-row-sub">
+                                                {{ candidate.transaction.date|date:'d.m.Y H:i' }} · {{ candidate.transaction.amount }} {{ upload.account.currency }} · {{ candidate.transaction.get_type_display }}
+                                            </div>
+                                        {% elif candidate.transfer %}
+                                            <div class="finances-row-title">{% translate 'Перевод' %}: {{ candidate.transfer.from_account.name_account }} → {{ candidate.transfer.to_account.name_account }}</div>
+                                            <div class="finances-row-sub">
+                                                {{ candidate.transfer.exchange_date|date:'d.m.Y H:i' }} · {{ candidate.transfer.amount }} {{ upload.account.currency }}
+                                            </div>
+                                        {% endif %}
+                                        {% if candidate.description %}
+                                            <div class="finances-row-sub">{{ candidate.description }}</div>
+                                        {% endif %}
+                                    </div>
+                                </label>
+                            {% empty %}
+                                <p class="recon-empty">{% translate 'Подходящих учтённых операций нет.' %}</p>
+                            {% endfor %}
+                        </div>
+                    </div>
+                </div>
+
+                {% if row.decision == 'pending' %}
+                    <div class="recon-card-ft">
+                        <form id="linked-{{ row.pk }}" method="post" action="{% url 'finance_account:bank_statement_reconciliation_decide' upload.pk row.pk %}">
+                            {% csrf_token %}
+                            <input type="hidden" name="decision" value="linked">
+                            <button class="finances-button finances-button-primary" type="submit">
+                                {% translate 'Уже учтена' %}
+                            </button>
+                        </form>
+                        <form method="post" action="{% url 'finance_account:bank_statement_reconciliation_decide' upload.pk row.pk %}">
+                            {% csrf_token %}
+                            <input type="hidden" name="decision" value="new">
+                            <button class="finances-button finances-button-secondary" type="submit">
+                                {% translate 'Новая операция' %}
+                            </button>
+                        </form>
+                    </div>
+                {% elif row.decision == 'linked' %}
+                    <div class="recon-card-ft">
+                        <form method="post" action="{% url 'finance_account:bank_statement_reconciliation_revise' upload.pk row.pk %}">
+                            {% csrf_token %}
+                            <button class="finances-button finances-button-secondary" type="submit">{% translate 'Пересмотреть и импортировать как новую' %}</button>
+                        </form>
+                    </div>
+                {% elif row.decision == 'new' %}
+                    <div class="recon-card-ft">
+                        <p class="recon-note">{% translate 'Связать эту строку с существующей операцией нельзя до появления безопасного аннулирования финансовых движений.' %}</p>
+                    </div>
+                {% endif %}
+            </section>
+        {% empty %}
+            <section class="composer-card">
+                <p class="finances-empty">{% translate 'Нет строк для сверки.' %}</p>
+            </section>
+        {% endfor %}
+
+        {% include 'finance_account/partials/_statement_exclusions.html' %}
+
+        {% if page_obj.paginator.num_pages > 1 %}
+            <nav class="finances-pagination" aria-label="{% translate 'Страницы сверки' %}">
+                {% if page_obj.has_previous %}
+                    <a class="finances-page-link" href="?outcome={{ outcome }}&page={{ page_obj.previous_page_number }}">{% translate 'Назад' %}</a>
+                {% endif %}
+                <span class="finances-muted">{{ page_obj.number }} / {{ page_obj.paginator.num_pages }}</span>
+                {% if page_obj.has_next %}
+                    <a class="finances-page-link" href="?outcome={{ outcome }}&page={{ page_obj.next_page_number }}">{% translate 'Далее' %}</a>
+                {% endif %}
+            </nav>
+        {% endif %}
+    </div>
+</main>
+{% endblock %}
+
+{% block extra_js %}
+<script nonce="{{ request.csp_nonce }}" src="{% static 'js/dist/pages/bank-statement-reconciliation.js' %}?v={% word_hash %}" defer></script>
 {% endblock %}

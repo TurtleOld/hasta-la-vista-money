@@ -21,6 +21,7 @@
             </div>
             <div class="finances-actions">
                 <a href="{% url 'finance_account:accounting_control' %}" class="finances-button finances-button-secondary">
+                    {% include 'partials/_icon.html' with icon='check-circle' class='mr-1' %}
                     {% translate 'Контроль учёта' %}
                 </a>
                 <a href="{% url 'finances' %}" class="finances-button finances-button-secondary">
