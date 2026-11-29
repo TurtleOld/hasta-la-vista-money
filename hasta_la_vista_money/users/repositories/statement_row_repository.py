@@ -160,8 +160,11 @@ class StatementRowRepository:
         linked = _locked_rows(
             rows.select_for_update(of=('self',)).order_by('pk'),
         )
+        current_linked_ids = [row.pk for row in linked]
+        if set(current_linked_ids) != set(linked_ids):
+            raise _StatementLockRetryError(movement.pk)
         repeats = BankStatementRow.objects.filter(
-            canonical_row_id__in=linked_ids,
+            canonical_row_id__in=current_linked_ids,
         )
         repeat_rows = _locked_rows(
             repeats.select_for_update(of=('self',)).order_by('pk'),

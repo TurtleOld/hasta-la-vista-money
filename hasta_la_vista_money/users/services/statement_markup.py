@@ -305,22 +305,26 @@ class StatementMarkupService:
         duplicates = self.probable_duplicates(upload)
         posted = 0
         with audit_operation(kind=AuditOperationKind.STATEMENT_MARKUP):
-            for row_id, category_id in remembered.items():
-                if row_id in duplicates or row_id in (deferred_ids or set()):
-                    continue
-                try:
-                    self._decide(
-                        row_id,
-                        user_id,
-                        category_id,
-                        skip=False,
-                        finalize=False,
-                    )
-                except StatementMarkupConflictError:
-                    continue
-                posted += 1
-            if posted:
-                self._finalize(upload)
+            try:
+                for row_id, category_id in remembered.items():
+                    if row_id in duplicates or row_id in (
+                        deferred_ids or set()
+                    ):
+                        continue
+                    try:
+                        self._decide(
+                            row_id,
+                            user_id,
+                            category_id,
+                            skip=False,
+                            finalize=False,
+                        )
+                    except StatementMarkupConflictError:
+                        continue
+                    posted += 1
+            finally:
+                if posted:
+                    self._finalize(upload)
         return posted, len(remembered) - posted
 
     def decide_many(
@@ -343,35 +347,38 @@ class StatementMarkupService:
         )
         decided = 0
         with audit_operation(kind=AuditOperationKind.STATEMENT_MARKUP):
-            for row_id, (decision, value) in decisions.items():
-                if row_id not in pending:
-                    continue
-                try:
-                    self._decide(
-                        row_id,
-                        user_id,
-                        (
-                            value
-                            if decision == 'post' and isinstance(value, int)
-                            else None
-                        ),
-                        skip=decision == 'skip',
-                        exclusion_code=(
-                            str(value) if decision == 'skip' else ''
-                        ),
-                        transfer_account_id=(
-                            value
-                            if decision == 'transfer' and isinstance(value, int)
-                            else None
-                        ),
-                        as_transfer=decision == 'transfer',
-                        finalize=False,
-                    )
-                except (StatementMarkupConflictError, ValidationError):
-                    continue
-                decided += 1
-            if decided:
-                self._finalize(upload)
+            try:
+                for row_id, (decision, value) in decisions.items():
+                    if row_id not in pending:
+                        continue
+                    try:
+                        self._decide(
+                            row_id,
+                            user_id,
+                            (
+                                value
+                                if decision == 'post' and isinstance(value, int)
+                                else None
+                            ),
+                            skip=decision == 'skip',
+                            exclusion_code=(
+                                str(value) if decision == 'skip' else ''
+                            ),
+                            transfer_account_id=(
+                                value
+                                if decision == 'transfer'
+                                and isinstance(value, int)
+                                else None
+                            ),
+                            as_transfer=decision == 'transfer',
+                            finalize=False,
+                        )
+                    except (StatementMarkupConflictError, ValidationError):
+                        continue
+                    decided += 1
+            finally:
+                if decided:
+                    self._finalize(upload)
         return decided, len(decisions) - decided
 
     def undo_exclusion(
@@ -391,9 +398,12 @@ class StatementMarkupService:
         user_id: int,
         upload_id: int | None,
     ) -> BankStatementRow:
-        uploads = BankStatementUpload.objects.select_for_update().filter(
+        uploads = BankStatementUpload.objects.select_for_update(
+            of=('self',),
+        ).filter(
             statement_rows__pk=row_id,
             user_id=user_id,
+            account__user_id=user_id,
         )
         if upload_id is not None:
             uploads = uploads.filter(pk=upload_id)
@@ -421,19 +431,9 @@ class StatementMarkupService:
             previous_decision=BankStatementRow.Decision.SKIPPED,
             exclusion_code=previous_code,
         )
-        upload.account_balance_after = None
-        upload.balance_discrepancy = None
-        upload.balance_is_actual = False
-        upload.balance_reason = (
-            BankStatementUpload.BalanceReason.ACCOUNTING_REOPENED
-        )
-        upload.save(
-            update_fields=[
-                'account_balance_after',
-                'balance_discrepancy',
-                'balance_is_actual',
-                'balance_reason',
-            ],
+        self._statement_row_repository.invalidate_upload_checks(
+            [upload.pk],
+            BankStatementUpload.BalanceReason.ACCOUNTING_REOPENED,
         )
         BankStatementReconciliationService.refresh_outcome_counts(upload)
         return row
@@ -452,9 +452,13 @@ class StatementMarkupService:
         finalize: bool = True,
     ) -> BankStatementRow:
         upload = (
-            BankStatementUpload.objects.select_for_update()
+            BankStatementUpload.objects.select_for_update(of=('self',))
             .select_related('account')
-            .get(statement_rows__pk=row_id, user_id=user_id)
+            .get(
+                statement_rows__pk=row_id,
+                user_id=user_id,
+                account__user_id=user_id,
+            )
         )
         row = BankStatementRow.objects.select_for_update().get(
             pk=row_id,
@@ -462,7 +466,10 @@ class StatementMarkupService:
         )
         if row.decision != BankStatementRow.Decision.AWAITING_MARKUP:
             raise StatementMarkupConflictError(row.decision)
-        if timezone.now() >= upload.expires_at:
+        if (
+            upload.retention_cleaned_at is not None
+            or timezone.now() >= upload.expires_at
+        ):
             raise StatementMarkupConflictError('expired')
         if skip and exclusion_code not in BankStatementRow.ExclusionCode.values:
             raise StatementMarkupConflictError('exclusion_code')
@@ -598,8 +605,13 @@ class StatementMarkupService:
             source_fingerprint=row.source_fingerprint,
             type=row.transaction_type,
             amount=row.amount,
-            date__date=timezone.localtime(row.transaction_date).date(),
         )
+        if row.match_calendar_date:
+            existing = existing.filter(
+                date__date=timezone.localtime(row.transaction_date).date(),
+            )
+        else:
+            existing = existing.filter(date=row.transaction_date)
         if existing.exists():
             raise StatementMarkupConflictError('duplicate')
 
@@ -641,7 +653,7 @@ class StatementMarkupService:
         ):
             raise StatementMarkupConflictError('row')
         own = upload.account
-        other = self._counterparty(row, upload, account_id)
+        other, number_to_save = self._counterparty(row, upload, account_id)
         if other.pk == own.pk:
             raise StatementMarkupConflictError('account')
         if own.is_deposit or other.is_deposit:
@@ -657,6 +669,21 @@ class StatementMarkupService:
             {source.pk: -row.amount, target.pk: row.amount},
             check_funds=False,
         )
+        if number_to_save:
+            locked_other = locked[other.pk]
+            if locked_other.account_number:
+                if locked_other.account_number != number_to_save:
+                    raise StatementMarkupConflictError('account_number')
+            else:
+                locked_other.account_number = number_to_save
+                try:
+                    # The unique index rejects a number another account holds.
+                    with transaction.atomic():
+                        locked_other.save(update_fields=['account_number'])
+                except IntegrityError as error:
+                    raise StatementMarkupConflictError(
+                        'account_number',
+                    ) from error
         return self._transfer_log_repository.create_log(
             user=upload.user,
             from_account=locked[source.pk],
@@ -679,7 +706,7 @@ class StatementMarkupService:
         row: BankStatementRow,
         upload: BankStatementUpload,
         account_id: int | None,
-    ) -> Account:
+    ) -> tuple[Account, str]:
         """Own account of the transfer: by number, else the chosen one."""
         number = (
             row.counterparty_account
@@ -692,7 +719,7 @@ class StatementMarkupService:
                 number,
             )
             if found is not None:
-                return found
+                return found, ''
         chosen = (
             Account.objects.filter(
                 pk=account_id,
@@ -703,17 +730,9 @@ class StatementMarkupService:
         )
         if chosen is None:
             raise StatementMarkupConflictError('account')
-        if number:
-            if chosen.account_number:
-                raise StatementMarkupConflictError('account_number')
-            chosen.account_number = number
-            try:
-                # The unique index rejects a number another account holds.
-                with transaction.atomic():
-                    chosen.save(update_fields=['account_number'])
-            except IntegrityError as error:
-                raise StatementMarkupConflictError('account_number') from error
-        return chosen
+        if number and chosen.account_number:
+            raise StatementMarkupConflictError('account_number')
+        return chosen, number
 
     @staticmethod
     def _category(

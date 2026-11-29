@@ -547,6 +547,7 @@ class BankStatementRetentionService:
             model_name__in=_STATEMENT_AUDIT_MODELS,
             kind__in=_STATEMENT_AUDIT_KINDS,
         )
+        to_update: list[AuditLog] = []
         for entry in entries.iterator(
             chunk_size=constants.STATEMENT_AUDIT_SCAN_CHUNK_SIZE,
         ):
@@ -554,7 +555,13 @@ class BankStatementRetentionService:
                 continue
             scrubbed = _scrub_diff(entry.diff)
             if scrubbed != entry.diff:
-                AuditLog.objects.filter(pk=entry.pk).update(diff=scrubbed)
+                entry.diff = scrubbed
+                to_update.append(entry)
+                if len(to_update) >= constants.STATEMENT_AUDIT_SCAN_CHUNK_SIZE:
+                    AuditLog.objects.bulk_update(to_update, ['diff'])
+                    to_update.clear()
+        if to_update:
+            AuditLog.objects.bulk_update(to_update, ['diff'])
 
     @staticmethod
     def _clear_created_movement_references(
@@ -589,7 +596,7 @@ class BankStatementRetentionService:
                 user=upload.user,
                 model_name='users.BankStatementUpload',
                 object_pk=str(upload.pk),
-                object_name='',
+                object_name=upload.account.name_account,
                 action=AuditLog.Action.DELETE,
                 diff={
                     'v': 2,
@@ -600,6 +607,7 @@ class BankStatementRetentionService:
                     'rows': row_count,
                     'unresolved': unresolved_count,
                 },
+                operation_id=current_operation_id(),
                 kind=AuditOperationKind.STATEMENT_RETENTION,
             )
 
@@ -788,49 +796,37 @@ def _deleted_movement_starts(
     transfer_ids: dict[int, datetime],
 ) -> dict[tuple[str, int], datetime]:
     """Return when each released id started living its current life."""
-    return {
-        (model_name, movement_id): _movement_lifetime_start(
-            upload,
-            model_name,
-            movement_id,
-            released_at,
+    starts: dict[tuple[str, int], datetime] = {}
+    for model_name, ids in (
+        (TRANSACTION_LABEL, transaction_ids),
+        (TRANSFER_LABEL, transfer_ids),
+    ):
+        if not ids:
+            continue
+        for movement_id in ids:
+            starts[(model_name, movement_id)] = upload.created_at
+        max_released = max(ids.values())
+        prior_deletes = (
+            AuditLog.objects.filter(
+                user_id=upload.user_id,
+                model_name=model_name,
+                object_pk__in=[str(pk) for pk in ids],
+                action=AuditLog.Action.DELETE,
+                kind__in=_STATEMENT_AUDIT_KINDS,
+                created_at__gte=upload.created_at,
+                created_at__lt=max_released,
+            )
+            .order_by('-created_at', '-pk')
+            .values_list('object_pk', 'created_at')
         )
-        for model_name, ids in (
-            (TRANSACTION_LABEL, transaction_ids),
-            (TRANSFER_LABEL, transfer_ids),
-        )
-        for movement_id, released_at in ids.items()
-    }
-
-
-def _movement_lifetime_start(
-    upload: BankStatementUpload,
-    model_name: str,
-    object_pk: int,
-    released_at: datetime,
-) -> datetime:
-    """Return the creation bound of the movement that the release deleted.
-
-    An earlier holder of the same primary key was deleted before this
-    movement existed, so copies written before that deletion belong to it
-    and keep their values.
-    """
-    previous = (
-        AuditLog.objects.filter(
-            user_id=upload.user_id,
-            model_name=model_name,
-            object_pk=str(object_pk),
-            action=AuditLog.Action.DELETE,
-            kind__in=_STATEMENT_AUDIT_KINDS,
-            created_at__lt=released_at,
-        )
-        .order_by('-created_at', '-pk')
-        .values_list('created_at', flat=True)
-        .first()
-    )
-    if previous is None or previous < upload.created_at:
-        return upload.created_at
-    return previous
+        for raw_pk, deleted_at in prior_deletes:
+            movement_id = int(raw_pk)
+            released_at = ids.get(movement_id)
+            if released_at is None or deleted_at >= released_at:
+                continue
+            key = (model_name, movement_id)
+            starts[key] = max(starts[key], deleted_at)
+    return starts
 
 
 def _is_statement_audit_copy(

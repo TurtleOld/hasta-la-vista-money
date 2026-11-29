@@ -237,14 +237,7 @@ class AccountingControlView(
                         _('Расхождение остатка объяснено.'),
                     )
                 else:
-                    if upload.retention_cleaned_at is not None:
-                        raise ValidationError(
-                            _(
-                                'Банковские данные очищены: '
-                                'проверка недоступна.',
-                            ),
-                        )
-                    service.verify(upload)
+                    service.verify(upload, strict=True)
                     messages.success(
                         request,
                         _('Проверка остатка пересчитана.'),

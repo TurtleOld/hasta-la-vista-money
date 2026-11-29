@@ -200,6 +200,7 @@ class TransactionService:
         ):
             transaction_obj = self.transaction_repository.get_by_id_for_update(
                 command.transaction_obj.pk,
+                no_key=True,
             )
             self._validate_transaction_owner(command.user, transaction_obj)
             old_account = transaction_obj.account

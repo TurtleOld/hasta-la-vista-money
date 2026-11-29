@@ -1205,6 +1205,62 @@ class TestFinancesView(TestCase):
             ).exists(),
         )
 
+    def test_accounting_control_get_is_read_only_for_stale_balance(
+        self,
+    ) -> None:
+        self.client.force_login(self.user)
+        moment = timezone.now()
+        BankStatementUpload.objects.create(
+            user=self.user,
+            account=self.account,
+            file_hash='stale-get-hash',
+            status=BankStatementUpload.Status.COMPLETED,
+            balance_currency=self.account.currency,
+            balance_type=BankStatementUpload.BalanceType.CLOSING_DAY,
+            balance_moment=moment,
+            balance_bank_date=moment.date(),
+            statement_closing_balance=Decimal('100.00'),
+            account_balance_after=Decimal('999.00'),
+            balance_discrepancy=Decimal('0.00'),
+            balance_result=BankStatementUpload.BalanceResult.MATCHED,
+            balance_is_actual=True,
+        )
+
+        with CaptureQueriesContext(connection) as queries:
+            response = self.client.get(
+                self._control_url(
+                    self.account,
+                    start=moment.date(),
+                    end=moment.date(),
+                ),
+            )
+
+        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+        self.assertContains(response, 'Требует перепроверки')
+        write_or_lock = [
+            q['sql']
+            for q in queries
+            if 'UPDATE ' in q['sql'].upper() or 'FOR UPDATE' in q['sql'].upper()
+        ]
+        self.assertEqual(write_or_lock, [])
+
+    def test_markup_view_returns_404_after_retention_cleanup(self) -> None:
+        self.client.force_login(self.user)
+        upload = BankStatementUpload.objects.create(
+            user=self.user,
+            account=self.account,
+            file_hash='cleaned-markup-hash',
+            status=BankStatementUpload.Status.AWAITING_CONFIRMATION,
+            retention_cleaned_at=timezone.now(),
+        )
+        response = self.client.get(
+            reverse(
+                'finance_account:bank_statement_markup',
+                args=[upload.pk],
+            ),
+        )
+        self.assertEqual(response.status_code, 404)
+
     def test_owner_revokes_and_reconfirms_manual_coverage(self) -> None:
         self.client.force_login(self.user)
         url = self._control_url(self.account)

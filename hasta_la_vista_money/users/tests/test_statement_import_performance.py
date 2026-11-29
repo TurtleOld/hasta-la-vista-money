@@ -41,7 +41,7 @@ from hasta_la_vista_money.users.services.bank_statement import (
 )
 
 WHEN = datetime(2026, 3, 1, 12, 0, tzinfo=UTC)
-CRASH_AT_CALL = 12
+CRASH_AT_CALL = 2
 
 
 def _row_is_locked(model: Any, pk: int) -> bool:

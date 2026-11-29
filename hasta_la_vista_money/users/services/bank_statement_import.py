@@ -348,6 +348,8 @@ class BankStatementImportService:
         statement_row_repository: StatementRowRepository,
         identity_service: StatementIdentityService,
         coverage_service: StatementCoverageServiceProtocol,
+        *,
+        balance_service: BalanceService | None = None,
     ) -> None:
         """Инициализировать сервис зависимостями импорта.
 
@@ -357,12 +359,14 @@ class BankStatementImportService:
             statement_row_repository: Репозиторий строк выписки.
             identity_service: Сервис безопасной идентичности строк.
             coverage_service: Сервис покрытия периода выписки.
+            balance_service: Сервис обновления остатков счетов.
         """
         self.classifier = classifier
         self.account_repository = account_repository
         self.statement_row_repository = statement_row_repository
         self.identity_service = identity_service
         self.coverage_service = coverage_service
+        self.balance_service = balance_service or BalanceService()
 
     def start_run(self, upload: BankStatementUpload) -> str:
         """Assign the run identifier before the task is published.
@@ -426,7 +430,7 @@ class BankStatementImportService:
         )
         with transaction.atomic():
             locked = (
-                BankStatementUpload.objects.select_for_update()
+                BankStatementUpload.objects.select_for_update(of=('self',))
                 .select_related('account', 'user')
                 .get(pk=upload.pk)
             )
@@ -469,34 +473,41 @@ class BankStatementImportService:
             locked.expires_at = bank_statement_expires_at(
                 days=locked.user.statement_retention_days,
             )
+            update_fields = [
+                'pdf_file',
+                'processing_mode',
+                'celery_task_id',
+                'status',
+                'progress',
+                'total_transactions',
+                'processed_transactions',
+                'income_count',
+                'expense_count',
+                'skipped_count',
+                'imported_count',
+                'linked_count',
+                'awaiting_decision_count',
+                'needs_transfer_count',
+                'expired_count',
+                'failed_count',
+                'statement_closing_balance',
+                'account_balance_after',
+                'balance_discrepancy',
+                'error_message',
+                'expires_at',
+                'retention_cleaned_at',
+                'updated_at',
+            ]
+            if (
+                locked.retention_cleaned_at is not None
+                and locked.balance_reason
+                == BankStatementUpload.BalanceReason.BANK_DATA_CLEANED
+            ):
+                locked.balance_reason = ''
+                locked.balance_is_actual = False
+                update_fields.extend(['balance_reason', 'balance_is_actual'])
             locked.retention_cleaned_at = None
-            locked.save(
-                update_fields=[
-                    'pdf_file',
-                    'processing_mode',
-                    'celery_task_id',
-                    'status',
-                    'progress',
-                    'total_transactions',
-                    'processed_transactions',
-                    'income_count',
-                    'expense_count',
-                    'skipped_count',
-                    'imported_count',
-                    'linked_count',
-                    'awaiting_decision_count',
-                    'needs_transfer_count',
-                    'expired_count',
-                    'failed_count',
-                    'statement_closing_balance',
-                    'account_balance_after',
-                    'balance_discrepancy',
-                    'error_message',
-                    'expires_at',
-                    'retention_cleaned_at',
-                    'updated_at',
-                ],
-            )
+            locked.save(update_fields=update_fields)
         upload.refresh_from_db()
         return True
 
@@ -1007,6 +1018,11 @@ class BankStatementImportService:
         """
         uses_local_categories = bank in LOCAL_CATEGORY_BANKS
         backfills: list[_LegacyBackfill] = []
+        deferred_duplicates: list[tuple[_PreparedRow, ExactObservation]] = []
+        deferred_probables: list[
+            tuple[_PreparedRow, list[ProbableDuplicate], str]
+        ] = []
+        last_index: int | None = None
         with transaction.atomic():
             active = self._lock_current_run(upload.pk, run_id)
             if active is None:
@@ -1032,6 +1048,8 @@ class BankStatementImportService:
                 if row.index >= upload.processed_transactions
             ]
             if pending:
+                last_index = pending[-1].index
+                batch_delta = Decimal(0)
                 upload = self._lock_account(upload)
                 for row in pending:
                     exact = None
@@ -1106,22 +1124,7 @@ class BankStatementImportService:
                             source_ref_strength=row.source_ref_strength,
                         )
                     elif exact is not None:
-                        saved = self._save_duplicate_row(
-                            upload=upload,
-                            trans=row.trans,
-                            row_position=row.row_position,
-                            type_value=row.type_value,
-                            observation=exact,
-                            bank=bank,
-                            format_version=format_version,
-                            source_ref_strength=row.source_ref_strength,
-                            backfills=backfills,
-                        )
-                        if (
-                            saved.decision
-                            == BankStatementRow.Decision.DUPLICATE
-                        ):
-                            skipped_count += 1
+                        deferred_duplicates.append((row, exact))
                     else:
                         row_category = str(
                             row.category_name or FALLBACK_CATEGORY,
@@ -1172,23 +1175,9 @@ class BankStatementImportService:
                                 current_file_hash=upload.file_hash,
                             )
                             if candidates:
-                                self._save_probable_duplicate(
-                                    upload=upload,
-                                    trans=row.trans,
-                                    candidates=candidates,
-                                    type_value=row.type_value,
-                                    row_position=row.row_position,
-                                    category_name=row_category,
-                                    match_calendar_date=(
-                                        row.match_calendar_date
-                                    ),
-                                    bank=bank,
-                                    format_version=format_version,
-                                    source_ref_strength=(
-                                        row.source_ref_strength
-                                    ),
+                                deferred_probables.append(
+                                    (row, candidates, row_category),
                                 )
-                                skipped_count += 1
                             else:
                                 if row_category not in existing_categories:
                                     existing_categories.append(row_category)
@@ -1265,14 +1254,7 @@ class BankStatementImportService:
                                             row.source_ref_strength
                                         ),
                                     )
-                                # Bank is source of truth: no funds check.
-                                upload.account = (
-                                    BalanceService().apply_balance_delta(
-                                        upload.account,
-                                        row.balance_change,
-                                        check_funds=False,
-                                    )
-                                )
+                                batch_delta += row.balance_change
                                 if row.type_value == TransactionType.INCOME:
                                     income_count += 1
                                 else:
@@ -1286,33 +1268,84 @@ class BankStatementImportService:
                                 if period_to is None or row_date > period_to:
                                     period_to = row_date
 
-                # Shared legacy records of the account are stamped only
-                # after this batch's own row pass, in one pk order.
-                upload.processed_transactions = pending[-1].index + 1
-                upload.income_count = income_count
-                upload.expense_count = expense_count
-                upload.skipped_count = skipped_count
-                upload.needs_transfer_count = needs_transfer_count
-                upload.failed_count = failed_count
-                upload.progress = int(
-                    (pending[-1].index + 1) / total * 100,
-                )
-                upload.save(
-                    update_fields=[
-                        'processed_transactions',
-                        'income_count',
-                        'expense_count',
-                        'skipped_count',
-                        'needs_transfer_count',
-                        'failed_count',
-                        'progress',
-                        'updated_at',
-                    ],
-                )
-        # The batch holds the account lock, so shared legacy records are
-        # stamped only after it commits: a stamp inside would wait for a
-        # movement that a concurrent delete holds while waiting for the
-        # account. The stamp keeps the same short transaction as markup.
+                if batch_delta:
+                    # Bank is source of truth: no funds check.
+                    upload.account = self.balance_service.apply_balance_delta(
+                        upload.account,
+                        batch_delta,
+                        check_funds=False,
+                    )
+                if not deferred_duplicates and not deferred_probables:
+                    self._save_batch_progress(
+                        upload=upload,
+                        processed=pending[-1].index + 1,
+                        total=total,
+                        income_count=income_count,
+                        expense_count=expense_count,
+                        skipped_count=skipped_count,
+                        needs_transfer_count=needs_transfer_count,
+                        failed_count=failed_count,
+                    )
+        # Rows with FKs to existing movements are saved after the account
+        # lock commits so FOR KEY SHARE on an existing movement can never
+        # deadlock with a concurrent movement delete waiting for the account.
+        if deferred_duplicates or deferred_probables:
+            with transaction.atomic():
+                active = self._lock_current_run(upload.pk, run_id)
+                if active is None:
+                    return _BatchPosting(
+                        upload=upload,
+                        income_count=income_count,
+                        expense_count=expense_count,
+                        skipped_count=skipped_count,
+                        needs_transfer_count=needs_transfer_count,
+                        period_from=period_from,
+                        period_to=period_to,
+                        stopped=True,
+                    )
+                upload = active
+                for row, exact in deferred_duplicates:
+                    saved = self._save_duplicate_row(
+                        upload=upload,
+                        trans=row.trans,
+                        row_position=row.row_position,
+                        type_value=row.type_value,
+                        observation=exact,
+                        bank=bank,
+                        format_version=format_version,
+                        source_ref_strength=row.source_ref_strength,
+                        backfills=backfills,
+                    )
+                    if saved.decision == BankStatementRow.Decision.DUPLICATE:
+                        skipped_count += 1
+                for row, candidates, row_category in deferred_probables:
+                    self._save_probable_duplicate(
+                        upload=upload,
+                        trans=row.trans,
+                        candidates=candidates,
+                        type_value=row.type_value,
+                        row_position=row.row_position,
+                        category_name=row_category,
+                        match_calendar_date=row.match_calendar_date,
+                        bank=bank,
+                        format_version=format_version,
+                        source_ref_strength=row.source_ref_strength,
+                    )
+                    skipped_count += 1
+                if last_index is not None:
+                    self._save_batch_progress(
+                        upload=upload,
+                        processed=last_index + 1,
+                        total=total,
+                        income_count=income_count,
+                        expense_count=expense_count,
+                        skipped_count=skipped_count,
+                        needs_transfer_count=needs_transfer_count,
+                        failed_count=failed_count,
+                    )
+        # Shared legacy records are stamped only after the upload and account
+        # locks commit so they never wait for a movement held by a concurrent
+        # delete that is waiting for the upload or account.
         if backfills:
             with transaction.atomic():
                 self._apply_legacy_backfills(backfills)
@@ -1326,24 +1359,50 @@ class BankStatementImportService:
             period_to=period_to,
         )
 
+    @staticmethod
+    def _save_batch_progress(
+        *,
+        upload: BankStatementUpload,
+        processed: int,
+        total: int,
+        income_count: int,
+        expense_count: int,
+        skipped_count: int,
+        needs_transfer_count: int,
+        failed_count: int,
+    ) -> None:
+        upload.processed_transactions = processed
+        upload.income_count = income_count
+        upload.expense_count = expense_count
+        upload.skipped_count = skipped_count
+        upload.needs_transfer_count = needs_transfer_count
+        upload.failed_count = failed_count
+        upload.progress = int(processed / total * 100)
+        upload.save(
+            update_fields=[
+                'processed_transactions',
+                'income_count',
+                'expense_count',
+                'skipped_count',
+                'needs_transfer_count',
+                'failed_count',
+                'progress',
+                'updated_at',
+            ],
+        )
+
     def _lock_current_run(
         self,
         upload_id: int,
         run_id: str,
-        *,
-        lock_related: bool = True,
     ) -> BankStatementUpload | None:
-        """Lock the upload and keep it only while this run may write.
+        """Lock the upload row and keep it only while this run may write.
 
         Cleanup takes the same lock, clears the run id and marks the data
         cleaned. A resumed worker that re-reads the row after that must
         stop instead of restoring bank details or posting newer rows.
-
-        ``lock_related=False`` locks only the upload row. The markup path
-        never moves money, so it must not keep the account locked while
-        its rows are saved; the money paths keep the full lock order.
         """
-        upload = self._lock_upload(upload_id, lock_related=lock_related)
+        upload = self._lock_upload(upload_id)
         if (
             upload.retention_cleaned_at is not None
             or upload.expires_at <= timezone.now()
@@ -1352,27 +1411,13 @@ class BankStatementImportService:
             return None
         return upload
 
-    def _lock_upload(
-        self,
-        upload_id: int,
-        *,
-        lock_related: bool = True,
-    ) -> BankStatementUpload:
-        """Lock the upload row: Celery retries and manual actions serialize.
-
-        The money paths lock the account explicitly afterwards, so
-        ``lock_related`` keeps that same lock order. Without it only the
-        upload row is locked, leaving the account available to other work.
-        """
-        queryset = BankStatementUpload.objects.select_related(
-            'account',
-            'user',
+    def _lock_upload(self, upload_id: int) -> BankStatementUpload:
+        """Lock only the upload row so user and unrelated accounts stay free."""
+        return (
+            BankStatementUpload.objects.select_related('account', 'user')
+            .select_for_update(of=('self',))
+            .get(pk=upload_id)
         )
-        if lock_related:
-            queryset = queryset.select_for_update()
-        else:
-            queryset = queryset.select_for_update(of=('self',))
-        return queryset.get(pk=upload_id)
 
     def _lock_account(
         self,
@@ -2139,12 +2184,9 @@ class BankStatementImportService:
             ).items()
             if ref and count > 1
         }
+        backfills: list[_LegacyBackfill] = []
         with transaction.atomic():
-            active = self._lock_current_run(
-                upload.pk,
-                run_id,
-                lock_related=False,
-            )
+            active = self._lock_current_run(upload.pk, run_id)
             if active is None:
                 return True
             # Markup rows never move money, so the account and user are
@@ -2183,6 +2225,7 @@ class BankStatementImportService:
                     fingerprint=fingerprint,
                     format_version=format_version,
                     source_ref_strength=source_ref_strength,
+                    requires_markup=parse_result.requires_markup,
                 ):
                     continue
                 if _is_unparsed(trans):
@@ -2295,7 +2338,6 @@ class BankStatementImportService:
             # A rerun of the same upload hits the per-upload row
             # constraint.
             BankStatementRow.objects.bulk_create(rows, ignore_conflicts=True)
-            backfills: list[_LegacyBackfill] = []
             for trans, position, exact in duplicates:
                 self._save_duplicate_row(
                     upload=upload,
@@ -2316,9 +2358,6 @@ class BankStatementImportService:
                     ),
                     backfills=backfills,
                 )
-            # Shared legacy records of the account are outside the upload
-            # lock, so they are stamped only after the row pass.
-            self._apply_legacy_backfills(backfills)
             upload.processed_transactions = len(transactions)
             upload.skipped_count = (
                 len(duplicates) if replay else len(transactions) - len(rows)
@@ -2336,6 +2375,12 @@ class BankStatementImportService:
                     'updated_at',
                 ],
             )
+        # Shared legacy records of the account are stamped outside the
+        # upload lock so a concurrent movement delete waiting for this
+        # upload can never deadlock on the movement row.
+        if backfills:
+            with transaction.atomic():
+                self._apply_legacy_backfills(backfills)
         return False
 
     def _restore_existing_row(
@@ -2348,41 +2393,46 @@ class BankStatementImportService:
         fingerprint: StatementFingerprint | None,
         format_version: int,
         source_ref_strength: str,
+        requires_markup: bool = False,
     ) -> BankStatementRow | None:
         """Restore one re-uploaded row in place, keeping its decisions.
 
-        The row is matched by its bank fingerprint when one exists, or by
-        the same stable position only within the same parser/format
-        version. A stale position from another mapping is detached so the
-        row can be reassigned instead of silently merged. Only blank bank
-        fields are filled: movement, transfer, candidate and canonical
-        links stay exactly as they were. The derived calendar-date flag is
-        recomputed for every restored row.
+        The row is matched by its bank fingerprint (across active and
+        rotated keys) when one exists, or by the same stable position
+        only within the same parser/format version. A stale position from
+        another mapping is detached so the row can be reassigned instead
+        of silently merged. Only blank bank fields are filled: movement,
+        transfer, candidate and canonical links stay exactly as they were.
+        The derived calendar-date flag is recomputed for every restored
+        row.
 
         A row expired by retention has no user decision behind it, so
-        restoring its bank data reopens it for manual resolution: a parsed
-        row becomes pending, an unparsed fragment awaits markup. The
-        transition is written to the decision history without posting
-        money. Every real decision is kept as is.
+        restoring its bank data reopens it for manual resolution in the
+        appropriate workflow (markup, credit repayment transfer, or
+        reconciliation with refreshed probable candidates). The transition
+        is written to the decision history without posting money. Every
+        real decision is kept as is.
         """
         rows = BankStatementRow.objects.select_for_update().filter(
             upload=upload,
         )
         row = None
-        if fingerprint is not None:
-            candidate = rows.filter(
-                source_fingerprint=fingerprint.digest,
-            ).first()
+        recognition = self.identity_service.recognition(
+            bank=bank,
+            account_id=upload.account_id,
+            source_ref=trans.get('source_ref'),
+        )
+        digests = tuple(item.digest for item in recognition)
+        if not digests and fingerprint is not None:
+            digests = (fingerprint.digest,)
+        if digests:
+            matched = rows.filter(source_fingerprint__in=digests)
+            candidate = matched.first()
             if candidate is not None:
                 stable_format = (
                     candidate.source_format_version == format_version
                 )
-                unique_reference = (
-                    rows.filter(
-                        source_fingerprint=fingerprint.digest,
-                    ).count()
-                    == 1
-                )
+                unique_reference = matched.count() == 1
                 if source_ref_strength == 'strong' or (
                     stable_format and unique_reference
                 ):
@@ -2432,14 +2482,37 @@ class BankStatementImportService:
             return row
         amount = trans.get('amount')
         trans_date = trans.get('date')
+        clean_desc = strip_pii(str(trans.get('description') or ''))[
+            : constants.TWO_HUNDRED_FIFTY
+        ]
+        match_calendar_date = _match_calendar_date(bank, trans)
+        is_unparsed = _is_unparsed(trans)
+        is_credit_income = (
+            amount is not None
+            and amount > 0
+            and upload.account.type_account in constants.CREDIT_ACCOUNT_TYPES
+        )
+        reopen = row.decision == BankStatementRow.Decision.EXPIRED
+        reopen_decision = ''
+        if reopen:
+            if is_unparsed or requires_markup:
+                reopen_decision = BankStatementRow.Decision.AWAITING_MARKUP
+            elif is_credit_income:
+                reopen_decision = BankStatementRow.Decision.NEEDS_TRANSFER
+            else:
+                reopen_decision = BankStatementRow.Decision.PENDING
+        raw_category = str(trans.get('category_name') or '').strip()
+        if not raw_category and reopen_decision == (
+            BankStatementRow.Decision.PENDING
+        ):
+            raw_category = FALLBACK_CATEGORY
         payload: dict[str, Any] = {
-            'description': strip_pii(str(trans.get('description') or ''))[
-                : constants.TWO_HUNDRED_FIFTY
-            ],
+            'description': clean_desc,
+            'suggested_category': raw_category[: constants.TWO_HUNDRED_FIFTY],
             'source_ref': trans.get('source_ref') or None,
             'source_ref_strength': source_ref_strength,
             'source_format_version': format_version,
-            'match_calendar_date': _match_calendar_date(bank, trans),
+            'match_calendar_date': match_calendar_date,
             'kind': str(trans.get('kind', '')),
             'merchant_key': trans.get('merchant_key') or '',
             'counterparty_account': trans.get('counterparty_account') or '',
@@ -2468,16 +2541,52 @@ class BankStatementImportService:
                 source_fingerprint_key_version=fingerprint.key_version,
                 source_fingerprint_format_version=(fingerprint.format_version),
             )
-        reopen = row.decision == BankStatementRow.Decision.EXPIRED
+        rebuilt_candidates: list[ProbableDuplicate] = []
         if reopen:
-            payload['decision'] = (
-                BankStatementRow.Decision.AWAITING_MARKUP
-                if _is_unparsed(trans)
-                else BankStatementRow.Decision.PENDING
-            )
+            payload['decision'] = reopen_decision
             payload['decided_at'] = None
+            if (
+                reopen_decision == BankStatementRow.Decision.PENDING
+                and amount is not None
+                and trans_date is not None
+            ):
+                type_value = (
+                    TransactionType.INCOME
+                    if amount > 0
+                    else TransactionType.EXPENSE
+                )
+                rebuilt_candidates = self._rank_probable_candidates(
+                    account=upload.account,
+                    user=upload.user,
+                    type_value=type_value,
+                    abs_amount=abs(amount),
+                    trans_date=trans_date,
+                    match_calendar_date=match_calendar_date,
+                    description=clean_desc,
+                    current_file_hash=upload.file_hash,
+                )
+                if rebuilt_candidates:
+                    first_transaction = next(
+                        (
+                            candidate.movement
+                            for candidate in rebuilt_candidates
+                            if isinstance(candidate.movement, Transaction)
+                        ),
+                        None,
+                    )
+                    candidate_description = (
+                        str(first_transaction.category.name)
+                        if first_transaction is not None
+                        else rebuilt_candidates[0].description
+                    )
+                    payload['candidate'] = first_transaction
+                    payload['candidate_description'] = candidate_description[
+                        : constants.TWO_HUNDRED_FIFTY
+                    ]
         BankStatementRow.objects.filter(pk=row.pk).update(**payload)
         row.refresh_from_db()
+        if rebuilt_candidates:
+            self._bulk_create_candidates(row, rebuilt_candidates)
         if reopen:
             BankStatementDecisionAudit.objects.create(
                 row=row,
@@ -2547,33 +2656,50 @@ class BankStatementImportService:
             bank=bank,
             source_ref=trans.get('source_ref'),
         )
-        if source_ref_strength is None:
-            source_ref_strength = _reference_strength(bank, trans)
-        BankStatementRow.objects.get_or_create(
+        resolved_strength = (
+            _reference_strength(bank, trans)
+            if source_ref_strength is None
+            else source_ref_strength
+        )
+        self._save_observation_row(
             upload=upload,
-            source_row_position=row_position,
-            defaults={
-                'transaction_type': TransactionType.INCOME,
-                'transaction_date': trans['date'],
-                'amount': abs(trans['amount']),
-                'description': strip_pii(str(trans['description']))[
-                    : constants.TWO_HUNDRED_FIFTY
-                ],
-                'source_ref': trans.get('source_ref') or None,
-                'source_ref_strength': source_ref_strength,
-                'source_format_version': format_version,
-                'source_fingerprint': (
-                    fingerprint.digest if fingerprint else ''
-                ),
-                'source_fingerprint_key_version': (
-                    fingerprint.key_version if fingerprint else ''
-                ),
-                'source_fingerprint_format_version': (
-                    fingerprint.format_version if fingerprint else 0
-                ),
-                'match_calendar_date': _match_calendar_date(bank, trans),
-                'decision': BankStatementRow.Decision.NEEDS_TRANSFER,
-            },
+            trans=trans,
+            row_position=row_position,
+            bank=bank,
+            type_value=TransactionType.INCOME,
+            fingerprint=fingerprint,
+            format_version=format_version,
+            decision=BankStatementRow.Decision.NEEDS_TRANSFER,
+            source_ref_strength=resolved_strength,
+        )
+
+    @staticmethod
+    def _bulk_create_candidates(
+        row: BankStatementRow,
+        candidates: list[ProbableDuplicate],
+    ) -> None:
+        BankStatementCandidate.objects.bulk_create(
+            [
+                BankStatementCandidate(
+                    row=row,
+                    transaction=(
+                        candidate.movement
+                        if isinstance(candidate.movement, Transaction)
+                        else None
+                    ),
+                    transfer=(
+                        candidate.movement
+                        if isinstance(candidate.movement, TransferMoneyLog)
+                        else None
+                    ),
+                    description=candidate.description[
+                        : constants.TWO_HUNDRED_FIFTY
+                    ],
+                    rank=rank,
+                )
+                for rank, candidate in enumerate(candidates)
+            ],
+            ignore_conflicts=True,
         )
 
     def _save_probable_duplicate(
@@ -2589,7 +2715,7 @@ class BankStatementImportService:
         bank: str,
         format_version: int,
         source_ref_strength: str,
-    ) -> bool:
+    ) -> None:
         clean_desc = strip_pii(str(trans['description']))[
             : constants.TWO_HUNDRED_FIFTY
         ]
@@ -2641,30 +2767,7 @@ class BankStatementImportService:
                 'match_calendar_date': match_calendar_date,
             },
         )
-        BankStatementCandidate.objects.bulk_create(
-            [
-                BankStatementCandidate(
-                    row=row,
-                    transaction=(
-                        candidate.movement
-                        if isinstance(candidate.movement, Transaction)
-                        else None
-                    ),
-                    transfer=(
-                        candidate.movement
-                        if isinstance(candidate.movement, TransferMoneyLog)
-                        else None
-                    ),
-                    description=candidate.description[
-                        : constants.TWO_HUNDRED_FIFTY
-                    ],
-                    rank=rank,
-                )
-                for rank, candidate in enumerate(candidates)
-            ],
-            ignore_conflicts=True,
-        )
-        return True
+        self._bulk_create_candidates(row, candidates)
 
     def _classify_category(
         self,
@@ -2708,7 +2811,6 @@ class BankStatementImportService:
                 abs_amount=abs_amount,
                 trans_date=trans_date,
                 match_calendar_date=match_calendar_date,
-                description=description,
                 current_file_hash=current_file_hash,
             )
         ]
@@ -2789,7 +2891,6 @@ class BankStatementImportService:
         abs_amount: Decimal,
         trans_date: datetime,
         match_calendar_date: bool,
-        description: str,
         current_file_hash: str,
     ) -> list[Transaction]:
         queryset = Transaction.objects.without_adjustments().filter(
@@ -2806,19 +2907,8 @@ class BankStatementImportService:
             )
         else:
             queryset = queryset.filter(date=trans_date)
-        candidates = list(
+        return list(
             queryset.select_related('category').order_by('date', 'pk'),
-        )
-        return sorted(
-            candidates,
-            key=lambda candidate: (
-                -SequenceMatcher(
-                    None,
-                    description.casefold(),
-                    self._candidate_description(candidate).casefold(),
-                ).ratio(),
-                candidate.pk,
-            ),
         )
 
     def _candidate_description(self, candidate: Transaction) -> str:

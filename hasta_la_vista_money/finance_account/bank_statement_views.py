@@ -192,7 +192,20 @@ class BankStatementUploadView(
                     'Any',
                     process_bank_statement_task,
                 )
-                task = task_runner.delay(upload.pk, run_id)
+                try:
+                    task = task_runner.delay(upload.pk, run_id)
+                except Exception:
+                    BankStatementUpload.objects.filter(
+                        pk=upload.pk,
+                        celery_task_id=run_id,
+                    ).update(
+                        status=BankStatementUpload.Status.FAILED,
+                        celery_task_id='',
+                        error_message=str(
+                            _('Не удалось поставить задачу обработки выписки.'),
+                        ),
+                    )
+                    raise
                 logger.info(
                     'bank_statement_task_enqueued',
                     upload_id=upload.pk,
@@ -391,10 +404,7 @@ class BankStatementMarkupView(
 
     def get_queryset(self) -> QuerySet[BankStatementUpload]:
         user = cast('User', self.request.user)
-        return BankStatementUpload.objects.filter(
-            user=user,
-            account__user=user,
-        )
+        return _reconciliation_service(self.request).available_uploads(user.pk)
 
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
         context = super().get_context_data(**kwargs)
