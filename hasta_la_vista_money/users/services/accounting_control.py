@@ -269,7 +269,7 @@ class AccountingControlService:
             label = _('Расхождение')
             result = BankStatementUpload.BalanceResult.DISCREPANCY
         elif unchecked:
-            decisive = active[0]
+            decisive = next(check for check in checks if not check.checked)
             label = _('Не проверено')
             result = BankStatementUpload.BalanceResult.NOT_CHECKED
         elif stale:
