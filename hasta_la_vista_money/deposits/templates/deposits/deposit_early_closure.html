@@ -21,6 +21,9 @@
                 {% csrf_token %}
                 <input type="hidden" name="estimate" value="1">
                 <div class="accounts-cmp-body">
+                    {% if forecast_form.non_field_errors %}
+                    <div class="accounts-cmp-section has-error">{{ forecast_form.non_field_errors }}</div>
+                    {% endif %}
                     {% for field in forecast_form %}
                     <section class="accounts-cmp-section{% if field.errors %} has-error{% endif %}">
                         <h3>{{ field.label }}</h3>
@@ -47,6 +50,9 @@
             <form method="post">
                 {% csrf_token %}
                 <div class="accounts-cmp-body">
+                    {% if confirmation_form.non_field_errors %}
+                    <div class="accounts-cmp-section has-error">{{ confirmation_form.non_field_errors }}</div>
+                    {% endif %}
                     {% for field in confirmation_form %}
                     <section class="accounts-cmp-section{% if field.errors %} has-error{% endif %}">
                         <h3>{{ field.label }}{% if field.field.required %}<span class="req">*</span>{% endif %}</h3>

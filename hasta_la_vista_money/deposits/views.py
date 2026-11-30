@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING, Any, cast
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import ValidationError
+from django.forms import BaseForm
 from django.http import Http404, HttpRequest, HttpResponse, HttpResponseRedirect
 from django.shortcuts import get_object_or_404
 from django.urls import reverse
@@ -46,7 +47,6 @@ from hasta_la_vista_money.deposits.forms import (
 )
 from hasta_la_vista_money.deposits.models import (
     Deposit,
-    DepositCapitalizationEvent,
     DepositPrincipalEvent,
 )
 from hasta_la_vista_money.users.services.groups import can_write
@@ -54,6 +54,20 @@ from hasta_la_vista_money.users.services.groups import can_write
 if TYPE_CHECKING:
     from hasta_la_vista_money.finance_account.models import Account
     from hasta_la_vista_money.users.models import User
+
+
+def _add_form_errors(
+    request: HttpRequest,
+    form: BaseForm,
+) -> None:
+    """Surface every field-level validation error to the user."""
+    for field, errors in form.errors.items():
+        label = form.fields[field].label if field in form.fields else None
+        for error in errors:
+            messages.error(
+                request,
+                f'{label}: {error}' if label else str(error),
+            )
 
 
 def _contract_terms_from_data(
@@ -266,35 +280,8 @@ class DepositDetailView(LoginRequiredMixin, TemplateView):
             term=deposit.current_term,
         )
         context['audit_events'] = deposit.audit_events.all()[:20]
-        context['reconciliation'] = self._compute_reconciliation(deposit)
+        context['reconciliation'] = service.calculate_reconciliation(deposit)
         return context
-
-    @staticmethod
-    def _compute_reconciliation(
-        deposit: 'Deposit',
-    ) -> dict[str, Any] | None:
-        events = deposit.principal_events.all()
-        calculated = Decimal()
-        for event in events:
-            is_outflow = event.type in (
-                DepositPrincipalEvent.Type.WITHDRAWAL,
-                DepositPrincipalEvent.Type.PLANNED_CLOSURE,
-                DepositPrincipalEvent.Type.EARLY_CLOSURE,
-            )
-            amount = -event.amount if is_outflow else event.amount
-            calculated += -amount if event.reversal_of_id else amount
-        for cap_event in deposit.capitalization_events.filter(
-            destination=(DepositCapitalizationEvent.Destination.CAPITALIZATION),
-        ):
-            net = cap_event.net
-            calculated += -net if cap_event.reversal_of_id else net
-        account = deposit.account
-        return {
-            'calculated_balance': calculated,
-            'account_balance': account.balance,
-            'discrepancy': account.balance - calculated,
-            'last_reconciled_at': account.last_reconciled_at,
-        }
 
     def get_success_url(self) -> str:
         return reverse('deposits:list')
@@ -464,7 +451,7 @@ class DepositWithdrawView(LoginRequiredMixin, View):
             currency=deposit.account.currency,
         )
         if not form.is_valid():
-            messages.error(request, _('Проверьте данные снятия.'))
+            _add_form_errors(request, form)
             return HttpResponseRedirect(deposit.get_absolute_url())
         destination = form.cleaned_data['destination_account']
         try:
@@ -497,7 +484,7 @@ class DepositTopUpView(LoginRequiredMixin, View):
             currency=deposit.account.currency,
         )
         if not form.is_valid():
-            messages.error(request, _('Проверьте данные пополнения.'))
+            _add_form_errors(request, form)
             return HttpResponseRedirect(deposit.get_absolute_url())
         source = form.cleaned_data['source_account']
         try:
@@ -625,15 +612,7 @@ class DepositCapitalizeInterestView(LoginRequiredMixin, View):
         term = deposit.current_term
         form = CapitalizeInterestForm(request.POST, term=term, user=user)
         if not form.is_valid():
-            for field, errors in form.errors.items():
-                label = (
-                    form.fields[field].label if field in form.fields else None
-                )
-                for error in errors:
-                    messages.error(
-                        request,
-                        f'{label}: {error}' if label else str(error),
-                    )
+            _add_form_errors(request, form)
             return HttpResponseRedirect(deposit.get_absolute_url())
         forecast = form.cleaned_data.get('forecast')
         try:
@@ -678,7 +657,7 @@ class DepositCloseView(LoginRequiredMixin, View):
             user=user,
         )
         if not form.is_valid():
-            messages.error(request, _('Проверьте данные закрытия вклада.'))
+            _add_form_errors(request, form)
             return HttpResponseRedirect(deposit.get_absolute_url())
         destination_account = form.cleaned_data['destination_account']
         forecast = form.cleaned_data['forecast']
@@ -727,7 +706,11 @@ class DepositEarlyClosureView(LoginRequiredMixin, TemplateView):
 
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
         context = super().get_context_data(**kwargs)
-        context['deposit'] = self.get_deposit()
+        deposit = self.get_deposit()
+        context['deposit'] = deposit
+        context['forecast_form'] = ForecastEarlyClosureForm(
+            term=deposit.current_term,
+        )
         return context
 
     def post(self, request: HttpRequest, pk: int) -> HttpResponse:

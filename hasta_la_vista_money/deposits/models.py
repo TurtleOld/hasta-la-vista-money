@@ -130,11 +130,11 @@ class DepositTerm(models.Model):
         verbose_name=_('Метод расчёта дней'),
     )
     accrual_start_included = models.BooleanField(
-        default=True,
+        default=False,
         verbose_name=_('Учитывать день поступления средств'),
     )
     accrual_end_included = models.BooleanField(
-        default=False,
+        default=True,
         verbose_name=_('Учитывать день возврата вклада'),
     )
     payout_schedule_kind = models.CharField(
@@ -765,6 +765,10 @@ class DepositInterestForecast(models.Model):
                 condition=Q(period_ends_on__gte=models.F('period_starts_on')),
                 name='deposit_interest_forecast_period_valid',
             ),
+            models.UniqueConstraint(
+                fields=['term', 'period_starts_on', 'period_ends_on'],
+                name='deposit_interest_forecast_period_unique',
+            ),
         ]
 
     def __str__(self) -> str:
@@ -907,7 +911,7 @@ class DepositCapitalizationEvent(models.Model):
             ),
             models.UniqueConstraint(
                 fields=['forecast'],
-                condition=Q(forecast__isnull=False),
+                condition=Q(forecast__isnull=False, reversal_of__isnull=True),
                 name='one_actual_interest_event_per_forecast',
             ),
             models.CheckConstraint(

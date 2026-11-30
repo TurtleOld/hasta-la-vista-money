@@ -1,6 +1,6 @@
 from typing import TYPE_CHECKING
 
-from django.db.models import QuerySet
+from django.db.models import Q, QuerySet
 
 from hasta_la_vista_money.deposits.models import (
     Deposit,
@@ -88,15 +88,23 @@ class DepositRepository:
         event_id: int,
         user: User,
     ) -> DepositPrincipalEvent:
-        """Lock only the principal event row itself.
+        """Lock the owning deposit before the principal event row.
 
-        `source_account`, `destination_account`, and `reversal_of` are
-        nullable FKs; locking through a LEFT OUTER JOIN on them is
-        rejected by PostgreSQL ("FOR UPDATE cannot be applied to the
-        nullable side of an outer join"), so `of=('self',)` restricts
-        the row lock to this table while `select_related` still avoids
-        extra queries for the joined data.
+        All deposit write paths take the deposit row lock first; locking
+        the event first would invert that order and risk a deadlock with
+        forecast recalculation or confirmation.
         """
+        event_deposit_id = (
+            DepositPrincipalEvent.objects.filter(
+                pk=event_id,
+                deposit__account__user=user,
+            )
+            .values_list('deposit_id', flat=True)
+            .first()
+        )
+        if event_deposit_id is None:
+            raise DepositPrincipalEvent.DoesNotExist
+        Deposit.objects.select_for_update().get(pk=event_deposit_id)
         return (
             DepositPrincipalEvent.objects.select_for_update(of=('self',))
             .select_related(
@@ -105,7 +113,7 @@ class DepositRepository:
                 'destination_account',
                 'reversal_of',
             )
-            .get(pk=event_id, deposit__account__user=user)
+            .get(pk=event_id)
         )
 
     def get_interest_event_for_update(
@@ -113,6 +121,17 @@ class DepositRepository:
         event_id: int,
         user: User,
     ) -> DepositCapitalizationEvent:
+        event_deposit_id = (
+            DepositCapitalizationEvent.objects.filter(
+                pk=event_id,
+                deposit__account__user=user,
+            )
+            .values_list('deposit_id', flat=True)
+            .first()
+        )
+        if event_deposit_id is None:
+            raise DepositCapitalizationEvent.DoesNotExist
+        Deposit.objects.select_for_update().get(pk=event_deposit_id)
         return (
             DepositCapitalizationEvent.objects.select_for_update(
                 of=('self',),
@@ -123,7 +142,7 @@ class DepositRepository:
                 'forecast',
                 'reversal_of',
             )
-            .get(pk=event_id, deposit__account__user=user)
+            .get(pk=event_id)
         )
 
     def get_renewal_event_for_update(
@@ -131,6 +150,17 @@ class DepositRepository:
         event_id: int,
         user: User,
     ) -> DepositRenewalEvent:
+        event_deposit_id = (
+            DepositRenewalEvent.objects.filter(
+                pk=event_id,
+                deposit__account__user=user,
+            )
+            .values_list('deposit_id', flat=True)
+            .first()
+        )
+        if event_deposit_id is None:
+            raise DepositRenewalEvent.DoesNotExist
+        Deposit.objects.select_for_update().get(pk=event_deposit_id)
         return (
             DepositRenewalEvent.objects.select_for_update(of=('self',))
             .select_related(
@@ -139,7 +169,7 @@ class DepositRepository:
                 'renewed_term',
                 'reversal_of',
             )
-            .get(pk=event_id, deposit__account__user=user)
+            .get(pk=event_id)
         )
 
     def set_current_term(self, term_id: int, *, is_current: bool) -> None:
@@ -179,6 +209,28 @@ class DepositRepository:
                 pk=term_id,
                 deposit__account__user=user,
             )
+        )
+
+    def get_term_for_forecast_write(
+        self,
+        term_id: int,
+        user: User,
+    ) -> DepositTerm:
+        """Lock a term's deposit before the term itself.
+
+        Forecast writes and interest confirmations both take the deposit
+        row lock first, so this ordering serializes them and avoids
+        deadlocks between concurrent forecast operations.
+        """
+        term = DepositTerm.objects.select_related('deposit__account').get(
+            pk=term_id,
+            deposit__account__user=user,
+        )
+        Deposit.objects.select_for_update().get(pk=term.deposit_id)
+        return (
+            DepositTerm.objects.select_for_update(of=('self',))
+            .select_related('deposit__account')
+            .get(pk=term_id)
         )
 
     def get_overlapping_terms(
@@ -228,7 +280,8 @@ class DepositRepository:
         DepositInterestForecast.objects.filter(
             term_id=term_id,
             confirmed=False,
-            payout_on__gte=effective_on,
+            capitalization_event__isnull=True,
+            period_ends_on__gte=effective_on,
         ).delete()
 
     def create_forecast_lines(
@@ -260,13 +313,26 @@ class DepositRepository:
     def get_latest_interest_event(
         self,
         deposit_id: int,
+        term: DepositTerm,
         before: 'date',
     ) -> DepositCapitalizationEvent | None:
         return (
             DepositCapitalizationEvent.objects.filter(
                 deposit_id=deposit_id,
+                value_on__lte=term.matures_on,
                 value_on__lt=before,
+                is_final=False,
+                reversal_of__isnull=True,
+                reversal__isnull=True,
             )
+            .filter(
+                Q(forecast__term=term)
+                | Q(
+                    forecast__isnull=True,
+                    value_on__gte=term.accrual_date,
+                ),
+            )
+            .filter(value_on__gte=term.accrual_date)
             .order_by('-value_on')
             .first()
         )
@@ -335,10 +401,72 @@ class DepositRepository:
             confirmed=True,
         )
 
+    def unconfirm_forecast(self, forecast_id: int) -> None:
+        DepositInterestForecast.objects.filter(pk=forecast_id).update(
+            confirmed=False,
+        )
+
+    def update_forecast_from_line(
+        self,
+        forecast_id: int,
+        line: 'ForecastLine',
+    ) -> None:
+        """Refresh a projection row in place without changing confirmation."""
+        DepositInterestForecast.objects.filter(pk=forecast_id).update(
+            payout_on=line.payout_on,
+            amount=line.amount,
+            period_starts_on=line.period_starts_on,
+            period_ends_on=line.period_ends_on,
+            is_rate_undefined=line.is_rate_undefined,
+            is_date_tentative=line.is_date_tentative,
+        )
+
+    def delete_forecast(self, forecast_id: int) -> None:
+        DepositInterestForecast.objects.filter(pk=forecast_id).delete()
+
+    def release_reversed_forecast_links(self, forecast_id: int) -> None:
+        """Detach only annulled capitalization events from a forecast.
+
+        Historical compensation rows keep pointing at the projection they
+        freed until the projection is rebuilt. This clears those links; it
+        never touches active financial events or their monetary fields.
+        """
+        QuerySet.update(
+            DepositCapitalizationEvent.objects.filter(
+                forecast_id=forecast_id,
+            ).filter(
+                Q(reversal_of__isnull=False) | Q(reversal__isnull=False),
+            ),
+            forecast=None,
+        )
+
+    def forecast_has_active_event(self, forecast_id: int) -> bool:
+        return DepositCapitalizationEvent.objects.filter(
+            forecast_id=forecast_id,
+            reversal_of__isnull=True,
+            reversal__isnull=True,
+        ).exists()
+
+    def detach_forecast(self, event_id: int) -> None:
+        """Clear an annulled event's projection link.
+
+        The forecast pointer is projection metadata, not a monetary fact;
+        monetary columns remain immutable. Only an event that is itself a
+        compensation row, or already has a compensation row, may be
+        detached, so an active payout can never lose its projection link.
+        """
+        QuerySet.update(
+            DepositCapitalizationEvent.objects.filter(pk=event_id).filter(
+                Q(reversal_of__isnull=False) | Q(reversal__isnull=False),
+            ),
+            forecast=None,
+        )
+
     def delete_unconfirmed_forecasts(self, term_id: int) -> None:
         DepositInterestForecast.objects.filter(
             term_id=term_id,
             confirmed=False,
+            capitalization_event__isnull=True,
         ).delete()
 
     def get_principal_event_by_external_id(

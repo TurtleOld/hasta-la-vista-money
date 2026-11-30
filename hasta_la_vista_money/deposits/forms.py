@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 
 def _deposit_date_widget() -> forms.DateInput:
     return forms.DateInput(
-        format=constants.HTML5_DATE_INPUT_FORMAT,
+        format=constants.HTML5_DATE_INPUT_VALUE_FORMAT,
         attrs={
             'type': 'date',
             'lang': 'ru-RU',
@@ -159,7 +159,16 @@ class CreateDepositForm(forms.Form):
         label=_('Максимальный остаток после пополнения'),
     )
     opening_method = forms.ChoiceField(
-        choices=DepositPrincipalEvent.Type.choices,
+        choices=(
+            (
+                DepositPrincipalEvent.Type.FUNDING,
+                DepositPrincipalEvent.Type.FUNDING.label,
+            ),
+            (
+                DepositPrincipalEvent.Type.OPENING_POSITION,
+                DepositPrincipalEvent.Type.OPENING_POSITION.label,
+            ),
+        ),
         label=_('Как начать учёт'),
         widget=forms.RadioSelect,
     )
@@ -176,12 +185,12 @@ class CreateDepositForm(forms.Form):
     )
     accrual_start_included = forms.BooleanField(
         required=False,
-        initial=True,
+        initial=False,
         label=_('Учитывать день поступления средств'),
     )
     accrual_end_included = forms.BooleanField(
         required=False,
-        initial=False,
+        initial=True,
         label=_('Учитывать день возврата вклада'),
     )
     payout_schedule_kind = forms.ChoiceField(
@@ -330,9 +339,10 @@ class CreateDepositForm(forms.Form):
             )
         opened_on = cleaned_data.get('opened_on')
         matures_on = cleaned_data.get('matures_on')
-        if opened_on and matures_on and matures_on < opened_on:
-            raise ValidationError(
-                _('Дата окончания вклада не может быть раньше даты открытия.'),
+        if opened_on and matures_on and matures_on <= opened_on:
+            self.add_error(
+                'matures_on',
+                _('Дата окончания должна быть позже даты открытия.'),
             )
         opening_method = cleaned_data.get('opening_method')
         if (
@@ -363,6 +373,7 @@ class CreateDepositForm(forms.Form):
                     'дату выплаты.',
                 ),
             )
+        self._clean_custom_payout_dates(cleaned_data)
         self._clean_withdrawal_terms(cleaned_data)
         self._clean_top_up_terms(cleaned_data)
         self._clean_early_closure_terms(cleaned_data)
@@ -392,6 +403,39 @@ class CreateDepositForm(forms.Form):
             self.add_error(
                 'early_closure_withdrawn_amount',
                 _('Укажите сумму для пересчёта.'),
+            )
+
+    def _clean_custom_payout_dates(
+        self,
+        cleaned_data: dict[str, Any],
+    ) -> None:
+        if (
+            cleaned_data.get(
+                'payout_schedule_kind',
+            )
+            != DepositTerm.PayoutScheduleKind.CUSTOM
+        ):
+            return
+        payout_dates = cleaned_data.get('custom_payout_dates') or []
+        if not payout_dates:
+            return
+        if len(payout_dates) != len(set(payout_dates)):
+            self.add_error(
+                'custom_payout_dates',
+                _('Даты индивидуального расписания не должны повторяться.'),
+            )
+            return
+        opened_on = cleaned_data.get('opened_on')
+        matures_on = cleaned_data.get('matures_on')
+        if opened_on is None or matures_on is None:
+            return
+        if any(
+            not opened_on < payout_on <= matures_on
+            for payout_on in payout_dates
+        ):
+            self.add_error(
+                'custom_payout_dates',
+                _('Дата выплаты должна попадать в срок вклада.'),
             )
 
     def _clean_withdrawal_terms(

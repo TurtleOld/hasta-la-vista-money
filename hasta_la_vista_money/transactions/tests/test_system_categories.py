@@ -128,9 +128,11 @@ class SystemCategoryTest(TestCase):
 class SystemCategoryMigrationTest(TransactionTestCase):
     migrate_from = [
         ('transactions', '0004_transaction_description'),
+        ('deposits', '0020_deposit_forecast_period_identity'),
     ]
     migrate_to = [
         ('transactions', '0006_seed_balance_adjustment_categories'),
+        ('deposits', '0020_deposit_forecast_period_identity'),
     ]
 
     def setUp(self) -> None:

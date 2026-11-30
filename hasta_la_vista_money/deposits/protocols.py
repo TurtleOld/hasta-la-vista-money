@@ -123,6 +123,11 @@ class DepositServiceProtocol(Protocol):
 
     def get_user_deposit(self, deposit_id: int, user: User) -> Deposit: ...
 
+    def calculate_reconciliation(
+        self,
+        deposit: Deposit,
+    ) -> dict[str, object]: ...
+
     def recalculate_forecast(
         self,
         command: RecalculateInterestForecastCommand,
