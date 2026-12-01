@@ -2074,3 +2074,457 @@
     visibility: visible;
   }
 }
+
+/* Manual expected-payout amount edit inside the forecast list. */
+.deposit-forecast-edit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.deposit-forecast-edit > label {
+  flex-basis: 100%;
+  color: var(--acc-muted);
+  font-size: 0.75rem;
+}
+
+.deposit-forecast-edit .accounts-cmp-input {
+  flex: 1 1 10rem;
+}
+
+.deposit-forecast-edit .accounts-form-button {
+  flex: 0 0 auto;
+}
+
+/* Rare-case fields stay collapsed by default. */
+.deposit-advanced {
+  margin-top: 0.5rem;
+}
+
+.deposit-advanced > summary {
+  cursor: pointer;
+  color: var(--acc-muted);
+  font-size: 0.8125rem;
+  padding: 0.5rem 0;
+}
+
+/* ── Deposits: redesigned form, list and detail ─────────────────── */
+.deposit-choice-group {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0.25rem 0;
+}
+
+.deposit-choice {
+  align-items: flex-start;
+  background: var(--acc-surface-2);
+  border: 1px solid var(--acc-border);
+  border-radius: 0.75rem;
+  cursor: pointer;
+  display: flex;
+  gap: 0.625rem;
+  padding: 0.75rem 0.875rem;
+  transition:
+    border-color 0.15s,
+    background-color 0.15s;
+}
+
+.deposit-choice:hover {
+  border-color: var(--acc-border-2);
+}
+
+.deposit-choice:has(input[type='radio']:checked) {
+  background: color-mix(in oklab, var(--acc-accent) 8%, var(--acc-surface-2));
+  border-color: color-mix(in oklab, var(--acc-accent) 45%, var(--acc-border));
+}
+
+.deposit-choice input[type='radio'] {
+  accent-color: var(--acc-accent);
+  cursor: pointer;
+  flex-shrink: 0;
+  height: 1rem;
+  margin-top: 0.15rem;
+  width: 1rem;
+}
+
+.deposit-choice-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  min-width: 0;
+}
+
+.deposit-choice-body b {
+  color: var(--acc-text);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.deposit-choice-body small {
+  color: var(--acc-muted);
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+
+.deposit-contract-terms {
+  border-top: 1px solid var(--acc-border);
+  margin: 0;
+  padding: 0.25rem 1.5rem 0.5rem;
+}
+
+.deposit-contract-terms > summary {
+  color: var(--acc-text);
+  font-size: 0.875rem;
+  font-weight: 600;
+  padding: 0.875rem 0;
+}
+
+.deposit-contract-terms .accounts-cmp-section {
+  padding-left: 0;
+  padding-right: 0;
+}
+
+/* Compact deposit header. */
+.deposit-hero {
+  align-items: start;
+  gap: 2rem;
+  padding: 2rem 0 1.5rem;
+}
+
+.deposit-hero-name {
+  color: var(--acc-text);
+  font-size: 1.25rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  margin: 0 0 0.75rem;
+}
+
+.deposit-status {
+  border-radius: 999px;
+  font-family: var(--font-family-mono);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  padding: 0.125rem 0.5rem;
+  text-transform: uppercase;
+}
+
+.deposit-status-active {
+  background: color-mix(in oklab, var(--acc-positive) 16%, transparent);
+  color: var(--acc-positive);
+}
+
+.deposit-status-matured {
+  background: color-mix(in oklab, var(--acc-negative) 14%, transparent);
+  color: var(--acc-negative);
+}
+
+.deposit-status-closed,
+.deposit-status-planned {
+  background: var(--acc-surface-2);
+  color: var(--acc-muted);
+}
+
+.deposit-facts {
+  align-self: end;
+  display: grid;
+  gap: 0.875rem 1.25rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 0;
+}
+
+.deposit-facts dt {
+  color: var(--acc-muted);
+  font-size: 0.6875rem;
+  letter-spacing: 0.06em;
+  margin-bottom: 0.125rem;
+  text-transform: uppercase;
+}
+
+.deposit-facts dd {
+  color: var(--acc-text);
+  font-family: var(--font-family-mono);
+  font-size: 0.8125rem;
+  margin: 0;
+}
+
+.deposit-primary-actions {
+  align-items: center;
+  border-bottom: 1px solid var(--acc-border);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 1rem 0;
+}
+
+.deposit-state-note {
+  color: var(--acc-muted);
+  font-size: 0.875rem;
+  margin: 0;
+}
+
+.deposit-main-panel {
+  margin-top: 1rem;
+}
+
+.deposit-secondary-panel {
+  margin-top: 0.75rem;
+}
+
+.deposit-panel-note {
+  color: var(--acc-muted);
+  font-size: 0.75rem;
+  margin: 0;
+  padding: 0.625rem 1.125rem;
+}
+
+.deposit-forecast-panel .accounts-panel-hd {
+  border-bottom: 0;
+}
+
+.deposit-forecast-scroll {
+  overflow-x: auto;
+}
+
+.deposit-forecast-table {
+  border-collapse: collapse;
+  font-size: 0.8125rem;
+  min-width: 44rem;
+  width: 100%;
+}
+
+.deposit-forecast-table th {
+  border-bottom: 1px solid var(--acc-border);
+  color: var(--acc-muted);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  padding: 0.5rem 0.75rem;
+  text-align: left;
+  text-transform: uppercase;
+}
+
+.deposit-forecast-table td {
+  border-bottom: 1px solid
+    color-mix(in oklab, var(--acc-border) 65%, transparent);
+  color: var(--acc-text);
+  padding: 0.625rem 0.75rem;
+  vertical-align: top;
+}
+
+.deposit-forecast-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.deposit-forecast-table .num {
+  font-family: var(--font-family-mono);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.deposit-forecast-period {
+  color: var(--acc-muted) !important;
+  white-space: nowrap;
+}
+
+.deposit-forecast-table .cur {
+  color: var(--acc-muted);
+  font-size: 0.85em;
+}
+
+.deposit-forecast-empty {
+  color: var(--acc-muted);
+  text-align: center;
+}
+
+.deposit-badge {
+  border-radius: 999px;
+  display: inline-flex;
+  font-size: 0.6875rem;
+  font-weight: 500;
+  margin-left: 0.25rem;
+  padding: 0.0625rem 0.4375rem;
+  white-space: nowrap;
+}
+
+.deposit-badge-confirmed {
+  background: color-mix(in oklab, var(--acc-positive) 16%, transparent);
+  color: var(--acc-positive);
+}
+
+.deposit-badge-muted {
+  background: var(--acc-surface-2);
+  color: var(--acc-muted);
+}
+
+.deposit-badge-info {
+  background: color-mix(in oklab, var(--acc-accent) 14%, transparent);
+  color: var(--acc-accent);
+}
+
+.deposit-forecast-actions {
+  align-items: flex-start;
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+
+.deposit-row-action {
+  min-height: 2rem;
+  padding: 0.375rem 0.75rem;
+  white-space: nowrap;
+}
+
+.deposit-forecast-adjust > summary {
+  color: var(--acc-muted);
+  cursor: pointer;
+  font-size: 0.75rem;
+}
+
+.deposit-forecast-adjust .deposit-forecast-edit {
+  margin-top: 0.5rem;
+  min-width: 16rem;
+}
+
+/* Collapsible secondary sections. */
+.deposit-section {
+  margin-top: 1rem;
+}
+
+.deposit-section > summary {
+  align-items: center;
+  color: var(--acc-text);
+  cursor: pointer;
+  display: flex;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  justify-content: space-between;
+  letter-spacing: -0.01em;
+  list-style: none;
+  padding: 1rem 1.125rem;
+}
+
+.deposit-section > summary::-webkit-details-marker {
+  display: none;
+}
+
+.deposit-section > summary::after {
+  color: var(--acc-muted);
+  content: '+';
+  font-family: var(--font-family-mono);
+  font-size: 1rem;
+  font-weight: 400;
+}
+
+.deposit-section[open] > summary {
+  border-bottom: 1px solid var(--acc-border);
+}
+
+.deposit-section[open] > summary::after {
+  content: '−';
+}
+
+.deposit-section-body {
+  padding: 1rem 1.125rem;
+}
+
+.deposit-section-body form {
+  margin: 0;
+}
+
+.deposit-rare-action {
+  align-items: center;
+  border-bottom: 1px solid
+    color-mix(in oklab, var(--acc-border) 65%, transparent);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  justify-content: space-between;
+  padding: 0.75rem 0;
+}
+
+.deposit-rare-action h3 {
+  color: var(--acc-text);
+  font-size: 0.875rem;
+  font-weight: 600;
+  margin: 0 0 0.125rem;
+}
+
+.deposit-rare-action .deposit-panel-note {
+  padding: 0;
+}
+
+/* Deposit list cards. */
+.deposit-card .accounts-row-content {
+  align-items: start;
+  gap: 1rem;
+}
+
+.deposit-card-title {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.deposit-card-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin-top: 0.5rem;
+}
+
+.deposit-card-fact {
+  color: var(--acc-muted);
+  font-size: 0.75rem;
+}
+
+.deposit-card-fact b {
+  color: var(--acc-text);
+  font-family: var(--font-family-mono);
+  font-weight: 500;
+}
+
+.deposit-card-amount {
+  justify-self: end;
+}
+
+.deposit-empty-action {
+  margin: 0.875rem 0 0;
+}
+
+@media (max-width: 48rem) {
+  .deposit-hero {
+    gap: 1.25rem;
+    grid-template-columns: 1fr;
+  }
+
+  .deposit-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .deposit-facts dd {
+    font-size: 0.75rem;
+  }
+
+  .deposit-card .accounts-row-content {
+    grid-template-columns: auto 1fr;
+  }
+
+  .deposit-card-amount {
+    grid-column: 2;
+    justify-self: start;
+    text-align: left;
+  }
+
+  .deposit-forecast-table {
+    min-width: 36rem;
+  }
+
+  .deposit-contract-terms {
+    padding-left: 1rem;
+    padding-right: 1rem;
+  }
+}

@@ -1,5 +1,5 @@
 from decimal import Decimal
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 if TYPE_CHECKING:
     from datetime import date
@@ -60,6 +60,17 @@ class Deposit(models.Model):
 
     @property
     def current_term(self) -> 'DepositTerm':
+        prefetched_terms = cast(
+            'list[DepositTerm] | None',
+            getattr(self, '_prefetched_objects_cache', {}).get('terms'),
+        )
+        if prefetched_terms is not None:
+            for term in prefetched_terms:
+                if term.is_current:
+                    return term
+            raise DepositTerm.DoesNotExist(
+                'Текущий срок вклада не найден.',
+            )
         return self.terms.get(is_current=True)
 
 
@@ -130,11 +141,11 @@ class DepositTerm(models.Model):
         verbose_name=_('Метод расчёта дней'),
     )
     accrual_start_included = models.BooleanField(
-        default=True,
+        default=False,
         verbose_name=_('Учитывать день поступления средств'),
     )
     accrual_end_included = models.BooleanField(
-        default=False,
+        default=True,
         verbose_name=_('Учитывать день возврата вклада'),
     )
     payout_schedule_kind = models.CharField(
@@ -307,18 +318,18 @@ class DepositTerm(models.Model):
     @property
     def current_rate(self) -> 'DepositRatePeriod | None':
         today = timezone.localdate()
-        rate = self.rate_periods.filter(
-            starts_on__lte=today,
-            ends_on__gte=today,
-        ).first()
-        if rate is not None:
-            return rate
+        rates = list(self.rate_periods.all())
+        for rate in rates:
+            if rate.starts_on <= today <= rate.ends_on:
+                return rate
         if self.rate_kind == self.RateKind.FIXED:
             accrual = self.accrual_date
-            return self.rate_periods.filter(
-                starts_on=accrual,
-                ends_on=self.matures_on,
-            ).first()
+            for rate in rates:
+                if (
+                    rate.starts_on == accrual
+                    and rate.ends_on == self.matures_on
+                ):
+                    return rate
         return None
 
     def has_defined_current_rate(self) -> bool:
@@ -734,6 +745,10 @@ class DepositInterestForecast(models.Model):
         decimal_places=constants.TWO,
         verbose_name=_('Ожидаемая сумма'),
     )
+    amount_adjusted_manually = models.BooleanField(
+        default=False,
+        verbose_name=_('Сумма скорректирована вручную'),
+    )
     period_starts_on = models.DateField(
         verbose_name=_('Начало периода начисления'),
     )
@@ -764,6 +779,10 @@ class DepositInterestForecast(models.Model):
             models.CheckConstraint(
                 condition=Q(period_ends_on__gte=models.F('period_starts_on')),
                 name='deposit_interest_forecast_period_valid',
+            ),
+            models.UniqueConstraint(
+                fields=['term', 'period_starts_on', 'period_ends_on'],
+                name='deposit_interest_forecast_period_unique',
             ),
         ]
 
@@ -907,7 +926,7 @@ class DepositCapitalizationEvent(models.Model):
             ),
             models.UniqueConstraint(
                 fields=['forecast'],
-                condition=Q(forecast__isnull=False),
+                condition=Q(forecast__isnull=False, reversal_of__isnull=True),
                 name='one_actual_interest_event_per_forecast',
             ),
             models.CheckConstraint(

@@ -172,23 +172,26 @@ class DepositTermLifecycleTests(TestCase):
             matures_on=today + timedelta(days=60),
             is_current=True,
         )
-        common = {
-            'term': term,
-            'amount': Decimal('100.00'),
-            'period_starts_on': today - timedelta(days=30),
-            'period_ends_on': today,
-        }
         DepositInterestForecast.objects.create(
-            **common,
+            term=term,
+            amount=Decimal('100.00'),
+            period_starts_on=today - timedelta(days=30),
+            period_ends_on=today - timedelta(days=10),
             payout_on=today - timedelta(days=1),
         )
         DepositInterestForecast.objects.create(
-            **common,
+            term=term,
+            amount=Decimal('100.00'),
+            period_starts_on=today - timedelta(days=9),
+            period_ends_on=today,
             payout_on=today + timedelta(days=10),
             confirmed=True,
         )
         expected = DepositInterestForecast.objects.create(
-            **common,
+            term=term,
+            amount=Decimal('100.00'),
+            period_starts_on=today + timedelta(days=1),
+            period_ends_on=today + timedelta(days=20),
             payout_on=today + timedelta(days=20),
         )
 
@@ -246,6 +249,24 @@ class DepositTermLifecycleTests(TestCase):
         )
         self.assertNotEqual(term.accrual_date, term.opened_on)
         self.assertEqual(term.accrual_date, accrual_start)
+
+
+class DepositTermAccrualConventionDefaultsTests(TestCase):
+    def test_new_term_excludes_arrival_day_and_includes_return_day(
+        self,
+    ) -> None:
+        """Defaults follow article 839 of the Civil Code of Russia."""
+        user = cast('User', UserFactory())
+        deposit = _make_deposit(user)
+        today = timezone.localdate()
+        term = DepositTerm.objects.create(
+            deposit=deposit,
+            opened_on=today - timedelta(days=30),
+            matures_on=today + timedelta(days=30),
+        )
+
+        self.assertFalse(term.accrual_start_included)
+        self.assertTrue(term.accrual_end_included)
 
 
 class DepositTermMoneyPrecisionTests(TestCase):

@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% load i18n static comma word_hash %}
+{% load i18n static comma word_hash l10n %}
 
 {% block title %}{{ deposit.name }}{% endblock %}
 
@@ -16,14 +16,331 @@
             <span class="sep">·</span>
             <b>{{ deposit.name }}</b>
         </div>
-        <section class="accounts-hero">
-            <div>
-                <div class="accounts-hero-label">{{ deposit.bank.name }} · {{ term.state_label }}</div>
+        {% with rate=term.current_rate payout=term.next_payout %}
+        <section class="accounts-hero deposit-hero" data-deposit-hero>
+            <div class="deposit-hero-main">
+                <div class="accounts-hero-label">
+                    {{ deposit.bank.name }}
+                    <span class="deposit-status deposit-status-{{ term.state }}">{{ term.state_label }}</span>
+                </div>
+                <h1 class="deposit-hero-name">{{ deposit.name }}</h1>
                 <div class="accounts-hero-amt">{{ deposit.account.balance|comma }}<span class="cur">{{ deposit.account.currency }}</span></div>
                 <div class="accounts-hero-change">{% translate 'Фактический остаток связанного счёта' %}</div>
                 <div class="accounts-hero-change">{% translate 'Ликвидная сумма' %}: {{ term.liquid_amount|comma }} <span class="cur">{{ deposit.account.currency }}</span></div>
+            </div>
+            <dl class="deposit-facts">
+                <div>
+                    <dt>{% translate 'Текущая годовая ставка' %}</dt>
+                    <dd>{% if rate %}{{ rate.annual_rate }}%{% else %}{% translate 'не определена' %}{% endif %}</dd>
+                </div>
+                <div>
+                    <dt>{% translate 'Срок' context 'deposits' %}</dt>
+                    <dd>{{ term.opened_on|date:'d.m.Y' }} — {{ term.matures_on|date:'d.m.Y' }}</dd>
+                </div>
+                <div>
+                    <dt>{% translate 'Выплата процентов' %}</dt>
+                    <dd>{{ term.get_payout_schedule_kind_display }} · {{ term.get_interest_payout_destination_display }}</dd>
+                </div>
+                <div>
+                    <dt>{% translate 'Ближайшая выплата' %}</dt>
+                    <dd>
+                        {% if payout %}
+                        {{ payout.amount|comma }} {{ deposit.account.currency }} · {{ payout.payout_on|date:'d.m.Y' }}
+                        {% else %}
+                        {% translate 'нет' %}
+                        {% endif %}
+                    </dd>
+                </div>
+            </dl>
+        </section>
+        {% endwith %}
+        {% if is_owner %}
+        <div class="deposit-primary-actions" data-deposit-primary-actions>
+            {% if term.state == 'matured' %}
+            <a href="#close-deposit" class="accounts-form-button accounts-form-button-primary">{% translate 'Закрыть вклад' %}</a>
+            {% if renewal_available %}
+            <a href="{% url 'deposits:renew' pk=deposit.pk %}" class="accounts-form-button accounts-form-button-secondary">{% translate 'Пролонгировать вклад' %}</a>
+            {% endif %}
+            {% elif term.state == 'active' or term.state == 'planned' %}
+            <a href="#capitalize" class="accounts-form-button accounts-form-button-primary">{% translate 'Подтвердить выплату процентов' %}</a>
+            {% elif term.state == 'closed' %}
+            <p class="deposit-state-note">{% translate 'Вклад закрыт — активные операции недоступны.' %}</p>
+            {% endif %}
+        </div>
+        {% endif %}
+        {% if is_owner and term.state == 'matured' %}
+        <section class="accounts-panel deposit-main-panel" id="close-deposit">
+            <div class="accounts-panel-hd"><h2>{% translate 'Закрыть вклад' %}</h2></div>
+            <form method="post" action="{% url 'deposits:close' pk=deposit.pk %}" data-forecast-autofill data-net-preview-form>
+                {% csrf_token %}
+                <div class="accounts-cmp-body">
+                    {% include 'deposits/_deposit_interest_fields.html' with form=close_form currency=deposit.account.currency %}
+                </div>
+                <div class="accounts-composer-ft">
+                    <div class="ft-actions">
+                        <button type="submit" class="accounts-form-button accounts-form-button-primary">{% translate 'Подтвердить плановое закрытие' %}</button>
+                    </div>
+                </div>
+            </form>
+        </section>
+        {% if matured_forecast_lines %}
+        <details id="capitalize" class="accounts-panel deposit-section" data-deposit-secondary="past-payouts"{% if capitalize_form.is_bound or capitalize_prefilled %} open{% endif %}>
+            <summary>{% translate 'Подтвердить прошлые выплаты' %}</summary>
+            <div class="deposit-section-body">
+                <p class="deposit-panel-note">{% translate 'Выплаты до окончания срока можно подтвердить отдельно, не закрывая вклад.' %}</p>
+                {% include 'deposits/_capitalize_form.html' with form=capitalize_form scenario=capitalize_initial_scenario prefilled=capitalize_prefilled %}
+            </div>
+        </details>
+        {% endif %}
+        {% elif is_owner and term.state != 'matured' and term.state != 'closed' %}
+        <section class="accounts-panel deposit-main-panel" id="capitalize">
+            <div class="accounts-panel-hd"><h2>{% translate 'Подтвердить выплату процентов' %}</h2></div>
+            {% include 'deposits/_capitalize_form.html' with form=capitalize_form scenario=capitalize_initial_scenario prefilled=capitalize_prefilled %}
+        </section>
+        {% endif %}
+        {% if is_owner and top_up_form.is_bound or is_owner and term.top_up_allowed and term.state != 'matured' and term.state != 'closed' %}
+        <details class="accounts-panel deposit-section" data-deposit-secondary="top-up"{% if top_up_form.is_bound %} open{% endif %}>
+            <summary>{% translate 'Пополнить вклад' %}</summary>
+            <div class="deposit-section-body">
+            {% if top_up_form.non_field_errors %}<div class="accounts-form-errors">{{ top_up_form.non_field_errors }}</div>{% endif %}
+            <form method="post" action="{% url 'deposits:top-up' pk=deposit.pk %}">
+                {% csrf_token %}
+                <div class="accounts-cmp-body">
+                    {% for field in top_up_form %}
+                    {% include 'deposits/_form_field_section.html' with field=field %}
+                    {% endfor %}
+                </div>
+                <div class="accounts-composer-ft">
+                    <div class="ft-actions">
+                        <button type="submit" class="accounts-form-button accounts-form-button-primary">{% translate 'Пополнить' %}</button>
+                    </div>
+                </div>
+            </form>
+            </div>
+        </details>
+        {% endif %}
+        {% if is_owner and withdraw_form.is_bound or is_owner and term.withdrawal_allowed and term.state != 'matured' and term.state != 'closed' %}
+        <details class="accounts-panel deposit-section" data-deposit-secondary="withdraw"{% if withdraw_form.is_bound %} open{% endif %}>
+            <summary>{% translate 'Снять тело вклада' %}</summary>
+            <div class="deposit-section-body">
+            {% if withdraw_form.non_field_errors %}<div class="accounts-form-errors">{{ withdraw_form.non_field_errors }}</div>{% endif %}
+            <form method="post" action="{% url 'deposits:withdraw' pk=deposit.pk %}">
+                {% csrf_token %}
+                <div class="accounts-cmp-body">
+                    {% for field in withdraw_form %}
+                    {% include 'deposits/_form_field_section.html' with field=field %}
+                    {% endfor %}
+                </div>
+                <div class="accounts-composer-ft">
+                    <div class="ft-actions">
+                        <button type="submit" class="accounts-form-button accounts-form-button-primary">{% translate 'Перевести на счёт' %}</button>
+                    </div>
+                </div>
+            </form>
+            </div>
+        </details>
+        {% endif %}
+        <section class="accounts-panel deposit-forecast-panel" data-deposit-forecast-table>
+            <div class="accounts-panel-hd">
+                <h2>{% translate 'Ожидаемые выплаты процентов' %}</h2>
+                {% if is_owner and term.state != 'closed' %}
+                <form method="post" action="{% url 'deposits:recalculate-forecast' pk=deposit.pk term_id=term.pk %}">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-sm btn-outline-primary">{% translate 'Пересчитать прогноз' %}</button>
+                </form>
+                {% endif %}
+            </div>
+            <p class="deposit-panel-note">
+                {% translate 'Способ выплаты' %}: {{ term.get_payout_schedule_kind_display }} · {{ term.get_business_day_convention_display }} · {{ term.get_interest_payout_destination_display }}
+            </p>
+            {% if forecast_amount_form.errors %}
+            <div class="accounts-form-errors">
+                {% if forecast_amount_form.non_field_errors %}{{ forecast_amount_form.non_field_errors }}{% endif %}
+                {% if forecast_amount_form.amount.errors %}{{ forecast_amount_form.amount.label }}: {{ forecast_amount_form.amount.errors }}{% endif %}
+            </div>
+            {% endif %}
+            <div class="deposit-forecast-scroll">
+                <table class="deposit-forecast-table">
+                    <thead>
+                        <tr>
+                            <th scope="col">{% translate 'Дата' %}</th>
+                            <th scope="col">{% translate 'Период' %}</th>
+                            <th scope="col" class="num">{% translate 'Сумма' %}</th>
+                            <th scope="col">{% translate 'Статус' %}</th>
+                            <th scope="col"><span class="sr-only">{% translate 'Действия' %}</span></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for line in forecast_lines %}
+                        <tr>
+                            <td>
+                                {{ line.payout_on|date:'d.m.Y' }}
+                                {% if line.is_date_tentative %}<span class="deposit-badge deposit-badge-muted">{% translate 'Дата ориентировочна' %}</span>{% endif %}
+                            </td>
+                            <td class="deposit-forecast-period">{{ line.period_starts_on|date:'d.m.Y' }} — {{ line.period_ends_on|date:'d.m.Y' }}</td>
+                            <td class="num">
+                                {% if line.is_rate_undefined and not line.amount_adjusted_manually %}
+                                {% translate 'Ставка периода не определена' %}
+                                {% else %}
+                                {{ line.amount|comma }} <span class="cur">{{ deposit.account.currency }}</span>
+                                {% if line.is_rate_undefined and line.amount_adjusted_manually %} · {% translate 'сохранена ручная сумма' %}{% endif %}
+                                {% endif %}
+                            </td>
+                            <td>
+                                {% if line.confirmed %}
+                                <span class="deposit-badge deposit-badge-confirmed">{% translate 'подтверждено' %}</span>
+                                {% else %}
+                                <span class="deposit-badge deposit-badge-muted">{% translate 'ожидается' %}</span>
+                                {% endif %}
+                                {% if line.amount_adjusted_manually %}<span class="deposit-badge deposit-badge-info">{% translate 'Сумма исправлена вручную' %}</span>{% endif %}
+                            </td>
+                            <td>
+                                {% if is_owner and not line.confirmed and term.state != 'closed' %}
+                                <div class="deposit-forecast-actions">
+                                    {% if term.state != 'matured' or line.period_ends_on != term.matures_on %}
+                                    <a href="?forecast={{ line.pk }}#capitalize" class="accounts-form-button accounts-form-button-secondary deposit-row-action" data-forecast-confirm data-forecast-id="{{ line.pk }}">{% translate 'Подтвердить' %}</a>
+                                    {% endif %}
+                                    <details class="deposit-forecast-adjust" data-forecast-adjust{% if forecast_amount_form and forecast_amount_forecast_id == line.pk %} open{% endif %}>
+                                        <summary>{% translate 'Изменить сумму' %}</summary>
+                                        <form method="post" action="{% url 'deposits:correct-forecast-amount' pk=deposit.pk forecast_id=line.pk %}" class="deposit-forecast-edit">
+                                            {% csrf_token %}
+                                            <label class="accounts-plain-label" for="forecast-amount-{{ line.pk }}">{% if forecast_amount_form and forecast_amount_forecast_id == line.pk %}{{ forecast_amount_form.amount.label }}{% else %}{% translate 'Сумма, если банк рассчитал иначе' %}{% endif %}</label>
+                                            <div class="accounts-cmp-input">
+                                                {% if forecast_amount_form and forecast_amount_forecast_id == line.pk %}
+                                                <input type="number" step="0.01" min="0" required name="amount" id="forecast-amount-{{ line.pk }}" value="{{ forecast_amount_form.amount.value|default_if_none:'' }}">
+                                                {% else %}
+                                                <input type="number" step="0.01" min="0" required name="amount" id="forecast-amount-{{ line.pk }}" value="{{ line.amount|unlocalize }}">
+                                                {% endif %}
+                                            </div>
+                                            <button type="submit" class="accounts-form-button accounts-form-button-secondary">{% translate 'Сохранить сумму' %}</button>
+                                        </form>
+                                        <p class="deposit-panel-note">{% translate 'Ручная правка сохраняется при пересчёте, пока не изменился период начисления.' %}</p>
+                                    </details>
+                                </div>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% empty %}
+                        <tr>
+                            <td colspan="5" class="deposit-forecast-empty">{% translate 'Прогноз ещё не рассчитан.' %}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </section>
+        <section class="accounts-panel" data-deposit-terms>
+            <div class="accounts-panel-hd"><h2>{% translate 'Условия текущего срока' %}</h2></div>
+            <div class="accounts-list">
+                <div class="accounts-row"><div class="accounts-row-content"><div class="accounts-min0"><div class="accounts-row-kind">{% translate 'Тип ставки' %}</div><div class="accounts-row-name">{{ term.get_rate_kind_display }}</div></div></div></div>
+                {% with rate=term.current_rate %}
+                {% if rate %}
+                <div class="accounts-row"><div class="accounts-row-content"><div class="accounts-min0"><div class="accounts-row-kind">{% translate 'Текущая годовая ставка' %}</div><div class="accounts-row-name">{{ rate.annual_rate }}%</div></div></div></div>
+                <div class="accounts-row"><div class="accounts-row-content"><div class="accounts-min0"><div class="accounts-row-kind">{% translate 'Действует с' %}</div><div class="accounts-row-name">{{ rate.starts_on|date:'d.m.Y' }}</div></div></div></div>
+                {% if rate.note %}
+                <div class="accounts-row"><div class="accounts-row-content"><div class="accounts-min0"><div class="accounts-row-kind">{% translate 'Пояснение' %}</div><div class="accounts-row-name">{{ rate.note }}</div></div></div></div>
+                {% endif %}
+                {% else %}
+                <div class="accounts-row"><div class="accounts-row-content"><div class="accounts-min0"><div class="accounts-row-kind">{% translate 'Текущая годовая ставка' %}</div><div class="accounts-row-name">{% translate 'Ставка на текущий период не определена' %}</div></div></div></div>
+                {% endif %}
+                {% endwith %}
+                <div class="accounts-row"><div class="accounts-row-content"><div class="accounts-min0"><div class="accounts-row-kind">{% translate 'Срок' context 'deposits' %}</div><div class="accounts-row-name">{{ term.opened_on|date:'d.m.Y' }} — {{ term.matures_on|date:'d.m.Y' }}</div></div></div></div>
+                <div class="accounts-row"><div class="accounts-row-content"><div class="accounts-min0"><div class="accounts-row-kind">{% translate 'Состояние' %}</div><div class="accounts-row-name">{{ term.state_label }}</div></div></div></div>
+                <div class="accounts-row"><div class="accounts-row-content"><div class="accounts-min0"><div class="accounts-row-kind">{% translate 'Досрочное расторжение' %}</div><div class="accounts-row-name">{{ term.get_early_closure_recalculation_scope_display }}{% if term.early_closure_annual_rate is not None %} · {{ term.early_closure_annual_rate }}%{% endif %}</div></div></div></div>
+            </div>
+        </section>
+        <section class="accounts-panel" data-deposit-term-history>
+            <div class="accounts-panel-hd"><h2>{% translate 'История сроков' %}</h2></div>
+            <div class="accounts-list">
+                {% for historical_term in deposit.terms.all %}
+                <div class="accounts-row">
+                    <div class="accounts-row-content">
+                        <div class="accounts-min0">
+                            <div class="accounts-row-kind">
+                                {{ historical_term.opened_on|date:'d.m.Y' }} — {{ historical_term.matures_on|date:'d.m.Y' }}
+                                {% if historical_term.is_current %}<span class="badge bg-primary">{% translate 'Текущий срок' %}</span>{% else %}<span class="badge bg-secondary">{% translate 'Завершённый срок' %}</span>{% endif %}
+                            </div>
+                            <div class="accounts-row-name">{{ historical_term.state_label }} · {{ historical_term.get_rate_kind_display }} · {{ historical_term.get_payout_schedule_kind_display }}</div>
+                            {% for historical_rate in historical_term.rate_periods.all %}
+                            <div class="accounts-row-kind">{{ historical_rate.starts_on|date:'d.m.Y' }} — {{ historical_rate.ends_on|date:'d.m.Y' }} · {{ historical_rate.annual_rate }}%</div>
+                            {% endfor %}
+                        </div>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+        </section>
+        {% if is_owner and term.state == 'active' or is_owner and correct_schedule_form.errors %}
+        <details class="accounts-panel deposit-section" data-deposit-secondary="rare-actions"{% if correct_schedule_form.errors %} open{% endif %}>
+            <summary>{% translate 'Дополнительные действия' %}</summary>
+            <div class="deposit-section-body">
+                {% if correct_schedule_form.non_field_errors %}<div class="accounts-form-errors">{{ correct_schedule_form.non_field_errors }}</div>{% endif %}
+                {% if term.state == 'active' %}
+                <div class="deposit-rare-action">
+                    <div>
+                        <h3>{% translate 'Закрыть вклад досрочно' %}</h3>
+                        <p class="deposit-panel-note">{% translate 'Сначала оцените результат по условиям вклада, затем подтвердите фактические суммы банка.' %}</p>
+                    </div>
+                    <a href="{% url 'deposits:early-close' pk=deposit.pk %}" class="accounts-form-button accounts-form-button-secondary">{% translate 'Оценить досрочное закрытие' %}</a>
+                </div>
+                {% endif %}
+                <div class="deposit-rare-action">
+                    <div>
+                        <h3>{% translate 'Исправить расписание выплат' %}</h3>
+                        <p class="deposit-panel-note">{% translate 'Точечно правит уже существующий срок на месте, не создавая пролонгацию. Подтверждённые выплаты процентов не затрагиваются.' %}</p>
+                    </div>
+                </div>
+                <form method="post" action="{% url 'deposits:correct-schedule' pk=deposit.pk term_id=term.pk %}">
+                    {% csrf_token %}
+                    <div class="accounts-cmp-body">
+                        {% for field in correct_schedule_form %}
+                        {% include 'deposits/_form_field_section.html' with field=field %}
+                        {% endfor %}
+                    </div>
+                    <div class="accounts-composer-ft">
+                        <div class="ft-actions">
+                            <button type="submit" class="accounts-form-button accounts-form-button-secondary">{% translate 'Исправить расписание' %}</button>
+                        </div>
+                    </div>
+                </form>
+                {% if term.rate_kind == 'floating' %}
+                <div class="deposit-rare-action">
+                    <div>
+                        <h3>{% translate 'История ставки' %}</h3>
+                        <p class="deposit-panel-note">{% translate 'Плавающая ставка меняется по периодам. Добавьте новый период, когда банк изменит ставку.' %}</p>
+                    </div>
+                    <a href="{% url 'deposits:add-rate-period' pk=deposit.pk term_id=term.pk %}" class="accounts-form-button accounts-form-button-secondary">{% translate 'Добавить период' %}</a>
+                </div>
+                <div class="accounts-list">
+                    {% for period in term.rate_periods.all %}
+                    <div class="accounts-row"><div class="accounts-row-content"><div class="accounts-min0"><div class="accounts-row-kind">{{ period.starts_on|date:'d.m.Y' }} — {{ period.ends_on|date:'d.m.Y' }}</div><div class="accounts-row-name">{{ period.annual_rate }}%{% if period.note %} · {{ period.note }}{% endif %}</div></div></div></div>
+                    {% endfor %}
+                </div>
+                {% endif %}
+            </div>
+        </details>
+        {% endif %}
+        {% if term.rate_kind == 'floating' and term.state != 'active' %}
+        <section class="accounts-panel">
+            <div class="accounts-panel-hd">
+                <h2>{% translate 'История ставки' %}</h2>
+                {% if is_owner and term.state != 'matured' and term.state != 'closed' %}
+                <a href="{% url 'deposits:add-rate-period' pk=deposit.pk term_id=term.pk %}" class="btn btn-sm btn-outline-primary">{% translate 'Добавить период' %}</a>
+                {% endif %}
+            </div>
+            <div class="accounts-list">
+                {% for period in term.rate_periods.all %}
+                <div class="accounts-row"><div class="accounts-row-content"><div class="accounts-min0"><div class="accounts-row-kind">{{ period.starts_on|date:'d.m.Y' }} — {{ period.ends_on|date:'d.m.Y' }}</div><div class="accounts-row-name">{{ period.annual_rate }}%{% if period.note %} · {{ period.note }}{% endif %}</div></div></div></div>
+                {% endfor %}
+            </div>
+        </section>
+        {% endif %}
+        {% if is_owner or reconciliation %}
+        <details class="accounts-panel deposit-section" data-deposit-secondary="reconciliation">
+            <summary>{% translate 'Сверка остатка' %}</summary>
+            <div class="deposit-section-body">
                 {% if reconciliation %}
-                <div class="accounts-hero-change">
+                <p class="deposit-panel-note">
                     {% translate 'Рассчитанный остаток' %}: {{ reconciliation.calculated_balance|comma }} <span class="cur">{{ deposit.account.currency }}</span>
                     ·
                     {% if reconciliation.discrepancy == 0 %}
@@ -34,21 +351,20 @@
                     {% if reconciliation.last_reconciled_at %}
                     · {% translate 'Сверено' %}: {{ reconciliation.last_reconciled_at|date:'d.m.Y H:i' }}
                     {% endif %}
-                </div>
+                </p>
                 {% endif %}
                 {% if is_owner %}
-                <div class="accounts-hero-change">
-                    <form method="post" action="{% url 'deposits:reconcile' pk=deposit.pk %}" style="display:inline;">
-                        {% csrf_token %}
-                        <button type="submit" class="btn btn-sm btn-outline-primary">{% translate 'Сверить остаток' %}</button>
-                    </form>
-                </div>
+                <form method="post" action="{% url 'deposits:reconcile' pk=deposit.pk %}">
+                    {% csrf_token %}
+                    <button type="submit" class="accounts-form-button accounts-form-button-secondary">{% translate 'Сверить остаток' %}</button>
+                </form>
                 {% endif %}
             </div>
-        </section>
+        </details>
+        {% endif %}
         {% if principal_events or renewal_events %}
-        <section class="accounts-panel">
-            <div class="accounts-panel-hd"><h2>{% translate 'Подтверждённые события вклада' %}</h2></div>
+        <details class="accounts-panel deposit-section" data-deposit-secondary="events">
+            <summary>{% translate 'Подтверждённые события вклада' %}</summary>
             <div class="accounts-list">
                 {% for event in principal_events %}
                 <div class="accounts-row">
@@ -86,280 +402,7 @@
                 </div>
                 {% endfor %}
             </div>
-        </section>
-        {% endif %}
-        {% if is_owner and term.state == 'matured' %}
-        {% if renewal_available %}
-        <section class="accounts-panel">
-            <div class="accounts-panel-hd"><h2>{% translate 'Пролонгировать вклад' %}</h2></div>
-            <div class="accounts-composer-ft">
-                <div class="hint">{% translate 'Создайте новый срок с отдельными условиями и прогнозом выплат.' %}</div>
-                <div class="ft-actions">
-                    <a href="{% url 'deposits:renew' pk=deposit.pk %}" class="accounts-form-button accounts-form-button-primary">{% translate 'Пролонгировать вклад' %}</a>
-                </div>
-            </div>
-        </section>
-        {% endif %}
-        <section class="accounts-panel">
-            <div class="accounts-panel-hd"><h2>{% translate 'Закрыть вклад' %}</h2></div>
-            <form method="post" action="{% url 'deposits:close' pk=deposit.pk %}">
-                {% csrf_token %}
-                <div class="accounts-cmp-body">
-                    {% for field in close_form %}
-                    <section class="accounts-cmp-section{% if field.errors %} has-error{% endif %}">
-                        <h3>{{ field.label }}{% if field.field.required %}<span class="req">*</span>{% endif %}</h3>
-                        <div class="accounts-cmp-input">
-                            {% include 'forms/_field.html' with field=field %}
-                        </div>
-                    </section>
-                    {% endfor %}
-                </div>
-                <div class="accounts-composer-ft">
-                    <div class="ft-actions">
-                        <button type="submit" class="accounts-form-button accounts-form-button-primary">{% translate 'Подтвердить плановое закрытие' %}</button>
-                    </div>
-                </div>
-            </form>
-        </section>
-        {% elif is_owner and term.state != 'closed' %}
-        {% if term.state == 'active' %}
-        <section class="accounts-panel">
-            <div class="accounts-panel-hd"><h2>{% translate 'Закрыть вклад досрочно' %}</h2></div>
-            <div class="accounts-composer-ft">
-                <div class="hint">{% translate 'Сначала оцените результат по условиям вклада, затем подтвердите фактические суммы банка.' %}</div>
-                <div class="ft-actions">
-                    <a href="{% url 'deposits:early-close' pk=deposit.pk %}" class="accounts-form-button accounts-form-button-primary">{% translate 'Оценить досрочное закрытие' %}</a>
-                </div>
-            </div>
-        </section>
-        {% endif %}
-        <section class="accounts-panel">
-            <div class="accounts-panel-hd"><h2>{% translate 'Подтвердить выплату процентов' %}</h2></div>
-            <form method="post" action="{% url 'deposits:capitalize' pk=deposit.pk %}" data-cif-form data-cif-initial-scenario="{{ capitalize_initial_scenario }}">
-                {% csrf_token %}
-                <div class="accounts-cmp-body">
-                    <section class="accounts-cmp-section">
-                        <div class="accounts-radio-group">
-                            <label class="accounts-radio-option">
-                                <input type="radio" name="cif_scenario_switch" value="forecast" data-cif-scenario-radio {% if capitalize_initial_scenario == 'forecast' %}checked{% endif %}>
-                                <span>{% translate 'Подтвердить ожидаемую выплату' %}</span>
-                            </label>
-                            <label class="accounts-radio-option">
-                                <input type="radio" name="cif_scenario_switch" value="reason" data-cif-scenario-radio {% if capitalize_initial_scenario == 'reason' %}checked{% endif %}>
-                                <span>{% translate 'Внести выплату без прогноза' %}</span>
-                            </label>
-                        </div>
-                    </section>
-                    {% for field in capitalize_form %}
-                    <section class="accounts-cmp-section{% if field.errors %} has-error{% endif %}">
-                        <h3>{{ field.label }}{% if field.field.required %}<span class="req">*</span>{% endif %}</h3>
-                        <div class="accounts-cmp-input">
-                            {% include 'forms/_field.html' with field=field %}
-                        </div>
-                    </section>
-                    {% endfor %}
-                </div>
-                <div class="accounts-composer-ft">
-                    <div class="ft-actions">
-                        <button type="submit" class="accounts-form-button accounts-form-button-primary">{% translate 'Подтвердить выплату' %}</button>
-                    </div>
-                </div>
-            </form>
-        </section>
-        <section class="accounts-panel">
-            <div class="accounts-panel-hd"><h2>{% translate 'Пополнить вклад' %}</h2></div>
-            <form method="post" action="{% url 'deposits:top-up' pk=deposit.pk %}">
-                {% csrf_token %}
-                <div class="accounts-cmp-body">
-                    {% for field in top_up_form %}
-                    <section class="accounts-cmp-section{% if field.errors %} has-error{% endif %}">
-                        <h3>{{ field.label }}{% if field.field.required %}<span class="req">*</span>{% endif %}</h3>
-                        <div class="accounts-cmp-input">
-                            {% include 'forms/_field.html' with field=field %}
-                        </div>
-                    </section>
-                    {% endfor %}
-                </div>
-                <div class="accounts-composer-ft">
-                    <div class="ft-actions">
-                        <button type="submit" class="accounts-form-button accounts-form-button-primary">{% translate 'Пополнить' %}</button>
-                    </div>
-                </div>
-            </form>
-        </section>
-        <section class="accounts-panel">
-            <div class="accounts-panel-hd"><h2>{% translate 'Снять тело вклада' %}</h2></div>
-            <form method="post" action="{% url 'deposits:withdraw' pk=deposit.pk %}">
-                {% csrf_token %}
-                <div class="accounts-cmp-body">
-                    {% for field in withdraw_form %}
-                    <section class="accounts-cmp-section{% if field.errors %} has-error{% endif %}">
-                        <h3>{{ field.label }}{% if field.field.required %}<span class="req">*</span>{% endif %}</h3>
-                        <div class="accounts-cmp-input">
-                            {% include 'forms/_field.html' with field=field %}
-                        </div>
-                    </section>
-                    {% endfor %}
-                </div>
-                <div class="accounts-composer-ft">
-                    <div class="ft-actions">
-                        <button type="submit" class="accounts-form-button accounts-form-button-primary">{% translate 'Перевести на счёт' %}</button>
-                    </div>
-                </div>
-            </form>
-        </section>
-        <section class="accounts-panel">
-            <div class="accounts-panel-hd"><h2>{% translate 'Исправить расписание выплат' %}</h2></div>
-            <div class="accounts-composer-ft">
-                <div class="hint">{% translate 'Точечно правит уже существующий срок на месте, не создавая пролонгацию. Подтверждённые выплаты процентов не затрагиваются.' %}</div>
-            </div>
-            <form method="post" action="{% url 'deposits:correct-schedule' pk=deposit.pk term_id=term.pk %}">
-                {% csrf_token %}
-                <div class="accounts-cmp-body">
-                    {% for field in correct_schedule_form %}
-                    <section class="accounts-cmp-section{% if field.errors %} has-error{% endif %}">
-                        <h3>{{ field.label }}{% if field.field.required %}<span class="req">*</span>{% endif %}</h3>
-                        <div class="accounts-cmp-input">
-                            {% include 'forms/_field.html' with field=field %}
-                        </div>
-                    </section>
-                    {% endfor %}
-                </div>
-                <div class="accounts-composer-ft">
-                    <div class="ft-actions">
-                        <button type="submit" class="accounts-form-button accounts-form-button-primary">{% translate 'Исправить расписание' %}</button>
-                    </div>
-                </div>
-            </form>
-        </section>
-        {% endif %}
-        <section class="accounts-panel">
-            <div class="accounts-panel-hd"><h2>{% translate 'Условия текущего срока' %}</h2></div>
-            <div class="accounts-list">
-                <div class="accounts-row"><div class="accounts-row-content"><div class="accounts-min0"><div class="accounts-row-kind">{% translate 'Тип ставки' %}</div><div class="accounts-row-name">{{ term.get_rate_kind_display }}</div></div></div></div>
-                {% with rate=term.current_rate %}
-                {% if rate %}
-                <div class="accounts-row"><div class="accounts-row-content"><div class="accounts-min0"><div class="accounts-row-kind">{% translate 'Текущая годовая ставка' %}</div><div class="accounts-row-name">{{ rate.annual_rate }}%</div></div></div></div>
-                <div class="accounts-row"><div class="accounts-row-content"><div class="accounts-min0"><div class="accounts-row-kind">{% translate 'Действует с' %}</div><div class="accounts-row-name">{{ rate.starts_on|date:'d.m.Y' }}</div></div></div></div>
-                {% if rate.note %}
-                <div class="accounts-row"><div class="accounts-row-content"><div class="accounts-min0"><div class="accounts-row-kind">{% translate 'Пояснение' %}</div><div class="accounts-row-name">{{ rate.note }}</div></div></div></div>
-                {% endif %}
-                {% else %}
-                <div class="accounts-row"><div class="accounts-row-content"><div class="accounts-min0"><div class="accounts-row-kind">{% translate 'Текущая годовая ставка' %}</div><div class="accounts-row-name">{% translate 'Ставка на текущий период не определена' %}</div></div></div></div>
-                {% endif %}
-                {% endwith %}
-                <div class="accounts-row"><div class="accounts-row-content"><div class="accounts-min0"><div class="accounts-row-kind">{% translate 'Срок' %}</div><div class="accounts-row-name">{{ term.opened_on|date:'d.m.Y' }} — {{ term.matures_on|date:'d.m.Y' }}</div></div></div></div>
-                <div class="accounts-row"><div class="accounts-row-content"><div class="accounts-min0"><div class="accounts-row-kind">{% translate 'Состояние' %}</div><div class="accounts-row-name">{{ term.state_label }}</div></div></div></div>
-                <div class="accounts-row"><div class="accounts-row-content"><div class="accounts-min0"><div class="accounts-row-kind">{% translate 'Досрочное расторжение' %}</div><div class="accounts-row-name">{{ term.get_early_closure_recalculation_scope_display }}{% if term.early_closure_annual_rate is not None %} · {{ term.early_closure_annual_rate }}%{% endif %}</div></div></div></div>
-            </div>
-        </section>
-        <section class="accounts-panel">
-            <div class="accounts-panel-hd"><h2>{% translate 'История сроков' %}</h2></div>
-            <div class="accounts-list">
-                {% for historical_term in deposit.terms.all %}
-                <div class="accounts-row">
-                    <div class="accounts-row-content">
-                        <div class="accounts-min0">
-                            <div class="accounts-row-kind">
-                                {{ historical_term.opened_on|date:'d.m.Y' }} — {{ historical_term.matures_on|date:'d.m.Y' }}
-                                {% if historical_term.is_current %}<span class="badge bg-primary">{% translate 'Текущий срок' %}</span>{% else %}<span class="badge bg-secondary">{% translate 'Завершённый срок' %}</span>{% endif %}
-                            </div>
-                            <div class="accounts-row-name">{{ historical_term.state_label }} · {{ historical_term.get_rate_kind_display }} · {{ historical_term.get_payout_schedule_kind_display }}</div>
-                            {% for historical_rate in historical_term.rate_periods.all %}
-                            <div class="accounts-row-kind">{{ historical_rate.starts_on|date:'d.m.Y' }} — {{ historical_rate.ends_on|date:'d.m.Y' }} · {{ historical_rate.annual_rate }}%</div>
-                            {% endfor %}
-                            {% for historical_forecast in historical_term.interest_forecasts.all %}
-                            <div class="accounts-row-kind">{% translate 'Ожидаемая выплата' %}: {{ historical_forecast.payout_on|date:'d.m.Y' }} · {{ historical_forecast.amount|comma }} {{ deposit.account.currency }}</div>
-                            {% endfor %}
-                        </div>
-                    </div>
-                </div>
-                {% endfor %}
-            </div>
-        </section>
-        {% if term.rate_kind == 'floating' %}
-        <section class="accounts-panel">
-            <div class="accounts-panel-hd">
-                <h2>{% translate 'История ставки' %}</h2>
-                {% if is_owner and term.state != 'matured' and term.state != 'closed' %}
-                <a href="{% url 'deposits:add-rate-period' pk=deposit.pk term_id=term.pk %}" class="btn btn-sm btn-outline-primary">{% translate 'Добавить период' %}</a>
-                {% endif %}
-            </div>
-            <div class="accounts-list">
-                {% for period in term.rate_periods.all %}
-                <div class="accounts-row"><div class="accounts-row-content"><div class="accounts-min0"><div class="accounts-row-kind">{{ period.starts_on|date:'d.m.Y' }} — {{ period.ends_on|date:'d.m.Y' }}</div><div class="accounts-row-name">{{ period.annual_rate }}%{% if period.note %} · {{ period.note }}{% endif %}</div></div></div></div>
-                {% endfor %}
-            </div>
-        </section>
-        {% endif %}
-        <section class="accounts-panel">
-            <div class="accounts-panel-hd">
-                <h2>{% translate 'Ожидаемые выплаты процентов' %}</h2>
-                {% if is_owner and term.state != 'closed' %}<form method="post" action="{% url 'deposits:recalculate-forecast' pk=deposit.pk term_id=term.pk %}">
-                    {% csrf_token %}
-                    <button type="submit" class="btn btn-sm btn-outline-primary">{% translate 'Пересчитать прогноз' %}</button>
-                </form>{% endif %}
-            </div>
-            <div class="accounts-list">
-                <div class="accounts-row">
-                    <div class="accounts-row-content">
-                        <div class="accounts-min0">
-                            <div class="accounts-row-kind">{% translate 'Способ выплаты' %}</div>
-                            <div class="accounts-row-name">{{ term.get_payout_schedule_kind_display }} · {{ term.get_business_day_convention_display }}</div>
-                            {% if term.payout_schedule_kind == 'monthly' %}
-                            <div class="text-muted small">{% translate 'Проценты выплачиваются ежемесячно' %}</div>
-                            {% elif term.payout_schedule_kind == 'maturity' %}
-                            <div class="text-muted small">{% translate 'Проценты выплачиваются один раз — в конце срока' %}</div>
-                            {% endif %}
-                        </div>
-                    </div>
-                </div>
-                <div class="accounts-row"><div class="accounts-row-content"><div class="accounts-min0"><div class="accounts-row-kind">{% translate 'Обычное назначение' %}</div><div class="accounts-row-name">{{ term.get_interest_payout_destination_display }}</div></div></div></div>
-                {% for line in forecast_lines %}
-                <div class="accounts-row">
-                    <div class="accounts-row-content">
-                        <div class="accounts-min0">
-                            <div class="accounts-row-kind">
-                                {{ line.payout_on|date:'d.m.Y' }}
-                                {% if line.is_date_tentative %}<span class="badge bg-warning text-dark">{% translate 'Дата ориентировочна' %}</span>{% endif %}
-                            </div>
-                            <div class="accounts-row-name">
-                                {% if line.is_rate_undefined %}
-                                    {% translate 'Ставка периода не определена' %}
-                                {% else %}
-                                    {{ line.amount|comma }}<span class="cur">{{ deposit.account.currency }}</span>
-                                {% endif %}
-                                {% if line.confirmed %} · {% translate 'подтверждено' %}{% endif %}
-                            </div>
-                        </div>
-                    </div>
-                </div>
-                {% empty %}
-                <div class="accounts-row"><div class="accounts-row-content"><div class="accounts-min0"><div class="accounts-row-name">{% translate 'Прогноз ещё не рассчитан.' %}</div></div></div></div>
-                {% endfor %}
-            </div>
-        </section>
-        {% if audit_events %}
-        <section class="accounts-panel">
-            <div class="accounts-panel-hd"><h2>{% translate 'Аудит операций' %}</h2></div>
-            <div class="accounts-list">
-                {% for audit in audit_events %}
-                <div class="accounts-row">
-                    <div class="accounts-row-content">
-                        <div class="accounts-min0">
-                            <div class="accounts-row-kind">
-                                {{ audit.created_at|date:'d.m.Y H:i' }} · {{ audit.get_event_type_display }}
-                            </div>
-                            <div class="accounts-row-name">{{ audit.description }}</div>
-                            {% if audit.event_type == 'conversion' %}
-                            <div class="text-muted small">{% translate 'Исторический контекст до открытия вклада — не действующие условия.' %}</div>
-                            {% endif %}
-                        </div>
-                    </div>
-                </div>
-                {% endfor %}
-            </div>
-        </section>
+        </details>
         {% endif %}
         {% if closure_event %}
         <section class="accounts-panel">
@@ -386,8 +429,8 @@
         </section>
         {% endif %}
         {% if capitalization_events %}
-        <section class="accounts-panel">
-            <div class="accounts-panel-hd"><h2>{% translate 'Подтверждённые выплаты процентов' %}</h2></div>
+        <details class="accounts-panel deposit-section" data-deposit-secondary="interest-events">
+            <summary>{% translate 'Подтверждённые выплаты процентов' %}</summary>
             <div class="accounts-list">
                 {% for event in capitalization_events %}
                 <div class="accounts-row">
@@ -410,7 +453,7 @@
                                 {% if event.reason %} · {{ event.reason }}{% endif %}
                                 {% if event.reversal_reason %} · {{ event.reversal_reason }}{% endif %}
                             </div>
-                            {% if not event.reversal_of_id and not event.reversal and not event.is_final %}
+                            {% if is_owner and not event.reversal_of_id and not event.reversal and not event.is_final %}
                             {% include 'deposits/_reverse_event_form.html' with event_kind='interest' %}
                             {% endif %}
                         </div>
@@ -418,7 +461,29 @@
                 </div>
                 {% endfor %}
             </div>
-        </section>
+        </details>
+        {% endif %}
+        {% if audit_events %}
+        <details class="accounts-panel deposit-section" data-deposit-secondary="audit">
+            <summary>{% translate 'Аудит операций' %}</summary>
+            <div class="accounts-list">
+                {% for audit in audit_events %}
+                <div class="accounts-row">
+                    <div class="accounts-row-content">
+                        <div class="accounts-min0">
+                            <div class="accounts-row-kind">
+                                {{ audit.created_at|date:'d.m.Y H:i' }} · {{ audit.get_event_type_display }}
+                            </div>
+                            <div class="accounts-row-name">{{ audit.description }}</div>
+                            {% if audit.event_type == 'conversion' %}
+                            <div class="text-muted small">{% translate 'Исторический контекст до открытия вклада — не действующие условия.' %}</div>
+                            {% endif %}
+                        </div>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+        </details>
         {% endif %}
     </div>
 </main>

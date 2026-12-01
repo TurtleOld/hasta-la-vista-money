@@ -9,6 +9,7 @@ from hasta_la_vista_money.deposits.commands import (
     CloseMaturedDepositCommand,
     CloseMaturedDepositResult,
     ConfirmInterestPaymentCommand,
+    CorrectForecastAmountCommand,
     CorrectPayoutScheduleCommand,
     CorrectPayoutScheduleResult,
     CreateDepositCommand,
@@ -123,6 +124,11 @@ class DepositServiceProtocol(Protocol):
 
     def get_user_deposit(self, deposit_id: int, user: User) -> Deposit: ...
 
+    def calculate_reconciliation(
+        self,
+        deposit: Deposit,
+    ) -> dict[str, object]: ...
+
     def recalculate_forecast(
         self,
         command: RecalculateInterestForecastCommand,
@@ -138,6 +144,24 @@ class DepositServiceProtocol(Protocol):
         Raises:
             ValidationError: If the term is invalid or not owned, or the
             custom payout schedule has no configured dates.
+        """
+
+    def correct_forecast_amount(
+        self,
+        command: CorrectForecastAmountCommand,
+    ) -> DepositInterestForecast:
+        """Correct one unconfirmed expected payout amount by hand.
+
+        Args:
+            command: Deposit, forecast row, and the corrected amount.
+
+        Returns:
+            The corrected forecast row.
+
+        Raises:
+            ValidationError: If the deposit/forecast is not owned, the
+                forecast is already confirmed, the term is closed, or the
+                amount is negative.
         """
 
     def renew_matured_deposit(

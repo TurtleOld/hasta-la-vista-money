@@ -6,12 +6,14 @@ day-count fractions, and the expected payout amounts. Never touches
 Account.balance or any actual income/expense.
 """
 
+import calendar
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
 from enum import StrEnum
 from typing import Protocol
 
+from django.core.exceptions import ValidationError
 from django.utils.translation import gettext as _
 
 from hasta_la_vista_money.deposits.models import DepositTerm
@@ -20,7 +22,7 @@ _ACCRUAL_PRECISION = Decimal('0.00000001')
 _DEFAULT_MONEY_PRECISION = Decimal('0.01')
 _DAYS_IN_YEAR = Decimal(365)
 _WEEKEND_DAYS = frozenset({5, 6})
-_MAX_ACCRUAL_YEARS = 100
+MAX_ACCRUAL_YEARS = 100
 
 
 class ProductionCalendar(Protocol):
@@ -197,6 +199,8 @@ def accrual_days(
     current = first
     while current <= last:
         days.append(current)
+        if current == last:
+            break
         current += timedelta(days=1)
     return days
 
@@ -335,15 +339,20 @@ def monthly_payout_dates(opened_on: date, matures_on: date) -> list[date]:
     dates: list[date] = []
     year, month = opened_on.year, opened_on.month
     day_of_month = opened_on.day
-    latest_year = opened_on.year + _MAX_ACCRUAL_YEARS
+    latest_year = opened_on.year + MAX_ACCRUAL_YEARS
     while True:
         month += 1
         if month > _MONTHS_IN_YEAR:
             month = 1
             year += 1
         if year > latest_year:
-            message = 'monthly_payout_dates exceeded the maximum term length'
-            raise ValueError(message)
+            raise ValidationError(
+                _('Срок вклада не может превышать {years} лет.').format(
+                    years=MAX_ACCRUAL_YEARS,
+                ),
+            )
+        if year > matures_on.year:
+            break
         candidate = _clamp_to_month(year, month, day_of_month)
         if candidate >= matures_on:
             break
@@ -356,11 +365,7 @@ _MONTHS_IN_YEAR = 12
 
 
 def _clamp_to_month(year: int, month: int, day: int) -> date:
-    if month == _MONTHS_IN_YEAR:
-        next_month_first = date(year + 1, 1, 1)
-    else:
-        next_month_first = date(year, month + 1, 1)
-    last_day_of_month = (next_month_first - timedelta(days=1)).day
+    last_day_of_month = calendar.monthrange(year, month)[1]
     return date(year, month, min(day, last_day_of_month))
 
 
@@ -432,13 +437,20 @@ def build_forecast(
 
     lines = []
     period_start = accrual_starts_on
-    for unadjusted_payout_on in unadjusted_payout_dates:
+    last_index = len(unadjusted_payout_dates) - 1
+    for index, unadjusted_payout_on in enumerate(unadjusted_payout_dates):
         period_end = unadjusted_payout_on
+        # Boundary conventions apply to the term as a whole, not to every
+        # monthly/custom period: the arrival-day flag only affects the
+        # first period and the return-day flag only the last one. Interior
+        # periods include both ends so no day is lost at a boundary.
         amount, is_rate_undefined = compute_accrued_interest(
             period_start,
             period_end,
-            start_included=accrual_start_included,
-            end_included=accrual_end_included,
+            start_included=(accrual_start_included if index == 0 else True),
+            end_included=(
+                accrual_end_included if index == last_index else True
+            ),
             day_count_convention=day_count_convention,
             principal=principal,
             rate_segments=rate_segments,
@@ -465,5 +477,7 @@ def build_forecast(
                 is_date_tentative=is_date_tentative,
             ),
         )
+        if index == last_index:
+            break
         period_start = period_end + timedelta(days=1)
     return lines

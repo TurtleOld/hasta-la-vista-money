@@ -1,14 +1,21 @@
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
+from unittest.mock import patch
 
+from django.contrib.auth.models import Group
+from django.core.exceptions import ValidationError
 from django.test import TestCase
 from django.urls import reverse
-from django.utils import timezone
+from django.utils import timezone, translation
 
 from config.containers import ApplicationContainer
 from hasta_la_vista_money import constants
-from hasta_la_vista_money.deposits.commands import CreateDepositCommand
+from hasta_la_vista_money.deposits.commands import (
+    CapitalizeInterestCommand,
+    CreateDepositCommand,
+    EarlyClosureTerms,
+)
 from hasta_la_vista_money.deposits.models import (
     Deposit,
     DepositCapitalizationEvent,
@@ -18,6 +25,7 @@ from hasta_la_vista_money.deposits.models import (
 )
 from hasta_la_vista_money.finance_account.models import Account, Bank
 from hasta_la_vista_money.users.factories import UserFactory
+from hasta_la_vista_money.users.models import FamilyGroupMembership
 
 if TYPE_CHECKING:
     from hasta_la_vista_money.users.models import User
@@ -648,6 +656,9 @@ class DepositRecalculateForecastViewSmokeTests(TestCase):
     def test_other_user_cannot_recalculate_forecast(self) -> None:
         deposit = self._create_deposit()
         term = deposit.current_term
+        forecast_count_before = DepositInterestForecast.objects.filter(
+            term=term,
+        ).count()
         self.client.logout()
         other_user = cast('User', UserFactory())
         self.client.force_login(other_user)
@@ -660,8 +671,9 @@ class DepositRecalculateForecastViewSmokeTests(TestCase):
         )
 
         self.assertEqual(response.status_code, 404)
-        self.assertFalse(
-            DepositInterestForecast.objects.filter(term=term).exists(),
+        self.assertEqual(
+            DepositInterestForecast.objects.filter(term=term).count(),
+            forecast_count_before,
         )
 
     def test_user_selects_custom_schedule_and_recalculates_forecast(
@@ -769,20 +781,74 @@ class CapitalizeInterestSmokeTests(TestCase):
         self.assertEqual(event.net, Decimal('5220.00'))
         self.assertEqual(event.reason, 'Плановая капитализация.')
 
-    def test_capitalize_rejects_inconsistent_amounts(self) -> None:
+    def test_invalid_form_keeps_entered_values_and_opens_rare_block(
+        self,
+    ) -> None:
+        forecast = self.deposit.current_term.interest_forecasts.get(
+            confirmed=False,
+        )
+        response = self.client.post(
+            reverse('deposits:capitalize', kwargs={'pk': self.deposit.pk}),
+            {
+                'forecast': forecast.pk,
+                'gross': '6000.00',
+                'withholding': '7000.00',
+                'posting_on': timezone.localdate().isoformat(),
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        content = response.content.decode()
+        self.assertIn('value="6000.00"', content)
+        self.assertIn(f'value="{forecast.pk}" selected', content)
+        self.assertIn('deposit-advanced" open', content)
+        self.assertIn(
+            'Удержание не может быть больше полученных процентов.',
+            content,
+        )
+
+    def test_service_error_renders_bound_form_with_non_field_error(
+        self,
+    ) -> None:
+        forecast = self.deposit.current_term.interest_forecasts.get(
+            confirmed=False,
+        )
+        with patch(
+            'hasta_la_vista_money.deposits.services.DepositService'
+            '.confirm_interest_payment',
+            side_effect=ValidationError('Тестовая ошибка выплаты.'),
+        ):
+            response = self.client.post(
+                reverse(
+                    'deposits:capitalize',
+                    kwargs={'pk': self.deposit.pk},
+                ),
+                {
+                    'forecast': forecast.pk,
+                    'gross': '6000.00',
+                    'withholding': '',
+                    'posting_on': timezone.localdate().isoformat(),
+                },
+            )
+
+        self.assertEqual(response.status_code, 200)
+        content = response.content.decode()
+        self.assertIn('Тестовая ошибка выплаты.', content)
+        self.assertIn('value="6000.00"', content)
+        self.assertIn(f'value="{forecast.pk}" selected', content)
+
+    def test_capitalize_rejects_withholding_above_amount(self) -> None:
         response = self.client.post(
             reverse('deposits:capitalize', kwargs={'pk': self.deposit.pk}),
             {
                 'gross': '6000.00',
-                'withholding': '780.00',
-                'net': '5000.00',
+                'withholding': '7000.00',
                 'posting_on': timezone.localdate().isoformat(),
-                'value_on': timezone.localdate().isoformat(),
                 'reason': 'Неверные суммы.',
             },
         )
 
-        self.assertRedirects(response, self.deposit.get_absolute_url())
+        self.assertEqual(response.status_code, 200)
         self.deposit.account.refresh_from_db()
         self.assertEqual(self.deposit.account.balance, Decimal('100000.00'))
         self.assertFalse(
@@ -973,6 +1039,67 @@ class CloseMaturedDepositSmokeTests(TestCase):
             balance=Decimal('1000.00'),
         )
 
+    def test_detail_page_offers_single_amount_and_collapsible_rare_fields(
+        self,
+    ) -> None:
+        response = self.client.get(self.deposit.get_absolute_url())
+
+        content = response.content.decode()
+        self.assertIn('Полученные проценты', content)
+        self.assertIn('Дата операции', content)
+        self.assertIn(
+            'Редкие случаи: налог и отдельная дата валютирования',
+            content,
+        )
+        self.assertIn('data-forecast-autofill', content)
+
+    def test_invalid_close_form_keeps_entered_values(self) -> None:
+        response = self.client.post(
+            reverse('deposits:close', kwargs={'pk': self.deposit.pk}),
+            {
+                'destination': 'external',
+                'principal': '100000.00',
+                'gross': '12000.00',
+                'withholding': '20000.00',
+                'posting_on': timezone.localdate().isoformat(),
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        content = response.content.decode()
+        self.assertIn('value="12000.00"', content)
+        self.assertIn('deposit-advanced" open', content)
+        self.assertIn(
+            'Удержание не может быть больше полученных процентов.',
+            content,
+        )
+
+    def test_service_error_renders_bound_form_with_non_field_error(
+        self,
+    ) -> None:
+        with patch(
+            'hasta_la_vista_money.deposits.services.DepositService'
+            '.close_matured_deposit',
+            side_effect=ValidationError('Тестовая ошибка закрытия.'),
+        ):
+            response = self.client.post(
+                reverse('deposits:close', kwargs={'pk': self.deposit.pk}),
+                {
+                    'destination': 'internal_account',
+                    'destination_account': str(self.destination.pk),
+                    'principal': '100000.00',
+                    'gross': '12000.00',
+                    'withholding': '1560.00',
+                    'posting_on': timezone.localdate().isoformat(),
+                },
+            )
+
+        self.assertEqual(response.status_code, 200)
+        content = response.content.decode()
+        self.assertIn('Тестовая ошибка закрытия.', content)
+        self.assertIn('value="12000.00"', content)
+        self.assertIn(str(self.destination.pk), content)
+
     def test_user_closes_matured_deposit_from_detail_card(self) -> None:
         detail_before = self.client.get(self.deposit.get_absolute_url())
         self.assertContains(detail_before, 'Закрыть вклад')
@@ -999,6 +1126,198 @@ class CloseMaturedDepositSmokeTests(TestCase):
         self.assertContains(detail_after, 'Плановое закрытие')
         self.assertNotContains(detail_after, 'Пополнить вклад')
         self.assertNotContains(detail_after, 'Снять тело вклада')
+
+
+class ForecastAutofillAndManualAmountViewTests(TestCase):
+    def setUp(self) -> None:
+        self.user = cast('User', UserFactory())
+        self.client.force_login(self.user)
+        service = ApplicationContainer().deposits.deposit_service()
+        self.deposit = service.create_term_deposit(
+            CreateDepositCommand(
+                user=self.user,
+                name='Вклад для правки прогноза',
+                bank=_sberbank(),
+                currency='RUB',
+                balance=Decimal('100000.00'),
+                opened_on=date(2026, 1, 1),
+                matures_on=date(2026, 12, 31),
+                annual_rate=Decimal('12.00'),
+                rate_kind=DepositTerm.RateKind.FIXED,
+            ),
+        )
+        self.forecast = self.deposit.current_term.interest_forecasts.get(
+            confirmed=False,
+        )
+
+    def test_detail_page_offers_autofill_and_manual_amount_edit(self) -> None:
+        response = self.client.get(self.deposit.get_absolute_url())
+
+        content = response.content.decode()
+        self.assertIn('Полученные проценты', content)
+        self.assertIn('Дата операции', content)
+        self.assertIn('data-forecast-autofill', content)
+        self.assertIn('data-amount=', content)
+        self.assertIn('data-payout-on=', content)
+        self.assertIn(
+            reverse(
+                'deposits:correct-forecast-amount',
+                kwargs={
+                    'pk': self.deposit.pk,
+                    'forecast_id': self.forecast.pk,
+                },
+            ),
+            content,
+        )
+
+    def test_user_corrects_unconfirmed_forecast_amount(self) -> None:
+        response = self.client.post(
+            reverse(
+                'deposits:correct-forecast-amount',
+                kwargs={
+                    'pk': self.deposit.pk,
+                    'forecast_id': self.forecast.pk,
+                },
+            ),
+            {'amount': '8888.88'},
+        )
+
+        self.assertRedirects(response, self.deposit.get_absolute_url())
+        self.forecast.refresh_from_db()
+        self.assertEqual(self.forecast.amount, Decimal('8888.88'))
+        self.assertTrue(self.forecast.amount_adjusted_manually)
+        detail = self.client.get(self.deposit.get_absolute_url())
+        self.assertContains(detail, '8888.88')
+        self.assertContains(detail, 'Сумма исправлена вручную')
+
+    def test_amount_input_uses_dot_under_ru_locale(self) -> None:
+        self.forecast.amount = Decimal('12.34')
+        self.forecast.save(update_fields=['amount'])
+
+        with translation.override('ru'):
+            response = self.client.get(self.deposit.get_absolute_url())
+
+        content = response.content.decode()
+        self.assertIn('value="12.34"', content)
+        self.assertNotIn('value="12,34"', content)
+
+    def test_manual_amount_is_shown_when_rate_is_undefined(self) -> None:
+        self.forecast.is_rate_undefined = True
+        self.forecast.save(update_fields=['is_rate_undefined'])
+        self.client.post(
+            reverse(
+                'deposits:correct-forecast-amount',
+                kwargs={
+                    'pk': self.deposit.pk,
+                    'forecast_id': self.forecast.pk,
+                },
+            ),
+            {'amount': '12.34'},
+        )
+
+        response = self.client.get(self.deposit.get_absolute_url())
+
+        content = response.content.decode()
+        self.assertNotIn('Ставка периода не определена', content)
+        self.assertIn('сохранена ручная сумма', content)
+        self.assertIn('value="12.34"', content)
+
+    def test_invalid_amount_is_reported_and_not_saved(self) -> None:
+        response = self.client.post(
+            reverse(
+                'deposits:correct-forecast-amount',
+                kwargs={
+                    'pk': self.deposit.pk,
+                    'forecast_id': self.forecast.pk,
+                },
+            ),
+            {'amount': '-5.00'},
+            follow=True,
+        )
+
+        self.assertContains(response, 'Сумма ожидаемой выплаты')
+        self.forecast.refresh_from_db()
+        self.assertFalse(self.forecast.amount_adjusted_manually)
+
+    def test_confirmed_forecast_cannot_be_corrected(self) -> None:
+        self.forecast.confirmed = True
+        self.forecast.save(update_fields=['confirmed'])
+
+        response = self.client.post(
+            reverse(
+                'deposits:correct-forecast-amount',
+                kwargs={
+                    'pk': self.deposit.pk,
+                    'forecast_id': self.forecast.pk,
+                },
+            ),
+            {'amount': '100.00'},
+            follow=True,
+        )
+
+        self.assertContains(
+            response,
+            'Подтверждённую ожидаемую выплату нельзя изменить.',
+        )
+        self.forecast.refresh_from_db()
+        self.assertNotEqual(self.forecast.amount, Decimal('100.00'))
+
+    def test_other_user_cannot_correct_forecast_amount(self) -> None:
+        stranger = cast('User', UserFactory())
+        self.client.force_login(stranger)
+
+        response = self.client.post(
+            reverse(
+                'deposits:correct-forecast-amount',
+                kwargs={
+                    'pk': self.deposit.pk,
+                    'forecast_id': self.forecast.pk,
+                },
+            ),
+            {'amount': '100.00'},
+        )
+
+        self.assertEqual(response.status_code, 404)
+        self.forecast.refresh_from_db()
+        self.assertFalse(self.forecast.amount_adjusted_manually)
+
+
+class DepositsTranslationTests(TestCase):
+    def setUp(self) -> None:
+        self.user = cast('User', UserFactory())
+        self.client.force_login(self.user)
+        service = ApplicationContainer().deposits.deposit_service()
+        self.deposit = service.create_term_deposit(
+            CreateDepositCommand(
+                user=self.user,
+                name='Вклад для проверки переводов',
+                bank=_sberbank(),
+                currency='RUB',
+                balance=Decimal('1000.00'),
+                opened_on=date(2026, 1, 1),
+                matures_on=date(2026, 12, 31),
+                annual_rate=Decimal('10.00'),
+                rate_kind=DepositTerm.RateKind.FIXED,
+            ),
+        )
+
+    def test_deposits_interface_has_no_english_labels(self) -> None:
+        with translation.override('en'):
+            list_response = self.client.get(reverse('deposits:list'))
+            detail_response = self.client.get(
+                self.deposit.get_absolute_url(),
+            )
+            create_response = self.client.get(reverse('deposits:create'))
+
+        list_content = list_response.content.decode()
+        detail_content = detail_response.content.decode()
+        create_content = create_response.content.decode()
+        self.assertIn('Счета', list_content)
+        self.assertNotIn('Accounts', list_content)
+        self.assertIn('Срок', detail_content)
+        self.assertNotIn('>Term<', detail_content)
+        self.assertIn('Сохранить', create_content)
+        self.assertNotIn('>Save<', create_content)
 
 
 class RenewMaturedDepositSmokeTests(TestCase):
@@ -1083,3 +1402,254 @@ class RenewMaturedDepositSmokeTests(TestCase):
 
         self.assertNotContains(detail_response, 'Пролонгировать вклад')
         self.assertEqual(renew_response.status_code, 404)
+
+
+class DepositEarlyClosureViewTests(TestCase):
+    def setUp(self) -> None:
+        self.user = cast('User', UserFactory())
+        self.client.force_login(self.user)
+        service = ApplicationContainer().deposits.deposit_service()
+        self.deposit = service.create_term_deposit(
+            CreateDepositCommand(
+                user=self.user,
+                name='Вклад для досрочного закрытия',
+                bank=_sberbank(),
+                currency='RUB',
+                balance=Decimal('100000.00'),
+                opened_on=timezone.localdate() - timedelta(days=30),
+                matures_on=timezone.localdate() + timedelta(days=335),
+                annual_rate=Decimal('12.00'),
+                rate_kind=DepositTerm.RateKind.FIXED,
+            ),
+        )
+
+    def test_page_renders_calculation_form_with_date_field(self) -> None:
+        response = self.client.get(
+            reverse('deposits:early-close', args=[self.deposit.pk]),
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('forecast_form', response.context)
+        self.assertContains(response, 'Дата досрочного закрытия')
+        self.assertContains(response, 'name="closure_on"')
+
+
+class DepositFormValidationMessageTests(TestCase):
+    def setUp(self) -> None:
+        self.user = cast('User', UserFactory())
+        self.client.force_login(self.user)
+        service = ApplicationContainer().deposits.deposit_service()
+        self.deposit = service.create_term_deposit(
+            CreateDepositCommand(
+                user=self.user,
+                name='Вклад с ошибками формы',
+                bank=_sberbank(),
+                currency='RUB',
+                balance=Decimal('100000.00'),
+                opened_on=timezone.localdate() - timedelta(days=365),
+                matures_on=timezone.localdate(),
+                annual_rate=Decimal('12.00'),
+                rate_kind=DepositTerm.RateKind.FIXED,
+            ),
+        )
+
+    def test_close_form_error_names_invalid_field(self) -> None:
+        response = self.client.post(
+            reverse('deposits:close', args=[self.deposit.pk]),
+            {'principal': 'not-a-number'},
+            follow=True,
+        )
+
+        self.assertContains(response, 'Возвращаемое тело вклада')
+
+    def test_top_up_form_error_names_invalid_field(self) -> None:
+        response = self.client.post(
+            reverse('deposits:top-up', args=[self.deposit.pk]),
+            {},
+            follow=True,
+        )
+
+        self.assertContains(response, 'Сумма пополнения')
+
+    def test_withdraw_form_error_names_invalid_field(self) -> None:
+        response = self.client.post(
+            reverse('deposits:withdraw', args=[self.deposit.pk]),
+            {},
+            follow=True,
+        )
+
+        self.assertContains(response, 'Сумма снятия')
+
+
+class DepositReversePermissionViewTests(TestCase):
+    def setUp(self) -> None:
+        self.owner = cast('User', UserFactory())
+        self.viewer = cast('User', UserFactory())
+        group = Group.objects.create(name='Семья вкладов')
+        FamilyGroupMembership.objects.create(group=group, user=self.owner)
+        FamilyGroupMembership.objects.create(group=group, user=self.viewer)
+        service = ApplicationContainer().deposits.deposit_service()
+        self.deposit = service.create_term_deposit(
+            CreateDepositCommand(
+                user=self.owner,
+                name='Семейный вклад',
+                bank=_sberbank(),
+                currency='RUB',
+                balance=Decimal('100000.00'),
+                opened_on=timezone.localdate() - timedelta(days=30),
+                matures_on=timezone.localdate() + timedelta(days=335),
+                annual_rate=Decimal('12.00'),
+                rate_kind=DepositTerm.RateKind.FIXED,
+            ),
+        )
+        service.confirm_interest_payment(
+            CapitalizeInterestCommand(
+                user=self.owner,
+                deposit_id=self.deposit.pk,
+                gross=Decimal('1000.00'),
+                withholding=Decimal('0.00'),
+                net=Decimal('1000.00'),
+                posting_on=timezone.localdate(),
+                value_on=timezone.localdate(),
+                reason='Промежуточная выплата.',
+            ),
+        )
+        self.client.force_login(self.viewer)
+
+    def test_non_owner_does_not_see_interest_reversal_control(self) -> None:
+        response = self.client.get(self.deposit.get_absolute_url())
+
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(response.context['is_owner'])
+        self.assertNotContains(response, 'Аннулировать это событие')
+
+
+class EarlyClosureFractionalAmountTests(TestCase):
+    def setUp(self) -> None:
+        self.user = cast('User', UserFactory())
+        self.client.force_login(self.user)
+        service = ApplicationContainer().deposits.deposit_service()
+        self.deposit = service.create_term_deposit(
+            CreateDepositCommand(
+                user=self.user,
+                name='Вклад с дробным прогнозом',
+                bank=_sberbank(),
+                currency='RUB',
+                balance=Decimal('100000.00'),
+                opened_on=date(2026, 1, 1),
+                matures_on=date(2026, 12, 31),
+                annual_rate=Decimal('12.00'),
+                rate_kind=DepositTerm.RateKind.FIXED,
+                early_closure_terms=EarlyClosureTerms(
+                    annual_rate=Decimal('12.00'),
+                    recalculation_scope=(
+                        DepositTerm.EarlyClosureRecalculationScope.WHOLE_TERM
+                    ),
+                ),
+            ),
+        )
+        self.url = reverse(
+            'deposits:early-close',
+            args=[self.deposit.pk],
+        )
+
+    def _estimate(self) -> Any:
+        return self.client.post(
+            self.url,
+            {'estimate': '1', 'closure_on': '2026-01-02'},
+        )
+
+    def test_fractional_interest_is_rounded_before_confirmation_form(
+        self,
+    ) -> None:
+        response = self._estimate()
+
+        self.assertEqual(
+            response.context['forecast'].gross,
+            Decimal('32.88'),
+        )
+        self.assertEqual(
+            response.context['confirmation_form'].initial['gross'],
+            Decimal('32.88'),
+        )
+        self.assertEqual(
+            response.context['confirmation_form'].initial['posting_on'],
+            date(2026, 1, 2),
+        )
+        self.assertContains(
+            response,
+            'Редкие случаи: налог и отдельная дата валютирования',
+        )
+
+    def test_hidden_field_error_opens_rare_block(self) -> None:
+        response = self.client.post(
+            self.url,
+            {
+                'destination': 'external',
+                'principal': '100000.00',
+                'gross': '32.88',
+                'withholding': '100.00',
+                'posting_on': '2026-01-02',
+                'prior_interest_adjustment': '0.00',
+                'closure_reason': 'Нужны деньги.',
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        content = response.content.decode()
+        self.assertIn('deposit-advanced" open', content)
+        self.assertIn(
+            'Удержание не может быть больше полученных процентов.',
+            content,
+        )
+
+    def test_full_estimate_then_close_scenario_succeeds(self) -> None:
+        page = self.client.get(self.url)
+        self.assertEqual(page.status_code, 200)
+        self.assertIn('forecast_form', page.context)
+
+        estimate_response = self._estimate()
+        self.assertEqual(estimate_response.status_code, 200)
+
+        response = self.client.post(
+            self.url,
+            {
+                'destination': 'external',
+                'principal': '100000.00',
+                'gross': '32.88',
+                'withholding': '0.00',
+                'net': '32.88',
+                'posting_on': '2026-01-02',
+                'value_on': '2026-01-02',
+                'prior_interest_adjustment': '0.00',
+                'closure_reason': 'Нужны деньги.',
+            },
+        )
+
+        self.assertRedirects(response, self.deposit.get_absolute_url())
+        term = self.deposit.current_term
+        term.refresh_from_db()
+        self.assertEqual(term.closed_on, date(2026, 1, 2))
+
+    def test_service_error_is_rendered_as_non_field_error(self) -> None:
+        with patch(
+            'hasta_la_vista_money.deposits.services.DepositService'
+            '.close_deposit_early',
+            side_effect=ValidationError('Тестовая ошибка закрытия.'),
+        ):
+            response = self.client.post(
+                self.url,
+                {
+                    'destination': 'external',
+                    'principal': '100000.00',
+                    'gross': '32.88',
+                    'withholding': '0.00',
+                    'net': '32.88',
+                    'posting_on': '2026-01-02',
+                    'value_on': '2026-01-02',
+                    'prior_interest_adjustment': '0.00',
+                    'closure_reason': 'Нужны деньги.',
+                },
+            )
+
+        self.assertContains(response, 'Тестовая ошибка закрытия.')

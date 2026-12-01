@@ -78,6 +78,7 @@ OWN_ONLY_SURFACES = frozenset(
         'deposits:add-rate-period',
         'deposits:capitalize',
         'deposits:close',
+        'deposits:correct-forecast-amount',
         'deposits:correct-schedule',
         'deposits:create',
         'deposits:early-close',
@@ -347,6 +348,7 @@ class AccessPolicyTest(TestCase):
             matures_on=today + timedelta(days=30),
             is_current=True,
             rate_kind=DepositTerm.RateKind.FIXED,
+            top_up_allowed=True,
         )
         category = Category.objects.create(
             user=owner,

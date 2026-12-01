@@ -4,6 +4,7 @@ from hasta_la_vista_money.deposits.views import (
     DepositAddRatePeriodView,
     DepositCapitalizeInterestView,
     DepositCloseView,
+    DepositCorrectForecastAmountView,
     DepositCorrectPayoutScheduleView,
     DepositCreateView,
     DepositDetailView,
@@ -56,6 +57,11 @@ urlpatterns = [
         '<int:pk>/terms/<int:term_id>/forecast/recalculate/',
         DepositRecalculateForecastView.as_view(),
         name='recalculate-forecast',
+    ),
+    path(
+        '<int:pk>/forecasts/<int:forecast_id>/amount/',
+        DepositCorrectForecastAmountView.as_view(),
+        name='correct-forecast-amount',
     ),
     path(
         '<int:pk>/reconcile/',

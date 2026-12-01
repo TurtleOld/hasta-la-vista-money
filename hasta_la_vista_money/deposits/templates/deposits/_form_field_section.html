@@ -1,0 +1,6 @@
+<section class="accounts-cmp-section{% if field.errors %} has-error{% endif %}">
+    <h3>{{ field.label }}{% if field.field.required %}<span class="req">*</span>{% endif %}</h3>
+    <div class="accounts-cmp-input">
+        {% include 'forms/_field.html' with field=field %}
+    </div>
+</section>
