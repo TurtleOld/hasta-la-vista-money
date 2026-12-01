@@ -2431,12 +2431,8 @@ class SharedMovementMigrationTest(TransactionTestCase):
 
     migrate_from = [
         ('users', '0025_bankstatementdecisionaudit_exclusion_code_and_more'),
-        ('deposits', '0020_deposit_forecast_period_identity'),
     ]
-    migrate_to = [
-        ('users', '0032_bankstatementrow_source_ref_strength'),
-        ('deposits', '0020_deposit_forecast_period_identity'),
-    ]
+    migrate_to = [('users', '0032_bankstatementrow_source_ref_strength')]
 
     def tearDown(self) -> None:
         executor = MigrationExecutor(transaction.get_connection())
@@ -4140,16 +4136,12 @@ class CoveragePublicationRaceTest(TransactionTestCase):
 class LegacyCompatibilityMigrationTest(TransactionTestCase):
     """The expand/backfill marks only unproved legacy completeness."""
 
-    migrate_from = [
-        ('users', '0029_merge_statement_branches'),
-        ('deposits', '0020_deposit_forecast_period_identity'),
-    ]
+    migrate_from = [('users', '0029_merge_statement_branches')]
     migrate_to = [
         (
             'users',
             '0033_bankstatementupload_retention_pending_pdf_paths',
         ),
-        ('deposits', '0020_deposit_forecast_period_identity'),
     ]
 
     def tearDown(self) -> None:
