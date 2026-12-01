@@ -203,6 +203,22 @@ class RecalculateInterestForecastCommand:
 
 
 @dataclass(frozen=True)
+class CorrectForecastAmountCommand:
+    """Command to correct one unconfirmed expected payout amount.
+
+    The correction is projection metadata only: it never touches
+    Account.balance, actual income/expense, or KPIs. A manual amount is
+    preserved by a later recalculation while the accrual period stays the
+    same.
+    """
+
+    user: User
+    deposit_id: int
+    forecast_id: int
+    amount: Decimal
+
+
+@dataclass(frozen=True)
 class WithdrawDepositCommand:
     user: User
     deposit_id: int

@@ -1,3 +1,4 @@
+from decimal import Decimal
 from typing import TYPE_CHECKING
 
 from django.db.models import Q, QuerySet
@@ -288,7 +289,9 @@ class DepositRepository:
         self,
         term: DepositTerm,
         lines: list['ForecastLine'],
+        manually_adjusted_periods: set[tuple['date', 'date']] | None = None,
     ) -> list[DepositInterestForecast]:
+        preserved = manually_adjusted_periods or set()
         return DepositInterestForecast.objects.bulk_create(
             [
                 DepositInterestForecast(
@@ -299,6 +302,11 @@ class DepositRepository:
                     period_ends_on=line.period_ends_on,
                     is_rate_undefined=line.is_rate_undefined,
                     is_date_tentative=line.is_date_tentative,
+                    amount_adjusted_manually=(
+                        line.period_starts_on,
+                        line.period_ends_on,
+                    )
+                    in preserved,
                 )
                 for line in lines
             ],
@@ -395,6 +403,18 @@ class DepositRepository:
             pk=forecast_id,
             term_id=term_id,
         )
+
+    def update_forecast_amount(
+        self,
+        forecast_id: int,
+        amount: Decimal,
+    ) -> DepositInterestForecast:
+        """Persist a manual amount correction on an unconfirmed row."""
+        DepositInterestForecast.objects.filter(pk=forecast_id).update(
+            amount=amount,
+            amount_adjusted_manually=True,
+        )
+        return DepositInterestForecast.objects.get(pk=forecast_id)
 
     def confirm_forecast(self, forecast_id: int) -> None:
         DepositInterestForecast.objects.filter(pk=forecast_id).update(

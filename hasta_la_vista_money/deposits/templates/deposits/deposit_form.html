@@ -36,8 +36,8 @@
                                 <button type="button" class="accounts-form-button accounts-form-button-secondary" data-qb-toggle>{% translate 'Добавить свой банк' %}</button>
                                 <div class="deposit-quick-bank-form is-hidden-icon" data-qb-form>
                                     <input type="text" data-qb-name maxlength="250" placeholder="{% translate 'Название банка' %}">
-                                    <button type="button" class="accounts-form-button accounts-form-button-primary" data-qb-save>{% translate 'Сохранить' %}</button>
-                                    <button type="button" class="accounts-form-button accounts-form-button-secondary" data-qb-cancel>{% translate 'Отмена' %}</button>
+                                    <button type="button" class="accounts-form-button accounts-form-button-primary" data-qb-save>{% translate 'Сохранить' context 'deposits' %}</button>
+                                    <button type="button" class="accounts-form-button accounts-form-button-secondary" data-qb-cancel>{% translate 'Отмена' context 'deposits' %}</button>
                                     <p class="text-sm text-red-600 dark:text-red-400 is-hidden-icon" data-qb-error></p>
                                 </div>
                             </div>
@@ -48,7 +48,7 @@
             <div class="accounts-composer-ft">
                 <div class="hint">{% translate 'Для вклада будет создан отдельный связанный счёт.' %}</div>
                 <div class="ft-actions">
-                    <a href="{% url 'deposits:list' %}" class="accounts-form-button accounts-form-button-secondary">{% translate 'Отмена' %}</a>
+                    <a href="{% url 'deposits:list' %}" class="accounts-form-button accounts-form-button-secondary">{% translate 'Отмена' context 'deposits' %}</a>
                     <button type="submit" class="accounts-form-button accounts-form-button-primary">{% translate 'Создать вклад' %}</button>
                 </div>
             </div>

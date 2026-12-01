@@ -35,7 +35,7 @@
             <div class="accounts-composer-ft">
                 <div class="hint">{% translate 'Остаток продолжится без создания финансового движения.' %}</div>
                 <div class="ft-actions">
-                    <a href="{{ deposit.get_absolute_url }}" class="accounts-form-button accounts-form-button-secondary">{% translate 'Отмена' %}</a>
+                    <a href="{{ deposit.get_absolute_url }}" class="accounts-form-button accounts-form-button-secondary">{% translate 'Отмена' context 'deposits' %}</a>
                     <button type="submit" class="accounts-form-button accounts-form-button-primary">{% translate 'Пролонгировать вклад' %}</button>
                 </div>
             </div>

@@ -78,6 +78,7 @@ OWN_ONLY_SURFACES = frozenset(
         'deposits:add-rate-period',
         'deposits:capitalize',
         'deposits:close',
+        'deposits:correct-forecast-amount',
         'deposits:correct-schedule',
         'deposits:create',
         'deposits:early-close',
