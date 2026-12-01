@@ -1,29 +1,51 @@
 {% load i18n comma %}
 {% for deposit in deposit_items %}
     {% with term=deposit.current_term rate=deposit.current_term.current_rate payout=deposit.current_term.next_payout %}
-    <a href="{{ deposit.get_absolute_url }}" class="accounts-row">
+    <a href="{{ deposit.get_absolute_url }}" class="accounts-row deposit-card" data-deposit-card>
         <div class="accounts-row-content">
             <div class="accounts-row-mark">%</div>
-            <div class="accounts-min0">
-                <div class="accounts-row-name">{{ deposit.name }}</div>
-                <div class="accounts-row-kind">{{ deposit.bank.name }} · {{ term.state_label }}</div>
-                <div class="accounts-row-kind">
-                    {% translate 'Текущая ставка' %}: {% if rate %}{{ rate.annual_rate }}%{% else %}{% translate 'не определена' %}{% endif %}
-                    · {% translate 'Ликвидная сумма' %}: {{ term.liquid_amount|comma }} {{ deposit.account.currency }}
+            <div class="accounts-min0 deposit-card-main">
+                <div class="deposit-card-title">
+                    <span class="accounts-row-name">{{ deposit.name }}</span>
+                    <span class="deposit-status deposit-status-{{ term.state }}">{{ term.state_label }}</span>
                 </div>
-                <div class="accounts-row-kind">
-                    {% translate 'Ближайшая выплата' %}: {% if payout %}{{ payout.amount|comma }} {{ deposit.account.currency }}, {{ payout.payout_on|date:'d.m.Y' }}{% else %}{% translate 'нет' %}{% endif %}
-                    · {% translate 'Дата окончания' %}: {{ term.matures_on|date:'d.m.Y' }}
+                <div class="accounts-row-kind">{{ deposit.bank.name }}</div>
+                <div class="deposit-card-facts">
+                    <span class="deposit-card-fact">
+                        {% translate 'Текущая ставка' %}:
+                        <b>{% if rate %}{{ rate.annual_rate }}%{% else %}{% translate 'не определена' %}{% endif %}</b>
+                    </span>
+                    <span class="deposit-card-fact">
+                        {% translate 'Дата окончания' %}:
+                        <b>{{ term.matures_on|date:'d.m.Y' }}</b>
+                    </span>
+                    <span class="deposit-card-fact">
+                        {% translate 'Ликвидная сумма' %}:
+                        <b>{{ term.liquid_amount|comma }} {{ deposit.account.currency }}</b>
+                    </span>
+                    <span class="deposit-card-fact">
+                        {% translate 'Ближайшая выплата' %}:
+                        <b>{% if payout %}{{ payout.amount|comma }} {{ deposit.account.currency }} · {{ payout.payout_on|date:'d.m.Y' }}{% else %}{% translate 'нет' %}{% endif %}</b>
+                    </span>
                 </div>
             </div>
-            <div class="accounts-row-right">
+            <div class="accounts-row-right deposit-card-amount">
                 <div class="accounts-row-amt">{{ deposit.account.balance|comma }}<span class="cur">{{ deposit.account.currency }}</span></div>
+                <div class="accounts-row-kind">{% translate 'Остаток' %}</div>
             </div>
         </div>
     </a>
     {% endwith %}
 {% empty %}
-    <div class="accounts-empty">
-        <p class="accounts-empty-text">{% translate 'Вкладов в этом разделе нет.' %}</p>
+    <div class="accounts-empty deposit-empty" data-deposit-empty>
+        <p class="accounts-empty-title">
+            {% if empty_title %}{{ empty_title }}{% else %}{% translate 'Вкладов в этом разделе нет.' %}{% endif %}
+        </p>
+        {% if empty_text %}<p class="accounts-empty-text">{{ empty_text }}</p>{% endif %}
+        {% if empty_action_url %}
+        <p class="deposit-empty-action">
+            <a href="{{ empty_action_url }}" class="accounts-form-button accounts-form-button-primary">{{ empty_action_label }}</a>
+        </p>
+        {% endif %}
     </div>
 {% endfor %}

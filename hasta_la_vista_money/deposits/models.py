@@ -1,5 +1,5 @@
 from decimal import Decimal
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 if TYPE_CHECKING:
     from datetime import date
@@ -60,6 +60,17 @@ class Deposit(models.Model):
 
     @property
     def current_term(self) -> 'DepositTerm':
+        prefetched_terms = cast(
+            'list[DepositTerm] | None',
+            getattr(self, '_prefetched_objects_cache', {}).get('terms'),
+        )
+        if prefetched_terms is not None:
+            for term in prefetched_terms:
+                if term.is_current:
+                    return term
+            raise DepositTerm.DoesNotExist(
+                'Текущий срок вклада не найден.',
+            )
         return self.terms.get(is_current=True)
 
 
@@ -307,18 +318,18 @@ class DepositTerm(models.Model):
     @property
     def current_rate(self) -> 'DepositRatePeriod | None':
         today = timezone.localdate()
-        rate = self.rate_periods.filter(
-            starts_on__lte=today,
-            ends_on__gte=today,
-        ).first()
-        if rate is not None:
-            return rate
+        rates = list(self.rate_periods.all())
+        for rate in rates:
+            if rate.starts_on <= today <= rate.ends_on:
+                return rate
         if self.rate_kind == self.RateKind.FIXED:
             accrual = self.accrual_date
-            return self.rate_periods.filter(
-                starts_on=accrual,
-                ends_on=self.matures_on,
-            ).first()
+            for rate in rates:
+                if (
+                    rate.starts_on == accrual
+                    and rate.ends_on == self.matures_on
+                ):
+                    return rate
         return None
 
     def has_defined_current_rate(self) -> bool:

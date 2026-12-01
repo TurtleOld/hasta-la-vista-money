@@ -348,6 +348,7 @@ class AccessPolicyTest(TestCase):
             matures_on=today + timedelta(days=30),
             is_current=True,
             rate_kind=DepositTerm.RateKind.FIXED,
+            top_up_allowed=True,
         )
         category = Category.objects.create(
             user=owner,

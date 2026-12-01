@@ -80,7 +80,6 @@ class DepositRepository:
         return (
             Deposit.objects.select_for_update()
             .select_related('account')
-            .prefetch_related('terms')
             .get(pk=deposit_id, account__user=user)
         )
 

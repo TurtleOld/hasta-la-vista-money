@@ -4,7 +4,6 @@ from typing import TYPE_CHECKING, Any, cast
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import ValidationError
-from django.forms import BaseForm
 from django.http import Http404, HttpRequest, HttpResponse, HttpResponseRedirect
 from django.shortcuts import get_object_or_404
 from django.urls import reverse
@@ -50,26 +49,13 @@ from hasta_la_vista_money.deposits.forms import (
 from hasta_la_vista_money.deposits.models import (
     Deposit,
     DepositPrincipalEvent,
+    DepositTerm,
 )
 from hasta_la_vista_money.users.services.groups import can_write
 
 if TYPE_CHECKING:
     from hasta_la_vista_money.finance_account.models import Account
     from hasta_la_vista_money.users.models import User
-
-
-def _add_form_errors(
-    request: HttpRequest,
-    form: BaseForm,
-) -> None:
-    """Surface every field-level validation error to the user."""
-    for field, errors in form.errors.items():
-        label = form.fields[field].label if field in form.fields else None
-        for error in errors:
-            messages.error(
-                request,
-                f'{label}: {error}' if label else str(error),
-            )
 
 
 def _render_deposit_detail(
@@ -93,6 +79,28 @@ def _render_deposit_detail(
             or context['capitalize_initial_scenario']
         )
     return view.render_to_response(context)
+
+
+def _build_capitalize_form(
+    term: DepositTerm,
+    user: 'User',
+    *,
+    data: Any = None,
+    initial: dict[str, Any] | None = None,
+) -> CapitalizeInterestForm:
+    """Build the form with the matured-only intermediate payout scope."""
+    matured = term.state == DepositTerm.State.MATURED
+    forecasts = term.interest_forecasts.filter(confirmed=False)
+    if matured:
+        forecasts = forecasts.exclude(period_ends_on=term.matures_on)
+    return CapitalizeInterestForm(
+        data,
+        term=term,
+        user=user,
+        initial=initial or {},
+        forecast_queryset=forecasts,
+        auto_id='id_matured_cap_%s' if matured else 'id_%s',
+    )
 
 
 def _contract_terms_from_data(
@@ -238,12 +246,17 @@ class DepositDetailView(LoginRequiredMixin, TemplateView):
             service.get_readable_deposits(user),
             pk=self.kwargs['pk'],
         )
+        term = deposit.current_term
+        forecast_lines = list(term.interest_forecasts.all())
         context['deposit'] = deposit
         context['is_owner'] = can_write(user, deposit.account)
         context['renewal_available'] = service.is_renewal_available(deposit)
-        context['forecast_lines'] = (
-            deposit.current_term.interest_forecasts.all()
-        )
+        context['forecast_lines'] = forecast_lines
+        context['matured_forecast_lines'] = [
+            line
+            for line in forecast_lines
+            if not line.confirmed and line.period_ends_on != term.matures_on
+        ]
         context['capitalization_events'] = (
             deposit.capitalization_events.select_related(
                 'destination_account',
@@ -273,36 +286,52 @@ class DepositDetailView(LoginRequiredMixin, TemplateView):
             .select_related('destination_account')
             .first()
         )
-        context['capitalize_form'] = CapitalizeInterestForm(
-            term=deposit.current_term,
-            user=user,
+        capitalize_initial: dict[str, Any] = {}
+        raw_forecast_id = self.request.GET.get('forecast', '')
+        forecast = next(
+            (
+                line
+                for line in forecast_lines
+                if not line.confirmed and str(line.pk) == raw_forecast_id
+            ),
+            None,
         )
+        if forecast is not None:
+            capitalize_initial = {
+                'forecast': forecast,
+                'gross': forecast.amount,
+                'posting_on': forecast.payout_on,
+            }
+        context['capitalize_form'] = _build_capitalize_form(
+            term,
+            user,
+            initial=capitalize_initial,
+        )
+        context['capitalize_prefilled'] = bool(capitalize_initial)
         context['capitalize_initial_scenario'] = (
             'forecast'
-            if deposit.current_term.interest_forecasts.filter(
-                confirmed=False,
-            ).exists()
+            if any(not line.confirmed for line in forecast_lines)
             else 'reason'
         )
         context['correct_schedule_form'] = CorrectPayoutScheduleForm(
-            term=deposit.current_term,
+            term=term,
         )
         context['withdraw_form'] = WithdrawDepositForm(
             user=user,
             currency=deposit.account.currency,
-            initial={'effective_on': deposit.current_term.opened_on},
+            initial={'effective_on': term.opened_on},
         )
         context['top_up_form'] = TopUpDepositForm(
             user=user,
             currency=deposit.account.currency,
-            initial={'effective_on': deposit.current_term.opened_on},
+            initial={'effective_on': term.opened_on},
         )
         context['close_form'] = CloseMaturedDepositForm(
-            term=deposit.current_term,
+            term=term,
             user=user,
         )
         context['early_closure_forecast_form'] = ForecastEarlyClosureForm(
-            term=deposit.current_term,
+            term=term,
         )
         context['audit_events'] = deposit.audit_events.all()[:20]
         context['reconciliation'] = service.calculate_reconciliation(deposit)
@@ -477,8 +506,12 @@ class DepositCorrectForecastAmountView(LoginRequiredMixin, View):
         deposit = get_object_or_404(service.get_user_deposits(user), pk=pk)
         form = CorrectForecastAmountForm(request.POST)
         if not form.is_valid():
-            _add_form_errors(request, form)
-            return HttpResponseRedirect(deposit.get_absolute_url())
+            return _render_deposit_detail(
+                request,
+                deposit,
+                forecast_amount_form=form,
+                forecast_amount_forecast_id=forecast_id,
+            )
         try:
             service.correct_forecast_amount(
                 CorrectForecastAmountCommand(
@@ -489,12 +522,17 @@ class DepositCorrectForecastAmountView(LoginRequiredMixin, View):
                 ),
             )
         except ValidationError as error:
-            messages.error(request, error.message)
-        else:
-            messages.success(
+            form.add_error(None, error)
+            return _render_deposit_detail(
                 request,
-                _('Сумма ожидаемой выплаты обновлена.'),
+                deposit,
+                forecast_amount_form=form,
+                forecast_amount_forecast_id=forecast_id,
             )
+        messages.success(
+            request,
+            _('Сумма ожидаемой выплаты обновлена.'),
+        )
         return HttpResponseRedirect(deposit.get_absolute_url())
 
 
@@ -510,8 +548,11 @@ class DepositWithdrawView(LoginRequiredMixin, View):
             currency=deposit.account.currency,
         )
         if not form.is_valid():
-            _add_form_errors(request, form)
-            return HttpResponseRedirect(deposit.get_absolute_url())
+            return _render_deposit_detail(
+                request,
+                deposit,
+                withdraw_form=form,
+            )
         destination = form.cleaned_data['destination_account']
         try:
             service.withdraw_deposit_principal(
@@ -525,9 +566,13 @@ class DepositWithdrawView(LoginRequiredMixin, View):
                 ),
             )
         except ValidationError as error:
-            messages.error(request, error.message)
-        else:
-            messages.success(request, _('Тело вклада переведено на счёт.'))
+            form.add_error(None, error)
+            return _render_deposit_detail(
+                request,
+                deposit,
+                withdraw_form=form,
+            )
+        messages.success(request, _('Тело вклада переведено на счёт.'))
         return HttpResponseRedirect(deposit.get_absolute_url())
 
 
@@ -543,8 +588,11 @@ class DepositTopUpView(LoginRequiredMixin, View):
             currency=deposit.account.currency,
         )
         if not form.is_valid():
-            _add_form_errors(request, form)
-            return HttpResponseRedirect(deposit.get_absolute_url())
+            return _render_deposit_detail(
+                request,
+                deposit,
+                top_up_form=form,
+            )
         source = form.cleaned_data['source_account']
         try:
             service.top_up_deposit_principal(
@@ -558,9 +606,13 @@ class DepositTopUpView(LoginRequiredMixin, View):
                 ),
             )
         except ValidationError as error:
-            messages.error(request, error.message)
-        else:
-            messages.success(request, _('Тело вклада пополнено.'))
+            form.add_error(None, error)
+            return _render_deposit_detail(
+                request,
+                deposit,
+                top_up_form=form,
+            )
+        messages.success(request, _('Тело вклада пополнено.'))
         return HttpResponseRedirect(deposit.get_absolute_url())
 
 
@@ -627,11 +679,11 @@ class DepositCorrectPayoutScheduleView(LoginRequiredMixin, View):
             term=deposit.current_term,
         )
         if not form.is_valid():
-            messages.error(
+            return _render_deposit_detail(
                 request,
-                _('Проверьте данные исправления расписания выплат.'),
+                deposit,
+                correct_schedule_form=form,
             )
-            return HttpResponseRedirect(deposit.get_absolute_url())
         try:
             result = service.correct_payout_schedule(
                 CorrectPayoutScheduleCommand(
@@ -646,8 +698,12 @@ class DepositCorrectPayoutScheduleView(LoginRequiredMixin, View):
                 ),
             )
         except ValidationError as error:
-            messages.error(request, error.message)
-            return HttpResponseRedirect(deposit.get_absolute_url())
+            form.add_error(None, error)
+            return _render_deposit_detail(
+                request,
+                deposit,
+                correct_schedule_form=form,
+            )
         messages.success(request, _('Расписание выплат исправлено.'))
         if not result.forecast_recalculated:
             messages.warning(
@@ -669,7 +725,7 @@ class DepositCapitalizeInterestView(LoginRequiredMixin, View):
         service = typed_request.container.deposits.deposit_service()
         deposit = get_object_or_404(service.get_user_deposits(user), pk=pk)
         term = deposit.current_term
-        form = CapitalizeInterestForm(request.POST, term=term, user=user)
+        form = _build_capitalize_form(term, user, data=request.POST)
         if not form.is_valid():
             return _render_deposit_detail(
                 request,

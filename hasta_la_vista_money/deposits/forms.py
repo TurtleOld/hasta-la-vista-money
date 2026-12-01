@@ -1,6 +1,6 @@
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from django import forms
 from django.core.exceptions import ValidationError
@@ -75,6 +75,45 @@ class ReverseDepositEventForm(forms.Form):
 
 
 class CreateDepositForm(forms.Form):
+    """Deposit contract with the common fields shown before rare terms."""
+
+    PRIMARY_FIELD_NAMES: ClassVar[tuple[str, ...]] = (
+        'name',
+        'bank',
+        'currency',
+        'balance',
+        'annual_rate',
+        'opened_on',
+        'matures_on',
+        'payout_schedule_kind',
+        'interest_payout_destination',
+    )
+    OPENING_DETAIL_FIELD_NAMES: ClassVar[tuple[str, ...]] = (
+        'source_account',
+        'tracking_started_on',
+    )
+    ADVANCED_FIELD_NAMES: ClassVar[tuple[str, ...]] = (
+        'rate_kind',
+        'custom_payout_dates',
+        'day_count_convention',
+        'accrual_start_included',
+        'accrual_end_included',
+        'business_day_convention',
+        'top_up_allowed',
+        'minimum_top_up_amount',
+        'maximum_top_up_amount',
+        'top_up_deadline',
+        'maximum_balance',
+        'withdrawal_allowed',
+        'minimum_withdrawal_amount',
+        'maximum_withdrawal_amount',
+        'withdrawal_deadline',
+        'minimum_balance',
+        'early_closure_recalculation_scope',
+        'early_closure_annual_rate',
+        'early_closure_withdrawn_amount',
+    )
+
     early_closure_annual_rate = forms.DecimalField(
         required=False,
         min_value=0,
@@ -191,18 +230,17 @@ class CreateDepositForm(forms.Form):
         choices=(
             (
                 DepositPrincipalEvent.Type.FUNDING,
-                DepositPrincipalEvent.Type.FUNDING.label,
+                _('Открываю новый вклад'),
             ),
             (
                 DepositPrincipalEvent.Type.OPENING_POSITION,
-                DepositPrincipalEvent.Type.OPENING_POSITION.label,
+                _('Добавляю уже открытый вклад'),
             ),
         ),
-        label=_('Как начать учёт'),
+        label=_('Способ учёта вклада'),
         help_text=_(
-            '«Перевести с моего счёта» — деньги уже есть в приложении. '
-            '«Внести текущий остаток» — вклад открыт в банке раньше, '
-            'и вы только начинаете его учитывать.',
+            'Выберите, откуда возьмётся тело вклада: переведёте его '
+            'со своего счёта или только зафиксируете уже открытый вклад.',
         ),
         widget=forms.RadioSelect,
     )
@@ -299,7 +337,7 @@ class CreateDepositForm(forms.Form):
         min_value=0,
         max_digits=constants.TWENTY,
         decimal_places=constants.TWO,
-        label=_('Тело вклада'),
+        label=_('Сумма вклада'),
         help_text=_('Сумма, которую вы положили на вклад.'),
     )
     source_account = forms.ModelChoiceField(
@@ -334,7 +372,7 @@ class CreateDepositForm(forms.Form):
         min_value=constants.MIN_ANNUAL_RATE,
         max_digits=6,
         decimal_places=2,
-        label=_('Фиксированная годовая ставка, %'),
+        label=_('Годовая ставка, %'),
         help_text=_(
             'Годовая ставка из договора, например 12,5. Проценты '
             'считаются от неё автоматически.',
@@ -369,6 +407,71 @@ class CreateDepositForm(forms.Form):
             bank_field.queryset = Bank.objects.filter(
                 is_system=True,
             )
+        self.initial.setdefault(
+            'opening_method',
+            DepositPrincipalEvent.Type.FUNDING,
+        )
+
+    @property
+    def primary_fields(self) -> list[forms.BoundField]:
+        return [
+            self[name]
+            for name in self.PRIMARY_FIELD_NAMES
+            if name in self.fields
+        ]
+
+    @property
+    def opening_detail_fields(self) -> list[forms.BoundField]:
+        return [
+            self[name]
+            for name in self.OPENING_DETAIL_FIELD_NAMES
+            if name in self.fields
+        ]
+
+    @property
+    def advanced_fields(self) -> list[forms.BoundField]:
+        return [
+            self[name]
+            for name in self.ADVANCED_FIELD_NAMES
+            if name in self.fields
+        ]
+
+    @property
+    def advanced_fields_open(self) -> bool:
+        return any(self.errors.get(name) for name in self.ADVANCED_FIELD_NAMES)
+
+    @property
+    def selected_opening_method(self) -> str:
+        if self.is_bound:
+            selected = self.data.get('opening_method')
+        else:
+            selected = self.initial.get('opening_method')
+        return str(selected or DepositPrincipalEvent.Type.FUNDING)
+
+    def opening_method_options(self) -> list[dict[str, str]]:
+        return [
+            {
+                'value': DepositPrincipalEvent.Type.FUNDING.value,
+                'title': str(_('Открываю новый вклад')),
+                'description': str(
+                    _(
+                        'Перевести деньги с выбранного собственного счёта '
+                        '— вклад появится вместе с движением по счёту.',
+                    ),
+                ),
+            },
+            {
+                'value': DepositPrincipalEvent.Type.OPENING_POSITION.value,
+                'title': str(_('Добавляю уже открытый вклад')),
+                'description': str(
+                    _(
+                        'Зафиксировать вклад, который уже открыт в банке, '
+                        'без перевода с других счетов — удобно добавить '
+                        'задним числом.',
+                    ),
+                ),
+            },
+        ]
 
     def clean_bank(self) -> str:
         bank = cast('Bank | None', self.cleaned_data.get('bank'))
@@ -806,6 +909,9 @@ class CapitalizeInterestForm(AdvancedInterestFieldsMixin, forms.Form):
         *args: Any,
         term: DepositTerm,
         user: 'User | None' = None,
+        forecast_queryset: (
+            models.QuerySet[DepositInterestForecast] | None
+        ) = None,
         **kwargs: Any,
     ) -> None:
         super().__init__(*args, **kwargs)
@@ -817,7 +923,11 @@ class CapitalizeInterestForm(AdvancedInterestFieldsMixin, forms.Form):
             'forms.ModelChoiceField[DepositInterestForecast]',
             self.fields['forecast'],
         )
-        field.queryset = term.interest_forecasts.filter(confirmed=False)
+        field.queryset = (
+            forecast_queryset
+            if forecast_queryset is not None
+            else term.interest_forecasts.filter(confirmed=False)
+        )
         account_field = cast(
             'forms.ModelChoiceField[Account]',
             self.fields['destination_account'],

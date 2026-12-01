@@ -163,6 +163,60 @@
     });
   }
 
+  function initForecastQuickConfirm() {
+    var form = document.querySelector('[data-cif-form]');
+    if (!form) return;
+    var select = form.querySelector('[name="forecast"]');
+    if (!select) return;
+    var grossInput = form.querySelector('[name="gross"]');
+    var scenarioRadios = form.querySelectorAll('[data-cif-scenario-radio]');
+
+    function activateForecastScenario() {
+      scenarioRadios.forEach(function (radio) {
+        if (radio.value !== 'forecast' || radio.checked) return;
+        radio.checked = true;
+        radio.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+    }
+
+    function openParentDetails(element) {
+      var parentDetails = element.closest('details');
+      while (parentDetails) {
+        parentDetails.open = true;
+        var parent = parentDetails.parentElement;
+        parentDetails = parent ? parent.closest('details') : null;
+      }
+    }
+
+    function applyForecast(forecastId) {
+      if (!forecastId) return false;
+      for (var i = 0; i < select.options.length; i += 1) {
+        if (select.options[i].value !== String(forecastId)) continue;
+        activateForecastScenario();
+        openParentDetails(form);
+        select.value = String(forecastId);
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+        form.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        if (grossInput) grossInput.focus({ preventScroll: true });
+        return true;
+      }
+      return false;
+    }
+
+    document
+      .querySelectorAll('[data-forecast-confirm]')
+      .forEach(function (button) {
+        button.addEventListener('click', function (event) {
+          var forecastId = button.getAttribute('data-forecast-id');
+          if (applyForecast(forecastId)) event.preventDefault();
+        });
+      });
+
+    if (form.getAttribute('data-cif-prefilled') === 'true') {
+      applyForecast(select.value);
+    }
+  }
+
   function init() {
     initScenarioSwitch();
     document
@@ -171,6 +225,7 @@
     document
       .querySelectorAll('[data-forecast-autofill]')
       .forEach(initForecastAutofill);
+    initForecastQuickConfirm();
   }
 
   document.addEventListener('DOMContentLoaded', init);

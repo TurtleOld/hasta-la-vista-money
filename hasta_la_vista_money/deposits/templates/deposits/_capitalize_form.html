@@ -1,0 +1,24 @@
+{% load i18n %}
+<form method="post" action="{% url 'deposits:capitalize' pk=deposit.pk %}" data-cif-form data-forecast-autofill data-net-preview-form data-cif-initial-scenario="{{ scenario }}"{% if prefilled %} data-cif-prefilled="true"{% endif %}>
+    {% csrf_token %}
+    <div class="accounts-cmp-body">
+        <section class="accounts-cmp-section">
+            <div class="accounts-radio-group">
+                <label class="accounts-radio-option">
+                    <input type="radio" name="cif_scenario_switch" value="forecast" data-cif-scenario-radio {% if scenario == 'forecast' %}checked{% endif %}>
+                    <span>{% translate 'Подтвердить ожидаемую выплату' %}</span>
+                </label>
+                <label class="accounts-radio-option">
+                    <input type="radio" name="cif_scenario_switch" value="reason" data-cif-scenario-radio {% if scenario == 'reason' %}checked{% endif %}>
+                    <span>{% translate 'Внести выплату без прогноза' %}</span>
+                </label>
+            </div>
+        </section>
+        {% include 'deposits/_deposit_interest_fields.html' with form=form currency=deposit.account.currency %}
+    </div>
+    <div class="accounts-composer-ft">
+        <div class="ft-actions">
+            <button type="submit" class="accounts-form-button accounts-form-button-primary">{% translate 'Подтвердить выплату' %}</button>
+        </div>
+    </div>
+</form>
