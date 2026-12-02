@@ -683,6 +683,22 @@ class MaturedDepositPastPayoutTests(TestCase):
         self.assertIn('Подтвердить прошлые выплаты', content)
         self.assertIn(f'?forecast={self.past_forecast.pk}#capitalize', content)
 
+    def test_forecast_parameter_ignores_final_row_on_matured_term(
+        self,
+    ) -> None:
+        final_forecast = self.term.interest_forecasts.get(
+            confirmed=False,
+            period_ends_on=self.term.matures_on,
+        )
+
+        response = self.client.get(
+            f'{self.deposit.get_absolute_url()}?forecast={final_forecast.pk}',
+        )
+
+        self.assertFalse(response.context['capitalize_prefilled'])
+        form = response.context['capitalize_form']
+        self.assertEqual(form.initial['gross'], self.past_forecast.amount)
+
     def test_user_confirms_past_payout_without_closing_deposit(self) -> None:
         response = self.client.post(
             reverse('deposits:capitalize', kwargs={'pk': self.deposit.pk}),

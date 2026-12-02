@@ -32,6 +32,7 @@ from hasta_la_vista_money.deposits.commands import (
     RecalculateInterestForecastCommand,
     RenewDepositCommand,
     ReverseDepositEventCommand,
+    SetForecastSkippedCommand,
     TopUpDepositCommand,
     TopUpTerms,
     WithdrawalTerms,
@@ -2353,6 +2354,7 @@ class CapitalizeInterestServiceTests(TestCase):
 
         forecast_after = DepositInterestForecast.objects.get(term=term)
         self.assertGreater(forecast_after.amount, forecast_before.amount)
+        self.assertEqual(forecast_after.amount, Decimal('12696.99'))
 
     def test_capitalize_rejects_foreign_deposit(self) -> None:
         owner = cast('User', UserFactory())
@@ -6411,3 +6413,649 @@ class CloseMaturedPrecedingServiceTests(TestCase):
             result.interest_event.posting_on,
             forecast.payout_on,
         )
+
+
+class MonthlyFirstDayAndTopUpServiceTests(TestCase):
+    def test_top_ups_respect_accrual_start_included_flag(self) -> None:
+        user = cast('User', UserFactory())
+        source = Account.objects.create(
+            user=user,
+            name_account='Счёт списания',
+            type_account='Debit',
+            currency='RUB',
+            balance=Decimal('100000.00'),
+        )
+        service = ApplicationContainer().deposits.deposit_service()
+
+        for include_start, expected_november in (
+            (False, Decimal('3601.64')),
+            (True, Decimal('3609.32')),
+        ):
+            with self.subTest(accrual_start_included=include_start):
+                deposit = cast(
+                    'Deposit',
+                    service.create_term_deposit(
+                        CreateDepositCommand(
+                            user=user,
+                            name=f'Вклад start={include_start}',
+                            bank=_sberbank(),
+                            currency='RUB',
+                            balance=Decimal('300000.00'),
+                            opened_on=date(2026, 10, 30),
+                            matures_on=date(2027, 1, 29),
+                            annual_rate=Decimal('14.00'),
+                            rate_kind=DepositTerm.RateKind.FIXED,
+                            forecast_terms=ForecastTerms(
+                                day_count_convention=(
+                                    DepositTerm.DayCountConvention.ACTUAL_ACTUAL
+                                ),
+                                accrual_start_included=include_start,
+                                accrual_end_included=True,
+                                payout_schedule_kind=(
+                                    DepositTerm.PayoutScheduleKind.MONTHLY_FIRST_DAY
+                                ),
+                            ),
+                            top_up_terms=TopUpTerms(top_up_allowed=True),
+                        ),
+                    ),
+                )
+                service.top_up_deposit_principal(
+                    TopUpDepositCommand(
+                        user=user,
+                        deposit_id=deposit.pk,
+                        source_account_id=source.pk,
+                        amount=Decimal('10000.00'),
+                        effective_on=date(2026, 11, 2),
+                    ),
+                )
+                service.top_up_deposit_principal(
+                    TopUpDepositCommand(
+                        user=user,
+                        deposit_id=deposit.pk,
+                        source_account_id=source.pk,
+                        amount=Decimal('10000.00'),
+                        effective_on=date(2026, 11, 19),
+                    ),
+                )
+
+                november = deposit.current_term.interest_forecasts.get(
+                    period_starts_on=date(2026, 11, 1),
+                    period_ends_on=date(2026, 11, 30),
+                )
+                self.assertEqual(november.payout_on, date(2026, 12, 1))
+                self.assertEqual(november.amount, expected_november)
+
+
+class SkipForecastAndAccrualStartServiceTests(TestCase):
+    def test_correct_schedule_updates_accrual_start_and_drops_october(
+        self,
+    ) -> None:
+        user = cast('User', UserFactory())
+        service = ApplicationContainer().deposits.deposit_service()
+        deposit = cast(
+            'Deposit',
+            service.create_term_deposit(
+                CreateDepositCommand(
+                    user=user,
+                    name='Вклад с поздним началом начисления',
+                    bank=_sberbank(),
+                    currency='RUB',
+                    balance=Decimal('300000.00'),
+                    opened_on=date(2026, 10, 30),
+                    matures_on=date(2027, 1, 29),
+                    annual_rate=Decimal('14.00'),
+                    rate_kind=DepositTerm.RateKind.FIXED,
+                    forecast_terms=ForecastTerms(
+                        payout_schedule_kind=(
+                            DepositTerm.PayoutScheduleKind.MONTHLY_FIRST_DAY
+                        ),
+                    ),
+                ),
+            ),
+        )
+        term = deposit.current_term
+        self.assertEqual(term.interest_forecasts.count(), 4)
+
+        service.correct_payout_schedule(
+            CorrectPayoutScheduleCommand(
+                user=user,
+                term_id=term.pk,
+                payout_schedule_kind=(
+                    DepositTerm.PayoutScheduleKind.MONTHLY_FIRST_DAY
+                ),
+                interest_payout_destination=term.interest_payout_destination,
+                interest_accrual_starts_on=date(2026, 10, 31),
+            ),
+        )
+
+        term.refresh_from_db()
+        self.assertEqual(term.interest_accrual_starts_on, date(2026, 10, 31))
+        payout_dates = list(
+            term.interest_forecasts.order_by('payout_on').values_list(
+                'payout_on',
+                flat=True,
+            ),
+        )
+        self.assertEqual(
+            payout_dates,
+            [date(2026, 12, 1), date(2027, 1, 1), date(2027, 1, 29)],
+        )
+        audit = (
+            deposit.audit_events.filter(
+                event_type=DepositAuditEvent.Type.SCHEDULE_CORRECTION,
+            )
+            .order_by('-pk')
+            .first()
+        )
+        if audit is None:
+            self.fail('Expected a schedule correction audit event')
+        self.assertIn('дата открытия', audit.description)
+        self.assertIn('31.10.2026', audit.description)
+
+        service.correct_payout_schedule(
+            CorrectPayoutScheduleCommand(
+                user=user,
+                term_id=term.pk,
+                payout_schedule_kind=(
+                    DepositTerm.PayoutScheduleKind.MONTHLY_FIRST_DAY
+                ),
+                interest_payout_destination=term.interest_payout_destination,
+                interest_accrual_starts_on=None,
+            ),
+        )
+
+        clearing_audit = (
+            deposit.audit_events.filter(
+                event_type=DepositAuditEvent.Type.SCHEDULE_CORRECTION,
+            )
+            .order_by('-pk')
+            .first()
+        )
+        if clearing_audit is None:
+            self.fail('Expected a second schedule correction audit event')
+        self.assertIn('31.10.2026', clearing_audit.description)
+        self.assertIn('дата открытия', clearing_audit.description)
+
+    def test_correct_schedule_rejects_accrual_start_after_custom_payout(
+        self,
+    ) -> None:
+        user = cast('User', UserFactory())
+        service = ApplicationContainer().deposits.deposit_service()
+        deposit = cast(
+            'Deposit',
+            service.create_term_deposit(
+                CreateDepositCommand(
+                    user=user,
+                    name='Вклад с индивидуальным графиком',
+                    bank=_sberbank(),
+                    currency='RUB',
+                    balance=Decimal('300000.00'),
+                    opened_on=date(2026, 10, 30),
+                    matures_on=date(2027, 1, 29),
+                    annual_rate=Decimal('14.00'),
+                    rate_kind=DepositTerm.RateKind.FIXED,
+                    forecast_terms=ForecastTerms(
+                        payout_schedule_kind=(
+                            DepositTerm.PayoutScheduleKind.CUSTOM
+                        ),
+                        custom_payout_dates=[date(2026, 11, 5)],
+                    ),
+                ),
+            ),
+        )
+        term = deposit.current_term
+        periods_before = list(
+            term.interest_forecasts.order_by('pk').values_list(
+                'period_starts_on',
+                'period_ends_on',
+            ),
+        )
+
+        with self.assertRaises(ValidationError):
+            service.correct_payout_schedule(
+                CorrectPayoutScheduleCommand(
+                    user=user,
+                    term_id=term.pk,
+                    payout_schedule_kind=(
+                        DepositTerm.PayoutScheduleKind.CUSTOM
+                    ),
+                    interest_payout_destination=(
+                        term.interest_payout_destination
+                    ),
+                    interest_accrual_starts_on=date(2026, 11, 8),
+                ),
+            )
+
+        term.refresh_from_db()
+        self.assertIsNone(term.interest_accrual_starts_on)
+        self.assertEqual(
+            list(
+                term.interest_forecasts.order_by('pk').values_list(
+                    'period_starts_on',
+                    'period_ends_on',
+                ),
+            ),
+            periods_before,
+        )
+
+    def test_confirmed_middle_period_keeps_first_day_and_calendar_payout(
+        self,
+    ) -> None:
+        user = cast('User', UserFactory())
+        service = ApplicationContainer().deposits.deposit_service()
+        deposit = cast(
+            'Deposit',
+            service.create_term_deposit(
+                CreateDepositCommand(
+                    user=user,
+                    name='Вклад с подтверждённым периодом',
+                    bank=_sberbank(),
+                    currency='RUB',
+                    balance=Decimal('300000.00'),
+                    opened_on=date(2026, 10, 31),
+                    matures_on=date(2027, 1, 29),
+                    annual_rate=Decimal('14.00'),
+                    rate_kind=DepositTerm.RateKind.FIXED,
+                    forecast_terms=ForecastTerms(
+                        payout_schedule_kind=(
+                            DepositTerm.PayoutScheduleKind.MONTHLY_FIRST_DAY
+                        ),
+                    ),
+                ),
+            ),
+        )
+        term = deposit.current_term
+        DepositInterestForecast.objects.create(
+            term=term,
+            payout_on=date(2026, 11, 20),
+            amount=Decimal('1000.00'),
+            period_starts_on=date(2026, 11, 11),
+            period_ends_on=date(2026, 11, 20),
+            confirmed=True,
+        )
+
+        service.recalculate_forecast(
+            RecalculateInterestForecastCommand(
+                user=user,
+                term_id=term.pk,
+            ),
+        )
+
+        remainder = term.interest_forecasts.get(
+            period_starts_on=date(2026, 11, 1),
+            period_ends_on=date(2026, 11, 10),
+        )
+        self.assertEqual(remainder.payout_on, date(2026, 12, 1))
+        self.assertEqual(remainder.amount, Decimal('1150.68'))
+
+    def test_correct_schedule_keeps_unpaid_first_day_of_confirmed_period(
+        self,
+    ) -> None:
+        user = cast('User', UserFactory())
+        service = ApplicationContainer().deposits.deposit_service()
+        deposit = cast(
+            'Deposit',
+            service.create_term_deposit(
+                CreateDepositCommand(
+                    user=user,
+                    name='Вклад с подтверждённой первой выплатой',
+                    bank=_sberbank(),
+                    currency='RUB',
+                    balance=Decimal('300000.00'),
+                    opened_on=date(2026, 11, 5),
+                    matures_on=date(2027, 3, 1),
+                    annual_rate=Decimal('14.00'),
+                    rate_kind=DepositTerm.RateKind.FIXED,
+                    forecast_terms=ForecastTerms(
+                        payout_schedule_kind=(
+                            DepositTerm.PayoutScheduleKind.MONTHLY_FIRST_DAY
+                        ),
+                        interest_payout_destination=(
+                            DepositTerm.PayoutDestination.EXTERNAL
+                        ),
+                        interest_accrual_starts_on=date(2026, 11, 10),
+                    ),
+                ),
+            ),
+        )
+        term = deposit.current_term
+        confirmed_period = (date(2026, 11, 10), date(2026, 11, 30))
+        first = term.interest_forecasts.get(
+            period_starts_on=confirmed_period[0],
+            period_ends_on=confirmed_period[1],
+        )
+        service.capitalize_interest(
+            CapitalizeInterestCommand(
+                user=user,
+                deposit_id=deposit.pk,
+                forecast_id=first.pk,
+                gross=Decimal('2301.37'),
+                withholding=Decimal(0),
+                net=Decimal('2301.37'),
+                posting_on=date(2026, 12, 1),
+                value_on=date(2026, 12, 1),
+                destination=DepositCapitalizationEvent.Destination.EXTERNAL,
+            ),
+        )
+
+        service.recalculate_forecast(
+            RecalculateInterestForecastCommand(
+                user=user,
+                term_id=term.pk,
+            ),
+        )
+        self.assertEqual(
+            list(
+                term.interest_forecasts.filter(
+                    period_ends_on__lte=confirmed_period[1],
+                ).values_list(
+                    'period_starts_on',
+                    'period_ends_on',
+                ),
+            ),
+            [confirmed_period],
+        )
+
+        service.correct_payout_schedule(
+            CorrectPayoutScheduleCommand(
+                user=user,
+                term_id=term.pk,
+                payout_schedule_kind=(
+                    DepositTerm.PayoutScheduleKind.MONTHLY_FIRST_DAY
+                ),
+                interest_payout_destination=(
+                    DepositTerm.PayoutDestination.EXTERNAL
+                ),
+                interest_accrual_starts_on=date(2026, 11, 8),
+            ),
+        )
+
+        remainder = term.interest_forecasts.get(
+            period_starts_on=date(2026, 11, 8),
+            period_ends_on=date(2026, 11, 10),
+        )
+        self.assertFalse(remainder.confirmed)
+        self.assertEqual(remainder.amount, Decimal('230.14'))
+
+    def test_skipped_forecast_cannot_be_confirmed_as_payment(self) -> None:
+        user = cast('User', UserFactory())
+        service = ApplicationContainer().deposits.deposit_service()
+        deposit = cast(
+            'Deposit',
+            service.create_term_deposit(
+                CreateDepositCommand(
+                    user=user,
+                    name='Вклад с пропущенной выплатой',
+                    bank=_sberbank(),
+                    currency='RUB',
+                    balance=Decimal('100000.00'),
+                    opened_on=date(2026, 1, 1),
+                    matures_on=date(2026, 12, 31),
+                    annual_rate=Decimal('12.00'),
+                    rate_kind=DepositTerm.RateKind.FIXED,
+                ),
+            ),
+        )
+        term = deposit.current_term
+        forecast = term.interest_forecasts.get()
+        service.set_forecast_skipped(
+            SetForecastSkippedCommand(
+                user=user,
+                deposit_id=deposit.pk,
+                forecast_id=forecast.pk,
+                skipped=True,
+            ),
+        )
+        balance_before = deposit.account.balance
+
+        with self.assertRaises(ValidationError):
+            service.capitalize_interest(
+                CapitalizeInterestCommand(
+                    user=user,
+                    deposit_id=deposit.pk,
+                    forecast_id=forecast.pk,
+                    gross=Decimal('12000.00'),
+                    withholding=Decimal(0),
+                    net=Decimal('12000.00'),
+                    posting_on=date(2026, 12, 31),
+                    value_on=date(2026, 12, 31),
+                ),
+            )
+
+        self.assertFalse(
+            DepositCapitalizationEvent.objects.filter(
+                deposit=deposit,
+            ).exists(),
+        )
+        deposit.account.refresh_from_db()
+        self.assertEqual(deposit.account.balance, balance_before)
+
+    def test_skipped_final_forecast_cannot_close_deposit(self) -> None:
+        user = cast('User', UserFactory())
+        service = ApplicationContainer().deposits.deposit_service()
+        deposit = cast(
+            'Deposit',
+            service.create_term_deposit(
+                CreateDepositCommand(
+                    user=user,
+                    name='Вклад к закрытию с пропуском',
+                    bank=_sberbank(),
+                    currency='RUB',
+                    balance=Decimal('100000.00'),
+                    opened_on=timezone.localdate() - timedelta(days=365),
+                    matures_on=timezone.localdate(),
+                    annual_rate=Decimal('12.00'),
+                    rate_kind=DepositTerm.RateKind.FIXED,
+                ),
+            ),
+        )
+        term = deposit.current_term
+        forecast = term.interest_forecasts.get(
+            period_ends_on=term.matures_on,
+        )
+        service.set_forecast_skipped(
+            SetForecastSkippedCommand(
+                user=user,
+                deposit_id=deposit.pk,
+                forecast_id=forecast.pk,
+                skipped=True,
+            ),
+        )
+        balance_before = deposit.account.balance
+
+        with self.assertRaises(ValidationError):
+            service.close_matured_deposit(
+                CloseMaturedDepositCommand(
+                    user=user,
+                    deposit_id=deposit.pk,
+                    destination=DepositCapitalizationEvent.Destination.EXTERNAL,
+                    destination_account_id=None,
+                    principal=Decimal('100000.00'),
+                    gross=Decimal('12000.00'),
+                    withholding=Decimal('1560.00'),
+                    net=Decimal('10440.00'),
+                    posting_on=timezone.localdate(),
+                    value_on=timezone.localdate(),
+                    forecast_id=forecast.pk,
+                ),
+            )
+
+        deposit.account.refresh_from_db()
+        term.refresh_from_db()
+        self.assertEqual(deposit.account.balance, balance_before)
+        self.assertNotEqual(term.state, DepositTerm.State.CLOSED)
+        self.assertFalse(
+            deposit.principal_events.filter(
+                type=DepositPrincipalEvent.Type.PLANNED_CLOSURE,
+            ).exists(),
+        )
+
+    def test_skip_forecast_persists_across_recalculation_and_hides_from_next(
+        self,
+    ) -> None:
+        user = cast('User', UserFactory())
+        service = ApplicationContainer().deposits.deposit_service()
+        deposit = cast(
+            'Deposit',
+            service.create_term_deposit(
+                CreateDepositCommand(
+                    user=user,
+                    name='Вклад с пропуском строки',
+                    bank=_sberbank(),
+                    currency='RUB',
+                    balance=Decimal('300000.00'),
+                    opened_on=date(2026, 10, 30),
+                    matures_on=date(2027, 1, 29),
+                    annual_rate=Decimal('14.00'),
+                    rate_kind=DepositTerm.RateKind.FIXED,
+                    forecast_terms=ForecastTerms(
+                        payout_schedule_kind=(
+                            DepositTerm.PayoutScheduleKind.MONTHLY_FIRST_DAY
+                        ),
+                    ),
+                ),
+            ),
+        )
+        term = deposit.current_term
+        first = term.interest_forecasts.order_by('payout_on').first()
+        if first is None:
+            self.fail('Expected at least one forecast line')
+
+        updated = service.set_forecast_skipped(
+            SetForecastSkippedCommand(
+                user=user,
+                deposit_id=deposit.pk,
+                forecast_id=first.pk,
+                skipped=True,
+            ),
+        )
+        self.assertTrue(updated.skipped)
+
+        service.recalculate_forecast(
+            RecalculateInterestForecastCommand(
+                user=user,
+                term_id=term.pk,
+            ),
+        )
+        recalculated_first = term.interest_forecasts.get(
+            period_starts_on=first.period_starts_on,
+            period_ends_on=first.period_ends_on,
+        )
+        self.assertTrue(recalculated_first.skipped)
+
+        restored = service.set_forecast_skipped(
+            SetForecastSkippedCommand(
+                user=user,
+                deposit_id=deposit.pk,
+                forecast_id=recalculated_first.pk,
+                skipped=False,
+            ),
+        )
+        self.assertFalse(restored.skipped)
+
+    def test_cannot_skip_confirmed_forecast(self) -> None:
+        user = cast('User', UserFactory())
+        service = ApplicationContainer().deposits.deposit_service()
+        deposit = cast(
+            'Deposit',
+            service.create_term_deposit(
+                CreateDepositCommand(
+                    user=user,
+                    name='Подтверждённый прогноз',
+                    bank=_sberbank(),
+                    currency='RUB',
+                    balance=Decimal('100000.00'),
+                    opened_on=date(2026, 1, 1),
+                    matures_on=date(2026, 3, 1),
+                    annual_rate=Decimal('12.00'),
+                    rate_kind=DepositTerm.RateKind.FIXED,
+                ),
+            ),
+        )
+        forecast = deposit.current_term.interest_forecasts.get()
+        forecast.confirmed = True
+        forecast.save(update_fields=['confirmed'])
+
+        with self.assertRaises(ValidationError):
+            service.set_forecast_skipped(
+                SetForecastSkippedCommand(
+                    user=user,
+                    deposit_id=deposit.pk,
+                    forecast_id=forecast.pk,
+                    skipped=True,
+                ),
+            )
+
+    def test_reversing_confirmed_payout_after_schedule_change_recalculates_all(
+        self,
+    ) -> None:
+        user = cast('User', UserFactory())
+        service = ApplicationContainer().deposits.deposit_service()
+        deposit = cast(
+            'Deposit',
+            service.create_term_deposit(
+                CreateDepositCommand(
+                    user=user,
+                    name='Вклад с отменой после смены графика',
+                    bank=_sberbank(),
+                    currency='RUB',
+                    balance=Decimal('300000.00'),
+                    opened_on=date(2026, 10, 31),
+                    matures_on=date(2027, 1, 29),
+                    annual_rate=Decimal('14.00'),
+                    rate_kind=DepositTerm.RateKind.FIXED,
+                    forecast_terms=ForecastTerms(
+                        payout_schedule_kind=(
+                            DepositTerm.PayoutScheduleKind.MONTHLY_FIRST_DAY
+                        ),
+                        interest_payout_destination=(
+                            DepositTerm.PayoutDestination.EXTERNAL
+                        ),
+                    ),
+                ),
+            ),
+        )
+        term = deposit.current_term
+        november = term.interest_forecasts.get(
+            period_starts_on=date(2026, 11, 1),
+            period_ends_on=date(2026, 11, 30),
+        )
+        payout = service.capitalize_interest(
+            CapitalizeInterestCommand(
+                user=user,
+                deposit_id=deposit.pk,
+                destination=DepositCapitalizationEvent.Destination.EXTERNAL,
+                destination_account_id=None,
+                gross=november.amount,
+                withholding=Decimal('0.00'),
+                net=november.amount,
+                posting_on=date(2026, 12, 1),
+                value_on=date(2026, 12, 1),
+                forecast_id=november.pk,
+            ),
+        )
+        service.correct_payout_schedule(
+            CorrectPayoutScheduleCommand(
+                user=user,
+                term_id=term.pk,
+                payout_schedule_kind=DepositTerm.PayoutScheduleKind.MATURITY,
+                interest_payout_destination=(
+                    DepositTerm.PayoutDestination.EXTERNAL
+                ),
+            ),
+        )
+        service.reverse_deposit_event(
+            ReverseDepositEventCommand(
+                user=user,
+                deposit_id=deposit.pk,
+                event_kind='interest',
+                event_id=payout.pk,
+                reason='Ошибка подтверждения.',
+                reversed_on=date(2026, 12, 2),
+            ),
+        )
+
+        remaining = list(term.interest_forecasts.order_by('payout_on'))
+        self.assertEqual(len(remaining), 1)
+        self.assertEqual(remaining[0].period_starts_on, date(2026, 10, 31))
+        self.assertEqual(remaining[0].period_ends_on, date(2027, 1, 29))

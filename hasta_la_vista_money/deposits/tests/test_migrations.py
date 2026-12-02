@@ -12,6 +12,7 @@ from config.containers import ApplicationContainer
 from hasta_la_vista_money.deposits.commands import (
     CapitalizeInterestCommand,
     CreateDepositCommand,
+    ForecastTerms,
     ReverseDepositEventCommand,
 )
 from hasta_la_vista_money.deposits.models import (
@@ -325,3 +326,48 @@ class ForecastPeriodMigrationExecutorTests(TransactionTestCase):
                 amount=Decimal('1.00'),
                 **self.duplicate_period,
             )
+
+
+BACKFILL_MIGRATION_MODULE = (
+    'hasta_la_vista_money.deposits.migrations.'
+    '0024_depositinterestforecast_paid_day_bounds'
+)
+
+
+class ConfirmedPaidDayBoundsMigrationTests(TestCase):
+    def test_backfill_records_days_actually_paid_for_legacy_rows(self) -> None:
+        user = cast('User', UserFactory())
+        service = ApplicationContainer().deposits.deposit_service()
+        deposit = service.create_term_deposit(
+            CreateDepositCommand(
+                user=user,
+                name='Легаси-подтверждение первой выплаты',
+                bank=_sberbank(),
+                currency='RUB',
+                balance=Decimal('300000.00'),
+                opened_on=date(2026, 11, 10),
+                matures_on=date(2027, 3, 1),
+                annual_rate=Decimal('14.00'),
+                rate_kind=DepositTerm.RateKind.FIXED,
+                forecast_terms=ForecastTerms(
+                    payout_schedule_kind=(
+                        DepositTerm.PayoutScheduleKind.MONTHLY_FIRST_DAY
+                    ),
+                ),
+            ),
+        )
+        term = deposit.current_term
+        forecast = term.interest_forecasts.get(
+            period_starts_on=date(2026, 11, 10),
+            period_ends_on=date(2026, 11, 30),
+        )
+        DepositInterestForecast.objects.filter(pk=forecast.pk).update(
+            confirmed=True,
+        )
+
+        migration = importlib.import_module(BACKFILL_MIGRATION_MODULE)
+        migration.backfill_paid_day_bounds(apps, None)
+
+        forecast.refresh_from_db()
+        self.assertEqual(forecast.paid_starts_on, date(2026, 11, 11))
+        self.assertEqual(forecast.paid_ends_on, date(2026, 11, 30))

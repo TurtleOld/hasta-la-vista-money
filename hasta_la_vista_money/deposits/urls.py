@@ -14,6 +14,7 @@ from hasta_la_vista_money.deposits.views import (
     DepositRecalculateForecastView,
     DepositReconcileView,
     DepositRenewView,
+    DepositToggleForecastSkipView,
     DepositTopUpView,
     DepositWithdrawView,
 )
@@ -62,6 +63,11 @@ urlpatterns = [
         '<int:pk>/forecasts/<int:forecast_id>/amount/',
         DepositCorrectForecastAmountView.as_view(),
         name='correct-forecast-amount',
+    ),
+    path(
+        '<int:pk>/forecasts/<int:forecast_id>/skip/',
+        DepositToggleForecastSkipView.as_view(),
+        name='toggle-forecast-skip',
     ),
     path(
         '<int:pk>/reconcile/',

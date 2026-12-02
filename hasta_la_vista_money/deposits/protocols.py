@@ -20,6 +20,7 @@ from hasta_la_vista_money.deposits.commands import (
     RecalculateInterestForecastCommand,
     RenewDepositCommand,
     ReverseDepositEventCommand,
+    SetForecastSkippedCommand,
     TopUpDepositCommand,
 )
 from hasta_la_vista_money.deposits.models import (
@@ -163,6 +164,12 @@ class DepositServiceProtocol(Protocol):
                 forecast is already confirmed, the term is closed, or the
                 amount is negative.
         """
+
+    def set_forecast_skipped(
+        self,
+        command: SetForecastSkippedCommand,
+    ) -> DepositInterestForecast:
+        """Mark or unmark an unconfirmed expected payout row as skipped."""
 
     def renew_matured_deposit(
         self,

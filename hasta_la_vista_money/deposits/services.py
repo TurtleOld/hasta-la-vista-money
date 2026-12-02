@@ -7,10 +7,12 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import QuerySet
 from django.utils import timezone
+from django.utils.formats import date_format
 from django.utils.translation import gettext_lazy as _
 
 from hasta_la_vista_money import constants
 from hasta_la_vista_money.deposits.commands import (
+    UNSET,
     AddFloatingRatePeriodCommand,
     CapitalizeInterestCommand,
     CloseDepositEarlyCommand,
@@ -30,6 +32,7 @@ from hasta_la_vista_money.deposits.commands import (
     RecalculateInterestForecastCommand,
     RenewDepositCommand,
     ReverseDepositEventCommand,
+    SetForecastSkippedCommand,
     TopUpDepositCommand,
     TopUpTerms,
     WithdrawalTerms,
@@ -43,9 +46,12 @@ from hasta_la_vista_money.deposits.interest_forecast import (
     ProductionCalendar,
     RateSegment,
     WeekendOnlyCalendar,
+    accrual_days,
     build_forecast,
     compute_accrued_interest,
+    first_period_boundary,
     forecast_early_closure,
+    paid_day_bounds,
     roll_to_business_day,
     round_to_money,
 )
@@ -296,13 +302,51 @@ class DepositService:
             )
         previous_schedule_kind = term.payout_schedule_kind
         previous_destination = term.interest_payout_destination
+        previous_accrual_start = term.interest_accrual_starts_on
+        update_accrual_start = command.interest_accrual_starts_on is not UNSET
+        new_accrual_start: date | None = None
+        if update_accrual_start:
+            new_accrual_start = (
+                None
+                if command.interest_accrual_starts_on is UNSET
+                else command.interest_accrual_starts_on
+            )
+            if new_accrual_start is not None and not (
+                term.opened_on <= new_accrual_start < term.matures_on
+            ):
+                raise ValidationError(
+                    _(
+                        'Дата начала начисления процентов должна быть не '
+                        'раньше даты открытия и раньше даты окончания вклада.',
+                    ),
+                )
+            if (
+                command.payout_schedule_kind
+                == DepositTerm.PayoutScheduleKind.CUSTOM
+            ):
+                effective_start = new_accrual_start or term.opened_on
+                existing_payout_dates = term.payout_schedule_dates.values_list(
+                    'payout_on',
+                    flat=True,
+                )
+                if any(
+                    not effective_start < payout_on <= term.matures_on
+                    for payout_on in existing_payout_dates
+                ):
+                    raise ValidationError(
+                        _('Дата выплаты должна попадать в срок начисления.'),
+                    )
         self.deposit_repository.update_term_schedule(
             term.pk,
             payout_schedule_kind=command.payout_schedule_kind,
             interest_payout_destination=(command.interest_payout_destination),
+            interest_accrual_starts_on=new_accrual_start,
+            update_accrual_starts_on=update_accrual_start,
         )
         term.payout_schedule_kind = command.payout_schedule_kind
         term.interest_payout_destination = command.interest_payout_destination
+        if update_accrual_start:
+            term.interest_accrual_starts_on = new_accrual_start
         forecast_recalculated = True
         try:
             self.recalculate_forecast(
@@ -313,10 +357,8 @@ class DepositService:
             )
         except ValidationError:
             forecast_recalculated = False
-        self._create_audit(
-            deposit=term.deposit,
-            event_type=DepositAuditEvent.Type.SCHEDULE_CORRECTION,
-            description=(
+        audit_parts = [
+            str(
                 _(
                     'Расписание выплат: {old_schedule} → {new_schedule}. '
                     'Получатель процентов: {old_destination} → '
@@ -334,8 +376,30 @@ class DepositService:
                     new_destination=InterestPayoutDestination(
                         command.interest_payout_destination,
                     ).label,
-                )
+                ),
             ),
+        ]
+        if update_accrual_start and new_accrual_start != previous_accrual_start:
+            audit_parts.append(
+                str(
+                    _('Начало начисления: {old_start} → {new_start}.').format(
+                        old_start=(
+                            date_format(previous_accrual_start, 'd.m.Y')
+                            if previous_accrual_start is not None
+                            else _('дата открытия')
+                        ),
+                        new_start=(
+                            date_format(new_accrual_start, 'd.m.Y')
+                            if new_accrual_start is not None
+                            else _('дата открытия')
+                        ),
+                    ),
+                ),
+            )
+        self._create_audit(
+            deposit=term.deposit,
+            event_type=DepositAuditEvent.Type.SCHEDULE_CORRECTION,
+            description=' '.join(audit_parts),
         )
         return CorrectPayoutScheduleResult(
             term=term,
@@ -458,7 +522,11 @@ class DepositService:
             )
         if schedule != DepositTerm.PayoutScheduleKind.CUSTOM:
             if (
-                schedule == DepositTerm.PayoutScheduleKind.MONTHLY
+                schedule
+                in {
+                    DepositTerm.PayoutScheduleKind.MONTHLY,
+                    DepositTerm.PayoutScheduleKind.MONTHLY_FIRST_DAY,
+                }
                 and matures_on.year > accrual_start.year + MAX_ACCRUAL_YEARS
             ):
                 raise ValidationError(
@@ -1209,8 +1277,9 @@ class DepositService:
             event.deposit.current_term.pk,
             command.user,
         )
+        recalc_from = None if event.forecast_id is not None else event.value_on
         with contextlib.suppress(ValidationError):
-            self._recalculate_forecast_for_term(term, event.value_on)
+            self._recalculate_forecast_for_term(term, recalc_from)
         transaction.on_commit(
             lambda: invalidate_user_detailed_statistics_cache(command.user.pk),
         )
@@ -1578,7 +1647,14 @@ class DepositService:
             external_id=command.external_id,
         )
         if forecast is not None:
-            self.deposit_repository.confirm_forecast(forecast.pk)
+            self.deposit_repository.confirm_forecast(
+                forecast.pk,
+                paid_day_bounds(
+                    deposit.current_term,
+                    period_starts_on=forecast.period_starts_on,
+                    period_ends_on=forecast.period_ends_on,
+                ),
+            )
         transaction.on_commit(
             lambda: invalidate_user_detailed_statistics_cache(command.user.pk),
         )
@@ -1913,7 +1989,14 @@ class DepositService:
             external_id=command.external_id,
         )
         if forecast is not None:
-            self.deposit_repository.confirm_forecast(forecast.pk)
+            self.deposit_repository.confirm_forecast(
+                forecast.pk,
+                paid_day_bounds(
+                    term,
+                    period_starts_on=forecast.period_starts_on,
+                    period_ends_on=forecast.period_ends_on,
+                ),
+            )
         self.deposit_repository.delete_unconfirmed_forecasts(term.pk)
         self.deposit_repository.close_term(term.pk, command.value_on)
         self.account_repository.archive(deposit.account.pk)
@@ -2076,6 +2159,10 @@ class DepositService:
             raise ValidationError(
                 _('Эта ожидаемая выплата уже подтверждена.'),
             )
+        if forecast.skipped:
+            raise ValidationError(
+                _('Пропущенную ожидаемую выплату нельзя подтвердить.'),
+            )
         if forecast.period_ends_on != deposit.current_term.matures_on:
             raise ValidationError(
                 _('Для закрытия выберите финальную ожидаемую выплату.'),
@@ -2201,6 +2288,10 @@ class DepositService:
         if forecast.confirmed:
             raise ValidationError(
                 _('Эта ожидаемая выплата уже подтверждена.'),
+            )
+        if forecast.skipped:
+            raise ValidationError(
+                _('Пропущенную ожидаемую выплату нельзя подтвердить.'),
             )
         return forecast
 
@@ -2371,16 +2462,56 @@ class DepositService:
             command.amount,
         )
 
+    @transaction.atomic
+    def set_forecast_skipped(
+        self,
+        command: SetForecastSkippedCommand,
+    ) -> DepositInterestForecast:
+        """Mark or unmark an unconfirmed forecast row as skipped."""
+        try:
+            deposit = self.deposit_repository.get_by_id_and_user_for_update(
+                command.deposit_id,
+                command.user,
+            )
+        except Deposit.DoesNotExist as error:
+            raise ValidationError(
+                _('Вклад не найден или недоступен.'),
+            ) from error
+        term = deposit.current_term
+        if term.state == DepositTerm.State.CLOSED:
+            raise ValidationError(
+                _('Прогноз закрытого вклада нельзя изменить.'),
+            )
+        try:
+            forecast = self.deposit_repository.get_forecast_for_update(
+                command.forecast_id,
+                term.pk,
+            )
+        except DepositInterestForecast.DoesNotExist as error:
+            raise ValidationError(
+                _(
+                    'Ожидаемая выплата не найдена или не принадлежит вкладу.',
+                ),
+            ) from error
+        if forecast.confirmed:
+            raise ValidationError(
+                _('Подтверждённую ожидаемую выплату нельзя пропустить.'),
+            )
+        return self.deposit_repository.set_forecast_skipped(
+            forecast.pk,
+            skipped=command.skipped,
+        )
+
     def _apply_confirmed_coverage(
         self,
         term: DepositTerm,
         lines: list[ForecastLine],
-        confirmed_periods: set[tuple[date, date]],
+        paid_periods: set[tuple[date, date]],
         rate_segments: list[RateSegment],
         principal_changes: list[PrincipalChange],
     ) -> list[ForecastLine]:
         """Remove already paid intervals from the generated schedule."""
-        if not confirmed_periods or not lines:
+        if not paid_periods or not lines:
             return lines
         day_count_convention = DepositTerm.DayCountConvention(
             term.day_count_convention,
@@ -2388,13 +2519,24 @@ class DepositService:
         business_day_convention = DepositTerm.BusinessDayConvention(
             term.business_day_convention,
         )
+        first_start_included = first_period_boundary(
+            accrual_starts_on=term.accrual_date,
+            payout_schedule_kind=DepositTerm.PayoutScheduleKind(
+                term.payout_schedule_kind,
+            ),
+            accrual_start_included=term.accrual_start_included,
+        )[1]
+        calendar_payout = (
+            term.payout_schedule_kind
+            == DepositTerm.PayoutScheduleKind.MONTHLY_FIRST_DAY
+        )
         last_line_index = len(lines) - 1
         adjusted_lines: list[ForecastLine] = []
         for index, line in enumerate(lines):
             for remaining_start, remaining_end in _subtract_occupied_periods(
                 line.period_starts_on,
                 line.period_ends_on,
-                confirmed_periods,
+                paid_periods,
             ):
                 if (
                     remaining_start == line.period_starts_on
@@ -2402,25 +2544,31 @@ class DepositService:
                 ):
                     adjusted_lines.append(line)
                     continue
+                start_included = (
+                    first_start_included
+                    if (index == 0 and remaining_start == line.period_starts_on)
+                    else True
+                )
+                end_included = (
+                    term.accrual_end_included
+                    if (
+                        index == last_line_index
+                        and remaining_end == line.period_ends_on
+                    )
+                    else True
+                )
+                if not accrual_days(
+                    remaining_start,
+                    remaining_end,
+                    start_included=start_included,
+                    end_included=end_included,
+                ):
+                    continue
                 amount, is_rate_undefined = compute_accrued_interest(
                     remaining_start,
                     remaining_end,
-                    start_included=(
-                        term.accrual_start_included
-                        if (
-                            index == 0
-                            and remaining_start == line.period_starts_on
-                        )
-                        else True
-                    ),
-                    end_included=(
-                        term.accrual_end_included
-                        if (
-                            index == last_line_index
-                            and remaining_end == line.period_ends_on
-                        )
-                        else True
-                    ),
+                    start_included=start_included,
+                    end_included=end_included,
                     day_count_convention=day_count_convention,
                     principal=Decimal(),
                     rate_segments=rate_segments,
@@ -2428,7 +2576,7 @@ class DepositService:
                 )
                 payout_on = line.payout_on
                 is_date_tentative = line.is_date_tentative
-                if remaining_end != line.period_ends_on:
+                if not calendar_payout and remaining_end != line.period_ends_on:
                     payout_on, is_date_tentative = roll_to_business_day(
                         remaining_end,
                         business_day_convention,
@@ -2499,10 +2647,19 @@ class DepositService:
                 ),
             )
 
+        same_day_types = {
+            DepositPrincipalEvent.Type.OPENING_POSITION,
+            DepositPrincipalEvent.Type.WITHDRAWAL,
+        }
         principal_changes: list[PrincipalChange] = [
             PrincipalChange(
                 effective_on=event.effective_on,
                 amount=self._signed_principal_amount(event),
+                include_effective_day=(
+                    True
+                    if event.type in same_day_types
+                    else term.accrual_start_included
+                ),
             )
             for event in term.deposit.principal_events.filter(
                 reversal_of__isnull=True,
@@ -2513,6 +2670,7 @@ class DepositService:
             PrincipalChange(
                 effective_on=ce.value_on,
                 amount=ce.net,
+                include_effective_day=True,
             )
             for ce in term.deposit.capitalization_events.filter(
                 destination=(
@@ -2548,16 +2706,26 @@ class DepositService:
             rounding_rule=term.rounding_rule,
             accrual_starts_on=term.accrual_date,
         )
-        confirmed_periods = set(
-            term.interest_forecasts.filter(confirmed=True).values_list(
-                'period_starts_on',
-                'period_ends_on',
-            ),
+        confirmed_forecasts = list(
+            term.interest_forecasts.filter(confirmed=True),
         )
+        confirmed_periods = {
+            (forecast.period_starts_on, forecast.period_ends_on)
+            for forecast in confirmed_forecasts
+        }
+        # A confirmed payout covers only the days its period actually
+        # accrues, which the term's boundary flags can narrow.
+        paid_periods = {
+            (
+                forecast.paid_starts_on or forecast.period_starts_on,
+                forecast.paid_ends_on or forecast.period_ends_on,
+            )
+            for forecast in confirmed_forecasts
+        }
         lines = self._apply_confirmed_coverage(
             term,
             lines,
-            confirmed_periods,
+            paid_periods,
             rate_segments,
             principal_changes,
         )
@@ -2574,6 +2742,15 @@ class DepositService:
                 amount_adjusted_manually=True,
             )
         }
+        skipped_periods = set(
+            term.interest_forecasts.filter(
+                confirmed=False,
+                skipped=True,
+            ).values_list(
+                'period_starts_on',
+                'period_ends_on',
+            ),
+        )
         if effective_on is None:
             self.deposit_repository.delete_unconfirmed_forecasts(term.pk)
         else:
@@ -2637,6 +2814,7 @@ class DepositService:
             term,
             lines,
             set(manually_adjusted_amounts),
+            skipped_periods,
         )
 
     def _check_principal_idempotency(

@@ -862,6 +862,91 @@ class DepositFormHelpTextTests(TestCase):
                     str(form.fields[field_name].help_text).strip(),
                 )
 
+    def test_transfer_date_and_clear_labels_in_deposit_forms(self) -> None:
+        user = cast('User', UserFactory())
+        create_form = CreateDepositForm(user=user)
+        top_up_form = TopUpDepositForm(user=user, currency='RUB')
+        withdraw_form = WithdrawDepositForm(user=user, currency='RUB')
+
+        self.assertEqual(
+            str(top_up_form.fields['effective_on'].label),
+            'Дата валютирования',
+        )
+        self.assertIn(
+            'Может отличаться от даты отправки',
+            str(top_up_form.fields['effective_on'].help_text),
+        )
+        self.assertEqual(
+            str(withdraw_form.fields['effective_on'].label),
+            'Дата перевода',
+        )
+        self.assertEqual(
+            str(create_form.fields['source_account'].label),
+            'Счёт списания',
+        )
+        self.assertIn(
+            'Actual/Actual',
+            str(create_form.fields['day_count_convention'].help_text),
+        )
+        schedule_field = cast(
+            'ChoiceField',
+            create_form.fields['payout_schedule_kind'],
+        )
+        schedule_choices = cast(
+            'list[tuple[str, Any]]',
+            schedule_field.choices,
+        )
+        schedule_values = [value for value, _label in schedule_choices]
+        self.assertIn(
+            DepositTerm.PayoutScheduleKind.MONTHLY_FIRST_DAY,
+            schedule_values,
+        )
+        self.assertIn(
+            'interest_accrual_starts_on',
+            CreateDepositForm.ADVANCED_FIELD_NAMES,
+        )
+        self.assertIn('interest_accrual_starts_on', create_form.fields)
+
+    def test_interest_accrual_starts_on_validates_term_bounds(self) -> None:
+        user = cast('User', UserFactory())
+        term = _active_term(user)
+        invalid_form = CorrectPayoutScheduleForm(
+            data={
+                'payout_schedule_kind': (
+                    DepositTerm.PayoutScheduleKind.MONTHLY_FIRST_DAY
+                ),
+                'interest_payout_destination': (
+                    term.interest_payout_destination
+                ),
+                'interest_accrual_starts_on': (
+                    term.opened_on - timedelta(days=1)
+                ).isoformat(),
+            },
+            term=term,
+        )
+        self.assertFalse(invalid_form.is_valid())
+        self.assertIn('interest_accrual_starts_on', invalid_form.errors)
+
+        valid_form = CorrectPayoutScheduleForm(
+            data={
+                'payout_schedule_kind': (
+                    DepositTerm.PayoutScheduleKind.MONTHLY_FIRST_DAY
+                ),
+                'interest_payout_destination': (
+                    term.interest_payout_destination
+                ),
+                'interest_accrual_starts_on': (
+                    term.opened_on + timedelta(days=1)
+                ).isoformat(),
+            },
+            term=term,
+        )
+        self.assertTrue(valid_form.is_valid(), valid_form.errors)
+        self.assertEqual(
+            valid_form.cleaned_data['interest_accrual_starts_on'],
+            term.opened_on + timedelta(days=1),
+        )
+
 
 class CorrectForecastAmountFormTests(TestCase):
     def test_rejects_negative_amount(self) -> None:

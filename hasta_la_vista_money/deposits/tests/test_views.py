@@ -15,6 +15,8 @@ from hasta_la_vista_money.deposits.commands import (
     CapitalizeInterestCommand,
     CreateDepositCommand,
     EarlyClosureTerms,
+    ForecastTerms,
+    SetForecastSkippedCommand,
 )
 from hasta_la_vista_money.deposits.models import (
     Deposit,
@@ -1653,3 +1655,180 @@ class EarlyClosureFractionalAmountTests(TestCase):
             )
 
         self.assertContains(response, 'Тестовая ошибка закрытия.')
+
+
+class DepositSkipForecastAndAccrualStartViewTests(TestCase):
+    def setUp(self) -> None:
+        self.user = cast('User', UserFactory())
+        self.client.force_login(self.user)
+        self.service = ApplicationContainer().deposits.deposit_service()
+        self.deposit = cast(
+            'Deposit',
+            self.service.create_term_deposit(
+                CreateDepositCommand(
+                    user=self.user,
+                    name='Вклад для пропуска прогноза',
+                    bank=_sberbank(),
+                    currency='RUB',
+                    balance=Decimal('300000.00'),
+                    opened_on=date(2026, 10, 30),
+                    matures_on=date(2027, 1, 29),
+                    annual_rate=Decimal('14.00'),
+                    rate_kind=DepositTerm.RateKind.FIXED,
+                    forecast_terms=ForecastTerms(
+                        payout_schedule_kind=(
+                            DepositTerm.PayoutScheduleKind.MONTHLY_FIRST_DAY
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+    def test_skip_and_restore_forecast_updates_detail_and_select(self) -> None:
+        term = self.deposit.current_term
+        first = term.interest_forecasts.order_by('payout_on').first()
+        if first is None:
+            self.fail('Expected forecast row')
+
+        url = reverse(
+            'deposits:toggle-forecast-skip',
+            kwargs={'pk': self.deposit.pk, 'forecast_id': first.pk},
+        )
+        response = self.client.post(url, {'skipped': '1'})
+        self.assertRedirects(response, self.deposit.get_absolute_url())
+        first.refresh_from_db()
+        self.assertTrue(first.skipped)
+
+        detail = self.client.get(self.deposit.get_absolute_url())
+        self.assertContains(detail, 'пропущено')
+        self.assertContains(detail, 'Вернуть в график')
+        self.assertNotContains(detail, f'value="{first.pk}"')
+
+        restore = self.client.post(url, {'skipped': '0'})
+        self.assertRedirects(restore, self.deposit.get_absolute_url())
+        first.refresh_from_db()
+        self.assertFalse(first.skipped)
+
+    def test_correct_schedule_view_saves_interest_accrual_starts_on(
+        self,
+    ) -> None:
+        term = self.deposit.current_term
+        url = reverse(
+            'deposits:correct-schedule',
+            kwargs={'pk': self.deposit.pk, 'term_id': term.pk},
+        )
+        response = self.client.post(
+            url,
+            {
+                'payout_schedule_kind': (
+                    DepositTerm.PayoutScheduleKind.MONTHLY_FIRST_DAY
+                ),
+                'interest_payout_destination': (
+                    term.interest_payout_destination
+                ),
+                'interest_accrual_starts_on': '2026-10-31',
+            },
+        )
+        self.assertRedirects(response, self.deposit.get_absolute_url())
+        term.refresh_from_db()
+        self.assertEqual(term.interest_accrual_starts_on, date(2026, 10, 31))
+        self.assertEqual(term.interest_forecasts.count(), 3)
+
+    def test_skipping_all_rows_switches_capitalize_to_reason_mode(
+        self,
+    ) -> None:
+        term = self.deposit.current_term
+        forecasts = list(term.interest_forecasts.order_by('payout_on'))
+        if not forecasts:
+            self.fail('Expected forecast rows')
+        for forecast in forecasts:
+            self.service.set_forecast_skipped(
+                SetForecastSkippedCommand(
+                    user=self.user,
+                    deposit_id=self.deposit.pk,
+                    forecast_id=forecast.pk,
+                    skipped=True,
+                ),
+            )
+
+        response = self.client.get(self.deposit.get_absolute_url())
+
+        content = response.content.decode()
+        self.assertIn('data-cif-initial-scenario="reason"', content)
+
+        stale = self.client.get(
+            self.deposit.get_absolute_url() + f'?forecast={forecasts[0].pk}',
+        )
+        self.assertNotIn(
+            'data-cif-prefilled="true"',
+            stale.content.decode(),
+        )
+
+    def test_confirmed_row_with_undefined_rate_shows_actual_gross(
+        self,
+    ) -> None:
+        term = self.deposit.current_term
+        forecast = (
+            term.interest_forecasts.filter(
+                confirmed=False,
+            )
+            .order_by('payout_on')
+            .first()
+        )
+        if forecast is None:
+            self.fail('Expected an unconfirmed forecast row')
+        forecast.confirmed = True
+        forecast.is_rate_undefined = True
+        forecast.amount = Decimal('0.00')
+        forecast.save(
+            update_fields=['confirmed', 'is_rate_undefined', 'amount'],
+        )
+        DepositCapitalizationEvent.objects.create(
+            deposit=self.deposit,
+            forecast=forecast,
+            gross=Decimal('500.00'),
+            withholding=Decimal('0.00'),
+            net=Decimal('500.00'),
+            posting_on=forecast.payout_on,
+            value_on=forecast.payout_on,
+        )
+
+        response = self.client.get(self.deposit.get_absolute_url())
+
+        self.assertContains(response, 'Ставка периода не определена')
+        self.assertContains(response, 'факт')
+        self.assertContains(response, '500.00')
+
+    def test_zero_actual_gross_is_shown_when_rate_is_undefined(
+        self,
+    ) -> None:
+        term = self.deposit.current_term
+        forecast = (
+            term.interest_forecasts.filter(
+                confirmed=False,
+            )
+            .order_by('payout_on')
+            .first()
+        )
+        if forecast is None:
+            self.fail('Expected an unconfirmed forecast row')
+        forecast.confirmed = True
+        forecast.is_rate_undefined = True
+        forecast.amount = Decimal('0.00')
+        forecast.save(
+            update_fields=['confirmed', 'is_rate_undefined', 'amount'],
+        )
+        DepositCapitalizationEvent.objects.create(
+            deposit=self.deposit,
+            forecast=forecast,
+            gross=Decimal('0.00'),
+            withholding=Decimal('0.00'),
+            net=Decimal('0.00'),
+            posting_on=forecast.payout_on,
+            value_on=forecast.payout_on,
+        )
+
+        response = self.client.get(self.deposit.get_absolute_url())
+
+        self.assertContains(response, 'Ставка периода не определена')
+        self.assertContains(response, 'факт: 0.00')

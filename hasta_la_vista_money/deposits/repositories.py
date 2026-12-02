@@ -181,11 +181,16 @@ class DepositRepository:
         *,
         payout_schedule_kind: str,
         interest_payout_destination: str,
+        interest_accrual_starts_on: 'date | None' = None,
+        update_accrual_starts_on: bool = False,
     ) -> None:
-        DepositTerm.objects.filter(pk=term_id).update(
-            payout_schedule_kind=payout_schedule_kind,
-            interest_payout_destination=interest_payout_destination,
-        )
+        fields: dict[str, object] = {
+            'payout_schedule_kind': payout_schedule_kind,
+            'interest_payout_destination': interest_payout_destination,
+        }
+        if update_accrual_starts_on:
+            fields['interest_accrual_starts_on'] = interest_accrual_starts_on
+        DepositTerm.objects.filter(pk=term_id).update(**fields)
 
     def get_term_by_id_and_user(
         self,
@@ -289,8 +294,10 @@ class DepositRepository:
         term: DepositTerm,
         lines: list['ForecastLine'],
         manually_adjusted_periods: set[tuple['date', 'date']] | None = None,
+        skipped_periods: set[tuple['date', 'date']] | None = None,
     ) -> list[DepositInterestForecast]:
         preserved = manually_adjusted_periods or set()
+        skipped = skipped_periods or set()
         return DepositInterestForecast.objects.bulk_create(
             [
                 DepositInterestForecast(
@@ -306,6 +313,11 @@ class DepositRepository:
                         line.period_ends_on,
                     )
                     in preserved,
+                    skipped=(
+                        line.period_starts_on,
+                        line.period_ends_on,
+                    )
+                    in skipped,
                 )
                 for line in lines
             ],
@@ -415,14 +427,35 @@ class DepositRepository:
         )
         return DepositInterestForecast.objects.get(pk=forecast_id)
 
-    def confirm_forecast(self, forecast_id: int) -> None:
+    def set_forecast_skipped(
+        self,
+        forecast_id: int,
+        *,
+        skipped: bool,
+    ) -> DepositInterestForecast:
+        """Mark or unmark an unconfirmed forecast row as skipped."""
+        DepositInterestForecast.objects.filter(pk=forecast_id).update(
+            skipped=skipped,
+        )
+        return DepositInterestForecast.objects.get(pk=forecast_id)
+
+    def confirm_forecast(
+        self,
+        forecast_id: int,
+        paid_bounds: tuple['date', 'date'],
+    ) -> None:
+        starts_on, ends_on = paid_bounds
         DepositInterestForecast.objects.filter(pk=forecast_id).update(
             confirmed=True,
+            paid_starts_on=starts_on,
+            paid_ends_on=ends_on,
         )
 
     def unconfirm_forecast(self, forecast_id: int) -> None:
         DepositInterestForecast.objects.filter(pk=forecast_id).update(
             confirmed=False,
+            paid_starts_on=None,
+            paid_ends_on=None,
         )
 
     def update_forecast_from_line(
