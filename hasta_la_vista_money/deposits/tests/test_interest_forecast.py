@@ -9,6 +9,7 @@ from django.test import SimpleTestCase
 from hasta_la_vista_money.deposits.interest_forecast import (
     EarlyClosureForecast,
     EarlyClosureRecalculationScope,
+    PrincipalChange,
     RateSegment,
     WeekendOnlyCalendar,
     accrual_days,
@@ -748,3 +749,213 @@ class BuildForecastTests(SimpleTestCase):
             accrual_starts_on=date(2026, 6, 1),
         )
         self.assertGreater(full_lines[0].amount, delayed_lines[0].amount)
+
+
+class MonthlyFirstDayAndTopUpAccrualTests(SimpleTestCase):
+    def test_monthly_first_day_schedule_with_next_day_top_ups(self) -> None:
+        lines = build_forecast(
+            opened_on=date(2026, 10, 30),
+            matures_on=date(2027, 1, 29),
+            principal=Decimal(0),
+            rate_segments=[
+                RateSegment(
+                    date(2026, 10, 30),
+                    date(2027, 1, 29),
+                    Decimal('14.00'),
+                ),
+            ],
+            day_count_convention=_ACTUAL_ACTUAL,
+            accrual_start_included=False,
+            accrual_end_included=True,
+            payout_schedule_kind=(
+                DepositTerm.PayoutScheduleKind.MONTHLY_FIRST_DAY
+            ),
+            custom_payout_dates=[],
+            business_day_convention=DepositTerm.BusinessDayConvention.NONE,
+            calendar=WeekendOnlyCalendar(),
+            principal_changes=[
+                PrincipalChange(
+                    effective_on=date(2026, 10, 30),
+                    amount=Decimal('300000.00'),
+                    include_effective_day=True,
+                ),
+                PrincipalChange(
+                    effective_on=date(2026, 11, 2),
+                    amount=Decimal('10000.00'),
+                    include_effective_day=False,
+                ),
+                PrincipalChange(
+                    effective_on=date(2026, 11, 19),
+                    amount=Decimal('10000.00'),
+                    include_effective_day=False,
+                ),
+            ],
+        )
+
+        self.assertEqual(len(lines), 4)
+        self.assertEqual(lines[0].period_starts_on, date(2026, 10, 30))
+        self.assertEqual(lines[0].period_ends_on, date(2026, 10, 31))
+        self.assertEqual(lines[0].payout_on, date(2026, 11, 1))
+        self.assertEqual(lines[0].amount, Decimal('115.07'))
+
+        self.assertEqual(lines[1].period_starts_on, date(2026, 11, 1))
+        self.assertEqual(lines[1].period_ends_on, date(2026, 11, 30))
+        self.assertEqual(lines[1].payout_on, date(2026, 12, 1))
+        self.assertEqual(lines[1].amount, Decimal('3601.64'))
+
+        self.assertEqual(lines[2].period_starts_on, date(2026, 12, 1))
+        self.assertEqual(lines[2].period_ends_on, date(2026, 12, 31))
+        self.assertEqual(lines[2].payout_on, date(2027, 1, 1))
+        self.assertEqual(lines[2].amount, Decimal('3804.93'))
+
+        self.assertEqual(lines[3].period_starts_on, date(2027, 1, 1))
+        self.assertEqual(lines[3].period_ends_on, date(2027, 1, 29))
+        self.assertEqual(lines[3].payout_on, date(2027, 1, 29))
+        self.assertEqual(lines[3].amount, Decimal('3559.45'))
+
+    def test_monthly_first_day_skips_empty_opening_month(self) -> None:
+        lines = build_forecast(
+            opened_on=date(2026, 10, 31),
+            matures_on=date(2026, 12, 15),
+            principal=Decimal('300000.00'),
+            rate_segments=[
+                RateSegment(
+                    date(2026, 10, 31),
+                    date(2026, 12, 15),
+                    Decimal('14.00'),
+                ),
+            ],
+            day_count_convention=_ACTUAL_ACTUAL,
+            accrual_start_included=False,
+            accrual_end_included=True,
+            payout_schedule_kind=(
+                DepositTerm.PayoutScheduleKind.MONTHLY_FIRST_DAY
+            ),
+            custom_payout_dates=[],
+            business_day_convention=DepositTerm.BusinessDayConvention.NONE,
+            calendar=WeekendOnlyCalendar(),
+        )
+
+        self.assertEqual(len(lines), 2)
+        self.assertEqual(lines[0].period_starts_on, date(2026, 11, 1))
+        self.assertEqual(lines[0].period_ends_on, date(2026, 11, 30))
+        self.assertEqual(lines[0].payout_on, date(2026, 12, 1))
+        self.assertEqual(lines[1].period_starts_on, date(2026, 12, 1))
+        self.assertEqual(lines[1].period_ends_on, date(2026, 12, 15))
+        self.assertEqual(lines[1].payout_on, date(2026, 12, 15))
+
+    def test_monthly_first_day_rolls_payout_date_not_period_end(self) -> None:
+        lines = build_forecast(
+            opened_on=date(2026, 10, 30),
+            matures_on=date(2026, 12, 15),
+            principal=Decimal('300000.00'),
+            rate_segments=[
+                RateSegment(
+                    date(2026, 10, 30),
+                    date(2026, 12, 15),
+                    Decimal('14.00'),
+                ),
+            ],
+            day_count_convention=_ACTUAL_ACTUAL,
+            accrual_start_included=False,
+            accrual_end_included=True,
+            payout_schedule_kind=(
+                DepositTerm.PayoutScheduleKind.MONTHLY_FIRST_DAY
+            ),
+            custom_payout_dates=[],
+            business_day_convention=(
+                DepositTerm.BusinessDayConvention.FOLLOWING
+            ),
+            calendar=WeekendOnlyCalendar(),
+        )
+
+        # 2026-11-01 is Sunday -> rolled to Monday 2026-11-02
+        self.assertEqual(lines[0].period_ends_on, date(2026, 10, 31))
+        self.assertEqual(lines[0].payout_on, date(2026, 11, 2))
+        self.assertTrue(lines[0].is_date_tentative)
+        self.assertEqual(lines[1].period_starts_on, date(2026, 11, 1))
+        self.assertEqual(lines[1].period_ends_on, date(2026, 11, 30))
+        self.assertEqual(lines[1].payout_on, date(2026, 12, 1))
+
+
+class MonthlyScheduleAccrualStartTests(SimpleTestCase):
+    def test_monthly_dates_stay_anchored_to_opening_day(self) -> None:
+        lines = build_forecast(
+            opened_on=date(2026, 10, 30),
+            matures_on=date(2027, 1, 29),
+            principal=Decimal('300000.00'),
+            rate_segments=[
+                RateSegment(
+                    date(2026, 10, 30),
+                    date(2027, 1, 29),
+                    Decimal('14.00'),
+                ),
+            ],
+            day_count_convention=_ACTUAL_ACTUAL,
+            accrual_start_included=False,
+            accrual_end_included=True,
+            payout_schedule_kind=DepositTerm.PayoutScheduleKind.MONTHLY,
+            custom_payout_dates=[],
+            business_day_convention=DepositTerm.BusinessDayConvention.NONE,
+            calendar=WeekendOnlyCalendar(),
+            accrual_starts_on=date(2026, 11, 8),
+        )
+
+        self.assertEqual(lines[0].period_starts_on, date(2026, 11, 8))
+        self.assertEqual(lines[0].period_ends_on, date(2026, 11, 30))
+        self.assertEqual(lines[0].payout_on, date(2026, 11, 30))
+        self.assertEqual(lines[-1].payout_on, date(2027, 1, 29))
+
+    def test_dates_before_shifted_accrual_start_are_dropped(self) -> None:
+        lines = build_forecast(
+            opened_on=date(2026, 10, 30),
+            matures_on=date(2027, 1, 29),
+            principal=Decimal('300000.00'),
+            rate_segments=[
+                RateSegment(
+                    date(2026, 10, 30),
+                    date(2027, 1, 29),
+                    Decimal('14.00'),
+                ),
+            ],
+            day_count_convention=_ACTUAL_ACTUAL,
+            accrual_start_included=False,
+            accrual_end_included=True,
+            payout_schedule_kind=DepositTerm.PayoutScheduleKind.MONTHLY,
+            custom_payout_dates=[],
+            business_day_convention=DepositTerm.BusinessDayConvention.NONE,
+            calendar=WeekendOnlyCalendar(),
+            accrual_starts_on=date(2026, 12, 8),
+        )
+
+        self.assertEqual(lines[0].period_starts_on, date(2026, 12, 8))
+        self.assertEqual(lines[0].payout_on, date(2026, 12, 30))
+        self.assertEqual(lines[-1].payout_on, date(2027, 1, 29))
+
+    def test_payout_on_included_accrual_start_is_kept(self) -> None:
+        lines = build_forecast(
+            opened_on=date(2026, 10, 30),
+            matures_on=date(2027, 1, 29),
+            principal=Decimal('300000.00'),
+            rate_segments=[
+                RateSegment(
+                    date(2026, 10, 30),
+                    date(2027, 1, 29),
+                    Decimal('14.00'),
+                ),
+            ],
+            day_count_convention=_ACTUAL_ACTUAL,
+            accrual_start_included=True,
+            accrual_end_included=True,
+            payout_schedule_kind=DepositTerm.PayoutScheduleKind.MONTHLY,
+            custom_payout_dates=[],
+            business_day_convention=DepositTerm.BusinessDayConvention.NONE,
+            calendar=WeekendOnlyCalendar(),
+            accrual_starts_on=date(2026, 11, 30),
+        )
+
+        self.assertEqual(len(lines), 3)
+        self.assertEqual(lines[0].period_starts_on, date(2026, 11, 30))
+        self.assertEqual(lines[0].period_ends_on, date(2026, 11, 30))
+        self.assertEqual(lines[0].payout_on, date(2026, 11, 30))
+        self.assertEqual(lines[0].amount, Decimal('115.07'))

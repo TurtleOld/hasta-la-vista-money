@@ -65,6 +65,7 @@ class RateSegment:
 class PrincipalChange:
     effective_on: date
     amount: Decimal
+    include_effective_day: bool = True
 
 
 @dataclass(frozen=True)
@@ -276,7 +277,11 @@ def compute_accrued_interest(
                 (
                     change.amount
                     for change in principal_changes
-                    if change.effective_on <= day
+                    if (
+                        change.effective_on <= day
+                        if change.include_effective_day
+                        else change.effective_on < day
+                    )
                 ),
                 Decimal(),
             )
@@ -364,9 +369,98 @@ def monthly_payout_dates(opened_on: date, matures_on: date) -> list[date]:
 _MONTHS_IN_YEAR = 12
 
 
+def _last_day_of_month(year: int, month: int) -> date:
+    return date(year, month, calendar.monthrange(year, month)[1])
+
+
 def _clamp_to_month(year: int, month: int, day: int) -> date:
     last_day_of_month = calendar.monthrange(year, month)[1]
     return date(year, month, min(day, last_day_of_month))
+
+
+def monthly_first_day_periods(
+    opened_on: date,
+    matures_on: date,
+    *,
+    start_included: bool,
+) -> list[tuple[date, date]]:
+    """Return (period_end, unadjusted_payout_on) pairs for calendar months.
+
+    Each full or partial calendar month before matures_on ends on its last
+    calendar day and pays out on the 1st of the following month. The final
+    period ends and pays out on matures_on.
+    """
+    if matures_on <= opened_on:
+        message = 'matures_on must be after opened_on'
+        raise ValueError(message)
+    latest_year = opened_on.year + MAX_ACCRUAL_YEARS
+    periods: list[tuple[date, date]] = []
+    year, month = opened_on.year, opened_on.month
+    one_day = timedelta(days=1)
+    while True:
+        if year > latest_year:
+            raise ValidationError(
+                _('Срок вклада не может превышать {years} лет.').format(
+                    years=MAX_ACCRUAL_YEARS,
+                ),
+            )
+        month_end = date(year, month, calendar.monthrange(year, month)[1])
+        if month_end >= matures_on:
+            break
+        if start_included or month_end > opened_on:
+            periods.append((month_end, month_end + one_day))
+        month += 1
+        if month > _MONTHS_IN_YEAR:
+            month = 1
+            year += 1
+    periods.append((matures_on, matures_on))
+    return periods
+
+
+def first_period_boundary(
+    *,
+    accrual_starts_on: date,
+    payout_schedule_kind: DepositTerm.PayoutScheduleKind,
+    accrual_start_included: bool,
+) -> tuple[date, bool]:
+    """Return the first accrual period's start and first-day inclusion."""
+    if (
+        payout_schedule_kind == DepositTerm.PayoutScheduleKind.MONTHLY_FIRST_DAY
+        and not accrual_start_included
+        and accrual_starts_on
+        == _last_day_of_month(accrual_starts_on.year, accrual_starts_on.month)
+    ):
+        return accrual_starts_on + timedelta(days=1), True
+    return accrual_starts_on, accrual_start_included
+
+
+def paid_day_bounds(
+    term: DepositTerm,
+    *,
+    period_starts_on: date,
+    period_ends_on: date,
+) -> tuple[date, date]:
+    """Return the days an actual payout of a forecast period covers.
+
+    The first day of the first period and the last day of the final period
+    accrue interest only when the term's boundary flags allow it, so the
+    paid interval is narrower than the nominal period it belongs to.
+    """
+    one_day = timedelta(days=1)
+    first_start, first_included = first_period_boundary(
+        accrual_starts_on=term.accrual_date,
+        payout_schedule_kind=DepositTerm.PayoutScheduleKind(
+            term.payout_schedule_kind,
+        ),
+        accrual_start_included=term.accrual_start_included,
+    )
+    starts_on = period_starts_on
+    if period_starts_on == first_start and not first_included:
+        starts_on += one_day
+    ends_on = period_ends_on
+    if period_ends_on == term.matures_on and not term.accrual_end_included:
+        ends_on -= one_day
+    return starts_on, ends_on
 
 
 def build_forecast(
@@ -421,25 +515,38 @@ def build_forecast(
     """
     if accrual_starts_on is None:
         accrual_starts_on = opened_on
+    period_specs: list[tuple[date, date]]
     if payout_schedule_kind == DepositTerm.PayoutScheduleKind.MONTHLY:
-        unadjusted_payout_dates = monthly_payout_dates(
+        period_specs = [
+            (day, day)
+            for day in monthly_payout_dates(opened_on, matures_on)
+            if day > accrual_starts_on
+            or (accrual_start_included and day == accrual_starts_on)
+        ]
+    elif (
+        payout_schedule_kind == DepositTerm.PayoutScheduleKind.MONTHLY_FIRST_DAY
+    ):
+        period_specs = monthly_first_day_periods(
             accrual_starts_on,
             matures_on,
+            start_included=accrual_start_included,
         )
     elif payout_schedule_kind == DepositTerm.PayoutScheduleKind.CUSTOM:
-        unadjusted_payout_dates = sorted(custom_payout_dates)
-        if not unadjusted_payout_dates or unadjusted_payout_dates[-1] != (
-            matures_on
-        ):
-            unadjusted_payout_dates.append(matures_on)
+        custom_dates = sorted(custom_payout_dates)
+        if not custom_dates or custom_dates[-1] != matures_on:
+            custom_dates.append(matures_on)
+        period_specs = [(day, day) for day in custom_dates]
     else:
-        unadjusted_payout_dates = [matures_on]
+        period_specs = [(matures_on, matures_on)]
 
     lines = []
-    period_start = accrual_starts_on
-    last_index = len(unadjusted_payout_dates) - 1
-    for index, unadjusted_payout_on in enumerate(unadjusted_payout_dates):
-        period_end = unadjusted_payout_on
+    period_start, first_period_start_included = first_period_boundary(
+        accrual_starts_on=accrual_starts_on,
+        payout_schedule_kind=payout_schedule_kind,
+        accrual_start_included=accrual_start_included,
+    )
+    last_index = len(period_specs) - 1
+    for index, (period_end, unadjusted_payout_on) in enumerate(period_specs):
         # Boundary conventions apply to the term as a whole, not to every
         # monthly/custom period: the arrival-day flag only affects the
         # first period and the return-day flag only the last one. Interior
@@ -447,7 +554,9 @@ def build_forecast(
         amount, is_rate_undefined = compute_accrued_interest(
             period_start,
             period_end,
-            start_included=(accrual_start_included if index == 0 else True),
+            start_included=(
+                first_period_start_included if index == 0 else True
+            ),
             end_included=(
                 accrual_end_included if index == last_index else True
             ),

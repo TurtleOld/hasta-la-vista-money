@@ -96,6 +96,7 @@ class CreateDepositForm(forms.Form):
         'rate_kind',
         'custom_payout_dates',
         'day_count_convention',
+        'interest_accrual_starts_on',
         'accrual_start_included',
         'accrual_end_included',
         'business_day_convention',
@@ -259,8 +260,18 @@ class CreateDepositForm(forms.Form):
         required=False,
         label=_('Метод расчёта дней'),
         help_text=_(
-            'Как банк считает дни для процентов. Обычно — '
-            '«Фактические/фактические».',
+            'Как банк делит годовую ставку на дни: Actual/Actual '
+            '(365 или 366 в високосный год, стандарт для РФ) или Actual/365.',
+        ),
+    )
+    interest_accrual_starts_on = forms.DateField(
+        required=False,
+        input_formats=list(constants.HTML5_DATE_INPUT_FORMATS),
+        widget=_deposit_date_widget(),
+        label=_('Дата начала начисления процентов'),
+        help_text=_(
+            'Укажите, если банк начал начислять проценты позже даты открытия. '
+            'Если оставить пустым, используется дата открытия.',
         ),
     )
     accrual_start_included = forms.BooleanField(
@@ -268,7 +279,8 @@ class CreateDepositForm(forms.Form):
         initial=False,
         label=_('Учитывать день поступления средств'),
         help_text=_(
-            'Обычно день, когда деньги пришли на вклад, не учитывается.',
+            'Обычно день открытия и день пополнения не учитываются — '
+            'проценты начисляются со следующего дня.',
         ),
     )
     accrual_end_included = forms.BooleanField(
@@ -285,8 +297,8 @@ class CreateDepositForm(forms.Form):
         required=False,
         label=_('Расписание выплат'),
         help_text=_(
-            'Когда банк выплачивает проценты: в конце срока, каждый '
-            'месяц или в свои даты.',
+            'Когда банк выплачивает проценты: в конце срока, каждый месяц '
+            'в день открытия, 1-го числа за календарный месяц или в свои даты.',
         ),
     )
     interest_payout_destination = forms.ChoiceField(
@@ -343,7 +355,7 @@ class CreateDepositForm(forms.Form):
     source_account = forms.ModelChoiceField(
         queryset=Account.objects.none(),
         required=False,
-        label=_('Счёт для финансирования'),
+        label=_('Счёт списания'),
         help_text=_('Только собственный счёт в валюте вклада.'),
     )
     tracking_started_on = forms.DateField(
@@ -519,6 +531,20 @@ class CreateDepositForm(forms.Form):
             self.add_error(
                 'matures_on',
                 _('Дата окончания должна быть позже даты открытия.'),
+            )
+        accrual_start = cleaned_data.get('interest_accrual_starts_on')
+        if (
+            accrual_start is not None
+            and opened_on is not None
+            and matures_on is not None
+            and not (opened_on <= accrual_start < matures_on)
+        ):
+            self.add_error(
+                'interest_accrual_starts_on',
+                _(
+                    'Дата начала начисления процентов должна быть не раньше '
+                    'даты открытия и раньше даты окончания вклада.',
+                ),
             )
         opening_method = cleaned_data.get('opening_method')
         if (
@@ -740,8 +766,8 @@ class TopUpDepositForm(forms.Form):
         widget=_deposit_date_widget(),
         label=_('Дата валютирования'),
         help_text=_(
-            'Дата, с которой банк учитывает пополнение. Обычно совпадает '
-            'с датой перевода.',
+            'Дата, с которой банк учёл пополнение на вкладе. Может отличаться '
+            'от даты отправки перевода.',
         ),
     )
     exception_reason = forms.CharField(
@@ -926,7 +952,10 @@ class CapitalizeInterestForm(AdvancedInterestFieldsMixin, forms.Form):
         field.queryset = (
             forecast_queryset
             if forecast_queryset is not None
-            else term.interest_forecasts.filter(confirmed=False)
+            else term.interest_forecasts.filter(
+                confirmed=False,
+                skipped=False,
+            )
         )
         account_field = cast(
             'forms.ModelChoiceField[Account]',
@@ -1142,6 +1171,7 @@ class CloseMaturedDepositForm(AdvancedInterestFieldsMixin, forms.Form):
         )
         forecast_field.queryset = term.interest_forecasts.filter(
             confirmed=False,
+            skipped=False,
             period_ends_on=term.matures_on,
         )
         final_forecast = forecast_field.queryset.order_by(
@@ -1365,6 +1395,16 @@ class CorrectPayoutScheduleForm(forms.Form):
         choices=DepositTerm.PayoutDestination.choices,
         label=_('Обычный способ выплаты процентов'),
     )
+    interest_accrual_starts_on = forms.DateField(
+        required=False,
+        input_formats=list(constants.HTML5_DATE_INPUT_FORMATS),
+        widget=_deposit_date_widget(),
+        label=_('Дата начала начисления процентов'),
+        help_text=_(
+            'Укажите, если банк начал начислять проценты позже даты открытия. '
+            'Если оставить пустым, используется дата открытия.',
+        ),
+    )
 
     def __init__(
         self,
@@ -1373,6 +1413,7 @@ class CorrectPayoutScheduleForm(forms.Form):
         **kwargs: Any,
     ) -> None:
         super().__init__(*args, **kwargs)
+        self.term = term
         self.initial.setdefault(
             'payout_schedule_kind',
             term.payout_schedule_kind,
@@ -1381,6 +1422,26 @@ class CorrectPayoutScheduleForm(forms.Form):
             'interest_payout_destination',
             term.interest_payout_destination,
         )
+        self.initial.setdefault(
+            'interest_accrual_starts_on',
+            term.interest_accrual_starts_on,
+        )
+
+    def clean_interest_accrual_starts_on(self) -> date | None:
+        value = cast(
+            'date | None',
+            self.cleaned_data.get('interest_accrual_starts_on'),
+        )
+        if value is not None and not (
+            self.term.opened_on <= value < self.term.matures_on
+        ):
+            raise ValidationError(
+                _(
+                    'Дата начала начисления процентов должна быть не раньше '
+                    'даты открытия и раньше даты окончания вклада.',
+                ),
+            )
+        return value
 
 
 class AddFloatingRatePeriodForm(forms.Form):
@@ -1429,10 +1490,10 @@ class WithdrawDepositForm(forms.Form):
     effective_on = forms.DateField(
         input_formats=list(constants.HTML5_DATE_INPUT_FORMATS),
         widget=_deposit_date_widget(),
-        label=_('Дата валютирования'),
+        label=_('Дата перевода'),
         help_text=_(
-            'Дата, с которой банк учитывает снятие. Обычно совпадает '
-            'с датой перевода.',
+            'Дата, когда банк списал деньги со вклада. С этого дня проценты '
+            'на снятую сумму не начисляются.',
         ),
     )
     exception_reason = forms.CharField(
