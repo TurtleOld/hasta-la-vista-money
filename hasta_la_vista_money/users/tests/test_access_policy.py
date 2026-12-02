@@ -87,6 +87,7 @@ OWN_ONLY_SURFACES = frozenset(
         'deposits:reconcile',
         'deposits:renew',
         'deposits:reverse-event',
+        'deposits:toggle-forecast-skip',
         'deposits:top-up',
         'deposits:withdraw',
         'finance_account:adjust_balance',
