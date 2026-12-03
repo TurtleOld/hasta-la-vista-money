@@ -8,7 +8,7 @@
 
 ### Issue tracker
 
-Issues и спеки живут как markdown-файлы в `.scratch/<feature>/`. См. `docs/agents/issue-tracker.md`.
+Issues и спеки живут в **GitHub Issues** (`TurtleOld/hasta-la-vista-money`, через `gh` CLI). См. `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
@@ -26,7 +26,7 @@ Ponytail применяется внутри слоёв проекта, а не 
 service/repository/protocol/DI из раздела «Архитектура проекта». Режим `ultra`
 не использовать.
 
-Выполнение тикета из `.scratch/<feature>/`:
+Выполнение тикета из GitHub Issues:
 
 1. `tdd` — сначала тест, который падает.
 2. Код — минимальный, в режиме ponytail `full`.
