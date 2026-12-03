@@ -2359,3 +2359,127 @@
     display: none;
   }
 }
+
+/* ─── Receipts: analytics ───────────────────────────────────────────────── */
+
+.receipts-analytics-filter {
+  position: static;
+}
+
+.receipts-analytics-filters .receipts-section {
+  border-bottom: 1px solid var(--receipts-border);
+}
+
+.receipts-analytics-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-bottom: 0.75rem;
+}
+
+.receipts-analytics-chip {
+  cursor: pointer;
+  position: relative;
+  user-select: none;
+}
+
+.receipts-analytics-chip .receipts-analytics-radio {
+  height: 1px;
+  opacity: 0;
+  position: absolute;
+  width: 1px;
+}
+
+.receipts-analytics-chip:has(.receipts-analytics-radio:checked) {
+  background: var(--receipts-accent);
+  border-color: var(--receipts-accent);
+  color: var(--receipts-on-accent);
+}
+
+.receipts-analytics-chip:has(.receipts-analytics-radio:focus-visible) {
+  outline: 2px solid var(--receipts-accent);
+  outline-offset: 2px;
+}
+
+.receipts-analytics-date-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.receipts-analytics-search {
+  margin-bottom: 0.4rem;
+}
+
+.receipts-analytics-scope {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.receipts-analytics-results {
+  display: grid;
+  gap: 1rem;
+}
+
+.receipts-analytics-hint {
+  font-size: 0.78rem;
+  line-height: 1.35;
+}
+
+.receipts-analytics-categories {
+  align-items: start;
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+}
+
+.receipts-analytics-table-wrap {
+  overflow-x: auto;
+}
+
+.receipts-analytics-table {
+  border-collapse: collapse;
+  font-size: 0.875rem;
+  width: 100%;
+}
+
+.receipts-analytics-table th {
+  color: var(--receipts-muted);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  padding: 0.5rem 0.6rem;
+  text-align: left;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.receipts-analytics-table td {
+  border-top: 1px solid var(--receipts-border);
+  padding: 0.55rem 0.6rem;
+  vertical-align: top;
+}
+
+.receipts-analytics-table tbody tr:hover {
+  background: color-mix(in oklab, var(--receipts-accent) 6%, transparent);
+}
+
+.receipts-analytics-right {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.receipts-analytics-chart-box {
+  min-height: 16rem;
+  position: relative;
+}
+
+@media (max-width: 768px) {
+  .receipts-analytics-categories,
+  .receipts-analytics-scope {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .receipts-analytics-date-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -1,0 +1,159 @@
+{% load i18n %}
+
+<div class="receipts-filter receipts-analytics-filter">
+    <div class="receipts-panel receipts-filter-panel">
+        <form id="receipt-analytics-filters"
+              class="receipts-filter-form receipts-analytics-filters"
+              method="get"
+              action="{% url 'receipts:analytics' %}"
+              autocomplete="off"
+              hx-get="{% url 'receipts:analytics' %}"
+              hx-target="#receipt-analytics-content"
+              hx-swap="outerHTML"
+              hx-push-url="true"
+              hx-trigger="submit">
+            <input type="hidden" name="currency" value="{{ filters.currency }}">
+            <input type="hidden" name="group_id" value="{{ filters.group_id }}">
+
+            <div class="receipts-section">
+                <h3>
+                    {% include 'partials/_icon.html' with icon='calendar' %}
+                    {% translate 'Период' %}
+                </h3>
+                <div class="receipts-filter-chips receipts-analytics-chips">
+                    {% for choice in period_choices %}
+                        <label class="receipts-chip receipts-analytics-chip">
+                            <input class="receipts-analytics-radio"
+                                   type="radio"
+                                   name="period"
+                                   value="{{ choice.value }}"
+                                   {% if choice.value == filters.period %}checked{% endif %}>
+                            <span>{{ choice.label }}</span>
+                        </label>
+                    {% endfor %}
+                </div>
+                <div class="receipts-filter-grid receipts-analytics-date-grid">
+                    <div class="receipts-field">
+                        <label for="id_date_from" class="receipts-label">{% translate 'С даты' %}</label>
+                        <input id="id_date_from"
+                               type="date"
+                               name="date_from"
+                               value="{{ filters.date_from|date:'Y-m-d' }}"
+                               class="receipts-filter-input">
+                    </div>
+                    <div class="receipts-field">
+                        <label for="id_date_to" class="receipts-label">{% translate 'По дату' %}</label>
+                        <input id="id_date_to"
+                               type="date"
+                               name="date_to"
+                               value="{{ filters.date_to|date:'Y-m-d' }}"
+                               class="receipts-filter-input">
+                    </div>
+                </div>
+            </div>
+
+            <div class="receipts-section">
+                <div class="receipts-filter-grid">
+                    <div class="receipts-field">
+                        <label for="receipt-analytics-account" class="receipts-label">{% translate 'Счёт' %}</label>
+                        <select id="receipt-analytics-account"
+                                name="account"
+                                class="receipts-filter-input">
+                            <option value="">{% translate 'Все счета' %}</option>
+                            {% for choice in accounts %}
+                                <option value="{{ choice.value }}"
+                                        {% if choice.value == selected_account %}selected{% endif %}>{{ choice.label }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="receipts-field">
+                        <label for="receipt-analytics-seller-search" class="receipts-label">{% translate 'Продавец' %}</label>
+                        <input id="receipt-analytics-seller-search"
+                               type="search"
+                               class="receipts-filter-input receipts-analytics-search"
+                               placeholder="{% translate 'Поиск продавца' %}"
+                               autocomplete="off"
+                               data-seller-search
+                               aria-controls="receipt-analytics-seller">
+                        <select id="receipt-analytics-seller"
+                                name="seller"
+                                class="receipts-filter-input">
+                            <option value="">{% translate 'Все продавцы' %}</option>
+                            {% for choice in sellers %}
+                                <option value="{{ choice.value }}"
+                                        {% if choice.value == selected_seller %}selected{% endif %}>{{ choice.label }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="receipts-field">
+                        <label for="receipt-analytics-category" class="receipts-label">{% translate 'Категория товара' %}</label>
+                        <select id="receipt-analytics-category"
+                                name="category"
+                                class="receipts-filter-input">
+                            <option value="">{% translate 'Все категории' %}</option>
+                            <option value="none"
+                                    {% if selected_category == 'none' %}selected{% endif %}>{% translate 'Без категории' %}</option>
+                            {% for choice in categories %}
+                                <option value="{{ choice.value }}"
+                                        {% if choice.value|stringformat:'s' == selected_category %}selected{% endif %}>{{ choice.label }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                </div>
+            </div>
+
+            <div class="receipts-section receipts-analytics-scope">
+                <div class="receipts-field">
+                    <div class="receipts-label">{% translate 'Область чтения' %}</div>
+                    <div class="receipts-group-chips">
+                        {% querystring filters_query group_id='my' as scope_my_url %}
+                        <a href="{{ scope_my_url }}"
+                           hx-get="{{ scope_my_url }}"
+                           hx-target="#receipt-analytics-content"
+                           hx-swap="outerHTML"
+                           hx-push-url="true"
+                           class="receipts-chip {% if selected_group_id == 'my' %}is-active{% endif %}">{% translate 'Мои' %}</a>
+                        {% for group in user_groups %}
+                            {% querystring filters_query group_id=group.id as scope_group_url %}
+                            <a href="{{ scope_group_url }}"
+                               hx-get="{{ scope_group_url }}"
+                               hx-target="#receipt-analytics-content"
+                               hx-swap="outerHTML"
+                               hx-push-url="true"
+                               class="receipts-chip {% if selected_group_id == group.id|stringformat:'s' %}is-active{% endif %}">{{ group.name }}</a>
+                        {% endfor %}
+                        {% if user_groups %}
+                            {% querystring filters_query group_id='family' as scope_family_url %}
+                            <a href="{{ scope_family_url }}"
+                               hx-get="{{ scope_family_url }}"
+                               hx-target="#receipt-analytics-content"
+                               hx-swap="outerHTML"
+                               hx-push-url="true"
+                               class="receipts-chip {% if selected_group_id == 'family' %}is-active{% endif %}">{% translate 'Вся семья' %}</a>
+                        {% endif %}
+                    </div>
+                </div>
+                <div class="receipts-field">
+                    <div class="receipts-label">{% translate 'Валюта аналитики' %}</div>
+                    {% include 'includes/analytics_currency_switcher.html' with analytics_currency_query=filters_query analytics_currency_hx_target='#receipt-analytics-content' %}
+                </div>
+            </div>
+
+            <div class="receipts-section receipts-filter-actions">
+                <button type="submit" class="receipts-button receipts-button-primary">
+                    {% include 'partials/_icon.html' with icon='filter' %}
+                    {% translate 'Применить' %}
+                </button>
+                <a href="{% url 'receipts:analytics' %}"
+                   hx-get="{% url 'receipts:analytics' %}"
+                   hx-target="#receipt-analytics-content"
+                   hx-swap="outerHTML"
+                   hx-push-url="true"
+                   class="receipts-button receipts-button-secondary">
+                    {% include 'partials/_icon.html' with icon='x-circle' %}
+                    {% translate 'Сбросить' %}
+                </a>
+            </div>
+        </form>
+    </div>
+</div>
