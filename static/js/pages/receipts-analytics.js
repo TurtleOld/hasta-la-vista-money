@@ -1,6 +1,7 @@
 const CHART_DATA_ID = 'receipt-analytics-chart-data';
 const CHART_CANVAS_ID = 'receiptAnalyticsChart';
 const CONTENT_ID = 'receipt-analytics-content';
+const DRILLDOWN_ID = 'receipt-analytics-drilldown';
 const FILTERS_FORM_ID = 'receipt-analytics-filters';
 const SELLER_SEARCH_ID = 'receipt-analytics-seller-search';
 
@@ -48,6 +49,55 @@ function formatMoney(value, currency) {
   );
 }
 
+function categoryKey(data, index) {
+  const keys = (data && data.keys) || [];
+  return keys[index] || '';
+}
+
+function drilldownRowButton(key) {
+  const row = Array.from(
+    document.querySelectorAll('[data-drilldown-row]'),
+  ).find((candidate) => candidate.dataset.drilldownRow === key);
+  return row ? row.querySelector('.receipts-analytics-row-button') : null;
+}
+
+/* A chart segment cannot carry hx-get, so its click activates the row button:
+   one request path also keeps a single hx-sync source. */
+function openCategoryDrilldown(key) {
+  const button = drilldownRowButton(key);
+  if (button) {
+    button.click();
+  }
+}
+
+function markActiveDrilldownRow() {
+  const panel = document.querySelector(
+    '#' + DRILLDOWN_ID + ' [data-drilldown-category]',
+  );
+  const key = panel ? panel.dataset.drilldownCategory : '';
+  Array.from(document.querySelectorAll('[data-drilldown-row]')).forEach(
+    (row) => {
+      const active = key !== '' && row.dataset.drilldownRow === key;
+      row.classList.toggle('is-active', active);
+      const button = row.querySelector('.receipts-analytics-row-button');
+      if (button) {
+        button.setAttribute('aria-expanded', active ? 'true' : 'false');
+      }
+    },
+  );
+}
+
+function revealDrilldown(container) {
+  const panel = container.firstElementChild;
+  if (!panel || !panel.getBoundingClientRect) {
+    return;
+  }
+  const box = panel.getBoundingClientRect();
+  if (box.top > window.innerHeight - 72) {
+    panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+}
+
 function destroyDonutChart(canvas) {
   if (!canvas || typeof Chart === 'undefined') {
     return;
@@ -91,6 +141,12 @@ function renderDonut() {
     options: {
       responsive: true,
       maintainAspectRatio: false,
+      onClick: (_event, elements) => {
+        if (!elements || elements.length === 0) {
+          return;
+        }
+        openCategoryDrilldown(categoryKey(data, elements[0].index));
+      },
       plugins: {
         legend: {
           position: 'right',
@@ -140,6 +196,7 @@ function initSellerSearch() {
 function initAnalytics() {
   renderDonut();
   initSellerSearch();
+  markActiveDrilldownRow();
 }
 
 if (document.readyState === 'loading') {
@@ -165,11 +222,54 @@ document.body.addEventListener('htmx:beforeCleanupElement', (event) => {
 
 document.body.addEventListener('htmx:afterSwap', (event) => {
   const target = event.detail && event.detail.target;
-  if (!target || target.id !== CONTENT_ID) {
+  if (!target) {
     return;
   }
-  initAnalytics();
+  if (target.id === CONTENT_ID) {
+    initAnalytics();
+    return;
+  }
+  if (target.id === DRILLDOWN_ID) {
+    markActiveDrilldownRow();
+    revealDrilldown(target);
+  }
 });
+
+/* The close button lives inside the swapped fragment, so the handler is
+   delegated rather than bound per swap. */
+document.body.addEventListener('click', (event) => {
+  const target = event.target;
+  if (!target || !target.closest || !target.closest('[data-drilldown-close]')) {
+    return;
+  }
+  const container = document.getElementById(DRILLDOWN_ID);
+  const opener = document.querySelector(
+    '[data-drilldown-row].is-active .receipts-analytics-row-button',
+  );
+  const htmxApi = typeof htmx === 'undefined' ? null : htmx;
+  /* hx-sync parks the pending drill-down on the panel container, so the abort
+     has to reach that element: aborting only the row that started the request
+     left a late response free to reopen a panel the user had closed. */
+  if (htmxApi && container) {
+    htmxApi.trigger(container, 'htmx:abort');
+  }
+  if (opener) {
+    if (htmxApi) {
+      htmxApi.trigger(opener, 'htmx:abort');
+    }
+    /* Give the focus back before the panel holding the focused close button
+       disappears. */
+    opener.focus();
+  }
+  if (container) {
+    container.replaceChildren();
+  }
+  markActiveDrilldownRow();
+});
+
+/* A history restore swaps a server-rendered page back in without running this
+   bundle again, so the chart and the panel state are rebuilt here. */
+document.body.addEventListener('htmx:historyRestore', initAnalytics);
 
 /* Auto-apply every filter control except the seller search box.
 

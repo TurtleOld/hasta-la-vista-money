@@ -28,6 +28,7 @@ from hasta_la_vista_money.users.services.groups import readable_users
 
 UNCATEGORIZED_KEY = 'none'
 UNCATEGORIZED_LABEL = 'Без категории'
+NO_SELLER_LABEL = 'Без продавца'
 PERIOD_CURRENT_MONTH = 'current_month'
 PERIOD_LAST_MONTH = 'last_month'
 PERIOD_RANGE = 'range'
@@ -85,6 +86,7 @@ class ReceiptAnalyticsChartDict(TypedDict):
 
     labels: list[str]
     values: list[float]
+    keys: list[str]
 
 
 class ReceiptAnalyticsOverviewDict(TypedDict):
@@ -101,6 +103,37 @@ class ReceiptAnalyticsChoiceDict(TypedDict):
 
     value: str | int
     label: str
+
+
+class ReceiptAnalyticsDrilldownProductDict(TypedDict):
+    """One product line of a category drill-down."""
+
+    product_name: str
+    quantity: Decimal
+    total: Decimal
+    average_price: Decimal | None
+
+
+class ReceiptAnalyticsDrilldownSellerDict(TypedDict):
+    """One shop of a category drill-down."""
+
+    seller_name: str
+    receipts_count: int
+    total: Decimal
+    share_percent: float | None
+
+
+class ReceiptAnalyticsCategoryDrilldownDict(TypedDict):
+    """The products and the shops of one product category."""
+
+    category_key: str
+    name: str
+    total: Decimal
+    items_count: int
+    receipts_count: int
+    products: list[ReceiptAnalyticsDrilldownProductDict]
+    sellers: list[ReceiptAnalyticsDrilldownSellerDict]
+    has_data: bool
 
 
 class ReceiptAnalyticsFilterOptionsDict(TypedDict):
@@ -366,6 +399,13 @@ class ReceiptAnalyticsService:
                     for row in categories
                     if row['total'] > 0
                 ],
+                'keys': [
+                    str(row['category_id'])
+                    if row['category_id'] is not None
+                    else UNCATEGORIZED_KEY
+                    for row in categories
+                    if row['total'] > 0
+                ],
             },
             'has_data': bool(categories),
         }
@@ -380,6 +420,82 @@ class ReceiptAnalyticsService:
             readable_users(user, filters.group_id),
             filters.currency,
         )
+
+    def get_category_drilldown(
+        self,
+        *,
+        user: User,
+        filters: ReceiptAnalyticsFilters,
+        category_key: str,
+    ) -> ReceiptAnalyticsCategoryDrilldownDict:
+        """Return the products and shops of one product category.
+
+        Narrows the products to the requested category whatever the top-level
+        category filter says. A category or seller outside the read scope
+        yields an empty drill-down with no name, so a stale or foreign link
+        never reveals what it points at.
+        """
+        normalized_key = _normalize_category_key(category_key)
+        users = readable_users(user, filters.group_id)
+        if not normalized_key or not users:
+            return self._empty_drilldown('')
+        if normalized_key == UNCATEGORIZED_KEY:
+            category_name: str | None = None
+            uncategorized = True
+            name = UNCATEGORIZED_LABEL
+        else:
+            category = self.repository.category_in_scope(
+                users,
+                int(normalized_key),
+            )
+            if category is None:
+                return self._empty_drilldown('')
+            category_name, name = category
+            uncategorized = False
+        seller_name = self._scoped_seller_name(users, filters.seller_id)
+        if filters.seller_id is not None and seller_name is None:
+            return self._empty_drilldown('')
+        start, end = filters.date_range(timezone.localdate())
+        # Product lines are narrowed to the category below; narrowing the
+        # receipts too would repeat the same subquery in every aggregation.
+        receipts = self.repository.receipts_in_period(
+            users=users,
+            currency=filters.currency,
+            start=start,
+            end=end,
+            account_id=filters.account_id,
+            seller_name=seller_name,
+        )
+        product_rows = self.repository.spend_by_product(
+            receipts,
+            category_name=category_name,
+            uncategorized=uncategorized,
+        )
+        seller_rows = self.repository.spend_by_seller(
+            receipts,
+            category_name=category_name,
+            uncategorized=uncategorized,
+        )
+        products = self._drilldown_products(product_rows)
+        return {
+            'category_key': normalized_key,
+            'name': name,
+            'total': sum((row['total'] for row in products), Decimal(0)),
+            'items_count': int(
+                sum(
+                    row['items_count'] or constants.ZERO for row in product_rows
+                ),
+            ),
+            'receipts_count': int(
+                sum(
+                    row['receipts_count'] or constants.ZERO
+                    for row in seller_rows
+                ),
+            ),
+            'products': products,
+            'sellers': self._drilldown_sellers(seller_rows),
+            'has_data': bool(products),
+        }
 
     def _options_for(
         self,
@@ -571,6 +687,84 @@ class ReceiptAnalyticsService:
         )
 
     @staticmethod
+    def _drilldown_products(
+        rows: list[dict[str, Any]],
+    ) -> list[ReceiptAnalyticsDrilldownProductDict]:
+        products: list[ReceiptAnalyticsDrilldownProductDict] = []
+        for row in rows:
+            total = row['total'] or Decimal(0)
+            quantity = row['quantity'] or Decimal(0)
+            products.append(
+                {
+                    'product_name': row['product_name'] or '',
+                    'quantity': quantity,
+                    'total': total,
+                    'average_price': (
+                        (total / quantity).quantize(
+                            _MONEY_QUANT,
+                            rounding=ROUND_HALF_UP,
+                        )
+                        if quantity != constants.ZERO
+                        else None
+                    ),
+                },
+            )
+        return products
+
+    @staticmethod
+    def _drilldown_sellers(
+        rows: list[dict[str, Any]],
+    ) -> list[ReceiptAnalyticsDrilldownSellerDict]:
+        """Rank shops as shares of the category net.
+
+        Shops add up to the total the panel shows, including when returns make
+        one negative. A non-positive category has no meaningful share, so it
+        stays undefined rather than 0.
+        """
+        net_total = sum(
+            (row['total'] or Decimal(0) for row in rows),
+            Decimal(0),
+        )
+        sellers: list[ReceiptAnalyticsDrilldownSellerDict] = []
+        for row in rows:
+            total = row['total'] or Decimal(0)
+            sellers.append(
+                {
+                    'seller_name': (
+                        row['receipt_products__seller__name_seller']
+                        or NO_SELLER_LABEL
+                    ),
+                    'receipts_count': int(
+                        row['receipts_count'] or constants.ZERO,
+                    ),
+                    'total': total,
+                    'share_percent': (
+                        float(total)
+                        / float(net_total)
+                        * constants.PERCENTAGE_MULTIPLIER
+                        if net_total > 0
+                        else None
+                    ),
+                },
+            )
+        return sellers
+
+    @staticmethod
+    def _empty_drilldown(
+        category_key: str,
+    ) -> ReceiptAnalyticsCategoryDrilldownDict:
+        return {
+            'category_key': category_key,
+            'name': '',
+            'total': Decimal(0),
+            'items_count': constants.ZERO,
+            'receipts_count': constants.ZERO,
+            'products': [],
+            'sellers': [],
+            'has_data': False,
+        }
+
+    @staticmethod
     def _empty_overview() -> ReceiptAnalyticsOverviewDict:
         return {
             'kpis': {
@@ -580,6 +774,6 @@ class ReceiptAnalyticsService:
                 'adjustment': Decimal(0),
             },
             'categories': [],
-            'chart': {'labels': [], 'values': []},
+            'chart': {'labels': [], 'values': [], 'keys': []},
             'has_data': False,
         }

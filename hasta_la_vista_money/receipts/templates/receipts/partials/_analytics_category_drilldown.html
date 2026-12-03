@@ -1,0 +1,132 @@
+{% load i18n %}
+{% load comma %}
+
+{# The sections switch on radio plus :has, so the panel needs no script of its own. #}
+<section class="receipts-card receipts-analytics-drilldown-panel"
+         data-drilldown-category="{{ drilldown.category_key }}"
+         hx-history="false"
+         aria-live="polite">
+    <header class="receipts-card-hd">
+        <div class="receipts-analytics-drilldown-head">
+            <h2>
+                {% include 'partials/_icon.html' with icon='shopping-bag' %}
+                {% if drilldown.name %}{{ drilldown.name }}{% else %}{% translate 'Категория товаров' %}{% endif %}
+            </h2>
+            {% if drilldown.has_data %}
+                <p class="meta receipts-analytics-drilldown-meta">
+                    {{ drilldown.total|comma }} {{ currency }}
+                    · {% translate 'позиций' %}: {{ drilldown.items_count }}
+                    · {% translate 'чеков' %}: {{ drilldown.receipts_count }}
+                </p>
+            {% endif %}
+        </div>
+        <button type="button"
+                class="receipts-analytics-drilldown-close"
+                data-drilldown-close
+                aria-label="{% translate 'Закрыть детализацию категории' %}">
+            {% include 'partials/_icon.html' with icon='x' %}
+        </button>
+    </header>
+
+    {% if drilldown.has_data %}
+        <div class="receipts-section receipts-analytics-drilldown-body">
+            <div class="receipts-analytics-chips"
+                 role="radiogroup"
+                 aria-label="{% translate 'Разрез категории' %}">
+                <label class="receipts-chip receipts-analytics-chip">
+                    <input class="receipts-analytics-radio"
+                           type="radio"
+                           name="receipt-analytics-drilldown-view"
+                           value="products"
+                           checked>
+                    <span>{% translate 'Товары' %}</span>
+                    <span class="receipts-analytics-drilldown-count">{{ drilldown.products|length }}</span>
+                </label>
+                <label class="receipts-chip receipts-analytics-chip">
+                    <input class="receipts-analytics-radio"
+                           type="radio"
+                           name="receipt-analytics-drilldown-view"
+                           value="sellers">
+                    <span>{% translate 'По магазинам' %}</span>
+                    <span class="receipts-analytics-drilldown-count">{{ drilldown.sellers|length }}</span>
+                </label>
+            </div>
+
+            <div class="receipts-analytics-drilldown-panes">
+                <div class="receipts-analytics-drilldown-pane"
+                     data-drilldown-panel="products">
+                    <div class="receipts-analytics-table-wrap receipts-analytics-drilldown-scroll">
+                        <table class="receipts-analytics-table">
+                            <thead>
+                                <tr>
+                                    <th scope="col">{% translate 'Товар' %}</th>
+                                    <th scope="col" class="receipts-analytics-right">{% translate 'Количество' %}</th>
+                                    <th scope="col" class="receipts-analytics-right">{% translate 'Сумма' %}</th>
+                                    <th scope="col" class="receipts-analytics-right">{% translate 'Средняя цена' %}</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for row in drilldown.products %}
+                                    <tr>
+                                        <td>{{ row.product_name }}</td>
+                                        <td class="receipts-analytics-right">{{ row.quantity|comma }}</td>
+                                        <td class="receipts-analytics-right {% if row.total < 0 %}receipts-negative{% endif %}">
+                                            {{ row.total|comma }} {{ currency }}
+                                        </td>
+                                        <td class="receipts-analytics-right">
+                                            {% if row.average_price is not None %}
+                                                {{ row.average_price|comma }} {{ currency }}
+                                            {% else %}
+                                                <span class="receipts-muted">—</span>
+                                            {% endif %}
+                                        </td>
+                                    </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="receipts-analytics-drilldown-pane"
+                     data-drilldown-panel="sellers">
+                    <div class="receipts-analytics-table-wrap receipts-analytics-drilldown-scroll">
+                        <table class="receipts-analytics-table">
+                            <thead>
+                                <tr>
+                                    <th scope="col">{% translate 'Магазин' %}</th>
+                                    <th scope="col" class="receipts-analytics-right">{% translate 'Чеков' %}</th>
+                                    <th scope="col" class="receipts-analytics-right">{% translate 'Сумма' %}</th>
+                                    <th scope="col" class="receipts-analytics-right">{% translate 'Доля в категории' %}</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for row in drilldown.sellers %}
+                                    <tr>
+                                        <td>{{ row.seller_name }}</td>
+                                        <td class="receipts-analytics-right">{{ row.receipts_count }}</td>
+                                        <td class="receipts-analytics-right {% if row.total < 0 %}receipts-negative{% endif %}">
+                                            {{ row.total|comma }} {{ currency }}
+                                        </td>
+                                        <td class="receipts-analytics-right">
+                                            {% if row.share_percent is not None %}
+                                                {{ row.share_percent|floatformat:1 }}%
+                                            {% else %}
+                                                <span class="receipts-muted">—</span>
+                                            {% endif %}
+                                        </td>
+                                    </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    {% else %}
+        <div class="receipts-section">
+            <div class="receipts-empty">
+                {% translate 'Нет товаров в этой категории за выбранный период' %}
+            </div>
+        </div>
+    {% endif %}
+</section>

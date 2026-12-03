@@ -108,13 +108,11 @@ class ReceiptAnalyticsRepository:
         categories are matched by normalized name, which keeps one row per
         category name across a family scope.
         """
-        products = Product.objects.filter(receipt_products__in=receipts)
-        if uncategorized:
-            products = products.filter(category__isnull=True)
-        elif category_name is not None:
-            products = products.filter(
-                category__normalized_name=category_name,
-            )
+        products = self._products_in_category(
+            receipts,
+            category_name=category_name,
+            uncategorized=uncategorized,
+        )
         return list(
             products.values('category__normalized_name')
             .annotate(
@@ -134,6 +132,93 @@ class ReceiptAnalyticsRepository:
             )
             .order_by('-total'),
         )
+
+    def spend_by_product(
+        self,
+        receipts: QuerySet[Receipt],
+        *,
+        category_name: str | None = None,
+        uncategorized: bool = False,
+    ) -> list[dict[str, Any]]:
+        """Net spend and quantity per product name, richest first."""
+        products = self._products_in_category(
+            receipts,
+            category_name=category_name,
+            uncategorized=uncategorized,
+        )
+        return list(
+            products.values('product_name')
+            .annotate(
+                total=Sum(
+                    ExpressionWrapper(
+                        F('amount') * self._product_operation_sign(),
+                        output_field=DecimalField(),
+                    ),
+                ),
+                quantity=Sum(
+                    ExpressionWrapper(
+                        F('quantity') * self._product_operation_sign(),
+                        output_field=DecimalField(),
+                    ),
+                ),
+                items_count=Count('id'),
+            )
+            .order_by('-total', 'product_name'),
+        )
+
+    def spend_by_seller(
+        self,
+        receipts: QuerySet[Receipt],
+        *,
+        category_name: str | None = None,
+        uncategorized: bool = False,
+    ) -> list[dict[str, Any]]:
+        """Net spend per seller of the category products, richest first.
+
+        Grouped through the receipt seller so the panel can rank shops, and
+        narrowed to the category products so a shop total never grows to the
+        whole receipt.
+        """
+        products = self._products_in_category(
+            receipts,
+            category_name=category_name,
+            uncategorized=uncategorized,
+        )
+        return list(
+            products.values('receipt_products__seller__name_seller')
+            .annotate(
+                total=Sum(
+                    ExpressionWrapper(
+                        F('amount') * self._product_operation_sign(),
+                        output_field=DecimalField(),
+                    ),
+                ),
+                receipts_count=Count(
+                    'receipt_products',
+                    distinct=True,
+                ),
+            )
+            .order_by('-total'),
+        )
+
+    @staticmethod
+    def _products_in_category(
+        receipts: QuerySet[Receipt],
+        *,
+        category_name: str | None,
+        uncategorized: bool,
+    ) -> QuerySet[Product]:
+        """Product lines of the selected receipts and category.
+
+        Categories are matched by normalized name, which keeps one category
+        name together across a family scope.
+        """
+        products = Product.objects.filter(receipt_products__in=receipts)
+        if uncategorized:
+            return products.filter(category__isnull=True)
+        if category_name is not None:
+            return products.filter(category__normalized_name=category_name)
+        return products
 
     def receipt_totals(
         self,
@@ -205,6 +290,18 @@ class ReceiptAnalyticsRepository:
         return (
             ProductCategory.objects.filter(pk=category_id, user__in=users)
             .values_list('normalized_name', flat=True)
+            .first()
+        )
+
+    def category_in_scope(
+        self,
+        users: Iterable[User],
+        category_id: int,
+    ) -> tuple[str, str] | None:
+        """Return the category key and name, or None when it is foreign."""
+        return (
+            ProductCategory.objects.filter(pk=category_id, user__in=users)
+            .values_list('normalized_name', 'name')
             .first()
         )
 

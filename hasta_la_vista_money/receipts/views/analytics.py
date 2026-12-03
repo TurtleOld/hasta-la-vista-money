@@ -5,6 +5,8 @@ from typing import TYPE_CHECKING, Any, cast
 
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.http import HttpRequest, HttpResponse
+from django.shortcuts import render
+from django.views import View
 from django.views.generic import TemplateView
 
 from hasta_la_vista_money.finance_account.analytics_currency import (
@@ -25,18 +27,22 @@ if TYPE_CHECKING:
     from hasta_la_vista_money.core.types import RequestWithContainer
 
 _CONTENT_TEMPLATE = 'receipts/partials/_analytics_content.html'
+_DRILLDOWN_TEMPLATE = 'receipts/partials/_analytics_category_drilldown.html'
 _HISTORY_RESTORE_HEADER = 'HX-History-Restore-Request'
 
 
 def _analytics_filters(
     request: HttpRequest,
     user: User,
+    *,
+    remember: bool = True,
 ) -> tuple[ReceiptAnalyticsFilters, AnalyticsCurrency]:
     """Parse the query and resolve the analytics currency for its scope."""
     filters = ReceiptAnalyticsFilters.from_query(request.GET)
     analytics_currency = get_analytics_currency(
         request,
         readable_users(user, filters.group_id),
+        remember=remember,
     )
     return replace(filters, currency=analytics_currency.currency), (
         analytics_currency
@@ -112,3 +118,39 @@ class ReceiptAnalyticsView(LoginRequiredMixin, TemplateView):
         if canonical_url and self.request.headers.get('HX-Request') == 'true':
             response['HX-Push-Url'] = canonical_url
         return response
+
+
+class ReceiptAnalyticsCategoryDrilldownView(LoginRequiredMixin, View):
+    """HTMX panel with the products and the shops of one category.
+
+    A fragment load never rewrites the remembered analytics currency: only
+    page views do.
+    """
+
+    def get(
+        self,
+        request: HttpRequest,
+        *args: Any,
+        **kwargs: Any,
+    ) -> HttpResponse:
+        user = request.user
+        if not isinstance(user, User):
+            return HttpResponse(status=401)
+        request_with_container = cast('RequestWithContainer', request)
+        filters, _ = _analytics_filters(
+            request_with_container,
+            user,
+            remember=False,
+        )
+        receipts_container = request_with_container.container.receipts
+        service = receipts_container.receipt_analytics_service()
+        drilldown = service.get_category_drilldown(
+            user=user,
+            filters=filters,
+            category_key=request.GET.get('category', ''),
+        )
+        return render(
+            request,
+            _DRILLDOWN_TEMPLATE,
+            {'drilldown': drilldown, 'currency': filters.currency},
+        )

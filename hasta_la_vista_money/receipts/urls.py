@@ -17,6 +17,7 @@ from hasta_la_vista_money.receipts.views import (
     CategoryMergeProposalMergeView,
     CategoryMergeProposalView,
     ProductByMonthView,
+    ReceiptAnalyticsCategoryDrilldownView,
     ReceiptAnalyticsView,
     ReceiptCreateView,
     ReceiptDeleteView,
@@ -35,6 +36,11 @@ app_name = 'receipts'
 urlpatterns = [
     path('', ReceiptView.as_view(), name='list'),
     path('analytics/', ReceiptAnalyticsView.as_view(), name='analytics'),
+    path(
+        'analytics/category/',
+        ReceiptAnalyticsCategoryDrilldownView.as_view(),
+        name='analytics_category',
+    ),
     path('create/', ReceiptCreateView.as_view(), name='create'),
     path(
         'create_seller/',
