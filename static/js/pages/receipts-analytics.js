@@ -61,9 +61,8 @@ function drilldownRowButton(key) {
   return row ? row.querySelector('.receipts-analytics-row-button') : null;
 }
 
-/* A chart segment cannot carry hx-get, so its click activates the ranking row
-   of that category. One request path means one hx-sync source, and the row
-   stays the single record of what the panel shows. */
+/* A chart segment cannot carry hx-get, so its click activates the row button:
+   one request path also keeps a single hx-sync source. */
 function openCategoryDrilldown(key) {
   const button = drilldownRowButton(key);
   if (button) {
@@ -71,8 +70,6 @@ function openCategoryDrilldown(key) {
   }
 }
 
-/* Keep the ranking row of the open category highlighted and announced, so
-   the panel and the row that produced it never disagree. */
 function markActiveDrilldownRow() {
   const panel = document.querySelector(
     '#' + DRILLDOWN_ID + ' [data-drilldown-category]',

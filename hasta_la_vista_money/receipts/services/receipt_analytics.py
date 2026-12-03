@@ -430,11 +430,10 @@ class ReceiptAnalyticsService:
     ) -> ReceiptAnalyticsCategoryDrilldownDict:
         """Return the products and shops of one product category.
 
-        Keeps the screen filters, read scope and analytics currency, and
-        always narrows the products to the requested category, whatever the
-        top-level category filter says. A category or seller outside the read
-        scope yields an empty drill-down with no name, so a stale or foreign
-        link never reveals what it points at.
+        Narrows the products to the requested category whatever the top-level
+        category filter says. A category or seller outside the read scope
+        yields an empty drill-down with no name, so a stale or foreign link
+        never reveals what it points at.
         """
         normalized_key = _normalize_category_key(category_key)
         users = readable_users(user, filters.group_id)
@@ -457,9 +456,8 @@ class ReceiptAnalyticsService:
         if filters.seller_id is not None and seller_name is None:
             return self._empty_drilldown('')
         start, end = filters.date_range(timezone.localdate())
-        # The product lines are narrowed to the category below, which is
-        # enough: also narrowing the receipts here would repeat the same
-        # category subquery in every aggregation.
+        # Product lines are narrowed to the category below; narrowing the
+        # receipts too would repeat the same subquery in every aggregation.
         receipts = self.repository.receipts_in_period(
             users=users,
             currency=filters.currency,
@@ -717,11 +715,11 @@ class ReceiptAnalyticsService:
     def _drilldown_sellers(
         rows: list[dict[str, Any]],
     ) -> list[ReceiptAnalyticsDrilldownSellerDict]:
-        """Rank shops and express each one as a share of the category net.
+        """Rank shops as shares of the category net.
 
-        Shops add up to the category total the panel shows, including when
-        returns make a shop negative. A category whose net is not positive
-        has no meaningful share, so it stays undefined rather than 0.
+        Shops add up to the total the panel shows, including when returns make
+        one negative. A non-positive category has no meaningful share, so it
+        stays undefined rather than 0.
         """
         net_total = sum(
             (row['total'] or Decimal(0) for row in rows),

@@ -1,12 +1,7 @@
 {% load i18n %}
 {% load comma %}
 
-{% comment %}
-Loaded into #receipt-analytics-drilldown by HTMX. The two sections are a
-CSS-only switch (radio plus :has): the panel needs no script of its own and
-survives the strict CSP. hx-history="false" keeps the numbers out of the
-browser history cache.
-{% endcomment %}
+{# The sections switch on radio plus :has, so the panel needs no script of its own. #}
 <section class="receipts-card receipts-analytics-drilldown-panel"
          data-drilldown-category="{{ drilldown.category_key }}"
          hx-history="false"

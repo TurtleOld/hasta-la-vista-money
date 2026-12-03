@@ -1,8 +1,3 @@
-{% comment %}
-Filters and numbers swap together: a scope or currency change also changes
-the selectable accounts, sellers and categories. hx-history="false" keeps
-financial data out of the browser history cache.
-{% endcomment %}
 <div id="receipt-analytics-content" hx-history="false">
     {% include 'receipts/partials/_analytics_filters.html' %}
     {% include 'receipts/partials/_analytics_results.html' %}

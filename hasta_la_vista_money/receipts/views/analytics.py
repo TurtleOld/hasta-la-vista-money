@@ -123,9 +123,8 @@ class ReceiptAnalyticsView(LoginRequiredMixin, TemplateView):
 class ReceiptAnalyticsCategoryDrilldownView(LoginRequiredMixin, View):
     """HTMX panel with the products and the shops of one category.
 
-    Takes the same active filters as the screen, so a drill-down always
-    matches the ranking it was opened from. A fragment load never rewrites
-    the remembered analytics currency: only page views do that.
+    A fragment load never rewrites the remembered analytics currency: only
+    page views do.
     """
 
     def get(

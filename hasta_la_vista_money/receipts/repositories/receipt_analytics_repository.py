@@ -208,7 +208,11 @@ class ReceiptAnalyticsRepository:
         category_name: str | None,
         uncategorized: bool,
     ) -> QuerySet[Product]:
-        """Product lines of the selected receipts and category."""
+        """Product lines of the selected receipts and category.
+
+        Categories are matched by normalized name, which keeps one category
+        name together across a family scope.
+        """
         products = Product.objects.filter(receipt_products__in=receipts)
         if uncategorized:
             return products.filter(category__isnull=True)
