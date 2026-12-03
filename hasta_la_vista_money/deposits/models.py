@@ -97,7 +97,11 @@ class DepositTerm(models.Model):
         ACTUAL_365 = 'actual_365', _('Actual/365')
 
     class PayoutScheduleKind(models.TextChoices):
-        MONTHLY = 'monthly', _('Ежемесячно')
+        MONTHLY = 'monthly', _('Ежемесячно (в день открытия)')
+        MONTHLY_FIRST_DAY = (
+            'monthly_first_day',
+            _('Ежемесячно (1-го числа за календарный месяц)'),
+        )
         MATURITY = 'maturity', _('В конце срока')
         CUSTOM = 'custom', _('Индивидуальное расписание')
 
@@ -149,7 +153,7 @@ class DepositTerm(models.Model):
         verbose_name=_('Учитывать день возврата вклада'),
     )
     payout_schedule_kind = models.CharField(
-        max_length=10,
+        max_length=20,
         choices=PayoutScheduleKind.choices,
         default=PayoutScheduleKind.MATURITY,
         verbose_name=_('Расписание выплат'),
@@ -366,7 +370,9 @@ class DepositTerm(models.Model):
         forecasts = (
             forecast
             for forecast in self.interest_forecasts.all()
-            if not forecast.confirmed and forecast.payout_on >= today
+            if not forecast.confirmed
+            and not forecast.skipped
+            and forecast.payout_on >= today
         )
         return min(
             forecasts,
@@ -766,6 +772,20 @@ class DepositInterestForecast(models.Model):
     confirmed = models.BooleanField(
         default=False,
         verbose_name=_('Подтверждено фактической выплатой'),
+    )
+    paid_starts_on = models.DateField(
+        null=True,
+        blank=True,
+        verbose_name=_('Оплачен со дня'),
+    )
+    paid_ends_on = models.DateField(
+        null=True,
+        blank=True,
+        verbose_name=_('Оплачен по день'),
+    )
+    skipped = models.BooleanField(
+        default=False,
+        verbose_name=_('Пропущено пользователем'),
     )
     created_at = models.DateTimeField(auto_now_add=True)
 

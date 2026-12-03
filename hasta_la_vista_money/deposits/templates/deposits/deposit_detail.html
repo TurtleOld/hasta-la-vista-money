@@ -171,7 +171,8 @@
                         </tr>
                     </thead>
                     <tbody>
-                        {% for line in forecast_lines %}
+                        {% for row in forecast_rows %}
+                        {% with line=row.line actual_gross=row.actual_gross %}
                         <tr>
                             <td>
                                 {{ line.payout_on|date:'d.m.Y' }}
@@ -185,10 +186,13 @@
                                 {{ line.amount|comma }} <span class="cur">{{ deposit.account.currency }}</span>
                                 {% if line.is_rate_undefined and line.amount_adjusted_manually %} · {% translate 'сохранена ручная сумма' %}{% endif %}
                                 {% endif %}
+                                {% if line.confirmed and actual_gross is not None %}{% if line.is_rate_undefined and not line.amount_adjusted_manually or actual_gross != line.amount %} · {% translate 'факт' %}: {{ actual_gross|comma }} <span class="cur">{{ deposit.account.currency }}</span>{% endif %}{% endif %}
                             </td>
                             <td>
                                 {% if line.confirmed %}
                                 <span class="deposit-badge deposit-badge-confirmed">{% translate 'подтверждено' %}</span>
+                                {% elif line.skipped %}
+                                <span class="deposit-badge deposit-badge-muted">{% translate 'пропущено' %}</span>
                                 {% else %}
                                 <span class="deposit-badge deposit-badge-muted">{% translate 'ожидается' %}</span>
                                 {% endif %}
@@ -197,9 +201,23 @@
                             <td>
                                 {% if is_owner and not line.confirmed and term.state != 'closed' %}
                                 <div class="deposit-forecast-actions">
-                                    {% if term.state != 'matured' or line.period_ends_on != term.matures_on %}
-                                    <a href="?forecast={{ line.pk }}#capitalize" class="accounts-form-button accounts-form-button-secondary deposit-row-action" data-forecast-confirm data-forecast-id="{{ line.pk }}">{% translate 'Подтвердить' %}</a>
-                                    {% endif %}
+                                    {% if line.skipped %}
+                                    <form method="post" action="{% url 'deposits:toggle-forecast-skip' pk=deposit.pk forecast_id=line.pk %}">
+                                        {% csrf_token %}
+                                        <input type="hidden" name="skipped" value="0">
+                                        <button type="submit" class="accounts-form-button accounts-form-button-secondary deposit-row-action">{% translate 'Вернуть в график' %}</button>
+                                    </form>
+                                    {% else %}
+                                    <div class="deposit-forecast-action-row">
+                                        {% if term.state != 'matured' or line.period_ends_on != term.matures_on %}
+                                        <a href="?forecast={{ line.pk }}#capitalize" class="accounts-form-button accounts-form-button-secondary deposit-row-action" data-forecast-confirm data-forecast-id="{{ line.pk }}">{% translate 'Подтвердить' %}</a>
+                                        {% endif %}
+                                        <form method="post" action="{% url 'deposits:toggle-forecast-skip' pk=deposit.pk forecast_id=line.pk %}">
+                                            {% csrf_token %}
+                                            <input type="hidden" name="skipped" value="1">
+                                            <button type="submit" class="accounts-form-button accounts-form-button-secondary deposit-row-action deposit-row-action-muted">{% translate 'Пропустить' %}</button>
+                                        </form>
+                                    </div>
                                     <details class="deposit-forecast-adjust" data-forecast-adjust{% if forecast_amount_form and forecast_amount_forecast_id == line.pk %} open{% endif %}>
                                         <summary>{% translate 'Изменить сумму' %}</summary>
                                         <form method="post" action="{% url 'deposits:correct-forecast-amount' pk=deposit.pk forecast_id=line.pk %}" class="deposit-forecast-edit">
@@ -216,10 +234,12 @@
                                         </form>
                                         <p class="deposit-panel-note">{% translate 'Ручная правка сохраняется при пересчёте, пока не изменился период начисления.' %}</p>
                                     </details>
+                                    {% endif %}
                                 </div>
                                 {% endif %}
                             </td>
                         </tr>
+                        {% endwith %}
                         {% empty %}
                         <tr>
                             <td colspan="5" class="deposit-forecast-empty">{% translate 'Прогноз ещё не рассчитан.' %}</td>

@@ -9,6 +9,7 @@ from hasta_la_vista_money.receipts.protocols.services import (
     CategoryTwinDetectionServiceProtocol,
     ExternalProductCategoryServiceProtocol,
     ProductCategoryCorrectionServiceProtocol,
+    ReceiptAnalyticsServiceProtocol,
     ReceiptCreatorServiceProtocol,
     ReceiptDeleterServiceProtocol,
     ReceiptProcessingServiceProtocol,
@@ -19,6 +20,7 @@ from hasta_la_vista_money.receipts.repositories import (
     ProductCategoryRepository,
     ProductNameCategoryMappingRepository,
     ProductRepository,
+    ReceiptAnalyticsRepository,
     ReceiptProcessingLogRepository,
     ReceiptRepository,
     SellerRepository,
@@ -41,6 +43,9 @@ from hasta_la_vista_money.receipts.services.product_categories import (
 )
 from hasta_la_vista_money.receipts.services.product_category_correction import (
     ProductCategoryCorrectionService,
+)
+from hasta_la_vista_money.receipts.services.receipt_analytics import (
+    ReceiptAnalyticsService,
 )
 from hasta_la_vista_money.receipts.services.receipt_creator import (
     ReceiptCreatorService,
@@ -97,6 +102,9 @@ class ReceiptsContainer(containers.DeclarativeContainer):
     seller_repository = providers.Singleton(SellerRepository)
     receipt_processing_log_repository = providers.Singleton(
         ReceiptProcessingLogRepository,
+    )
+    receipt_analytics_repository = providers.Singleton(
+        ReceiptAnalyticsRepository,
     )
     category_model_transport = providers.Singleton(
         _build_category_model_transport,
@@ -179,4 +187,10 @@ class ReceiptsContainer(containers.DeclarativeContainer):
         receipt_creator_service=receipt_creator_service,
         processing_log_repository=receipt_processing_log_repository,
         balance_history_service=finance_account.balance_history_service,
+    )
+    receipt_analytics_service: providers.Factory[
+        ReceiptAnalyticsServiceProtocol
+    ] = providers.Factory(
+        ReceiptAnalyticsService,
+        analytics_repository=receipt_analytics_repository,
     )

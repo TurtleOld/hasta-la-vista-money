@@ -22,6 +22,12 @@ from hasta_la_vista_money.receipts.models import (
     ReceiptProcessingStage,
     Seller,
 )
+from hasta_la_vista_money.receipts.services.receipt_analytics import (
+    ReceiptAnalyticsFilterOptionsDict,
+    ReceiptAnalyticsFilters,
+    ReceiptAnalyticsOverviewDict,
+    ReceiptAnalyticsScreenDict,
+)
 from hasta_la_vista_money.receipts.services.receipt_creator import (
     ReceiptCreateData,
     SellerCreateData,
@@ -293,3 +299,29 @@ class ReceiptDeleterServiceProtocol(Protocol):
     """Protocol for receipt deletion service interface."""
 
     def delete_receipt(self, *, user: User, receipt: Receipt) -> None: ...
+
+
+@runtime_checkable
+class ReceiptAnalyticsServiceProtocol(Protocol):
+    """Contract for the receipt analytics screen calculations."""
+
+    def get_screen(
+        self,
+        *,
+        user: User,
+        filters: ReceiptAnalyticsFilters,
+    ) -> ReceiptAnalyticsScreenDict: ...
+
+    def get_overview(
+        self,
+        *,
+        user: User,
+        filters: ReceiptAnalyticsFilters,
+    ) -> ReceiptAnalyticsOverviewDict: ...
+
+    def get_filter_options(
+        self,
+        *,
+        user: User,
+        filters: ReceiptAnalyticsFilters,
+    ) -> ReceiptAnalyticsFilterOptionsDict: ...

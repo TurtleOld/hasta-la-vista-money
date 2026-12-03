@@ -1,0 +1,38 @@
+{% extends 'base.html' %}
+{% load i18n %}
+{% load static %}
+{% load csp %}
+{% load word_hash %}
+
+{% block title %}{% translate 'Аналитика чеков' %}{% endblock %}
+
+
+{% block content %}
+<div class="receipts-app">
+    <div class="receipts-wrap">
+        <header class="receipts-header">
+            <div>
+                <div class="receipts-kicker">{% translate 'Чеки' %}</div>
+                <h1 class="receipts-title">{% translate 'Аналитика чеков' %}</h1>
+                <p class="receipts-upload-lead">
+                    {% translate 'На что уходят деньги по кассовым чекам' %}
+                </p>
+            </div>
+            <div class="receipts-actions receipts-actions-desktop">
+                <a href="{% url 'receipts:list' %}" class="receipts-button receipts-button-secondary">
+                    {% include 'partials/_icon.html' with icon='arrow-left' %}
+                    {% translate 'К списку чеков' %}
+                </a>
+            </div>
+        </header>
+
+        {% include 'receipts/partials/_analytics_content.html' %}
+    </div>
+</div>
+{% endblock %}
+
+
+{% block extra_js %}
+    <script nonce="{{ request.csp_nonce }}" src="{% static 'js/chart.umd.min.js' %}?v={% word_hash %}"></script>
+    <script nonce="{{ request.csp_nonce }}" src="{% static 'js/dist/pages/receipts-analytics.js' %}?v={% word_hash %}"></script>
+{% endblock %}

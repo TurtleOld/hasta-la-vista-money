@@ -1,7 +1,8 @@
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
-from typing import TYPE_CHECKING
+from enum import Enum
+from typing import TYPE_CHECKING, Literal
 
 from hasta_la_vista_money.deposits.models import (
     DepositCapitalizationEvent,
@@ -168,6 +169,13 @@ class AddFloatingRatePeriodCommand:
     note: str
 
 
+class _Unset(Enum):
+    SENTINEL = 'unset'
+
+
+UNSET: Literal[_Unset.SENTINEL] = _Unset.SENTINEL
+
+
 @dataclass(frozen=True)
 class CorrectPayoutScheduleCommand:
     """Command to correct an active term's payout schedule in place.
@@ -181,6 +189,7 @@ class CorrectPayoutScheduleCommand:
     term_id: int
     payout_schedule_kind: str
     interest_payout_destination: str
+    interest_accrual_starts_on: date | Literal[_Unset.SENTINEL] | None = UNSET
 
 
 @dataclass(frozen=True)
@@ -216,6 +225,16 @@ class CorrectForecastAmountCommand:
     deposit_id: int
     forecast_id: int
     amount: Decimal
+
+
+@dataclass(frozen=True)
+class SetForecastSkippedCommand:
+    """Command to skip or restore one unconfirmed forecast row."""
+
+    user: User
+    deposit_id: int
+    forecast_id: int
+    skipped: bool = True
 
 
 @dataclass(frozen=True)

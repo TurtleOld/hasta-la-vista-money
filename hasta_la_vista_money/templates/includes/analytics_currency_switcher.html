@@ -1,7 +1,16 @@
 {% load i18n %}{% if analytics_currency.currencies|length > 1 %}
 <div class="btn-group btn-group-sm" role="group" aria-label="{% translate 'Валюта аналитики' %}">
   {% for code in analytics_currency.currencies %}
-    <a href="{% querystring currency=code %}"
+    {% if analytics_currency_query %}
+      {% querystring analytics_currency_query currency=code as currency_url %}
+    {% else %}
+      {% querystring currency=code as currency_url %}
+    {% endif %}
+    <a href="{{ currency_url }}"
+       {% if analytics_currency_hx_target %}hx-get="{{ currency_url }}"
+       hx-target="{{ analytics_currency_hx_target }}"
+       hx-swap="outerHTML"
+       hx-push-url="true"{% endif %}
        class="btn {% if code == analytics_currency.currency %}btn-primary active{% else %}btn-outline-primary{% endif %}"
        {% if code == analytics_currency.currency %}aria-current="true"{% endif %}>{{ code }}</a>
   {% endfor %}
