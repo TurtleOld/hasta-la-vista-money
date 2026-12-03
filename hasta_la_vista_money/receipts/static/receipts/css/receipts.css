@@ -2483,3 +2483,120 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* ── Category drill-down ───────────────────────────────────────────────── */
+
+.receipts-analytics-row {
+  cursor: pointer;
+  position: relative;
+}
+
+.receipts-analytics-row-button {
+  background: none;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  padding: 0;
+  text-align: left;
+}
+
+/* The whole row is the hit area; the button keeps it keyboard reachable. */
+.receipts-analytics-row-button::after {
+  content: '';
+  inset: 0;
+  position: absolute;
+}
+
+.receipts-analytics-row-button:focus-visible {
+  border-radius: 0.35rem;
+  outline: 2px solid var(--receipts-accent);
+  outline-offset: 2px;
+}
+
+/* Selection is a tint and a weight step: recoloring the label with the accent
+   would drop the contrast of a 14px row on the light surface below 4.5:1. */
+.receipts-analytics-row.is-active {
+  background: color-mix(in oklab, var(--receipts-accent) 12%, transparent);
+}
+
+.receipts-analytics-row.is-active .receipts-analytics-row-button {
+  font-weight: 700;
+}
+
+.receipts-analytics-drilldown-hint {
+  margin: 0.55rem 0 0;
+}
+
+.receipts-analytics-drilldown:empty {
+  display: none;
+}
+
+.receipts-analytics-drilldown-head {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.receipts-analytics-drilldown-meta {
+  margin: 0;
+}
+
+.receipts-analytics-drilldown-close {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 0.5rem;
+  color: var(--receipts-muted);
+  cursor: pointer;
+  display: inline-flex;
+  flex-shrink: 0;
+  height: 2rem;
+  justify-content: center;
+  width: 2rem;
+}
+
+.receipts-analytics-drilldown-close:hover {
+  background: var(--receipts-surface-2);
+  color: var(--receipts-text);
+}
+
+.receipts-analytics-drilldown-body {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.receipts-analytics-drilldown-count {
+  font-family: var(--font-family-mono);
+  font-size: 0.72rem;
+}
+
+.receipts-analytics-drilldown-panes {
+  min-width: 0;
+}
+
+.receipts-analytics-drilldown-pane {
+  display: none;
+}
+
+.receipts-analytics-drilldown-panel:has(.receipts-analytics-radio[value='products']:checked) [data-drilldown-panel='products'],
+.receipts-analytics-drilldown-panel:has(.receipts-analytics-radio[value='sellers']:checked) [data-drilldown-panel='sellers'] {
+  display: block;
+}
+
+.receipts-analytics-drilldown-scroll {
+  max-height: 26rem;
+  overflow-y: auto;
+}
+
+.receipts-analytics-drilldown-scroll .receipts-analytics-table th {
+  background: var(--receipts-surface);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+.receipts-analytics-drilldown-pane .receipts-analytics-table td,
+.receipts-analytics-drilldown-pane .receipts-analytics-right {
+  font-variant-numeric: tabular-nums;
+}

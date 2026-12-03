@@ -1,5 +1,6 @@
 from hasta_la_vista_money.receipts.tasks import process_receipt_processing_log
 from hasta_la_vista_money.receipts.views.analytics import (
+    ReceiptAnalyticsCategoryDrilldownView,
     ReceiptAnalyticsView,
 )
 from hasta_la_vista_money.receipts.views.category_merge_proposal import (
@@ -35,6 +36,7 @@ __all__ = [
     'CategoryMergeProposalMergeView',
     'CategoryMergeProposalView',
     'ProductByMonthView',
+    'ReceiptAnalyticsCategoryDrilldownView',
     'ReceiptAnalyticsView',
     'ReceiptCreateView',
     'ReceiptDeleteView',

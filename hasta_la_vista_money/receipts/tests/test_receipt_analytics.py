@@ -8,6 +8,7 @@ import re
 from datetime import datetime, timedelta
 from decimal import Decimal
 from html import unescape
+from typing import cast
 
 from django.contrib.auth.models import Group
 from django.db import connection
@@ -30,6 +31,8 @@ from hasta_la_vista_money.receipts.services.receipt_analytics import (
     PERIOD_CHOICES,
     PERIOD_RANGE,
     UNCATEGORIZED_KEY,
+    ReceiptAnalyticsCategoryDrilldownDict,
+    ReceiptAnalyticsDrilldownSellerDict,
     ReceiptAnalyticsFilters,
 )
 from hasta_la_vista_money.users.models import FamilyGroupMembership, User
@@ -80,13 +83,14 @@ class ReceiptAnalyticsFixtureMixin:
         name: str,
         amount: Decimal,
         category: ProductCategory | None = None,
+        quantity: Decimal = Decimal('1.00'),
     ) -> Product:
         return Product.objects.create(
             user=user,
             product_name=name,
             category=category,
             price=amount,
-            quantity=Decimal('1.00'),
+            quantity=quantity,
             amount=amount,
         )
 
@@ -1133,3 +1137,678 @@ class ReceiptAnalyticsViewTest(
         self.assertEqual(response.status_code, constants.SUCCESS_CODE)
         self.assertEqual(len(response.context['overview']['categories']), 6)
         self.assertEqual(len(many_categories), len(few_categories))
+
+
+class ReceiptAnalyticsCategoryDrilldownTest(
+    ReceiptAnalyticsFixtureMixin,
+    TestCase,
+):
+    """Drill-down of one product category: its products and its shops."""
+
+    def setUp(self) -> None:
+        self.user = self.create_user('drilldown-owner')
+        self.account = self.create_account(self.user)
+        self.shop = self.create_seller(self.user, 'Пятёрочка')
+        self.market = self.create_seller(self.user, 'Магнит')
+        self.food = self.create_category(self.user, 'Продукты')
+        self.service = (
+            ApplicationContainer().receipts.receipt_analytics_service()
+        )
+        self.today = timezone.localdate()
+        self._create_shop_purchase()
+        self._create_shop_return()
+        self._create_market_purchase()
+        self._create_uncategorized_purchase()
+
+    def _create_shop_purchase(self) -> None:
+        milk = self.create_product(
+            self.user,
+            name='Молоко',
+            amount=Decimal('200.00'),
+            category=self.food,
+            quantity=Decimal('2.00'),
+        )
+        bread = self.create_product(
+            self.user,
+            name='Хлеб',
+            amount=Decimal('100.00'),
+            category=self.food,
+        )
+        self.create_receipt(
+            self.user,
+            self.account,
+            products=[milk, bread],
+            seller=self.shop,
+        )
+
+    def _create_shop_return(self) -> None:
+        milk = self.create_product(
+            self.user,
+            name='Молоко',
+            amount=Decimal('50.00'),
+            category=self.food,
+        )
+        self.create_receipt(
+            self.user,
+            self.account,
+            products=[milk],
+            operation_type=OPERATION_RETURN,
+            seller=self.shop,
+        )
+
+    def _create_market_purchase(self) -> None:
+        cheese = self.create_product(
+            self.user,
+            name='Сыр',
+            amount=Decimal('600.00'),
+            category=self.food,
+            quantity=Decimal('2.00'),
+        )
+        self.create_receipt(
+            self.user,
+            self.account,
+            products=[cheese],
+            seller=self.market,
+        )
+
+    def _create_uncategorized_purchase(self) -> None:
+        napkins = self.create_product(
+            self.user,
+            name='Салфетки',
+            amount=Decimal('300.00'),
+        )
+        self.create_receipt(self.user, self.account, products=[napkins])
+
+    def _filters(self, **overrides: object) -> ReceiptAnalyticsFilters:
+        values: dict[str, object] = {
+            'period': constants.SIX,
+            'currency': 'RUB',
+            'group_id': 'my',
+        }
+        values.update(overrides)
+        return ReceiptAnalyticsFilters(**values)  # type: ignore[arg-type]
+
+    def _share(self, row: ReceiptAnalyticsDrilldownSellerDict) -> float:
+        share = row['share_percent']
+        if share is None:
+            self.fail('Доля магазина в категории не рассчитана')
+        return share
+
+    def _drilldown(
+        self,
+        category_key: str,
+        **overrides: object,
+    ) -> ReceiptAnalyticsCategoryDrilldownDict:
+        return cast(
+            'ReceiptAnalyticsCategoryDrilldownDict',
+            self.service.get_category_drilldown(
+                user=self.user,
+                filters=self._filters(**overrides),
+                category_key=category_key,
+            ),
+        )
+
+    def test_products_net_returns_quantity_and_average_price(self) -> None:
+        drilldown = self._drilldown(str(self.food.pk))
+
+        self.assertEqual(drilldown['category_key'], str(self.food.pk))
+        self.assertEqual(drilldown['name'], 'Продукты')
+        self.assertEqual(drilldown['total'], Decimal('850.00'))
+        self.assertEqual(drilldown['items_count'], 4)
+        self.assertEqual(drilldown['receipts_count'], 3)
+        self.assertTrue(drilldown['has_data'])
+        self.assertEqual(
+            [row['product_name'] for row in drilldown['products']],
+            ['Сыр', 'Молоко', 'Хлеб'],
+        )
+        self.assertEqual(
+            [row['total'] for row in drilldown['products']],
+            [Decimal('600.00'), Decimal('150.00'), Decimal('100.00')],
+        )
+        self.assertEqual(
+            [row['quantity'] for row in drilldown['products']],
+            [Decimal('2.00'), Decimal('1.00'), Decimal('1.00')],
+        )
+        self.assertEqual(
+            [row['average_price'] for row in drilldown['products']],
+            [Decimal('300.00'), Decimal('150.00'), Decimal('100.00')],
+        )
+
+    def test_sellers_show_receipts_and_share_inside_the_category(self) -> None:
+        sellers = self._drilldown(str(self.food.pk))['sellers']
+
+        self.assertEqual(
+            [row['seller_name'] for row in sellers],
+            ['Магнит', 'Пятёрочка'],
+        )
+        self.assertEqual(
+            [row['total'] for row in sellers],
+            [Decimal('600.00'), Decimal('250.00')],
+        )
+        self.assertEqual(
+            [row['receipts_count'] for row in sellers],
+            [1, 2],
+        )
+        self.assertAlmostEqual(self._share(sellers[0]), 70.588, places=2)
+        self.assertAlmostEqual(self._share(sellers[1]), 29.411, places=2)
+
+    def test_uncategorized_category_has_its_own_drilldown(self) -> None:
+        drilldown = self._drilldown(UNCATEGORIZED_KEY)
+
+        self.assertEqual(drilldown['name'], 'Без категории')
+        self.assertEqual(
+            [row['product_name'] for row in drilldown['products']],
+            ['Салфетки'],
+        )
+        self.assertEqual(drilldown['total'], Decimal('300.00'))
+        self.assertEqual(drilldown['receipts_count'], 1)
+        self.assertEqual(
+            [row['seller_name'] for row in drilldown['sellers']],
+            ['Без продавца'],
+        )
+        self.assertEqual(self._share(drilldown['sellers'][0]), 100.0)
+
+    def test_drilldown_uses_the_screen_filters(self) -> None:
+        other_account = self.create_account(self.user, name='Второй')
+        self.create_receipt(
+            self.user,
+            other_account,
+            products=[
+                self.create_product(
+                    self.user,
+                    name='Кефир',
+                    amount=Decimal('120.00'),
+                    category=self.food,
+                ),
+            ],
+            seller=self.market,
+        )
+
+        by_account = self._drilldown(
+            str(self.food.pk),
+            account_id=other_account.pk,
+        )
+        self.assertEqual(
+            [row['product_name'] for row in by_account['products']],
+            ['Кефир'],
+        )
+        self.assertEqual(by_account['total'], Decimal('120.00'))
+
+        own_account = self._drilldown(
+            str(self.food.pk),
+            account_id=self.account.pk,
+        )
+        self.assertNotIn(
+            'Кефир',
+            [row['product_name'] for row in own_account['products']],
+        )
+
+        by_seller = self._drilldown(str(self.food.pk), seller_id=self.market.pk)
+        self.assertEqual(
+            [row['product_name'] for row in by_seller['products']],
+            ['Сыр', 'Кефир'],
+        )
+
+    def test_drilldown_respects_currency_and_period(self) -> None:
+        euro_account = self.create_account(
+            self.user,
+            name='Евро',
+            currency='EUR',
+        )
+        self.create_receipt(
+            self.user,
+            euro_account,
+            products=[
+                self.create_product(
+                    self.user,
+                    name='Оливки',
+                    amount=Decimal('90.00'),
+                    category=self.food,
+                ),
+            ],
+            seller=self.shop,
+        )
+
+        euro = self._drilldown(str(self.food.pk), currency='EUR')
+        self.assertEqual(
+            [row['product_name'] for row in euro['products']],
+            ['Оливки'],
+        )
+        self.assertEqual(euro['total'], Decimal('90.00'))
+
+        empty_period = self._drilldown(
+            str(self.food.pk),
+            period=PERIOD_RANGE,
+            date_from=self.today.replace(year=2001, month=1, day=1),
+            date_to=self.today.replace(year=2001, month=1, day=31),
+        )
+        self.assertFalse(empty_period['has_data'])
+        self.assertEqual(empty_period['products'], [])
+        self.assertEqual(empty_period['sellers'], [])
+
+    def test_category_outside_the_scope_is_empty(self) -> None:
+        outsider = self.create_user('drilldown-outsider')
+        outsider_category = self.create_category(outsider, 'Чужая категория')
+
+        drilldown = self._drilldown(str(outsider_category.pk))
+
+        self.assertFalse(drilldown['has_data'])
+        self.assertEqual(drilldown['name'], '')
+        self.assertEqual(drilldown['products'], [])
+        self.assertEqual(drilldown['sellers'], [])
+
+    def test_invalid_category_keys_do_not_fail(self) -> None:
+        for category_key in ('', '\u00b2', 'нет', '999999'):
+            with self.subTest(category_key=category_key):
+                drilldown = self._drilldown(category_key)
+                self.assertFalse(drilldown['has_data'])
+                self.assertEqual(drilldown['products'], [])
+
+    def test_shop_shares_are_of_the_category_net_the_panel_shows(self) -> None:
+        mixed = self.create_category(self.user, 'Смешанное')
+        self.create_receipt(
+            self.user,
+            self.account,
+            products=[
+                self.create_product(
+                    self.user,
+                    name='Мясо',
+                    amount=Decimal('100.00'),
+                    category=mixed,
+                ),
+            ],
+            seller=self.shop,
+        )
+        self.create_receipt(
+            self.user,
+            self.account,
+            products=[
+                self.create_product(
+                    self.user,
+                    name='Мясо',
+                    amount=Decimal('40.00'),
+                    category=mixed,
+                ),
+            ],
+            operation_type=OPERATION_RETURN,
+            seller=self.market,
+        )
+
+        drilldown = self._drilldown(str(mixed.pk))
+
+        self.assertEqual(drilldown['total'], Decimal('60.00'))
+        shares = {
+            row['seller_name']: self._share(row) for row in drilldown['sellers']
+        }
+        self.assertAlmostEqual(shares['Пятёрочка'], 166.667, places=2)
+        self.assertAlmostEqual(shares['Магнит'], -66.667, places=2)
+        self.assertAlmostEqual(sum(shares.values()), 100.0, places=2)
+
+    def test_category_without_positive_totals_keeps_products(self) -> None:
+        refunds = self.create_category(self.user, 'Возвраты')
+        self.create_receipt(
+            self.user,
+            self.account,
+            products=[
+                self.create_product(
+                    self.user,
+                    name='Мясо',
+                    amount=Decimal('100.00'),
+                    category=refunds,
+                ),
+            ],
+            seller=self.shop,
+        )
+        self.create_receipt(
+            self.user,
+            self.account,
+            products=[
+                self.create_product(
+                    self.user,
+                    name='Мясо',
+                    amount=Decimal('300.00'),
+                    category=refunds,
+                    quantity=Decimal('3.00'),
+                ),
+            ],
+            operation_type=OPERATION_RETURN,
+            seller=self.shop,
+        )
+
+        drilldown = self._drilldown(str(refunds.pk))
+
+        self.assertEqual(drilldown['total'], Decimal('-200.00'))
+        product = drilldown['products'][0]
+        self.assertEqual(product['total'], Decimal('-200.00'))
+        self.assertEqual(product['quantity'], Decimal('-2.00'))
+        self.assertEqual(product['average_price'], Decimal('100.00'))
+        self.assertIsNone(drilldown['sellers'][0]['share_percent'])
+
+    def test_product_with_cancelled_quantity_has_no_average_price(self) -> None:
+        cancelled = self.create_category(self.user, 'Отменённое')
+        for operation_type in (OPERATION_PURCHASE, OPERATION_RETURN):
+            self.create_receipt(
+                self.user,
+                self.account,
+                products=[
+                    self.create_product(
+                        self.user,
+                        name='Сыр',
+                        amount=Decimal('90.00'),
+                        category=cancelled,
+                    ),
+                ],
+                operation_type=operation_type,
+                seller=self.shop,
+            )
+
+        product = self._drilldown(str(cancelled.pk))['products'][0]
+
+        self.assertEqual(product['quantity'], Decimal('0.00'))
+        self.assertEqual(product['total'], Decimal('0.00'))
+        self.assertIsNone(product['average_price'])
+
+    def test_family_scope_includes_member_receipts(self) -> None:
+        group = Group.objects.create(name='Семья')
+        FamilyGroupMembership.objects.create(
+            group=group,
+            user=self.user,
+            role=FamilyGroupMembership.Role.OWNER,
+        )
+        member = self.create_user('drilldown-member')
+        FamilyGroupMembership.objects.create(
+            group=group,
+            user=member,
+            role=FamilyGroupMembership.Role.VIEWER,
+        )
+        member_category = self.create_category(member, 'Продукты')
+        self.create_receipt(
+            member,
+            self.create_account(member, name='Счёт члена'),
+            products=[
+                self.create_product(
+                    member,
+                    name='Рыба',
+                    amount=Decimal('400.00'),
+                    category=member_category,
+                ),
+            ],
+        )
+
+        own_scope = self._drilldown(str(self.food.pk))
+        self.assertNotIn(
+            'Рыба',
+            [row['product_name'] for row in own_scope['products']],
+        )
+
+        family_scope = self._drilldown(
+            str(self.food.pk),
+            group_id=str(group.pk),
+        )
+        self.assertIn(
+            'Рыба',
+            [row['product_name'] for row in family_scope['products']],
+        )
+        self.assertEqual(family_scope['total'], Decimal('1250.00'))
+
+
+class ReceiptAnalyticsCategoryDrilldownViewTest(
+    ReceiptAnalyticsFixtureMixin,
+    TestCase,
+):
+    """HTTP behaviour of the HTMX category drill-down fragment."""
+
+    def setUp(self) -> None:
+        self.user = self.create_user('drilldown-view-owner')
+        self.account = self.create_account(self.user)
+        self.shop = self.create_seller(self.user, 'Пятёрочка')
+        self.food = self.create_category(self.user, 'Продукты')
+        self.client.force_login(self.user)
+        self.url = reverse('receipts:analytics_category')
+        self.today = timezone.localdate()
+        self.create_receipt(
+            self.user,
+            self.account,
+            products=[
+                self.create_product(
+                    self.user,
+                    name='Молоко',
+                    amount=Decimal('200.00'),
+                    category=self.food,
+                    quantity=Decimal('2.00'),
+                ),
+            ],
+            seller=self.shop,
+        )
+        self.create_receipt(
+            self.user,
+            self.account,
+            products=[
+                self.create_product(
+                    self.user,
+                    name='Молоко',
+                    amount=Decimal('50.00'),
+                    category=self.food,
+                ),
+            ],
+            operation_type=OPERATION_RETURN,
+            seller=self.shop,
+        )
+        self.create_receipt(
+            self.user,
+            self.account,
+            products=[
+                self.create_product(
+                    self.user,
+                    name='Салфетки',
+                    amount=Decimal('300.00'),
+                ),
+            ],
+        )
+
+    def test_drilldown_renders_products_and_sellers_sections(self) -> None:
+        response = self.client.get(self.url, {'category': self.food.pk})
+
+        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+        self.assertEqual(response.context['drilldown']['name'], 'Продукты')
+        self.assertContains(response, 'Молоко')
+        self.assertContains(response, 'Пятёрочка')
+        self.assertContains(response, 'Товары')
+        self.assertContains(response, 'По магазинам')
+        self.assertContains(response, 'hx-history="false"')
+        self.assertNotContains(response, '<html')
+
+    def test_drilldown_applies_the_active_screen_filters(self) -> None:
+        other_account = self.create_account(self.user, name='Второй')
+        self.create_receipt(
+            self.user,
+            other_account,
+            products=[
+                self.create_product(
+                    self.user,
+                    name='Кефир',
+                    amount=Decimal('120.00'),
+                    category=self.food,
+                ),
+            ],
+        )
+
+        response = self.client.get(
+            self.url,
+            {
+                'category': str(self.food.pk),
+                'account': str(other_account.pk),
+            },
+        )
+
+        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+        self.assertContains(response, 'Кефир')
+        self.assertNotContains(response, 'Молоко')
+
+    def test_drilldown_with_invalid_parameters_does_not_fail(self) -> None:
+        response = self.client.get(
+            self.url,
+            {
+                'category': '\u00b2',
+                'account': '\u00b2',
+                'seller': '\u00b2',
+                'period': '\u00b2',
+                'group_id': '\u00b2',
+                'date_from': 'not-a-date',
+                'date_to': '',
+            },
+        )
+
+        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+        self.assertFalse(response.context['drilldown']['has_data'])
+
+    def test_drilldown_hides_data_of_other_users(self) -> None:
+        outsider = self.create_user('drilldown-view-outsider')
+        outsider_category = self.create_category(outsider, 'Чужая категория')
+        self.create_receipt(
+            outsider,
+            self.create_account(outsider, name='Чужой счёт'),
+            products=[
+                self.create_product(
+                    outsider,
+                    name='Чужой хлеб',
+                    amount=Decimal('9000.00'),
+                    category=outsider_category,
+                ),
+            ],
+        )
+
+        response = self.client.get(
+            self.url,
+            {'category': str(outsider_category.pk)},
+        )
+
+        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+        self.assertFalse(response.context['drilldown']['has_data'])
+        self.assertNotContains(response, 'Чужой хлеб')
+        self.assertNotContains(response, '9 000.00')
+
+    def test_drilldown_follows_the_requested_read_scope(self) -> None:
+        group = Group.objects.create(name='Семья')
+        FamilyGroupMembership.objects.create(
+            group=group,
+            user=self.user,
+            role=FamilyGroupMembership.Role.OWNER,
+        )
+        member = self.create_user('drilldown-view-member')
+        FamilyGroupMembership.objects.create(
+            group=group,
+            user=member,
+            role=FamilyGroupMembership.Role.VIEWER,
+        )
+        self.create_receipt(
+            member,
+            self.create_account(member, name='Счёт члена'),
+            products=[
+                self.create_product(
+                    member,
+                    name='Рыба',
+                    amount=Decimal('400.00'),
+                    category=self.create_category(member, 'Продукты'),
+                ),
+            ],
+        )
+        foreign_group = Group.objects.create(name='Чужая группа')
+
+        own = self.client.get(
+            self.url,
+            {'category': str(self.food.pk), 'group_id': 'my'},
+        )
+        self.assertEqual(own.status_code, constants.SUCCESS_CODE)
+        self.assertContains(own, 'Молоко')
+        self.assertNotContains(own, 'Рыба')
+        self.assertEqual(
+            own.context['drilldown']['total'],
+            Decimal('150.00'),
+        )
+
+        family = self.client.get(
+            self.url,
+            {'category': str(self.food.pk), 'group_id': str(group.pk)},
+        )
+        self.assertEqual(family.status_code, constants.SUCCESS_CODE)
+        self.assertContains(family, 'Рыба')
+        self.assertEqual(
+            family.context['drilldown']['total'],
+            Decimal('550.00'),
+        )
+
+        foreign = self.client.get(
+            self.url,
+            {'category': str(self.food.pk), 'group_id': str(foreign_group.pk)},
+        )
+        self.assertEqual(foreign.status_code, constants.SUCCESS_CODE)
+        self.assertFalse(foreign.context['drilldown']['has_data'])
+        self.assertNotContains(foreign, 'Рыба')
+        self.assertNotContains(foreign, 'Молоко')
+
+    def test_drilldown_requires_login(self) -> None:
+        self.client.logout()
+
+        response = self.client.get(self.url, {'category': self.food.pk})
+
+        self.assertEqual(response.status_code, constants.REDIRECTS)
+
+    def test_ranking_rows_and_donut_open_the_drilldown(self) -> None:
+        response = self.client.get(reverse('receipts:analytics'))
+
+        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+        self.assertContains(response, 'id="receipt-analytics-drilldown"')
+        html = unescape(response.content.decode())
+        drilldown_links = re.findall(
+            r'hx-get="([^"]*analytics/category/[^"]*)"',
+            html,
+        )
+        self.assertTrue(drilldown_links)
+        self.assertTrue(
+            any(f'category={self.food.pk}' in link for link in drilldown_links),
+        )
+        self.assertIn('hx-sync="#receipt-analytics-drilldown:replace"', html)
+        self.assertIn('aria-expanded="false"', html)
+        self.assertIn('"keys"', html)
+
+    def test_uncategorized_row_opens_its_drilldown(self) -> None:
+        response = self.client.get(
+            self.url,
+            {'category': UNCATEGORIZED_KEY},
+        )
+
+        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+        self.assertEqual(
+            response.context['drilldown']['name'],
+            'Без категории',
+        )
+        self.assertContains(response, 'Салфетки')
+
+    def test_query_count_does_not_grow_with_products(self) -> None:
+        with CaptureQueriesContext(connection) as few_products:
+            self.client.get(self.url, {'category': self.food.pk})
+        self.create_receipt(
+            self.user,
+            self.account,
+            products=[
+                self.create_product(
+                    self.user,
+                    name=f'Товар {index}',
+                    amount=Decimal('10.00'),
+                    category=self.food,
+                )
+                for index in range(8)
+            ],
+            seller=self.shop,
+        )
+
+        with CaptureQueriesContext(connection) as many_products:
+            response = self.client.get(self.url, {'category': self.food.pk})
+
+        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+        self.assertEqual(
+            len(response.context['drilldown']['products']),
+            9,
+        )
+        self.assertEqual(len(many_products), len(few_products))

@@ -61,8 +61,21 @@
                         </thead>
                         <tbody>
                             {% for row in overview.categories %}
-                                <tr>
-                                    <td>{{ row.name }}</td>
+                                {% querystring filters_query category=row.category_id|default:'none' as drilldown_query %}
+                                <tr class="receipts-analytics-row"
+                                    data-drilldown-row="{{ row.category_id|default:'none' }}">
+                                    <td>
+                                        <button type="button"
+                                                class="receipts-analytics-row-button"
+                                                hx-get="{% url 'receipts:analytics_category' %}{{ drilldown_query }}"
+                                                hx-target="#receipt-analytics-drilldown"
+                                                hx-swap="innerHTML"
+                                                hx-sync="#receipt-analytics-drilldown:replace"
+                                                aria-controls="receipt-analytics-drilldown"
+                                                aria-expanded="false">
+                                            {{ row.name }}
+                                        </button>
+                                    </td>
                                     <td class="receipts-analytics-right {% if row.total < 0 %}receipts-negative{% endif %}">
                                         {{ row.total|comma }} {{ filters.currency }}
                                     </td>
@@ -87,6 +100,9 @@
                             {% endfor %}
                         </tbody>
                     </table>
+                    <p class="receipts-muted receipts-analytics-hint receipts-analytics-drilldown-hint">
+                        {% translate 'Нажмите строку, чтобы увидеть товары и магазины категории' %}
+                    </p>
                 </div>
 
                 <div class="receipts-analytics-chart-box">
@@ -113,4 +129,10 @@
             </div>
         {% endif %}
     </div>
+
+    {% comment %}
+    HTMX swap target for the category drill-down: empty until a row or a donut
+    segment is clicked, and reset by every filter change.
+    {% endcomment %}
+    <div id="receipt-analytics-drilldown" class="receipts-analytics-drilldown"></div>
 </section>

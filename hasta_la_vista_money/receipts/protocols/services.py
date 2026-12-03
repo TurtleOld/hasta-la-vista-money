@@ -23,6 +23,7 @@ from hasta_la_vista_money.receipts.models import (
     Seller,
 )
 from hasta_la_vista_money.receipts.services.receipt_analytics import (
+    ReceiptAnalyticsCategoryDrilldownDict,
     ReceiptAnalyticsFilterOptionsDict,
     ReceiptAnalyticsFilters,
     ReceiptAnalyticsOverviewDict,
@@ -325,3 +326,11 @@ class ReceiptAnalyticsServiceProtocol(Protocol):
         user: User,
         filters: ReceiptAnalyticsFilters,
     ) -> ReceiptAnalyticsFilterOptionsDict: ...
+
+    def get_category_drilldown(
+        self,
+        *,
+        user: User,
+        filters: ReceiptAnalyticsFilters,
+        category_key: str,
+    ) -> ReceiptAnalyticsCategoryDrilldownDict: ...
