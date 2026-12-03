@@ -1,0 +1,116 @@
+{% load i18n %}
+{% load comma %}
+
+<section id="receipt-analytics-results" class="receipts-analytics-results">
+    <section class="receipts-summary" aria-label="{% translate 'Сводка аналитики чеков' %}">
+        <div class="receipts-summary-cell">
+            <div class="receipts-label">{% translate 'Чистые траты' %}</div>
+            <div class="receipts-amount receipts-positive">
+                {{ overview.kpis.net_spend|comma }} {{ filters.currency }}
+            </div>
+        </div>
+        <div class="receipts-summary-cell">
+            <div class="receipts-label">{% translate 'Количество чеков' %}</div>
+            <div class="receipts-amount">{{ overview.kpis.receipts_count }}</div>
+        </div>
+        <div class="receipts-summary-cell">
+            <div class="receipts-label">{% translate 'Средний чек' %}</div>
+            <div class="receipts-amount">
+                {{ overview.kpis.average_receipt|comma }} {{ filters.currency }}
+            </div>
+        </div>
+        {% if overview.kpis.adjustment %}
+            <div class="receipts-summary-cell">
+                <div class="receipts-label">{% translate 'Корректировка чека' %}</div>
+                <div class="receipts-amount receipts-muted">
+                    {{ overview.kpis.adjustment|comma }} {{ filters.currency }}
+                </div>
+                <div class="receipts-analytics-hint">
+                    {% translate 'Справочно: скидки, бонусы и округление не входят в суммы по категориям товаров' %}
+                </div>
+            </div>
+        {% endif %}
+    </section>
+
+    <div class="receipts-card">
+        <header class="receipts-card-hd">
+            <h2>
+                {% include 'partials/_icon.html' with icon='chart-bar' %}
+                {% translate 'Категории товаров' %}
+            </h2>
+            <span class="receipts-muted">
+                {% translate 'Покупки за вычетом возвратов покупок' %}
+            </span>
+        </header>
+
+        {% if overview.has_data %}
+            <div class="receipts-section receipts-analytics-categories">
+                <div class="receipts-analytics-table-wrap">
+                    <table class="receipts-analytics-table">
+                        <thead>
+                            <tr>
+                                <th scope="col">{% translate 'Категория' %}</th>
+                                <th scope="col" class="receipts-analytics-right">{% translate 'Сумма' %}</th>
+                                <th scope="col" class="receipts-analytics-right">{% translate 'Доля' %}</th>
+                                <th scope="col" class="receipts-analytics-right">{% translate 'Позиций' %}</th>
+                                <th scope="col" class="receipts-analytics-right">{% translate 'Чеков' %}</th>
+                                <th scope="col" class="receipts-analytics-right">
+                                    {% translate 'Δ к прошлому периоду' %}
+                                </th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for row in overview.categories %}
+                                <tr>
+                                    <td>{{ row.name }}</td>
+                                    <td class="receipts-analytics-right {% if row.total < 0 %}receipts-negative{% endif %}">
+                                        {{ row.total|comma }} {{ filters.currency }}
+                                    </td>
+                                    <td class="receipts-analytics-right">
+                                        {{ row.share_percent|floatformat:1 }}%
+                                    </td>
+                                    <td class="receipts-analytics-right">{{ row.items_count }}</td>
+                                    <td class="receipts-analytics-right">{{ row.receipts_count }}</td>
+                                    <td class="receipts-analytics-right">
+                                        {% if row.delta_amount is not None %}
+                                            {% if row.delta_percent is not None %}
+                                                <span class="{% if row.delta_amount > 0 %}receipts-negative{% else %}receipts-positive{% endif %}">
+                                                    {% if row.delta_percent > 0 %}+{% endif %}{{ row.delta_percent|floatformat:1 }}%
+                                                </span>
+                                            {% endif %}
+                                            <span class="receipts-muted">({{ row.delta_amount|comma }})</span>
+                                        {% else %}
+                                            <span class="receipts-muted">—</span>
+                                        {% endif %}
+                                    </td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+
+                <div class="receipts-analytics-chart-box">
+                    {% if overview.chart.values %}
+                        {{ overview.chart|json_script:'receipt-analytics-chart-data' }}
+                        <canvas id="receiptAnalyticsChart"
+                                height="260"
+                                data-currency="{{ filters.currency }}"></canvas>
+                        <p class="receipts-muted receipts-analytics-hint">
+                            {% translate 'Диаграмма показывает только категории с положительным итогом' %}
+                        </p>
+                    {% else %}
+                        <div class="receipts-empty">
+                            {% translate 'Нет категорий с положительным итогом' %}
+                        </div>
+                    {% endif %}
+                </div>
+            </div>
+        {% else %}
+            <div class="receipts-section">
+                <div class="receipts-empty">
+                    {% translate 'Нет данных за выбранный период' %}
+                </div>
+            </div>
+        {% endif %}
+    </div>
+</section>

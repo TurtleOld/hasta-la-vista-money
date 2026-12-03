@@ -1,0 +1,114 @@
+"""Views for the standalone receipt analytics screen."""
+
+from dataclasses import replace
+from typing import TYPE_CHECKING, Any, cast
+
+from django.contrib.auth.mixins import LoginRequiredMixin
+from django.http import HttpRequest, HttpResponse
+from django.views.generic import TemplateView
+
+from hasta_la_vista_money.finance_account.analytics_currency import (
+    AnalyticsCurrency,
+    get_analytics_currency,
+)
+from hasta_la_vista_money.receipts.services.receipt_analytics import (
+    PERIOD_CHOICES,
+    ReceiptAnalyticsFilters,
+)
+from hasta_la_vista_money.users.models import User
+from hasta_la_vista_money.users.services.groups import (
+    member_groups,
+    readable_users,
+)
+
+if TYPE_CHECKING:
+    from hasta_la_vista_money.core.types import RequestWithContainer
+
+_CONTENT_TEMPLATE = 'receipts/partials/_analytics_content.html'
+_HISTORY_RESTORE_HEADER = 'HX-History-Restore-Request'
+
+
+def _analytics_filters(
+    request: HttpRequest,
+    user: User,
+) -> tuple[ReceiptAnalyticsFilters, AnalyticsCurrency]:
+    """Parse the query and resolve the analytics currency for its scope."""
+    filters = ReceiptAnalyticsFilters.from_query(request.GET)
+    analytics_currency = get_analytics_currency(
+        request,
+        readable_users(user, filters.group_id),
+    )
+    return replace(filters, currency=analytics_currency.currency), (
+        analytics_currency
+    )
+
+
+class ReceiptAnalyticsView(LoginRequiredMixin, TemplateView):
+    """Receipt analytics: filters, KPI, category ranking and share donut.
+
+    HTMX requests receive the filters panel together with the results, since
+    a scope or currency change also changes the selectable accounts, sellers
+    and categories. A history restore always gets the full page: the screen
+    keeps its numbers out of the browser history cache on purpose.
+    """
+
+    template_name: str = 'receipts/analytics.html'
+
+    def get_template_names(self) -> list[str]:
+        if self.request.headers.get(_HISTORY_RESTORE_HEADER) == 'true':
+            return [self.template_name]
+        if self.request.headers.get('HX-Request') == 'true':
+            return [_CONTENT_TEMPLATE]
+        return [self.template_name]
+
+    def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
+        context = super().get_context_data(**kwargs)
+        request = cast('RequestWithContainer', self.request)
+        user = request.user
+        if not isinstance(user, User):
+            return context
+        requested_filters, analytics_currency = _analytics_filters(
+            request,
+            user,
+        )
+        screen = (
+            request.container.receipts.receipt_analytics_service().get_screen(
+                user=user,
+                filters=requested_filters,
+            )
+        )
+        filters = screen['filters']
+        filters_query = filters.as_query()
+        context.update(
+            {
+                'filters': filters,
+                'filters_query': filters_query,
+                'canonical_url': (
+                    f'{request.path}?{filters_query.urlencode()}'
+                ),
+                'analytics_currency': analytics_currency,
+                'overview': screen['overview'],
+                'period_choices': PERIOD_CHOICES,
+                'accounts': screen['options']['accounts'],
+                'sellers': screen['options']['sellers'],
+                'categories': screen['options']['categories'],
+                'selected_account': filters.account_id or '',
+                'selected_seller': filters.seller_id or '',
+                'selected_category': filters.category_key,
+                'user_groups': member_groups(user),
+                'selected_group_id': filters.group_id,
+            },
+        )
+        return context
+
+    def render_to_response(
+        self,
+        context: dict[str, Any],
+        **response_kwargs: Any,
+    ) -> HttpResponse:
+        """Push the canonical URL so sanitized parameters leave the URL."""
+        response = super().render_to_response(context, **response_kwargs)
+        canonical_url = context.get('canonical_url')
+        if canonical_url and self.request.headers.get('HX-Request') == 'true':
+            response['HX-Push-Url'] = canonical_url
+        return response

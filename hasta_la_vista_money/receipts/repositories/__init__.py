@@ -12,6 +12,7 @@ from .product_name_category_mapping_repository import (
     ProductNameCategoryMappingRepository,
 )
 from .product_repository import ProductRepository
+from .receipt_analytics_repository import ReceiptAnalyticsRepository
 from .receipt_processing_log_repository import (
     ReceiptProcessingLogRepository,
 )
@@ -23,6 +24,7 @@ __all__ = [
     'ProductCategoryRepository',
     'ProductNameCategoryMappingRepository',
     'ProductRepository',
+    'ReceiptAnalyticsRepository',
     'ReceiptProcessingLogRepository',
     'ReceiptRepository',
     'SellerRepository',
