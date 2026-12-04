@@ -21,6 +21,7 @@ from django.db.models import (
     Value,
     When,
 )
+from django.db.models.functions import TruncMonth
 from django.utils import timezone
 
 from hasta_la_vista_money import constants
@@ -131,6 +132,41 @@ class ReceiptAnalyticsRepository:
                 ),
             )
             .order_by('-total'),
+        )
+
+    def spend_by_category_month(
+        self,
+        receipts: QuerySet[Receipt],
+        *,
+        category_name: str | None = None,
+        uncategorized: bool = False,
+    ) -> list[dict[str, Any]]:
+        """Net item spend per product category and month, oldest first.
+
+        The month axis and the series split are assembled from these rows,
+        so a monthly trend stays one query however many categories it
+        covers.
+        """
+        products = self._products_in_category(
+            receipts,
+            category_name=category_name,
+            uncategorized=uncategorized,
+        )
+        return list(
+            products.annotate(
+                month=TruncMonth('receipt_products__receipt_date'),
+            )
+            .values('month', 'category__normalized_name')
+            .annotate(
+                name=Min('category__name'),
+                total=Sum(
+                    ExpressionWrapper(
+                        F('amount') * self._product_operation_sign(),
+                        output_field=DecimalField(),
+                    ),
+                ),
+            )
+            .order_by('month'),
         )
 
     def spend_by_product(

@@ -29,6 +29,7 @@
     </header>
 
     {% if drilldown.has_data %}
+        {{ drilldown.trend|json_script:'receipt-analytics-drilldown-trend-data' }}
         <div class="receipts-section receipts-analytics-drilldown-body">
             <div class="receipts-analytics-chips"
                  role="radiogroup"
