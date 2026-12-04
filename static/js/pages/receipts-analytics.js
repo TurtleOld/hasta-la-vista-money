@@ -1,5 +1,9 @@
 const CHART_DATA_ID = 'receipt-analytics-chart-data';
 const CHART_CANVAS_ID = 'receiptAnalyticsChart';
+const TREND_DATA_ID = 'receipt-analytics-trend-data';
+const DRILLDOWN_TREND_DATA_ID = 'receipt-analytics-drilldown-trend-data';
+const TREND_CANVAS_ID = 'receiptAnalyticsTrendChart';
+const CHART_CANVAS_IDS = [CHART_CANVAS_ID, TREND_CANVAS_ID];
 const CONTENT_ID = 'receipt-analytics-content';
 const DRILLDOWN_ID = 'receipt-analytics-drilldown';
 const FILTERS_FORM_ID = 'receipt-analytics-filters';
@@ -26,8 +30,8 @@ function isDarkTheme() {
   );
 }
 
-function readChartData() {
-  const source = document.getElementById(CHART_DATA_ID);
+function readChartData(id) {
+  const source = document.getElementById(id);
   if (!source || !source.textContent) {
     return null;
   }
@@ -47,6 +51,14 @@ function formatMoney(value, currency) {
     ' ' +
     currency
   );
+}
+
+function formatAxisValue(value) {
+  return Number(value).toLocaleString('ru-RU', { maximumFractionDigits: 0 });
+}
+
+function withAlpha(color, alpha) {
+  return color.replace('rgb(', 'rgba(').replace(')', ', ' + alpha + ')');
 }
 
 function categoryKey(data, index) {
@@ -98,7 +110,7 @@ function revealDrilldown(container) {
   }
 }
 
-function destroyDonutChart(canvas) {
+function destroyChart(canvas) {
   if (!canvas || typeof Chart === 'undefined') {
     return;
   }
@@ -108,13 +120,22 @@ function destroyDonutChart(canvas) {
   }
 }
 
+function destroyCharts(root) {
+  CHART_CANVAS_IDS.forEach((id) => {
+    const canvas = root.id === id ? root : root.querySelector('#' + id);
+    if (canvas) {
+      destroyChart(canvas);
+    }
+  });
+}
+
 function renderDonut() {
   const canvas = document.getElementById(CHART_CANVAS_ID);
   if (!canvas || typeof Chart === 'undefined') {
     return;
   }
-  destroyDonutChart(canvas);
-  const data = readChartData();
+  destroyChart(canvas);
+  const data = readChartData(CHART_DATA_ID);
   if (!data || !Array.isArray(data.labels) || data.labels.length === 0) {
     return;
   }
@@ -174,6 +195,101 @@ function renderDonut() {
   });
 }
 
+function trendData() {
+  return readChartData(DRILLDOWN_TREND_DATA_ID) || readChartData(TREND_DATA_ID);
+}
+
+function renderTrend() {
+  const canvas = document.getElementById(TREND_CANVAS_ID);
+  if (!canvas || typeof Chart === 'undefined') {
+    return;
+  }
+  destroyChart(canvas);
+  const data = trendData();
+  if (!data || !Array.isArray(data.series) || data.series.length === 0) {
+    return;
+  }
+  const dark = isDarkTheme();
+  const textColor = dark ? 'rgb(243, 244, 246)' : 'rgb(17, 24, 39)';
+  const gridColor = dark
+    ? 'rgba(148, 163, 184, 0.16)'
+    : 'rgba(100, 116, 139, 0.16)';
+  const mutedLine = dark ? 'rgb(148, 163, 184)' : 'rgb(100, 116, 139)';
+  const currency = canvas.dataset.currency || '';
+
+  new Chart(canvas, {
+    type: 'line',
+    data: {
+      labels: data.labels || [],
+      datasets: data.series.map((series, index) => {
+        const color = DONUT_COLORS[index % DONUT_COLORS.length];
+        const line = series.aggregate ? mutedLine : color;
+        const fill = !series.aggregate && data.series.length === 1;
+        return {
+          label: series.label,
+          data: series.values || [],
+          borderColor: line,
+          backgroundColor: fill ? withAlpha(color, 0.14) : line,
+          pointBackgroundColor: line,
+          borderDash: series.aggregate ? [5, 4] : [],
+          pointRadius: fill ? 3 : 2,
+          pointHoverRadius: 4,
+          borderWidth: 2,
+          fill,
+        };
+      }),
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: {
+          position: 'bottom',
+          labels: {
+            color: textColor,
+            usePointStyle: true,
+            padding: 14,
+            boxWidth: 8,
+          },
+        },
+        tooltip: {
+          backgroundColor: dark
+            ? 'rgba(31, 41, 55, 0.95)'
+            : 'rgba(255, 255, 255, 0.95)',
+          titleColor: textColor,
+          bodyColor: textColor,
+          borderColor: dark ? 'rgb(55, 65, 81)' : 'rgb(229, 231, 235)',
+          borderWidth: 1,
+          callbacks: {
+            label: (context) =>
+              context.dataset.label +
+              ': ' +
+              formatMoney(context.parsed.y, currency),
+          },
+        },
+      },
+      scales: {
+        x: {
+          grid: { color: gridColor, drawTicks: false },
+          border: { color: gridColor },
+          ticks: { color: textColor, maxRotation: 0, autoSkipPadding: 12 },
+        },
+        y: {
+          beginAtZero: true,
+          grid: { color: gridColor, drawTicks: false },
+          border: { display: false },
+          ticks: {
+            color: textColor,
+            maxTicksLimit: 5,
+            callback: (value) => formatAxisValue(value),
+          },
+        },
+      },
+    },
+  });
+}
+
 function initSellerSearch() {
   const input = document.querySelector('[data-seller-search]');
   const select = document.getElementById('receipt-analytics-seller');
@@ -195,6 +311,7 @@ function initSellerSearch() {
 
 function initAnalytics() {
   renderDonut();
+  renderTrend();
   initSellerSearch();
   markActiveDrilldownRow();
 }
@@ -205,19 +322,39 @@ if (document.readyState === 'loading') {
   initAnalytics();
 }
 
-/* The filters panel and the results are swapped together, so the canvas is
-   removed from the DOM. Drop its instance first: otherwise Chart.js keeps
+/* Chart.js paints its own axes and legend, so a theme switch has to redraw the
+   open charts instead of waiting for the next swap to apply the palette. */
+let darkTheme = isDarkTheme();
+
+function watchTheme() {
+  if (typeof MutationObserver === 'undefined' || !document.documentElement) {
+    return;
+  }
+  new MutationObserver(() => {
+    const dark = isDarkTheme();
+    if (dark === darkTheme) {
+      return;
+    }
+    darkTheme = dark;
+    renderDonut();
+    renderTrend();
+  }).observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ['class', 'data-theme', 'data-bs-theme'],
+  });
+}
+
+watchTheme();
+
+/* The filters panel and the results are swapped together, so the canvases are
+   removed from the DOM. Drop their instances first: otherwise Chart.js keeps
    resizing a detached canvas after every filter change. */
 document.body.addEventListener('htmx:beforeCleanupElement', (event) => {
   const element = event.detail && event.detail.elt;
   if (!element || typeof Chart === 'undefined' || !element.querySelector) {
     return;
   }
-  destroyDonutChart(
-    element.matches('#' + CHART_CANVAS_ID)
-      ? element
-      : element.querySelector('#' + CHART_CANVAS_ID),
-  );
+  destroyCharts(element);
 });
 
 document.body.addEventListener('htmx:afterSwap', (event) => {
@@ -231,6 +368,7 @@ document.body.addEventListener('htmx:afterSwap', (event) => {
   }
   if (target.id === DRILLDOWN_ID) {
     markActiveDrilldownRow();
+    renderTrend();
     revealDrilldown(target);
   }
 });
@@ -265,6 +403,7 @@ document.body.addEventListener('click', (event) => {
     container.replaceChildren();
   }
   markActiveDrilldownRow();
+  renderTrend();
 });
 
 /* A history restore swaps a server-rendered page back in without running this

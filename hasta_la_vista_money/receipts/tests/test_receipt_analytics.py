@@ -5,11 +5,12 @@ through the receipts analytics route, both on real PostgreSQL.
 """
 
 import re
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from html import unescape
 from typing import cast
 
+from dateutil.relativedelta import relativedelta
 from django.contrib.auth.models import Group
 from django.db import connection
 from django.test import TestCase
@@ -34,6 +35,8 @@ from hasta_la_vista_money.receipts.services.receipt_analytics import (
     ReceiptAnalyticsCategoryDrilldownDict,
     ReceiptAnalyticsDrilldownSellerDict,
     ReceiptAnalyticsFilters,
+    ReceiptAnalyticsOverviewDict,
+    ReceiptAnalyticsTrendDict,
 )
 from hasta_la_vista_money.users.models import FamilyGroupMembership, User
 
@@ -725,6 +728,281 @@ class ReceiptAnalyticsServiceTest(
         )
 
 
+class ReceiptAnalyticsTrendTest(
+    ReceiptAnalyticsFixtureMixin,
+    TestCase,
+):
+    """Monthly dynamics of the net spend by product category."""
+
+    def setUp(self) -> None:
+        self.user = self.create_user('analytics-trend-owner')
+        self.account = self.create_account(self.user)
+        self.seller = self.create_seller(self.user)
+        self.service = (
+            ApplicationContainer().receipts.receipt_analytics_service()
+        )
+        self.today = timezone.localdate()
+
+    def _filters(self, **overrides: object) -> ReceiptAnalyticsFilters:
+        values: dict[str, object] = {
+            'period': '3',
+            'currency': 'RUB',
+            'group_id': 'my',
+        }
+        values.update(overrides)
+        return ReceiptAnalyticsFilters(**values)  # type: ignore[arg-type]
+
+    def _trend(self, **overrides: object) -> ReceiptAnalyticsTrendDict:
+        return cast(
+            'ReceiptAnalyticsOverviewDict',
+            self.service.get_overview(
+                user=self.user,
+                filters=self._filters(**overrides),
+            ),
+        )['trend']
+
+    def _purchase(
+        self,
+        *,
+        months_back: int,
+        amount: Decimal,
+        category: ProductCategory | None = None,
+        operation_type: int = OPERATION_PURCHASE,
+        account: Account | None = None,
+        seller: Seller | None = None,
+    ) -> None:
+        month_start = self.today.replace(day=1) - relativedelta(
+            months=months_back,
+        )
+        self.create_receipt(
+            self.user,
+            account or self.account,
+            products=[
+                self.create_product(
+                    self.user,
+                    name=f'Товар {months_back}',
+                    amount=amount,
+                    category=category,
+                ),
+            ],
+            operation_type=operation_type,
+            date=datetime(
+                month_start.year,
+                month_start.month,
+                1,
+                12,
+                tzinfo=timezone.get_current_timezone(),
+            ),
+            seller=seller or self.seller,
+        )
+
+    def test_trend_splits_top_five_categories_and_the_rest(self) -> None:
+        amounts = [
+            Decimal('600.00'),
+            Decimal('500.00'),
+            Decimal('400.00'),
+            Decimal('300.00'),
+            Decimal('200.00'),
+            Decimal('100.00'),
+        ]
+        for index, amount in enumerate(amounts):
+            self._purchase(
+                months_back=1,
+                amount=amount,
+                category=self.create_category(
+                    self.user,
+                    f'Категория {index}',
+                ),
+            )
+
+        trend = self._trend()
+
+        self.assertEqual(len(trend['labels']), 3)
+        self.assertEqual(len(set(trend['labels'])), 3)
+        self.assertEqual(
+            [series['label'] for series in trend['series']],
+            [
+                'Категория 0',
+                'Категория 1',
+                'Категория 2',
+                'Категория 3',
+                'Категория 4',
+                'Остальные',
+            ],
+        )
+        self.assertEqual(trend['series'][0]['values'], [0.0, 600.0, 0.0])
+        self.assertEqual(trend['series'][-1]['values'], [0.0, 100.0, 0.0])
+        self.assertEqual(
+            [series['aggregate'] for series in trend['series']],
+            [False, False, False, False, False, True],
+        )
+
+    def test_fewer_categories_have_no_rest_series(self) -> None:
+        self._purchase(
+            months_back=1,
+            amount=Decimal('100.00'),
+            category=self.create_category(self.user, 'Продукты'),
+        )
+
+        trend = self._trend()
+
+        self.assertEqual(
+            [series['label'] for series in trend['series']],
+            ['Продукты'],
+        )
+
+    def test_trend_follows_the_selected_category(self) -> None:
+        food = self.create_category(self.user, 'Продукты')
+        self._purchase(months_back=2, amount=Decimal('100.00'), category=food)
+        self._purchase(
+            months_back=1,
+            amount=Decimal('300.00'),
+            category=self.create_category(self.user, 'Техника'),
+        )
+        self._purchase(months_back=1, amount=Decimal('40.00'))
+
+        food_trend = self._trend(category_key=str(food.pk))
+        uncategorized_trend = self._trend(category_key=UNCATEGORIZED_KEY)
+
+        self.assertEqual(
+            [series['label'] for series in food_trend['series']],
+            ['Продукты'],
+        )
+        self.assertEqual(
+            food_trend['series'][0]['values'],
+            [100.0, 0.0, 0.0],
+        )
+        self.assertEqual(
+            [series['label'] for series in uncategorized_trend['series']],
+            ['Без категории'],
+        )
+        self.assertEqual(
+            uncategorized_trend['series'][0]['values'],
+            [0.0, 40.0, 0.0],
+        )
+
+    def test_trend_subtracts_returns_and_drops_sales(self) -> None:
+        food = self.create_category(self.user, 'Продукты')
+        self._purchase(months_back=1, amount=Decimal('1000.00'), category=food)
+        self._purchase(
+            months_back=0,
+            amount=Decimal('300.00'),
+            category=food,
+            operation_type=OPERATION_RETURN,
+        )
+        self._purchase(
+            months_back=0,
+            amount=Decimal('5000.00'),
+            category=food,
+            operation_type=3,
+        )
+
+        trend = self._trend()
+
+        self.assertEqual(
+            [series['label'] for series in trend['series']],
+            ['Продукты'],
+        )
+        self.assertEqual(trend['series'][0]['values'], [0.0, 1000.0, -300.0])
+
+    def test_trend_respects_account_and_seller_filters(self) -> None:
+        food = self.create_category(self.user, 'Продукты')
+        other_account = self.create_account(self.user, name='Второй')
+        other_seller = self.create_seller(self.user, 'Другой магазин')
+        self._purchase(months_back=1, amount=Decimal('100.00'), category=food)
+        self._purchase(
+            months_back=1,
+            amount=Decimal('200.00'),
+            category=food,
+            account=other_account,
+        )
+        self._purchase(
+            months_back=1,
+            amount=Decimal('400.00'),
+            category=food,
+            seller=other_seller,
+        )
+
+        by_account = self._trend(account_id=other_account.pk)
+        by_seller = self._trend(seller_id=other_seller.pk)
+
+        self.assertEqual(by_account['series'][0]['values'], [0.0, 200.0, 0.0])
+        self.assertEqual(by_seller['series'][0]['values'], [0.0, 400.0, 0.0])
+
+    def test_december_of_the_last_calendar_year_has_an_axis(self) -> None:
+        self.create_receipt(
+            self.user,
+            self.account,
+            products=[
+                self.create_product(
+                    self.user,
+                    name='Последний месяц',
+                    amount=Decimal('500.00'),
+                ),
+            ],
+            date=datetime(
+                9999,
+                12,
+                15,
+                12,
+                tzinfo=timezone.get_current_timezone(),
+            ),
+        )
+
+        trend = self._trend(
+            period=PERIOD_RANGE,
+            date_from=date(9999, 12, 1),
+            date_to=date(9999, 12, 31),
+        )
+
+        self.assertEqual(len(trend['labels']), 1)
+        self.assertEqual(
+            [series['label'] for series in trend['series']],
+            ['Без категории'],
+        )
+        self.assertEqual(trend['series'][0]['values'], [500.0])
+
+    def test_custom_range_keeps_its_empty_edge_months(self) -> None:
+        food = self.create_category(self.user, 'Продукты')
+        self._purchase(months_back=3, amount=Decimal('100.00'), category=food)
+        self._purchase(
+            months_back=1,
+            amount=Decimal('300.00'),
+            category=self.create_category(self.user, 'Техника'),
+        )
+        range_filters = {
+            'period': PERIOD_RANGE,
+            'date_from': self.today.replace(day=1) - relativedelta(months=4),
+            'date_to': self.today,
+        }
+
+        whole = self._trend(**range_filters)
+        food_only = self._trend(**range_filters, category_key=str(food.pk))
+
+        self.assertEqual(len(whole['labels']), 5)
+        self.assertEqual(food_only['labels'], whole['labels'])
+        self.assertEqual(
+            food_only['series'][0]['values'],
+            [0.0, 100.0, 0.0, 0.0, 0.0],
+        )
+
+    def test_all_time_axis_spans_the_months_with_receipts(self) -> None:
+        food = self.create_category(self.user, 'Продукты')
+        self._purchase(months_back=3, amount=Decimal('100.00'), category=food)
+        self._purchase(months_back=1, amount=Decimal('200.00'), category=food)
+
+        trend = self._trend(period=PERIOD_ALL)
+
+        self.assertEqual(len(trend['labels']), 3)
+        self.assertEqual(trend['series'][0]['values'], [100.0, 0.0, 200.0])
+
+    def test_screen_without_receipts_has_no_trend(self) -> None:
+        trend = self._trend()
+
+        self.assertEqual(trend['labels'], [])
+        self.assertEqual(trend['series'], [])
+
+
 class ReceiptAnalyticsViewTest(
     ReceiptAnalyticsFixtureMixin,
     TestCase,
@@ -808,7 +1086,35 @@ class ReceiptAnalyticsViewTest(
         self.assertContains(response, 'id="receipt-analytics-content"')
         self.assertContains(response, 'id="receipt-analytics-results"')
         self.assertContains(response, 'id="receipt-analytics-account"')
+        self.assertContains(response, 'id="receiptAnalyticsTrendChart"')
+        self.assertContains(response, 'id="receipt-analytics-trend-data"')
         self.assertNotContains(response, '<html')
+
+    def test_calendar_end_range_does_not_fail(self) -> None:
+        response = self.client.get(
+            self.url,
+            {
+                'period': PERIOD_RANGE,
+                'date_from': '9999-12-01',
+                'date_to': '9999-12-31',
+            },
+        )
+
+        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+        self.assertEqual(response.context['overview']['trend']['series'], [])
+
+    def test_trend_shows_the_monthly_series_of_the_screen(self) -> None:
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+        self.assertEqual(
+            [
+                series['label']
+                for series in response.context['overview']['trend']['series']
+            ],
+            ['Продукты'],
+        )
+        self.assertContains(response, 'Динамика по месяцам')
 
     def test_history_restore_returns_the_full_page(self) -> None:
         response = self.client.get(
@@ -1274,6 +1580,19 @@ class ReceiptAnalyticsCategoryDrilldownTest(
             [Decimal('300.00'), Decimal('150.00'), Decimal('100.00')],
         )
 
+    def test_drilldown_carries_the_category_monthly_trend(self) -> None:
+        drilldown = self._drilldown(str(self.food.pk))
+
+        self.assertEqual(
+            [series['label'] for series in drilldown['trend']['series']],
+            ['Продукты'],
+        )
+        self.assertEqual(len(drilldown['trend']['labels']), 6)
+        self.assertAlmostEqual(
+            sum(drilldown['trend']['series'][0]['values']),
+            850.0,
+        )
+
     def test_sellers_show_receipts_and_share_inside_the_category(self) -> None:
         sellers = self._drilldown(str(self.food.pk))['sellers']
 
@@ -1617,6 +1936,22 @@ class ReceiptAnalyticsCategoryDrilldownViewTest(
         self.assertContains(response, 'По магазинам')
         self.assertContains(response, 'hx-history="false"')
         self.assertNotContains(response, '<html')
+
+    def test_drilldown_carries_the_category_trend(self) -> None:
+        response = self.client.get(self.url, {'category': self.food.pk})
+
+        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+        self.assertContains(
+            response,
+            'id="receipt-analytics-drilldown-trend-data"',
+        )
+        self.assertEqual(
+            [
+                series['label']
+                for series in response.context['drilldown']['trend']['series']
+            ],
+            ['Продукты'],
+        )
 
     def test_drilldown_applies_the_active_screen_filters(self) -> None:
         other_account = self.create_account(self.user, name='Второй')

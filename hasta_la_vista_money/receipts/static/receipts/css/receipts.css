@@ -2473,6 +2473,10 @@
   position: relative;
 }
 
+.receipts-analytics-trend-box {
+  min-height: 18rem;
+}
+
 @media (max-width: 768px) {
   .receipts-analytics-categories,
   .receipts-analytics-scope {

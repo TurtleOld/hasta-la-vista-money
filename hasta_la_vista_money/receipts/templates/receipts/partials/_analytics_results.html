@@ -130,5 +130,37 @@
         {% endif %}
     </div>
 
+    <div class="receipts-card">
+        <header class="receipts-card-hd">
+            <h2>
+                {% include 'partials/_icon.html' with icon='trending-up' %}
+                {% translate 'Динамика по месяцам' %}
+            </h2>
+            <span class="receipts-muted">
+                {% translate 'Чистые траты по месяцам' %}
+            </span>
+        </header>
+
+        {% if overview.trend.series %}
+            <div class="receipts-section">
+                {{ overview.trend|json_script:'receipt-analytics-trend-data' }}
+                <div class="receipts-analytics-chart-box receipts-analytics-trend-box">
+                    <canvas id="receiptAnalyticsTrendChart"
+                            height="260"
+                            data-currency="{{ filters.currency }}"></canvas>
+                </div>
+                <p class="receipts-muted receipts-analytics-hint">
+                    {% translate 'Топ-5 категорий и «Остальные»; выбранная категория идёт отдельной линией' %}
+                </p>
+            </div>
+        {% else %}
+            <div class="receipts-section">
+                <div class="receipts-empty">
+                    {% translate 'Нет данных за выбранный период' %}
+                </div>
+            </div>
+        {% endif %}
+    </div>
+
     <div id="receipt-analytics-drilldown" class="receipts-analytics-drilldown"></div>
 </section>

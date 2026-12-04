@@ -8,13 +8,14 @@ over product categories.
 
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from dateutil.relativedelta import relativedelta
 from django.http import QueryDict
 from django.utils import timezone
+from django.utils.formats import date_format
 from django.utils.translation import gettext_lazy as _
 from typing_extensions import TypedDict
 
@@ -29,6 +30,7 @@ from hasta_la_vista_money.users.services.groups import readable_users
 UNCATEGORIZED_KEY = 'none'
 UNCATEGORIZED_LABEL = 'Без категории'
 NO_SELLER_LABEL = 'Без продавца'
+OTHER_SERIES_LABEL = 'Остальные'
 PERIOD_CURRENT_MONTH = 'current_month'
 PERIOD_LAST_MONTH = 'last_month'
 PERIOD_RANGE = 'range'
@@ -89,12 +91,32 @@ class ReceiptAnalyticsChartDict(TypedDict):
     keys: list[str]
 
 
+class ReceiptAnalyticsTrendSeriesDict(TypedDict):
+    """One monthly line of the dynamics chart.
+
+    ``aggregate`` marks the line that folds the categories outside the top
+    list, so the chart can show it as context instead of a peer.
+    """
+
+    label: str
+    values: list[float]
+    aggregate: bool
+
+
+class ReceiptAnalyticsTrendDict(TypedDict):
+    """Monthly dynamics of the spend of one or several categories."""
+
+    labels: list[str]
+    series: list[ReceiptAnalyticsTrendSeriesDict]
+
+
 class ReceiptAnalyticsOverviewDict(TypedDict):
     """Everything the analytics screen renders."""
 
     kpis: ReceiptAnalyticsKpisDict
     categories: list[ReceiptAnalyticsCategoryRowDict]
     chart: ReceiptAnalyticsChartDict
+    trend: ReceiptAnalyticsTrendDict
     has_data: bool
 
 
@@ -133,6 +155,7 @@ class ReceiptAnalyticsCategoryDrilldownDict(TypedDict):
     receipts_count: int
     products: list[ReceiptAnalyticsDrilldownProductDict]
     sellers: list[ReceiptAnalyticsDrilldownSellerDict]
+    trend: ReceiptAnalyticsTrendDict
     has_data: bool
 
 
@@ -178,6 +201,29 @@ def _normalize_group_id(value: str | None) -> str:
         return constants.FAMILY_SCOPE
     group_number = _optional_int(value)
     return str(group_number) if group_number is not None else DEFAULT_GROUP_ID
+
+
+def _month_starts(start: date, end: date) -> list[date]:
+    """Return every month start between two dates, oldest first.
+
+    Stops on the last month before stepping forward: december of year 9999
+    has no next month to compute.
+    """
+    months: list[date] = []
+    current = start.replace(day=1)
+    last = end.replace(day=1)
+    while current <= last:
+        months.append(current)
+        if current == last:
+            break
+        current += relativedelta(months=constants.ONE)
+    return months
+
+
+def _local_month_start(value: datetime) -> date:
+    """Return the first day of the value's month in the project time zone."""
+    moment = timezone.localtime(value) if timezone.is_aware(value) else value
+    return moment.date().replace(day=1)
 
 
 def _normalize_category_key(value: str | None) -> str:
@@ -284,6 +330,23 @@ class ReceiptAnalyticsFilters:
         except OverflowError:
             return None
         return previous_start, previous_end
+
+    def trend_months(self, today: date) -> list[date] | None:
+        """Return the months the selected period spans, or ``None``.
+
+        ``None`` leaves the axis to the receipts themselves, which is the
+        honest choice for all time and for a custom range left without any
+        date: its placeholder start would stretch the axis over decades.
+        """
+        empty_range = self.period == PERIOD_RANGE and (
+            self.date_from is None and self.date_to is None
+        )
+        if self.period == PERIOD_ALL or empty_range:
+            return None
+        start, end = self.date_range(today)
+        if start is None or end is None:
+            return None
+        return _month_starts(start, end)
 
 
 class ReceiptAnalyticsService:
@@ -407,6 +470,14 @@ class ReceiptAnalyticsService:
                     if row['total'] > 0
                 ],
             },
+            'trend': self._trend(
+                self.repository.spend_by_category_month(
+                    receipts,
+                    category_name=category_name,
+                    uncategorized=uncategorized,
+                ),
+                months=filters.trend_months(today),
+            ),
             'has_data': bool(categories),
         }
 
@@ -455,7 +526,8 @@ class ReceiptAnalyticsService:
         seller_name = self._scoped_seller_name(users, filters.seller_id)
         if filters.seller_id is not None and seller_name is None:
             return self._empty_drilldown('')
-        start, end = filters.date_range(timezone.localdate())
+        today = timezone.localdate()
+        start, end = filters.date_range(today)
         # Product lines are narrowed to the category below; narrowing the
         # receipts too would repeat the same subquery in every aggregation.
         receipts = self.repository.receipts_in_period(
@@ -494,6 +566,14 @@ class ReceiptAnalyticsService:
             ),
             'products': products,
             'sellers': self._drilldown_sellers(seller_rows),
+            'trend': self._trend(
+                self.repository.spend_by_category_month(
+                    receipts,
+                    category_name=category_name,
+                    uncategorized=uncategorized,
+                ),
+                months=filters.trend_months(today),
+            ),
             'has_data': bool(products),
         }
 
@@ -687,6 +767,75 @@ class ReceiptAnalyticsService:
         )
 
     @staticmethod
+    def _trend(
+        rows: list[dict[str, Any]],
+        *,
+        months: list[date] | None,
+    ) -> ReceiptAnalyticsTrendDict:
+        """Split the monthly rows into the series of the dynamics chart.
+
+        The richest categories keep their own line up to the top limit and
+        the rest share one aggregate line, so the chart stays readable with
+        dozens of categories.
+        """
+        if not rows:
+            return {'labels': [], 'series': []}
+        names: dict[str | None, str] = {}
+        monthly: dict[str | None, dict[date, Decimal]] = {}
+        for row in rows:
+            key = row['category__normalized_name']
+            names[key] = row['name'] or UNCATEGORIZED_LABEL
+            bucket = monthly.setdefault(key, {})
+            month = _local_month_start(row['month'])
+            bucket[month] = bucket.get(month, Decimal(0)) + (
+                row['total'] or Decimal(0)
+            )
+        axis = months or _month_starts(
+            min(month for bucket in monthly.values() for month in bucket),
+            max(month for bucket in monthly.values() for month in bucket),
+        )
+        totals = {
+            key: sum(months.values(), Decimal(0))
+            for key, months in monthly.items()
+        }
+        order = sorted(monthly, key=lambda key: (-totals[key], names[key]))
+        top = order[: constants.RECEIPT_ANALYTICS_TREND_TOP_CATEGORIES]
+        rest = order[constants.RECEIPT_ANALYTICS_TREND_TOP_CATEGORIES :]
+        series: list[ReceiptAnalyticsTrendSeriesDict] = [
+            {
+                'label': names[key],
+                'values': [
+                    float(monthly[key].get(month, Decimal(0))) for month in axis
+                ],
+                'aggregate': False,
+            }
+            for key in top
+        ]
+        if rest:
+            series.append(
+                {
+                    'label': OTHER_SERIES_LABEL,
+                    'values': [
+                        float(
+                            sum(
+                                (
+                                    monthly[key].get(month, Decimal(0))
+                                    for key in rest
+                                ),
+                                Decimal(0),
+                            ),
+                        )
+                        for month in axis
+                    ],
+                    'aggregate': True,
+                },
+            )
+        return {
+            'labels': [date_format(month, 'N Y') for month in axis],
+            'series': series,
+        }
+
+    @staticmethod
     def _drilldown_products(
         rows: list[dict[str, Any]],
     ) -> list[ReceiptAnalyticsDrilldownProductDict]:
@@ -761,6 +910,7 @@ class ReceiptAnalyticsService:
             'receipts_count': constants.ZERO,
             'products': [],
             'sellers': [],
+            'trend': {'labels': [], 'series': []},
             'has_data': False,
         }
 
@@ -775,5 +925,6 @@ class ReceiptAnalyticsService:
             },
             'categories': [],
             'chart': {'labels': [], 'values': [], 'keys': []},
+            'trend': {'labels': [], 'series': []},
             'has_data': False,
         }
