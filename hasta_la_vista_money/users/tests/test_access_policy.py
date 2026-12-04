@@ -53,6 +53,7 @@ GROUP_READ_SURFACES = frozenset(
         'finances',
         'receipts:analytics',
         'receipts:analytics_category',
+        'receipts:analytics_product',
         'receipts:by_group',
         'receipts:list',
         'receipts:view',

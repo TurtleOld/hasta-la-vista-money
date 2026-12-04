@@ -110,6 +110,33 @@ class ReceiptAnalyticsTrendDict(TypedDict):
     series: list[ReceiptAnalyticsTrendSeriesDict]
 
 
+class ReceiptAnalyticsProductRowDict(TypedDict):
+    """One product line: of a category drill-down or of the top products."""
+
+    product_name: str
+    quantity: Decimal
+    total: Decimal
+    average_price: Decimal | None
+
+
+class ReceiptAnalyticsSellerRowDict(TypedDict):
+    """One shop: of a category drill-down or of the top shops."""
+
+    seller_name: str
+    receipts_count: int
+    total: Decimal
+    share_percent: float | None
+
+
+class ReceiptAnalyticsFrequentProductDict(TypedDict):
+    """One product of the frequency ranking."""
+
+    product_name: str
+    receipts_count: int
+    quantity: Decimal
+    total: Decimal
+
+
 class ReceiptAnalyticsOverviewDict(TypedDict):
     """Everything the analytics screen renders."""
 
@@ -117,6 +144,33 @@ class ReceiptAnalyticsOverviewDict(TypedDict):
     categories: list[ReceiptAnalyticsCategoryRowDict]
     chart: ReceiptAnalyticsChartDict
     trend: ReceiptAnalyticsTrendDict
+    top_sellers: list[ReceiptAnalyticsSellerRowDict]
+    top_products: list[ReceiptAnalyticsProductRowDict]
+    frequent_products: list[ReceiptAnalyticsFrequentProductDict]
+    has_data: bool
+
+
+class ReceiptAnalyticsPurchaseDict(TypedDict):
+    """One individual purchase of a frequently bought product."""
+
+    purchased_at: datetime
+    seller_name: str
+    price: Decimal
+    quantity: Decimal
+    total: Decimal
+
+
+class ReceiptAnalyticsProductPurchasesDict(TypedDict):
+    """One page of the individual purchases of a frequently bought product."""
+
+    product_name: str
+    purchases: list[ReceiptAnalyticsPurchaseDict]
+    total: int
+    page: int
+    previous_page: int | None
+    next_page: int | None
+    range_start: int
+    range_end: int
     has_data: bool
 
 
@@ -127,24 +181,6 @@ class ReceiptAnalyticsChoiceDict(TypedDict):
     label: str
 
 
-class ReceiptAnalyticsDrilldownProductDict(TypedDict):
-    """One product line of a category drill-down."""
-
-    product_name: str
-    quantity: Decimal
-    total: Decimal
-    average_price: Decimal | None
-
-
-class ReceiptAnalyticsDrilldownSellerDict(TypedDict):
-    """One shop of a category drill-down."""
-
-    seller_name: str
-    receipts_count: int
-    total: Decimal
-    share_percent: float | None
-
-
 class ReceiptAnalyticsCategoryDrilldownDict(TypedDict):
     """The products and the shops of one product category."""
 
@@ -153,8 +189,8 @@ class ReceiptAnalyticsCategoryDrilldownDict(TypedDict):
     total: Decimal
     items_count: int
     receipts_count: int
-    products: list[ReceiptAnalyticsDrilldownProductDict]
-    sellers: list[ReceiptAnalyticsDrilldownSellerDict]
+    products: list[ReceiptAnalyticsProductRowDict]
+    sellers: list[ReceiptAnalyticsSellerRowDict]
     trend: ReceiptAnalyticsTrendDict
     has_data: bool
 
@@ -437,6 +473,19 @@ class ReceiptAnalyticsService:
                 uncategorized=uncategorized,
             ),
         )
+        seller_rows = self.repository.spend_by_seller(
+            receipts,
+            category_name=category_name,
+            uncategorized=uncategorized,
+        )
+        # A shop total comes from product lines, so on its own it would drop
+        # receipts without any line; the count follows the receipts instead
+        # unless the category filter has already narrowed them.
+        seller_receipts_counts = (
+            None
+            if category_name is not None or uncategorized
+            else self.repository.receipts_count_by_seller(receipts)
+        )
         net_spend = sum(
             (row['total'] for row in categories),
             Decimal(0),
@@ -477,6 +526,27 @@ class ReceiptAnalyticsService:
                     uncategorized=uncategorized,
                 ),
                 months=filters.trend_months(today),
+            ),
+            'top_sellers': self._seller_rows(
+                seller_rows,
+                receipts_counts=seller_receipts_counts,
+            )[: constants.RECEIPT_ANALYTICS_TOP_LIMIT],
+            'top_products': self._product_rows(
+                self.repository.spend_by_product(
+                    receipts,
+                    category_name=category_name,
+                    uncategorized=uncategorized,
+                    limit=constants.RECEIPT_ANALYTICS_TOP_LIMIT,
+                ),
+                with_average_price=False,
+            ),
+            'frequent_products': self._frequent_products(
+                self.repository.frequent_products(
+                    receipts,
+                    category_name=category_name,
+                    uncategorized=uncategorized,
+                    limit=constants.RECEIPT_ANALYTICS_TOP_LIMIT,
+                ),
             ),
             'has_data': bool(categories),
         }
@@ -548,7 +618,7 @@ class ReceiptAnalyticsService:
             category_name=category_name,
             uncategorized=uncategorized,
         )
-        products = self._drilldown_products(product_rows)
+        products = self._product_rows(product_rows)
         return {
             'category_key': normalized_key,
             'name': name,
@@ -565,7 +635,7 @@ class ReceiptAnalyticsService:
                 ),
             ),
             'products': products,
-            'sellers': self._drilldown_sellers(seller_rows),
+            'sellers': self._seller_rows(seller_rows),
             'trend': self._trend(
                 self.repository.spend_by_category_month(
                     receipts,
@@ -575,6 +645,76 @@ class ReceiptAnalyticsService:
                 months=filters.trend_months(today),
             ),
             'has_data': bool(products),
+        }
+
+    def get_product_purchases(
+        self,
+        *,
+        user: User,
+        filters: ReceiptAnalyticsFilters,
+        product_name: str,
+        page: int = 1,
+    ) -> ReceiptAnalyticsProductPurchasesDict:
+        """Return one page of the purchases of a frequently bought product.
+
+        A category or seller outside the read scope yields nothing, so a
+        stale or foreign link never reveals what it points at.
+        """
+        name = product_name or ''
+        users = readable_users(user, filters.group_id)
+        if not name or not users:
+            return self._empty_purchases(name)
+        seller_name = self._scoped_seller_name(users, filters.seller_id)
+        if filters.seller_id is not None and seller_name is None:
+            return self._empty_purchases(name)
+        category_name, uncategorized = self._scoped_category(
+            users,
+            filters.category_key,
+        )
+        if filters.category_key.isdigit() and category_name is None:
+            return self._empty_purchases(name)
+        start, end = filters.date_range(timezone.localdate())
+        receipts = self.repository.receipts_in_period(
+            users=users,
+            currency=filters.currency,
+            start=start,
+            end=end,
+            account_id=filters.account_id,
+            seller_name=seller_name,
+        )
+        total = self.repository.product_purchases_count(
+            receipts,
+            product_name=name,
+            category_name=category_name,
+            uncategorized=uncategorized,
+        )
+        page = min(max(page, constants.ONE), self._page_count(total))
+        offset = (page - constants.ONE) * (
+            constants.RECEIPT_ANALYTICS_PURCHASES_LIMIT
+        )
+        purchases = self._purchases(
+            self.repository.product_purchases(
+                receipts,
+                product_name=name,
+                category_name=category_name,
+                uncategorized=uncategorized,
+                offset=offset,
+                limit=constants.RECEIPT_ANALYTICS_PURCHASES_LIMIT,
+            ),
+        )
+        page_count = self._page_count(total)
+        return {
+            'product_name': name,
+            'purchases': purchases,
+            'total': total,
+            'page': page,
+            'previous_page': page - constants.ONE
+            if page > constants.ONE
+            else None,
+            'next_page': page + constants.ONE if page < page_count else None,
+            'range_start': offset + constants.ONE if purchases else 0,
+            'range_end': offset + len(purchases),
+            'has_data': bool(purchases),
         }
 
     def _options_for(
@@ -836,10 +976,12 @@ class ReceiptAnalyticsService:
         }
 
     @staticmethod
-    def _drilldown_products(
+    def _product_rows(
         rows: list[dict[str, Any]],
-    ) -> list[ReceiptAnalyticsDrilldownProductDict]:
-        products: list[ReceiptAnalyticsDrilldownProductDict] = []
+        *,
+        with_average_price: bool = True,
+    ) -> list[ReceiptAnalyticsProductRowDict]:
+        products: list[ReceiptAnalyticsProductRowDict] = []
         for row in rows:
             total = row['total'] or Decimal(0)
             quantity = row['quantity'] or Decimal(0)
@@ -853,7 +995,7 @@ class ReceiptAnalyticsService:
                             _MONEY_QUANT,
                             rounding=ROUND_HALF_UP,
                         )
-                        if quantity != constants.ZERO
+                        if with_average_price and quantity != constants.ZERO
                         else None
                     ),
                 },
@@ -861,42 +1003,121 @@ class ReceiptAnalyticsService:
         return products
 
     @staticmethod
-    def _drilldown_sellers(
+    def _seller_rows(
         rows: list[dict[str, Any]],
-    ) -> list[ReceiptAnalyticsDrilldownSellerDict]:
-        """Rank shops as shares of the category net.
+        receipts_counts: dict[str | None, int] | None = None,
+    ) -> list[ReceiptAnalyticsSellerRowDict]:
+        """Rank shops as shares of the net the panel shows.
 
         Shops add up to the total the panel shows, including when returns make
-        one negative. A non-positive category has no meaningful share, so it
-        stays undefined rather than 0.
+        one negative. A non-positive net has no meaningful share, so it stays
+        undefined rather than 0. ``receipts_counts`` replaces the count of the
+        receipts holding product lines with a count over every receipt, and
+        adds the shops whose receipts hold no product line at all, ranked last
+        with a zero total.
         """
+        entries: list[tuple[str | None, Decimal, int]] = []
+        for row in rows:
+            seller_key = row['receipt_products__seller__name_seller']
+            receipts_count = int(row['receipts_count'] or constants.ZERO)
+            if receipts_counts is not None:
+                receipts_count = receipts_counts.get(
+                    seller_key,
+                    receipts_count,
+                )
+            entries.append(
+                (seller_key, row['total'] or Decimal(0), receipts_count),
+            )
+        if receipts_counts is not None:
+            ranked = {seller_key for seller_key, _, _ in entries}
+            entries.extend(
+                (seller_key, Decimal(0), receipts_count)
+                for seller_key, receipts_count in receipts_counts.items()
+                if seller_key not in ranked
+            )
         net_total = sum(
-            (row['total'] or Decimal(0) for row in rows),
+            (total for _, total, _ in entries),
             Decimal(0),
         )
-        sellers: list[ReceiptAnalyticsDrilldownSellerDict] = []
+        return [
+            {
+                'seller_name': seller_key or NO_SELLER_LABEL,
+                'receipts_count': receipts_count,
+                'total': total,
+                'share_percent': (
+                    float(total)
+                    / float(net_total)
+                    * constants.PERCENTAGE_MULTIPLIER
+                    if net_total > 0
+                    else None
+                ),
+            }
+            for seller_key, total, receipts_count in entries
+        ]
+
+    @staticmethod
+    def _frequent_products(
+        rows: list[dict[str, Any]],
+    ) -> list[ReceiptAnalyticsFrequentProductDict]:
+        return [
+            {
+                'product_name': row['product_name'] or '',
+                'receipts_count': int(row['receipts_count'] or constants.ZERO),
+                'quantity': row['quantity'] or Decimal(0),
+                'total': row['total'] or Decimal(0),
+            }
+            for row in rows
+        ]
+
+    @staticmethod
+    def _purchases(
+        rows: list[dict[str, Any]],
+    ) -> list[ReceiptAnalyticsPurchaseDict]:
+        purchases: list[ReceiptAnalyticsPurchaseDict] = []
         for row in rows:
-            total = row['total'] or Decimal(0)
-            sellers.append(
+            sign = (
+                Decimal(-1)
+                if row['receipt_products__operation_type']
+                == constants.RECEIPT_OPERATION_RETURN
+                else Decimal(1)
+            )
+            purchases.append(
                 {
+                    'purchased_at': row['receipt_products__receipt_date'],
                     'seller_name': (
                         row['receipt_products__seller__name_seller']
                         or NO_SELLER_LABEL
                     ),
-                    'receipts_count': int(
-                        row['receipts_count'] or constants.ZERO,
-                    ),
-                    'total': total,
-                    'share_percent': (
-                        float(total)
-                        / float(net_total)
-                        * constants.PERCENTAGE_MULTIPLIER
-                        if net_total > 0
-                        else None
-                    ),
+                    'price': row['price'] or Decimal(0),
+                    'quantity': (row['quantity'] or Decimal(0)) * sign,
+                    'total': (row['amount'] or Decimal(0)) * sign,
                 },
             )
-        return sellers
+        return purchases
+
+    @staticmethod
+    def _page_count(total: int) -> int:
+        page_size = constants.RECEIPT_ANALYTICS_PURCHASES_LIMIT
+        return max(
+            constants.ONE,
+            -(-total // page_size),
+        )
+
+    @staticmethod
+    def _empty_purchases(
+        product_name: str,
+    ) -> ReceiptAnalyticsProductPurchasesDict:
+        return {
+            'product_name': product_name,
+            'purchases': [],
+            'total': constants.ZERO,
+            'page': constants.ONE,
+            'previous_page': None,
+            'next_page': None,
+            'range_start': constants.ZERO,
+            'range_end': constants.ZERO,
+            'has_data': False,
+        }
 
     @staticmethod
     def _empty_drilldown(
@@ -926,5 +1147,8 @@ class ReceiptAnalyticsService:
             'categories': [],
             'chart': {'labels': [], 'values': [], 'keys': []},
             'trend': {'labels': [], 'series': []},
+            'top_sellers': [],
+            'top_products': [],
+            'frequent_products': [],
             'has_data': False,
         }

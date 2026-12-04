@@ -7,7 +7,7 @@ Every method is a single database query: the screen aggregates with
 from collections.abc import Iterable
 from datetime import date, datetime, time
 from decimal import Decimal
-from typing import Any
+from typing import Any, cast
 
 from django.db.models import (
     Case,
@@ -175,6 +175,7 @@ class ReceiptAnalyticsRepository:
         *,
         category_name: str | None = None,
         uncategorized: bool = False,
+        limit: int | None = None,
     ) -> list[dict[str, Any]]:
         """Net spend and quantity per product name, richest first."""
         products = self._products_in_category(
@@ -182,7 +183,7 @@ class ReceiptAnalyticsRepository:
             category_name=category_name,
             uncategorized=uncategorized,
         )
-        return list(
+        rows = (
             products.values('product_name')
             .annotate(
                 total=Sum(
@@ -199,8 +200,9 @@ class ReceiptAnalyticsRepository:
                 ),
                 items_count=Count('id'),
             )
-            .order_by('-total', 'product_name'),
+            .order_by('-total', 'product_name')
         )
+        return list(rows if limit is None else rows[:limit])
 
     def spend_by_seller(
         self,
@@ -211,9 +213,8 @@ class ReceiptAnalyticsRepository:
     ) -> list[dict[str, Any]]:
         """Net spend per seller of the category products, richest first.
 
-        Grouped through the receipt seller so the panel can rank shops, and
-        narrowed to the category products so a shop total never grows to the
-        whole receipt.
+        Grouped through the receipt seller, and narrowed to the category
+        products so a shop total never grows to the whole receipt.
         """
         products = self._products_in_category(
             receipts,
@@ -236,6 +237,124 @@ class ReceiptAnalyticsRepository:
             )
             .order_by('-total'),
         )
+
+    def frequent_products(
+        self,
+        receipts: QuerySet[Receipt],
+        *,
+        category_name: str | None = None,
+        uncategorized: bool = False,
+        limit: int,
+    ) -> list[dict[str, Any]]:
+        """Products ranked by the number of distinct receipts buying them."""
+        products = self._products_in_category(
+            receipts,
+            category_name=category_name,
+            uncategorized=uncategorized,
+        )
+        return list(
+            products.values('product_name')
+            .annotate(
+                total=Sum(
+                    ExpressionWrapper(
+                        F('amount') * self._product_operation_sign(),
+                        output_field=DecimalField(),
+                    ),
+                ),
+                quantity=Sum(
+                    ExpressionWrapper(
+                        F('quantity') * self._product_operation_sign(),
+                        output_field=DecimalField(),
+                    ),
+                ),
+                receipts_count=Count(
+                    'receipt_products',
+                    distinct=True,
+                ),
+            )
+            .order_by('-receipts_count', '-total', 'product_name')[:limit],
+        )
+
+    def product_purchases(
+        self,
+        receipts: QuerySet[Receipt],
+        *,
+        product_name: str,
+        category_name: str | None = None,
+        uncategorized: bool = False,
+        offset: int,
+        limit: int,
+    ) -> list[dict[str, Any]]:
+        """One page of the individual lines of a product, newest first.
+
+        Ordered by a bare primary key as well, so a page never repeats or
+        skips a line when two receipts share a timestamp.
+        """
+        rows = self._product_lines(
+            receipts,
+            product_name=product_name,
+            category_name=category_name,
+            uncategorized=uncategorized,
+        ).values(
+            'receipt_products__receipt_date',
+            'receipt_products__seller__name_seller',
+            'receipt_products__operation_type',
+            'price',
+            'quantity',
+            'amount',
+        )
+        return cast(
+            'list[dict[str, Any]]',
+            list(
+                rows.order_by(
+                    '-receipt_products__receipt_date',
+                    'pk',
+                )[offset : offset + limit],
+            ),
+        )
+
+    def product_purchases_count(
+        self,
+        receipts: QuerySet[Receipt],
+        *,
+        product_name: str,
+        category_name: str | None = None,
+        uncategorized: bool = False,
+    ) -> int:
+        """Number of individual lines of one product."""
+        return self._product_lines(
+            receipts,
+            product_name=product_name,
+            category_name=category_name,
+            uncategorized=uncategorized,
+        ).count()
+
+    def _product_lines(
+        self,
+        receipts: QuerySet[Receipt],
+        *,
+        product_name: str,
+        category_name: str | None,
+        uncategorized: bool,
+    ) -> QuerySet[Product]:
+        """Lines of one product name, matched exactly as it is displayed."""
+        return self._products_in_category(
+            receipts,
+            category_name=category_name,
+            uncategorized=uncategorized,
+        ).filter(product_name=product_name)
+
+    def receipts_count_by_seller(
+        self,
+        receipts: QuerySet[Receipt],
+    ) -> dict[str | None, int]:
+        """Receipts per seller, counting receipts without product lines."""
+        return {
+            row['seller__name_seller']: int(row['receipts'])
+            for row in receipts.values('seller__name_seller').annotate(
+                receipts=Count('id'),
+            )
+        }
 
     @staticmethod
     def _products_in_category(

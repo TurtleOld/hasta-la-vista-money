@@ -1,0 +1,103 @@
+{% load i18n %}
+{% load comma %}
+
+<section class="receipts-card receipts-analytics-drilldown-panel"
+         data-drilldown-key="{{ purchases.product_name }}"
+         hx-history="false"
+         aria-live="polite">
+    <header class="receipts-card-hd">
+        <div class="receipts-analytics-drilldown-head">
+            <h2>
+                {% include 'partials/_icon.html' with icon='shopping-bag' %}
+                {{ purchases.product_name }}
+            </h2>
+            {% if purchases.has_data %}
+                <p class="meta receipts-analytics-drilldown-meta">
+                    {% translate 'Покупки и возвраты' %}
+                    · {% translate 'записей' %}: {{ purchases.total }}
+                </p>
+            {% endif %}
+        </div>
+        <button type="button"
+                class="receipts-analytics-drilldown-close"
+                data-drilldown-close
+                aria-label="{% translate 'Закрыть список покупок' %}">
+            {% include 'partials/_icon.html' with icon='x' %}
+        </button>
+    </header>
+
+    {% if purchases.has_data %}
+        <div class="receipts-section receipts-analytics-drilldown-body">
+            <div class="receipts-analytics-table-wrap receipts-analytics-drilldown-scroll">
+                <table class="receipts-analytics-table">
+                    <thead>
+                        <tr>
+                            <th scope="col">{% translate 'Дата' %}</th>
+                            <th scope="col">{% translate 'Магазин' %}</th>
+                            <th scope="col" class="receipts-analytics-right">{% translate 'Цена' %}</th>
+                            <th scope="col" class="receipts-analytics-right">{% translate 'Количество' %}</th>
+                            <th scope="col" class="receipts-analytics-right">{% translate 'Сумма' %}</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in purchases.purchases %}
+                            <tr>
+                                <td>{{ row.purchased_at|date:'d.m.Y' }}</td>
+                                <td>{{ row.seller_name }}</td>
+                                <td class="receipts-analytics-right">{{ row.price|comma }} {{ currency }}</td>
+                                <td class="receipts-analytics-right">{{ row.quantity|comma }}</td>
+                                <td class="receipts-analytics-right {% if row.total < 0 %}receipts-negative{% endif %}">
+                                    {{ row.total|comma }} {{ currency }}
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            <p class="receipts-muted receipts-analytics-hint">
+                {% translate 'Возвраты покупки идут со знаком «минус» и уменьшают чистые траты' %}
+            </p>
+            {% if purchases.previous_page or purchases.next_page %}
+                <div class="receipts-analytics-purchases-foot">
+                    <span class="receipts-muted receipts-analytics-hint">
+                        {% translate 'Показано' %}
+                        {{ purchases.range_start }}–{{ purchases.range_end }}
+                        {% translate 'из' %} {{ purchases.total }}
+                    </span>
+                    <div class="receipts-analytics-purchases-pages">
+                        {% if purchases.previous_page %}
+                            {% querystring filters_query product=purchases.product_name page=purchases.previous_page as previous_page_query %}
+                            <button type="button"
+                                    class="receipts-button receipts-button-secondary"
+                                    hx-get="{% url 'receipts:analytics_product' %}{{ previous_page_query }}"
+                                    hx-target="#receipt-analytics-product-drilldown"
+                                    hx-swap="innerHTML"
+                                    hx-sync="#receipt-analytics-product-drilldown:replace">
+                                {% include 'partials/_icon.html' with icon='chevron-left' %}
+                                {% translate 'Раньше' %}
+                            </button>
+                        {% endif %}
+                        {% if purchases.next_page %}
+                            {% querystring filters_query product=purchases.product_name page=purchases.next_page as next_page_query %}
+                            <button type="button"
+                                    class="receipts-button receipts-button-secondary"
+                                    hx-get="{% url 'receipts:analytics_product' %}{{ next_page_query }}"
+                                    hx-target="#receipt-analytics-product-drilldown"
+                                    hx-swap="innerHTML"
+                                    hx-sync="#receipt-analytics-product-drilldown:replace">
+                                {% translate 'Дальше' %}
+                                {% include 'partials/_icon.html' with icon='chevron-right' %}
+                            </button>
+                        {% endif %}
+                    </div>
+                </div>
+            {% endif %}
+        </div>
+    {% else %}
+        <div class="receipts-section">
+            <div class="receipts-empty">
+                {% translate 'Нет покупок этого товара за выбранный период' %}
+            </div>
+        </div>
+    {% endif %}
+</section>
