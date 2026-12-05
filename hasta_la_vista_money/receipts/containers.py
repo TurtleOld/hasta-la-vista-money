@@ -89,6 +89,7 @@ def _build_category_model_transport() -> ExternalModelTransport | None:
 class ReceiptsContainer(containers.DeclarativeContainer):
     core = providers.DependenciesContainer()
     finance_account = providers.DependenciesContainer()
+    users = providers.DependenciesContainer()
 
     receipt_repository = providers.Singleton(ReceiptRepository)
     product_category_repository = providers.Singleton(ProductCategoryRepository)
@@ -170,12 +171,14 @@ class ReceiptsContainer(containers.DeclarativeContainer):
         receipt_repository=receipt_repository,
         seller_repository=seller_repository,
         category_correction_service=product_category_correction_service,
+        statement_row_links=users.statement_row_link_service,
     )
     receipt_deleter_service: providers.Factory[
         ReceiptDeleterServiceProtocol
     ] = providers.Factory(
         ReceiptDeleterService,
         account_service=core.account_service,
+        statement_row_links=users.statement_row_link_service,
     )
     receipt_processing_service: providers.Factory[
         ReceiptProcessingServiceProtocol

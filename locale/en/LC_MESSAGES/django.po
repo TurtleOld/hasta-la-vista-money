@@ -4112,3 +4112,16 @@ msgstr "From %(date)s"
 #: hasta_la_vista_money/receipts/views/analytics.py
 msgid "По %(date)s"
 msgstr "To %(date)s"
+
+#: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_markup.html
+msgid "Уже учтена"
+msgstr "Already recorded"
+
+#: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_markup.html
+msgid "Убрать уже учтённые"
+msgstr "Remove already recorded"
+
+#: hasta_la_vista_money/finance_account/bank_statement_views.py
+#, python-format
+msgid "Убрано уже учтённых строк: %(count)s"
+msgstr "Already recorded rows removed: %(count)s"

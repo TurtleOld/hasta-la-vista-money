@@ -19,6 +19,7 @@ from hasta_la_vista_money.system.services.audit_context import (
 )
 from hasta_la_vista_money.transactions.models import Transaction
 from hasta_la_vista_money.users.models import (
+    BankStatementDecisionAudit,
     BankStatementRow,
     BankStatementUpload,
 )
@@ -50,6 +51,8 @@ def _released_decision(
         return BankStatementRow.Decision.EXPIRED
     if row.pk in repayment_ids:
         return BankStatementRow.Decision.NEEDS_TRANSFER
+    if row.markup_origin:
+        return BankStatementRow.Decision.AWAITING_MARKUP
     return BankStatementRow.Decision.PENDING
 
 
@@ -102,7 +105,6 @@ class StatementRowLinkService:
             and row.decision in CREATED_DECISIONS
             for row in locked.linked
         )
-        rows = (*locked.linked, *locked.repeats)
         released = [
             (
                 row.pk,
@@ -119,10 +121,57 @@ class StatementRowLinkService:
             )
             for row in locked.repeats
         ]
+        self._apply_release(released, locked.uploads)
+        self.statement_row_repository.record_release_decisions(
+            movement,
+            released,
+            release_operation_id=current_operation_id(),
+        )
+        return scrub_audit
+
+    def release_receipt_rows(self, receipt_id: int, user_id: int) -> None:
+        """Reopen the rows whose receipt is deleted, without any money."""
+        uploads, rows = self.statement_row_repository.lock_receipt_rows(
+            receipt_id,
+        )
+        if not rows:
+            return
+        self.statement_row_repository.invalidate_upload_checks(
+            [upload.pk for upload in uploads],
+            BankStatementUpload.BalanceReason.ACCOUNTING_REOPENED,
+        )
+        released = [
+            (row.pk, row.decision, _released_decision(row, set()))
+            for row in rows
+        ]
+        self._apply_release(released, uploads)
+        BankStatementDecisionAudit.objects.bulk_create(
+            [
+                BankStatementDecisionAudit(
+                    row_id=pk,
+                    actor_id=user_id,
+                    previous_decision=previous,
+                    decision=decision,
+                )
+                for pk, previous, decision in released
+            ],
+        )
+
+    def _apply_release(
+        self,
+        released: list[tuple[int, str, str]],
+        uploads: list[BankStatementUpload],
+    ) -> None:
+        """Give the released rows the queue they came from and recount."""
         expired_ids = [
             pk
             for pk, _, decision in released
             if decision == BankStatementRow.Decision.EXPIRED
+        ]
+        markup_ids = [
+            pk
+            for pk, _, decision in released
+            if decision == BankStatementRow.Decision.AWAITING_MARKUP
         ]
         needs_transfer_ids = [
             pk
@@ -140,13 +189,19 @@ class StatementRowLinkService:
                 timezone.now(),
             )
             cleaned_upload_ids = {
-                row.upload_id
-                for row in rows
-                if row.retention_cleaned_at is not None
+                upload.pk
+                for upload in uploads
+                if upload.retention_cleaned_at is not None
             }
             self.statement_row_repository.update_upload_status(
                 cleaned_upload_ids,
                 BankStatementUpload.Status.COMPLETED_WITH_UNRESOLVED,
+            )
+        if markup_ids:
+            self.statement_row_repository.reopen_rows(
+                markup_ids,
+                BankStatementRow.Decision.AWAITING_MARKUP,
+                clear_canonical=True,
             )
         if needs_transfer_ids:
             self.statement_row_repository.reopen_rows(
@@ -160,14 +215,8 @@ class StatementRowLinkService:
                 BankStatementRow.Decision.PENDING,
                 clear_canonical=True,
             )
-        self.statement_row_repository.record_release_decisions(
-            movement,
-            released,
-            release_operation_id=current_operation_id(),
-        )
-        for upload in locked.uploads:
+        for upload in uploads:
             self.reconciliation_service.refresh_outcome_counts(upload)
-        return scrub_audit
 
     def scrub_deleted_movement_audit(
         self,

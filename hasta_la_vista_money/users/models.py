@@ -392,6 +392,7 @@ class BankStatementRow(Model):
         MUTUAL_CANCEL = 'mutual_cancel', _('Взаимная отмена')
         SKIPPED = 'skipped', _('Пропущена')
         DUPLICATE = 'duplicate', _('Точный дубль')
+        ALREADY_RECORDED = 'already_recorded', _('Уже учтена')
 
     class TransactionType(TextChoices):
         INCOME = 'income', _('Доход')
@@ -449,6 +450,9 @@ class BankStatementRow(Model):
     match_calendar_date = BooleanField(default=False)
     # RosDorBankRowKind of a row awaiting markup.
     kind = CharField(max_length=10, blank=True, default='')
+    # The row was decided on the markup page, so it returns there when its
+    # movement is deleted.
+    markup_origin = BooleanField(default=False)
     merchant_key = CharField(max_length=250, blank=True, default='')
     counterparty_account = CharField(max_length=20, blank=True, default='')
     candidate = ForeignKey(
@@ -467,6 +471,13 @@ class BankStatementRow(Model):
     )
     transfer = ForeignKey(
         'finance_account.TransferMoneyLog',
+        on_delete=SET_NULL,
+        related_name='statement_rows',
+        blank=True,
+        null=True,
+    )
+    receipt = ForeignKey(
+        'receipts.Receipt',
         on_delete=SET_NULL,
         related_name='statement_rows',
         blank=True,
@@ -502,6 +513,11 @@ class BankStatementRow(Model):
                 fields=['transaction'],
                 condition=Q(transaction__isnull=False),
                 name='unique_statement_row_transaction',
+            ),
+            UniqueConstraint(
+                fields=['receipt'],
+                condition=Q(receipt__isnull=False),
+                name='unique_statement_row_receipt',
             ),
         ]
         indexes = [

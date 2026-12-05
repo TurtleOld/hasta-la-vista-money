@@ -185,7 +185,14 @@ class BankStatementReconciliationService:
         outcome: str,
     ) -> QuerySet[BankStatementRow]:
         rows = BankStatementRow.objects.filter(upload=upload)
-        if outcome != constants.STATEMENT_OUTCOME_ALL:
+        if outcome == BankStatementRow.Decision.LINKED:
+            rows = rows.filter(
+                decision__in=(
+                    BankStatementRow.Decision.LINKED,
+                    BankStatementRow.Decision.ALREADY_RECORDED,
+                ),
+            )
+        elif outcome != constants.STATEMENT_OUTCOME_ALL:
             rows = rows.filter(decision=outcome)
         else:
             # Exclusions and legacy skips are caveats of their own section.
@@ -370,10 +377,17 @@ class BankStatementReconciliationService:
 
         previous_transaction = row.transaction
         previous_transfer = row.transfer
-        row.transaction = self._create_transaction(row)
         row.transfer = None
-        row.decision = BankStatementRow.Decision.NEW
-        row.decided_at = timezone.now()
+        if row.markup_origin:
+            # A row decided on the markup page keeps its own queue: the
+            # revision reopens it instead of importing behind markup.
+            row.transaction = None
+            row.decision = BankStatementRow.Decision.AWAITING_MARKUP
+            row.decided_at = None
+        else:
+            row.transaction = self._create_transaction(row)
+            row.decision = BankStatementRow.Decision.NEW
+            row.decided_at = timezone.now()
         row.save(
             update_fields=[
                 'transaction',
@@ -392,7 +406,10 @@ class BankStatementReconciliationService:
             transaction=row.transaction,
         )
         self.refresh_outcome_counts(upload)
-        if self._balance_verification_service is not None:
+        if (
+            not row.markup_origin
+            and self._balance_verification_service is not None
+        ):
             self._balance_verification_service.verify_completed(upload)
         return row
 
@@ -604,7 +621,7 @@ class BankStatementReconciliationService:
         upload.linked_count = counts.get(
             BankStatementRow.Decision.LINKED,
             0,
-        )
+        ) + counts.get(BankStatementRow.Decision.ALREADY_RECORDED, 0)
         upload.awaiting_decision_count = counts.get(
             BankStatementRow.Decision.PENDING,
             0,

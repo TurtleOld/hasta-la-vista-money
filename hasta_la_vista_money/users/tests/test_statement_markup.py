@@ -1,5 +1,6 @@
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from typing import Any, cast
 from unittest import mock
 
 from django.test import TestCase
@@ -12,6 +13,7 @@ from hasta_la_vista_money.finance_account.models import (
     Account,
     TransferMoneyLog,
 )
+from hasta_la_vista_money.receipts.forms import ProductFormSet, ReceiptForm
 from hasta_la_vista_money.receipts.models import Receipt, Seller
 from hasta_la_vista_money.system.models import AuditLog, AuditOperationKind
 from hasta_la_vista_money.transactions.models import Category, Transaction
@@ -26,6 +28,8 @@ from hasta_la_vista_money.users.services.bank_statement_reconciliation import (
     InvalidReconciliationDecisionError,
 )
 from hasta_la_vista_money.users.services.statement_markup import (
+    ProbableDuplicate,
+    RecordedMovement,
     StatementMarkupConflictError,
 )
 
@@ -427,7 +431,7 @@ class StatementMarkupTest(StatementMarkupFixture):
         duplicates = self.service.probable_duplicates(self.upload)
 
         self.assertEqual(list(duplicates), [first.pk])
-        self.assertEqual(duplicates[first.pk], 'Оплата проезда')
+        self.assertEqual(duplicates[first.pk].label, 'Оплата проезда')
         self.assertNotIn(second.pk, duplicates)
 
     def test_imported_transaction_does_not_flag_row(self) -> None:
@@ -461,7 +465,10 @@ class StatementMarkupTest(StatementMarkupFixture):
 
         duplicates = self.service.probable_duplicates(self.upload)
 
-        self.assertEqual(duplicates, {row.pk: 'Перевод: РосДорБанк → Ozon'})
+        self.assertEqual(
+            {pk: found.label for pk, found in duplicates.items()},
+            {row.pk: 'Перевод: РосДорБанк → Ozon'},
+        )
 
     def test_receipt_flags_row_as_duplicate(self) -> None:
         purchase = self._row(1, amount='312.50')
@@ -490,7 +497,7 @@ class StatementMarkupTest(StatementMarkupFixture):
         duplicates = self.service.probable_duplicates(self.upload)
 
         self.assertEqual(
-            duplicates,
+            {pk: found.label for pk, found in duplicates.items()},
             {
                 purchase.pk: 'Чек: Пятёрочка',
                 refund.pk: 'Чек: Пятёрочка',
@@ -716,7 +723,10 @@ class StatementOwnTransferTest(StatementMarkupFixture):
         )
 
         row.refresh_from_db()
-        self.assertEqual(row.decision, BankStatementRow.Decision.PENDING)
+        self.assertEqual(
+            row.decision,
+            BankStatementRow.Decision.AWAITING_MARKUP,
+        )
 
     def test_page_preselects_account_found_by_number(self) -> None:
         self._own_row()
@@ -1161,8 +1171,15 @@ class RememberedMerchantCategoryTest(StatementMarkupFixture):
         self.assertContains(response, 'Похоже, уже учтена')
         self.assertContains(response, f'name="exclude-{duplicate.pk}"')
         self.assertContains(response, f'name="exclude-{fresh.pk}"')
-        self.assertContains(response, f'name="defer-{duplicate.pk}" checked')
-        self.assertContains(response, f'name="defer-{fresh.pk}">')
+        self.assertContains(
+            response,
+            f'name="already-{duplicate.pk}" value="auto" checked',
+        )
+        self.assertContains(
+            response,
+            f'name="already-{fresh.pk}" value="manual">',
+        )
+        self.assertContains(response, f'name="defer-{duplicate.pk}">')
         self.assertNotContains(response, f'name="skip-{duplicate.pk}"')
 
     def test_type_is_part_of_the_key(self) -> None:
@@ -1975,3 +1992,565 @@ class StatementRowExclusionTest(StatementMarkupFixture):
         self.assertEqual(self.account.balance, Decimal('1000.00'))
         self.assertFalse(Transaction.objects.exists())
         self.assertFalse(BankStatementDecisionAudit.objects.exists())
+
+
+class StatementAlreadyRecordedTest(StatementMarkupFixture):
+    """Rows the user already recorded leave markup without any money."""
+
+    def _manual_movement(self, amount: str = '100.00') -> Transaction:
+        return Transaction.objects.create(
+            user=self.user,
+            account=self.account,
+            category=self._category(f'Продукты {amount}'),
+            type='expense',
+            amount=Decimal(amount),
+            date=datetime(2026, 3, 1, tzinfo=timezone.get_current_timezone()),
+        )
+
+    def _receipt(self, amount: str = '100.00') -> Receipt:
+        return Receipt.objects.create(
+            user=self.user,
+            account=self.account,
+            seller=Seller.objects.create(
+                user=self.user,
+                name_seller='Пятёрочка',
+            ),
+            operation_type=constants.RECEIPT_OPERATION_PURCHASE,
+            total_sum=Decimal(amount),
+            receipt_date=datetime(
+                2026,
+                3,
+                1,
+                15,
+                tzinfo=timezone.get_current_timezone(),
+            ),
+        )
+
+    def _markup_url(self) -> str:
+        return reverse(
+            'finance_account:bank_statement_markup',
+            args=[self.upload.pk],
+        )
+
+    def _close_duplicates(self, follow: bool = False) -> Any:
+        return self.client.post(
+            reverse(
+                'finance_account:bank_statement_markup_close_duplicates',
+                args=[self.upload.pk],
+            ),
+            follow=follow,
+        )
+
+    def test_already_recorded_row_links_the_manual_movement(self) -> None:
+        row = self._row(1)
+        movement = self._manual_movement()
+        self.account.refresh_from_db()
+
+        result = self.service.decide_many(
+            self.upload.pk,
+            self.user.pk,
+            {row.pk: ('linked', None)},
+        )
+
+        self.assertEqual(result, (1, 0))
+        row.refresh_from_db()
+        self.account.refresh_from_db()
+        self.assertEqual(row.decision, BankStatementRow.Decision.LINKED)
+        self.assertEqual(row.transaction, movement)
+        self.assertIsNone(row.transfer)
+        self.assertIsNotNone(row.decided_at)
+        self.assertEqual(self.account.balance, Decimal('1000.00'))
+        self.assertEqual(Transaction.objects.count(), 1)
+        self.assertNotIn(
+            row.pk,
+            self.service.pending_rows(self.upload).values_list(
+                'pk',
+                flat=True,
+            ),
+        )
+        audit = BankStatementDecisionAudit.objects.get(row=row)
+        self.assertEqual(audit.decision, BankStatementRow.Decision.LINKED)
+        self.assertEqual(audit.transaction, movement)
+        self.assertEqual(audit.actor_id, self.user.pk)
+
+    def test_already_recorded_row_without_a_match_creates_nothing(self) -> None:
+        row = self._row(1)
+
+        self._apply(row.pk, 'linked', None)
+
+        row.refresh_from_db()
+        self.account.refresh_from_db()
+        self.assertEqual(
+            row.decision,
+            BankStatementRow.Decision.ALREADY_RECORDED,
+        )
+        self.assertIsNone(row.transaction)
+        self.assertIsNone(row.transfer)
+        self.assertEqual(self.account.balance, Decimal('1000.00'))
+        self.assertFalse(Transaction.objects.exists())
+
+    def test_receipt_match_keeps_the_receipt_without_a_movement(self) -> None:
+        row = self._row(1)
+        receipt = self._receipt()
+
+        self._apply(row.pk, 'linked', None)
+
+        row.refresh_from_db()
+        self.account.refresh_from_db()
+        self.assertEqual(
+            row.decision,
+            BankStatementRow.Decision.ALREADY_RECORDED,
+        )
+        self.assertEqual(row.receipt, receipt)
+        self.assertIsNone(row.transaction)
+        self.assertIsNone(row.transfer)
+        self.assertEqual(self.account.balance, Decimal('1000.00'))
+        self.assertFalse(Transaction.objects.exists())
+
+    def test_deleting_the_receipt_reopens_the_row(self) -> None:
+        row = self._row(1)
+        receipt = self._receipt()
+        self._apply(row.pk, 'linked', None)
+
+        (
+            ApplicationContainer()
+            .receipts.receipt_deleter_service()
+            .delete_receipt(user=self.user, receipt=receipt)
+        )
+
+        row.refresh_from_db()
+        self.upload.refresh_from_db()
+        self.assertEqual(
+            row.decision,
+            BankStatementRow.Decision.AWAITING_MARKUP,
+        )
+        self.assertIsNone(row.receipt_id)
+        self.assertIsNone(row.decided_at)
+        self.assertEqual(
+            self.upload.status,
+            BankStatementUpload.Status.AWAITING_CONFIRMATION,
+        )
+        self.assertEqual(self.upload.linked_count, 0)
+        audit = BankStatementDecisionAudit.objects.filter(row=row).latest('pk')
+        self.assertEqual(
+            audit.previous_decision,
+            BankStatementRow.Decision.ALREADY_RECORDED,
+        )
+        self.assertEqual(
+            audit.decision,
+            BankStatementRow.Decision.AWAITING_MARKUP,
+        )
+
+    def test_revision_returns_a_markup_row_to_markup(self) -> None:
+        row = self._row(1)
+        movement = self._manual_movement()
+        self._apply(row.pk, 'linked', None)
+        revision = (
+            ApplicationContainer().users.bank_statement_reconciliation_service()
+        )
+
+        revision.revise_linked_to_new(row.pk, self.user.pk)
+
+        row.refresh_from_db()
+        self.account.refresh_from_db()
+        self.assertEqual(
+            row.decision,
+            BankStatementRow.Decision.AWAITING_MARKUP,
+        )
+        self.assertIsNone(row.transaction_id)
+        self.assertIsNone(row.decided_at)
+        self.assertTrue(Transaction.objects.filter(pk=movement.pk).exists())
+        self.assertEqual(Transaction.objects.count(), 1)
+        self.assertEqual(self.account.balance, Decimal('1000.00'))
+        audit = BankStatementDecisionAudit.objects.filter(row=row).latest('pk')
+        self.assertEqual(
+            audit.decision,
+            BankStatementRow.Decision.AWAITING_MARKUP,
+        )
+
+    def test_lost_auto_tick_keeps_the_row_queued(self) -> None:
+        self.client.force_login(self.user)
+        row = self._row(1)
+        movement = self._manual_movement()
+        page = self.client.get(self._markup_url())
+        self.assertContains(
+            page,
+            f'name="already-{row.pk}" value="auto" checked',
+        )
+
+        Transaction.objects.filter(pk=movement.pk).delete()
+        self.client.post(
+            reverse(
+                'finance_account:bank_statement_markup_decide',
+                args=[self.upload.pk],
+            ),
+            {'row': row.pk, f'already-{row.pk}': 'auto'},
+        )
+
+        row.refresh_from_db()
+        self.assertEqual(
+            row.decision,
+            BankStatementRow.Decision.AWAITING_MARKUP,
+        )
+        self.assertIsNone(row.transaction_id)
+        self.assertFalse(Transaction.objects.exists())
+
+    def test_lost_auto_tick_does_not_drop_other_decisions(self) -> None:
+        self.client.force_login(self.user)
+        stale = self._row(1)
+        excluded = self._row(2, amount='250.00')
+        movement = self._manual_movement()
+
+        Transaction.objects.filter(pk=movement.pk).delete()
+        self.client.post(
+            reverse(
+                'finance_account:bank_statement_markup_decide',
+                args=[self.upload.pk],
+            ),
+            {
+                'row': [stale.pk, excluded.pk],
+                f'already-{stale.pk}': 'auto',
+                f'exclude-{excluded.pk}': EXCLUSION_CODE,
+            },
+        )
+
+        stale.refresh_from_db()
+        excluded.refresh_from_db()
+        self.assertEqual(
+            stale.decision,
+            BankStatementRow.Decision.AWAITING_MARKUP,
+        )
+        self.assertEqual(excluded.decision, BankStatementRow.Decision.SKIPPED)
+        self.assertEqual(excluded.exclusion_code, EXCLUSION_CODE)
+
+    def test_editing_the_receipt_reopens_the_row(self) -> None:
+        row = self._row(1)
+        receipt = self._receipt()
+        self._apply(row.pk, 'linked', None)
+        form = ReceiptForm(
+            data={
+                'seller': receipt.seller_id,
+                'retail_place': '',
+                'account': receipt.account_id,
+                'receipt_date': '2026-03-02T15:00',
+                'number_receipt': 1,
+                'operation_type': constants.RECEIPT_OPERATION_PURCHASE,
+                'nds10': '0',
+                'nds20': '0',
+                'total_sum': str(receipt.total_sum),
+            },
+            instance=receipt,
+        )
+        seller_id = receipt.seller_id
+        if seller_id is None:
+            self.fail('receipt has no seller')
+        cast('Any', form.fields['account']).queryset = Account.objects.filter(
+            pk=receipt.account_id,
+        )
+        cast('Any', form.fields['seller']).queryset = Seller.objects.filter(
+            pk=seller_id,
+        )
+        if not form.is_valid():
+            self.fail(f'receipt form is invalid: {form.errors}')
+        formset = ProductFormSet(
+            data={
+                'form-TOTAL_FORMS': '0',
+                'form-INITIAL_FORMS': '0',
+                'form-MIN_NUM_FORMS': '0',
+                'form-MAX_NUM_FORMS': '1000',
+            },
+            form_kwargs={'user': self.user},
+        )
+        if not formset.is_valid():
+            self.fail(f'product formset is invalid: {formset.errors}')
+
+        (
+            ApplicationContainer()
+            .receipts.receipt_updater_service()
+            .update_receipt(
+                user=self.user,
+                receipt=receipt,
+                form=form,
+                product_formset=formset,
+            )
+        )
+
+        row.refresh_from_db()
+        self.assertEqual(
+            row.decision,
+            BankStatementRow.Decision.AWAITING_MARKUP,
+        )
+        self.assertIsNone(row.receipt_id)
+
+    def test_stale_match_under_the_lock_keeps_the_row_queued(self) -> None:
+        row = self._row(1)
+        movement = self._manual_movement('250.00')
+        stale = ProbableDuplicate(
+            label='Продукты',
+            kind=RecordedMovement.TRANSACTION,
+            movement_id=movement.pk,
+        )
+
+        with (
+            mock.patch.object(
+                type(self.service),
+                'probable_duplicates',
+                return_value={row.pk: stale},
+            ),
+            self.assertRaises(StatementMarkupConflictError),
+        ):
+            self._apply(row.pk, 'linked', 'auto')
+
+        row.refresh_from_db()
+        self.account.refresh_from_db()
+        self.assertEqual(
+            row.decision,
+            BankStatementRow.Decision.AWAITING_MARKUP,
+        )
+        self.assertIsNone(row.transaction_id)
+        self.assertEqual(self.account.balance, Decimal('1000.00'))
+
+    def test_mass_button_does_not_reuse_a_receipt(self) -> None:
+        self.client.force_login(self.user)
+        first = self._row(1)
+        second = self._row(2)
+        receipt = self._receipt()
+
+        page = self.client.get(self._markup_url())
+        self._close_duplicates()
+        self._close_duplicates()
+
+        first.refresh_from_db()
+        second.refresh_from_db()
+        self.assertContains(page, 'Убрать уже учтённые (1)')
+        self.assertEqual(
+            (first.decision, first.receipt),
+            (BankStatementRow.Decision.ALREADY_RECORDED, receipt),
+        )
+        self.assertEqual(
+            second.decision,
+            BankStatementRow.Decision.AWAITING_MARKUP,
+        )
+        self.assertIsNone(second.receipt)
+
+    def test_page_ticks_already_recorded_for_a_duplicate(self) -> None:
+        self.client.force_login(self.user)
+        duplicate = self._row(1)
+        fresh = self._row(2, amount='250.00')
+        self._manual_movement()
+
+        response = self.client.get(self._markup_url())
+
+        self.assertContains(
+            response,
+            f'name="already-{duplicate.pk}" value="auto" checked',
+        )
+        self.assertNotContains(response, f'name="already-{fresh.pk}" checked')
+        self.assertNotContains(response, f'name="defer-{duplicate.pk}" checked')
+
+    def test_decide_closes_a_row_ticked_already_recorded(self) -> None:
+        self.client.force_login(self.user)
+        row = self._row(1)
+        movement = self._manual_movement()
+        category = self._category('Продукты')
+
+        self.client.post(
+            reverse(
+                'finance_account:bank_statement_markup_decide',
+                args=[self.upload.pk],
+            ),
+            {
+                'row': row.pk,
+                f'category-{row.pk}': category.pk,
+                f'already-{row.pk}': 'on',
+            },
+        )
+
+        row.refresh_from_db()
+        self.account.refresh_from_db()
+        self.assertEqual(row.decision, BankStatementRow.Decision.LINKED)
+        self.assertEqual(row.transaction, movement)
+        self.assertEqual(self.account.balance, Decimal('1000.00'))
+        self.assertEqual(Transaction.objects.count(), 1)
+
+    def test_bulk_view_leaves_an_already_recorded_row_unposted(self) -> None:
+        self.client.force_login(self.user)
+        recorded = self._row(1)
+        fresh = self._row(2, amount='250.00')
+        self._manual_movement()
+        category = self._category('Продукты')
+
+        self.client.post(
+            reverse(
+                'finance_account:bank_statement_markup_bulk',
+                args=[self.upload.pk],
+            ),
+            {
+                'row': [recorded.pk, fresh.pk],
+                'rows': [recorded.pk, fresh.pk],
+                'category': category.pk,
+                f'already-{recorded.pk}': 'on',
+            },
+        )
+
+        recorded.refresh_from_db()
+        fresh.refresh_from_db()
+        self.account.refresh_from_db()
+        self.assertEqual(recorded.decision, BankStatementRow.Decision.LINKED)
+        self.assertIsNotNone(recorded.transaction)
+        self.assertEqual(fresh.decision, BankStatementRow.Decision.NEW)
+        self.assertEqual(self.account.balance, Decimal('750.00'))
+        self.assertEqual(Transaction.objects.count(), 2)
+
+    def test_header_offers_the_mass_button_for_found_duplicates(self) -> None:
+        self.client.force_login(self.user)
+        self._row(1)
+        self._row(2, amount='250.00')
+        self._manual_movement()
+
+        response = self.client.get(self._markup_url())
+
+        self.assertContains(response, 'Убрать уже учтённые (1)')
+        self.assertContains(response, 'id="close-duplicates-form"')
+
+    def test_header_hides_the_mass_button_without_duplicates(self) -> None:
+        self.client.force_login(self.user)
+        self._row(1)
+
+        response = self.client.get(self._markup_url())
+
+        self.assertNotContains(response, 'Убрать уже учтённые')
+
+    def test_mass_button_closes_every_found_duplicate(self) -> None:
+        self.client.force_login(self.user)
+        first = self._row(1)
+        second = self._row(2, amount='250.00')
+        fresh = self._row(3, amount='640.00')
+        self._manual_movement()
+        self._manual_movement('250.00')
+
+        response = self._close_duplicates(follow=True)
+
+        self.account.refresh_from_db()
+        self.assertEqual(
+            dict(BankStatementRow.objects.values_list('pk', 'decision')),
+            {
+                first.pk: BankStatementRow.Decision.LINKED,
+                second.pk: BankStatementRow.Decision.LINKED,
+                fresh.pk: BankStatementRow.Decision.AWAITING_MARKUP,
+            },
+        )
+        self.assertEqual(self.account.balance, Decimal('1000.00'))
+        self.assertEqual(Transaction.objects.count(), 2)
+        self.assertContains(response, 'Убрано уже учтённых строк: 2')
+
+    def test_mass_button_closes_one_of_two_identical_rows(self) -> None:
+        self.client.force_login(self.user)
+        first = self._row(1)
+        second = self._row(2)
+        movement = self._manual_movement()
+
+        page = self.client.get(self._markup_url())
+        response = self._close_duplicates(follow=True)
+
+        first.refresh_from_db()
+        second.refresh_from_db()
+        self.account.refresh_from_db()
+        self.assertContains(page, 'Убрать уже учтённые (1)')
+        self.assertEqual(
+            (first.decision, first.transaction),
+            (BankStatementRow.Decision.LINKED, movement),
+        )
+        self.assertEqual(
+            second.decision,
+            BankStatementRow.Decision.AWAITING_MARKUP,
+        )
+        self.assertContains(response, 'Убрано уже учтённых строк: 1')
+        self.assertEqual(self.account.balance, Decimal('1000.00'))
+
+    def test_mass_button_does_not_reuse_a_linked_movement(self) -> None:
+        self.client.force_login(self.user)
+        first = self._row(1)
+        second = self._row(2)
+        movement = self._manual_movement()
+
+        self._close_duplicates()
+        self._close_duplicates()
+
+        first.refresh_from_db()
+        second.refresh_from_db()
+        self.assertEqual(
+            (first.decision, first.transaction),
+            (BankStatementRow.Decision.LINKED, movement),
+        )
+        self.assertEqual(
+            second.decision,
+            BankStatementRow.Decision.AWAITING_MARKUP,
+        )
+
+    def test_already_recorded_row_counts_as_resolved(self) -> None:
+        row = self._row(1)
+
+        self._apply(row.pk, 'linked', None)
+
+        self.upload.refresh_from_db()
+        self.assertEqual(self.upload.linked_count, 1)
+        self.assertEqual(
+            self.upload.status,
+            BankStatementUpload.Status.COMPLETED,
+        )
+
+    def test_mass_button_closes_nothing_without_duplicates(self) -> None:
+        self.client.force_login(self.user)
+        row = self._row(1)
+
+        self._close_duplicates()
+
+        row.refresh_from_db()
+        self.assertEqual(
+            row.decision,
+            BankStatementRow.Decision.AWAITING_MARKUP,
+        )
+        self.assertFalse(Transaction.objects.exists())
+
+    def test_mass_button_rejects_another_users_upload(self) -> None:
+        foreign = BankStatementUpload.objects.create(
+            user=User.objects.create_user(username='other', password='x'),
+            account=self.account,
+            pdf_file='foreign.pdf',
+        )
+        self.client.force_login(self.user)
+
+        response = self.client.post(
+            reverse(
+                'finance_account:bank_statement_markup_close_duplicates',
+                args=[foreign.pk],
+            ),
+        )
+
+        self.assertEqual(response.status_code, 404)
+
+    def test_deleting_the_linked_movement_reopens_the_row(self) -> None:
+        row = self._row(1)
+        movement = self._manual_movement()
+        self._apply(row.pk, 'linked', None)
+        row.refresh_from_db()
+        if row.transaction is None:
+            self.fail('row is not linked to the movement')
+
+        (
+            ApplicationContainer()
+            .transactions.transaction_service()
+            .delete_transaction(user=self.user, transaction_obj=movement)
+        )
+
+        row.refresh_from_db()
+        self.assertEqual(
+            row.decision,
+            BankStatementRow.Decision.AWAITING_MARKUP,
+        )
+        audit = BankStatementDecisionAudit.objects.filter(row=row).latest('pk')
+        self.assertEqual(
+            audit.previous_decision,
+            BankStatementRow.Decision.LINKED,
+        )
