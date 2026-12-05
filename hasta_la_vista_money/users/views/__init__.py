@@ -32,8 +32,6 @@ from hasta_la_vista_money.users.views.groups import (
 from hasta_la_vista_money.users.views.profile import (
     ExportUserDataView,
     ListUsers,
-    ReceiptCategoryProductsView,
-    ReceiptFrequentProductPurchasesView,
     SwitchThemeView,
     UpdateUserView,
     UserNotificationsView,
@@ -58,8 +56,6 @@ __all__ = [
     'ListUsers',
     'LoginUser',
     'LogoutUser',
-    'ReceiptCategoryProductsView',
-    'ReceiptFrequentProductPurchasesView',
     'RegisterByInviteView',
     'SetPasswordUserView',
     'SwitchThemeView',

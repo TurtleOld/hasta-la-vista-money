@@ -134,7 +134,6 @@ OWN_ONLY_SURFACES = frozenset(
         'receipts:processing_notifications',
         'receipts:processing_retry',
         'receipts:product_autocomplete_api',
-        'receipts:products',
         'receipts:receipt_api_create',
         'receipts:receipt_image',
         'receipts:scan_qr_api',
@@ -183,8 +182,6 @@ OWN_ONLY_SURFACES = frozenset(
         'users:profile',
         'users:registration',
         'users:set_theme',
-        'users:statistics_receipts_category_products',
-        'users:statistics_receipts_product_purchases',
         'users:update_user',
     },
 )

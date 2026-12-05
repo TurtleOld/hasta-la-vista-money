@@ -6,7 +6,7 @@
 {% block title %}{% translate 'Детальная статистика' %} - {{ user.username }}{% endblock %}
 
 {% block content %}
-<div class="statistics-app" x-data="statisticsPage" x-bind:data-active-tab="activeTab">
+<div class="statistics-app" data-initial-tab="{{ statistics_tab }}" x-data="statisticsPage" x-bind:data-active-tab="activeTab">
     <div class="statistics-wrap">
         <div class="statistics-header">
             <div>
@@ -128,10 +128,6 @@
                         {% endfor %}
                     </p>
                 </div>
-                <div class="statistics-summary-card statistics-summary-cyan">
-                    <p class="statistics-summary-label">{% translate 'Чеков' %}</p>
-                    <p class="statistics-summary-value">{{ receipt_info_by_month|length }}</p>
-                </div>
                 <div class="statistics-summary-card statistics-summary-warn">
                     <p class="statistics-summary-label">{% translate 'Операций' %}</p>
                     <p class="statistics-summary-value">{{ income_expense|length }}</p>
@@ -185,7 +181,6 @@
         <div class="statistics-panel statistics-section">
             <div class="statistics-tabs" id="statisticsTabs" role="tablist">
                 <button class="statistics-tab-btn" data-tab="monthly" x-on:click="activateTab" type="button" role="tab">{% translate 'Месячная статистика' %}</button>
-                <button class="statistics-tab-btn" data-tab="receipts" x-on:click="activateTab" type="button" role="tab">{% translate 'Статистика по чекам' %}</button>
                 <button class="statistics-tab-btn" data-tab="operations" x-on:click="activateTab" type="button" role="tab">{% translate 'Доходы и расходы' %}</button>
                 <button class="statistics-tab-btn" data-tab="transfers" x-on:click="activateTab" type="button" role="tab">{% translate 'Переводы' %}</button>
                 <button class="statistics-tab-btn" data-tab="categories" x-on:click="activateTab" type="button" role="tab">{% translate 'Топ категорий' %}</button>
@@ -238,220 +233,6 @@
                             </tbody>
                         </table>
                     </div>
-                </div>
-
-                <div class="statistics-pane" data-panel="receipts" role="tabpanel">
-                    {{ receipt_category_chart|json_script:'receipt-category-chart-data' }}
-                    <div class="statistics-category-grid statistics-section">
-                        <div>
-                            <h6 class="statistics-category-title">{% translate 'Доля трат по категориям товаров' %}</h6>
-                            {% if receipt_category_shares %}
-                                <div class="statistics-chart-box statistics-chart-box-small">
-                                    <canvas
-                                        id="receiptCategoryChart"
-                                        height="220"
-                                        data-drilldown-url="{% url 'users:statistics_receipts_category_products' %}?{{ statistics_filter.query_string }}"
-                                    ></canvas>
-                                </div>
-                                <p class="statistics-muted">{% translate 'Кликните по сегменту, чтобы увидеть товары категории' %}</p>
-                            {% else %}
-                                <p class="statistics-empty">{% translate 'Нет товарной детализации' %}</p>
-                            {% endif %}
-                        </div>
-                        <div>
-                            <h6 class="statistics-category-title">{% translate 'Товары категории' %}</h6>
-                            <div id="receipt-category-drilldown">
-                                <p class="statistics-empty">{% translate 'Выберите категорию на графике' %}</p>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="statistics-category-grid statistics-section">
-                        <div>
-                            <h6 class="statistics-category-title">{% translate 'Топ товаров' %}</h6>
-                            <div class="statistics-list">
-                                {% for product in top_receipt_products %}
-                                    <div class="statistics-list-row">
-                                        <span>{{ product.product_name }}</span>
-                                        <span class="statistics-badge">{{ product.total|comma }} {{ statistics_filter.currency }}</span>
-                                    </div>
-                                {% empty %}
-                                    <p class="statistics-empty">{% translate 'Нет товарной детализации' %}</p>
-                                {% endfor %}
-                            </div>
-                        </div>
-                        <div>
-                            <h6 class="statistics-category-title">{% translate 'Топ магазинов' %}</h6>
-                            <div class="statistics-list">
-                                {% for seller in top_receipt_sellers %}
-                                    <div class="statistics-list-row">
-                                        <span>{{ seller.seller__name_seller|default:'Без продавца' }}</span>
-                                        <span class="statistics-badge">{{ seller.total|comma }} {{ statistics_filter.currency }} · {{ seller.count }}</span>
-                                    </div>
-                                {% empty %}
-                                    <p class="statistics-empty">{% translate 'Нет данных по магазинам' %}</p>
-                                {% endfor %}
-                            </div>
-                        </div>
-                        <div>
-                            <h6 class="statistics-category-title">{% translate 'Часто покупаемое' %}</h6>
-                            <div class="statistics-list">
-                                {% for product in top_receipt_frequent_products %}
-                                    <div
-                                        class="statistics-list-row statistics-list-row-clickable"
-                                        hx-get="{% url 'users:statistics_receipts_product_purchases' %}?{{ statistics_filter.query_string }}&product_name={{ product.product_name|urlencode }}"
-                                        hx-target="#receipt-frequent-product-drilldown"
-                                        hx-swap="innerHTML"
-                                    >
-                                        <span>{{ product.product_name }}</span>
-                                        <span class="statistics-badge">{{ product.receipt_count }} {% translate 'чеков' %}</span>
-                                    </div>
-                                {% empty %}
-                                    <p class="statistics-empty">{% translate 'Нет данных' %}</p>
-                                {% endfor %}
-                            </div>
-                        </div>
-                    </div>
-                    <div class="statistics-category-grid statistics-section">
-                        <div>
-                            <h6 class="statistics-category-title">{% translate 'Позиции покупки' %}</h6>
-                            <div id="receipt-frequent-product-drilldown">
-                                <p class="statistics-empty">{% translate 'Выберите товар в блоке «Часто покупаемое»' %}</p>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="statistics-table-wrap statistics-section">
-                        <input
-                            type="search"
-                            name="receipts_search"
-                            value="{{ statistics_filter.receipts_search }}"
-                            class="statistics-input statistics-table-search"
-                            placeholder="{% translate 'Поиск по чекам' %}"
-                            hx-get="{% url 'users:statistics' %}"
-                            hx-trigger="input changed delay:400ms, search"
-                            hx-target="#statistics-results"
-                            hx-select="#statistics-results"
-                            hx-swap="outerHTML"
-                            hx-push-url="true"
-                            hx-include=".statistics-filter-form, #statistics-active-tab"
-                        >
-                        <table id="receipts-table" class="statistics-table">
-                            <thead>
-                                <tr>
-                                    <th>{% translate 'Месяц' %}</th>
-                                    <th class="statistics-cell-center">{% translate 'Чеков' %}</th>
-                                    <th class="statistics-cell-right">{% translate 'Средняя сумма' %}</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {% for average in average_receipts_by_month %}
-                                    <tr>
-                                        <td>{{ average.month|date:'F Y' }}</td>
-                                        <td class="statistics-cell-center">{{ average.count }}</td>
-                                        <td class="statistics-cell-right">{{ average.avg_total|comma }} {{ statistics_filter.currency }}</td>
-                                    </tr>
-                                {% empty %}
-                                    <tr><td colspan="3" class="statistics-empty">{% translate 'Нет данных о среднем чеке' %}</td></tr>
-                                {% endfor %}
-                            </tbody>
-                        </table>
-                    </div>
-                    <div class="statistics-table-wrap">
-                        <table class="statistics-table">
-                            <thead>
-                                <tr>
-                                    <th>{% translate 'Период' %}</th>
-                                    <th class="statistics-cell-center">{% translate 'Количество чеков' %}</th>
-                                    <th class="statistics-cell-right">{% translate 'Сумма' %}</th>
-                                    <th>{% translate 'Счёт' %}</th>
-                                    <th>{% translate 'Кто внёс' %}</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {% for receipt in receipt_info_by_month %}
-                                    <tr>
-                                        <td>{{ receipt.month|date:'F Y' }}</td>
-                                        <td class="statistics-cell-center">{{ receipt.count }}</td>
-                                        <td class="statistics-money-positive statistics-cell-right">{{ receipt.total_amount|comma }}</td>
-                                        <td>{{ receipt.account__name_account }}</td>
-                                        <td>{{ receipt.user__username }}</td>
-                                    </tr>
-                                {% endfor %}
-                            </tbody>
-                        </table>
-                    </div>
-                    <div class="statistics-table-wrap statistics-section">
-                        <table class="statistics-table">
-                            <thead>
-                                <tr>
-                                    <th>
-                                        <a
-                                            href="?{{ statistics_filter.query_string }}&receipts_sort={% if statistics_filter.receipts_sort == 'receipt_date' %}-receipt_date{% else %}receipt_date{% endif %}"
-                                            hx-get="?{{ statistics_filter.query_string }}&receipts_sort={% if statistics_filter.receipts_sort == 'receipt_date' %}-receipt_date{% else %}receipt_date{% endif %}"
-                                            hx-target="#statistics-results"
-                                            hx-select="#statistics-results"
-                                            hx-swap="outerHTML"
-                                            hx-push-url="true"
-                                            hx-include="#statistics-active-tab"
-                                        >{% translate 'Дата' %}</a>
-                                    </th>
-                                    <th>{% translate 'Магазин' %}</th>
-                                    <th>{% translate 'Счёт' %}</th>
-                                    <th>{% translate 'Кто внёс' %}</th>
-                                    <th class="statistics-cell-right">
-                                        <a
-                                            href="?{{ statistics_filter.query_string }}&receipts_sort={% if statistics_filter.receipts_sort == 'total_sum' %}-total_sum{% else %}total_sum{% endif %}"
-                                            hx-get="?{{ statistics_filter.query_string }}&receipts_sort={% if statistics_filter.receipts_sort == 'total_sum' %}-total_sum{% else %}total_sum{% endif %}"
-                                            hx-target="#statistics-results"
-                                            hx-select="#statistics-results"
-                                            hx-swap="outerHTML"
-                                            hx-push-url="true"
-                                            hx-include="#statistics-active-tab"
-                                        >{% translate 'Сумма' %}</a>
-                                    </th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {% for receipt in receipt_page %}
-                                    <tr>
-                                        <td>{{ receipt.receipt_date|date:'d.m.Y H:i' }}</td>
-                                        <td>{{ receipt.seller.name_seller|default:'Без продавца' }}</td>
-                                        <td>{{ receipt.account.name_account }}</td>
-                                        <td>{{ receipt.user.username }}</td>
-                                        <td class="statistics-cell-right">{{ receipt.total_sum|comma }}</td>
-                                    </tr>
-                                {% empty %}
-                                    <tr><td colspan="5" class="statistics-empty">{% translate 'Нет чеков за выбранный период' %}</td></tr>
-                                {% endfor %}
-                            </tbody>
-                        </table>
-                    </div>
-                    {% if receipt_page.has_other_pages %}
-                        <div class="statistics-filter-footer">
-                            {% if receipt_page.has_previous %}
-                                <a
-                                    href="?{{ statistics_filter.query_string }}&receipts_page={{ receipt_page.previous_page_number }}"
-                                    hx-get="?{{ statistics_filter.query_string }}&receipts_page={{ receipt_page.previous_page_number }}"
-                                    hx-target="#statistics-results"
-                                    hx-select="#statistics-results"
-                                    hx-swap="outerHTML"
-                                    hx-push-url="true"
-                                    hx-include="#statistics-active-tab"
-                                >{% translate 'Назад' %}</a>
-                            {% endif %}
-                            <span>{{ receipt_page.number }} / {{ receipt_page.paginator.num_pages }}</span>
-                            {% if receipt_page.has_next %}
-                                <a
-                                    href="?{{ statistics_filter.query_string }}&receipts_page={{ receipt_page.next_page_number }}"
-                                    hx-get="?{{ statistics_filter.query_string }}&receipts_page={{ receipt_page.next_page_number }}"
-                                    hx-target="#statistics-results"
-                                    hx-select="#statistics-results"
-                                    hx-swap="outerHTML"
-                                    hx-push-url="true"
-                                    hx-include="#statistics-active-tab"
-                                >{% translate 'Вперёд' %}</a>
-                            {% endif %}
-                        </div>
-                    {% endif %}
                 </div>
 
                 <div class="statistics-pane" data-panel="operations" role="tabpanel">
@@ -1023,10 +804,15 @@
 
 <script nonce="{{ request.csp_nonce }}" src="{% static 'js/chart.umd.min.js' %}"></script>
 <script nonce="{{ request.csp_nonce }}">
+    function initialStatisticsTab() {
+        const app = document.querySelector('.statistics-app');
+        return app && app.dataset.initialTab ? app.dataset.initialTab : 'monthly';
+    }
+
     document.addEventListener('alpine:init', function() {
         Alpine.data('statisticsPage', function() {
             return {
-                activeTab: new URLSearchParams(window.location.search).get('tab') || 'monthly',
+                activeTab: initialStatisticsTab(),
                 activateTab: function(event) {
                     this.activeTab = event.currentTarget.dataset.tab;
                     const url = new URL(window.location.href);
@@ -1265,85 +1051,6 @@
         });
     }
 
-    const RECEIPT_CATEGORY_CHART_COLORS = [
-        'rgb(14, 165, 233)', 'rgb(34, 197, 94)', 'rgb(234, 179, 8)',
-        'rgb(239, 68, 68)', 'rgb(168, 85, 247)', 'rgb(20, 184, 166)',
-        'rgb(249, 115, 22)', 'rgb(99, 102, 241)', 'rgb(236, 72, 153)',
-        'rgb(132, 204, 22)',
-    ];
-
-    function loadReceiptCategoryProducts(canvas, categoryId, categoryName) {
-        const baseUrl = canvas.dataset.drilldownUrl;
-        const target = document.getElementById('receipt-category-drilldown');
-        if (!baseUrl || !target || typeof htmx === 'undefined') {
-            return;
-        }
-        const separator = baseUrl.indexOf('?') === -1 ? '?' : '&';
-        const url = baseUrl + separator
-            + 'category_id=' + encodeURIComponent(categoryId === null || categoryId === undefined ? '' : categoryId)
-            + '&category_name=' + encodeURIComponent(categoryName || '');
-        htmx.ajax('GET', url, { target: target, swap: 'innerHTML' });
-    }
-
-    function renderReceiptCategoryChart(themeColors) {
-        const canvas = document.getElementById('receiptCategoryChart');
-        if (!canvas || typeof Chart === 'undefined') {
-            return;
-        }
-        const source = document.getElementById('receipt-category-chart-data');
-        const chartJson = source ? (JSON.parse(source.textContent || '{}') || {}) : {};
-        if (!chartJson.labels || chartJson.labels.length === 0) {
-            return;
-        }
-        if (canvas._statisticsChart && typeof canvas._statisticsChart.destroy === 'function') {
-            canvas._statisticsChart.destroy();
-        }
-        const colors = chartJson.labels.map(function(_, index) {
-            return RECEIPT_CATEGORY_CHART_COLORS[index % RECEIPT_CATEGORY_CHART_COLORS.length];
-        });
-        const tooltipOptions = chartTooltipOptions(themeColors);
-        tooltipOptions.callbacks = {
-            label: function(context) {
-                return context.label + ': ' + formatRuble(context.parsed);
-            },
-        };
-        canvas._statisticsChart = new Chart(canvas, {
-            type: 'doughnut',
-            data: {
-                labels: chartJson.labels,
-                datasets: [
-                    {
-                        data: chartJson.values || [],
-                        backgroundColor: colors,
-                        borderWidth: 1,
-                    },
-                ],
-            },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                plugins: {
-                    legend: {
-                        position: 'right',
-                        labels: { color: themeColors.textColor },
-                    },
-                    tooltip: tooltipOptions,
-                },
-                onClick: function(event, elements) {
-                    if (!elements.length) {
-                        return;
-                    }
-                    const index = elements[0].index;
-                    loadReceiptCategoryProducts(
-                        canvas,
-                        chartJson.category_ids ? chartJson.category_ids[index] : null,
-                        chartJson.labels[index],
-                    );
-                },
-            },
-        });
-    }
-
     function renderStatisticsCharts() {
         const chartData = readStatisticsChartData();
         if (typeof Chart === 'undefined') {
@@ -1360,7 +1067,6 @@
 
         renderIncomeExpenseChart(chartData, themeColors);
         renderBalanceForecastChart(chartData, themeColors);
-        renderReceiptCategoryChart(themeColors);
 
         document.querySelectorAll('.credit-utilization-chart').forEach(function(canvas) {
             const source = document.getElementById(canvas.dataset.chartSource);

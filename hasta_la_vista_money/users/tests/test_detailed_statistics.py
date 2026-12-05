@@ -1,4 +1,5 @@
 import pickle
+import re
 from calendar import monthrange
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
@@ -14,19 +15,18 @@ from django.db.models import Model, QuerySet
 from django.http import QueryDict
 from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
-from django.urls import reverse
+from django.urls import NoReverseMatch, reverse
 from django.utils import timezone
 
 from config.containers import ApplicationContainer
 from hasta_la_vista_money.budget.models import Planning
-from hasta_la_vista_money.constants import RECEIPT_OPERATION_PURCHASE
-from hasta_la_vista_money.finance_account.models import Account
-from hasta_la_vista_money.receipts.models import (
-    Product,
-    Receipt,
-    Seller,
+from hasta_la_vista_money.constants import (
+    RECEIPT_OPERATION_PURCHASE,
+    RECEIPT_OPERATION_RETURN,
+    RECEIPT_OPERATION_SALE_WIN,
 )
-from hasta_la_vista_money.receipts.repositories import ProductCategoryRepository
+from hasta_la_vista_money.finance_account.models import Account
+from hasta_la_vista_money.receipts.models import Receipt, Seller
 from hasta_la_vista_money.transactions.models import (
     Category,
     Transaction,
@@ -90,7 +90,6 @@ class GetUserDetailedStatisticsServiceTest(TestCase):
         self.assertIn('months_data', stats)
         self.assertIn('top_expense_categories', stats)
         self.assertIn('top_income_categories', stats)
-        self.assertIn('receipt_info_by_month', stats)
         self.assertIn('income_expense', stats)
         self.assertIn('transfer_money_log', stats)
         self.assertIn('accounts', stats)
@@ -314,331 +313,6 @@ class GetUserDetailedStatisticsServiceTest(TestCase):
                 search_value.lower(),
                 receipt.account.name_account.lower(),
             )
-
-    def test_receipt_category_shares_known_categories_and_sums(self) -> None:
-        """Category-share aggregation sums per `ProductCategory`."""
-        account = Account.objects.first()
-        if account is None:
-            msg = 'No account found in fixtures'
-            raise ValueError(msg)
-
-        seller = Seller.objects.create(
-            user=self.user,
-            name_seller='Донат-тест магазин',
-        )
-        category_repo = ProductCategoryRepository()
-        drinks = category_repo.get_or_create_category(
-            user=self.user,
-            name='Напитки',
-        )
-        dairy = category_repo.get_or_create_category(
-            user=self.user,
-            name='Молочные продукты',
-        )
-
-        drink_a = Product.objects.create(
-            user=self.user,
-            product_name='Чай',
-            category=drinks,
-            price=Decimal('100.00'),
-            quantity=Decimal('1.00'),
-            amount=Decimal('100.00'),
-        )
-        drink_b = Product.objects.create(
-            user=self.user,
-            product_name='Кофе',
-            category=drinks,
-            price=Decimal('50.00'),
-            quantity=Decimal('1.00'),
-            amount=Decimal('50.00'),
-        )
-        milk = Product.objects.create(
-            user=self.user,
-            product_name='Молоко',
-            category=dairy,
-            price=Decimal('50.00'),
-            quantity=Decimal('1.00'),
-            amount=Decimal('50.00'),
-        )
-        uncategorized = Product.objects.create(
-            user=self.user,
-            product_name='Разное',
-            category=None,
-            price=Decimal('25.00'),
-            quantity=Decimal('1.00'),
-            amount=Decimal('25.00'),
-        )
-
-        receipt = Receipt.objects.create(
-            user=self.user,
-            seller=seller,
-            account=account,
-            receipt_date='2026-01-15 12:00:00',
-            number_receipt=555001,
-            operation_type=RECEIPT_OPERATION_PURCHASE,
-            total_sum=Decimal('225.00'),
-        )
-        receipt.product.add(drink_a, drink_b, milk, uncategorized)
-
-        container = ApplicationContainer()
-        stats_filter = StatisticsFilters(
-            period='range',
-            date_from=date(2026, 1, 1),
-            date_to=date(2026, 1, 31),
-        )
-        stats = get_user_detailed_statistics(
-            self.user,
-            container=container,
-            stats_filter=stats_filter,
-        )
-
-        shares_by_category = {
-            item['category_name']: item
-            for item in stats['receipt_category_shares']
-        }
-        self.assertIn('Напитки', shares_by_category)
-        self.assertIn('Молочные продукты', shares_by_category)
-        self.assertIn('Без категории', shares_by_category)
-
-        self.assertAlmostEqual(shares_by_category['Напитки']['total'], 150.0)
-        self.assertAlmostEqual(
-            shares_by_category['Молочные продукты']['total'],
-            50.0,
-        )
-        self.assertAlmostEqual(
-            shares_by_category['Без категории']['total'],
-            25.0,
-        )
-        self.assertAlmostEqual(
-            shares_by_category['Напитки']['percent'],
-            150 / 225 * 100,
-        )
-        self.assertAlmostEqual(
-            shares_by_category['Без категории']['percent'],
-            25 / 225 * 100,
-        )
-
-        chart = stats['receipt_category_chart']
-        self.assertEqual(
-            set(chart['labels']),
-            {'Напитки', 'Молочные продукты', 'Без категории'},
-        )
-
-    def test_receipt_category_products_view_returns_category_products(
-        self,
-    ) -> None:
-        """Htmx drill-down lists only products in the requested category."""
-        account = Account.objects.first()
-        if account is None:
-            msg = 'No account found in fixtures'
-            raise ValueError(msg)
-
-        seller = Seller.objects.create(
-            user=self.user,
-            name_seller='Дриллдаун магазин',
-        )
-        category = ProductCategoryRepository().get_or_create_category(
-            user=self.user,
-            name='Бытовая химия',
-        )
-        in_category = Product.objects.create(
-            user=self.user,
-            product_name='Стиральный порошок',
-            category=category,
-            price=Decimal('300.00'),
-            quantity=Decimal('1.00'),
-            amount=Decimal('300.00'),
-        )
-        other_product = Product.objects.create(
-            user=self.user,
-            product_name='Хлеб',
-            category=None,
-            price=Decimal('60.00'),
-            quantity=Decimal('1.00'),
-            amount=Decimal('60.00'),
-        )
-        receipt = Receipt.objects.create(
-            user=self.user,
-            seller=seller,
-            account=account,
-            receipt_date='2026-02-10 10:00:00',
-            number_receipt=555002,
-            operation_type=RECEIPT_OPERATION_PURCHASE,
-            total_sum=Decimal('360.00'),
-        )
-        receipt.product.add(in_category, other_product)
-
-        self.client.force_login(self.user)
-        url = reverse('users:statistics_receipts_category_products')
-        response = self.client.get(
-            url,
-            {
-                'category_id': str(category.pk),
-                'period': 'range',
-                'date_from': '2026-02-01',
-                'date_to': '2026-02-28',
-            },
-        )
-
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'Стиральный порошок')
-        self.assertNotContains(response, 'Хлеб')
-
-    def test_frequently_purchased_products_ranks_by_receipt_count(
-        self,
-    ) -> None:
-        """Ranks by distinct receipt count, not by sum or total quantity."""
-        account = Account.objects.first()
-        if account is None:
-            msg = 'No account found in fixtures'
-            raise ValueError(msg)
-
-        seller = Seller.objects.create(
-            user=self.user,
-            name_seller='Частые покупки магазин',
-        )
-
-        # 'Хлеб' appears in 3 separate receipts.
-        bread_receipt_dates = [
-            '2026-03-01 09:00:00',
-            '2026-03-08 09:00:00',
-            '2026-03-15 09:00:00',
-        ]
-        for index, receipt_date in enumerate(bread_receipt_dates):
-            bread = Product.objects.create(
-                user=self.user,
-                product_name='Хлеб',
-                price=Decimal('50.00'),
-                quantity=Decimal('1.00'),
-                amount=Decimal('50.00'),
-            )
-            receipt = Receipt.objects.create(
-                user=self.user,
-                seller=seller,
-                account=account,
-                receipt_date=receipt_date,
-                number_receipt=556000 + index,
-                operation_type=RECEIPT_OPERATION_PURCHASE,
-                total_sum=Decimal('50.00'),
-            )
-            receipt.product.add(bread)
-
-        # 'Телевизор' has a much higher total amount but appears once.
-        tv = Product.objects.create(
-            user=self.user,
-            product_name='Телевизор',
-            price=Decimal('50000.00'),
-            quantity=Decimal('1.00'),
-            amount=Decimal('50000.00'),
-        )
-        tv_receipt = Receipt.objects.create(
-            user=self.user,
-            seller=seller,
-            account=account,
-            receipt_date='2026-03-05 09:00:00',
-            number_receipt=556100,
-            operation_type=RECEIPT_OPERATION_PURCHASE,
-            total_sum=Decimal('50000.00'),
-        )
-        tv_receipt.product.add(tv)
-
-        container = ApplicationContainer()
-        stats_filter = StatisticsFilters(
-            period='range',
-            date_from=date(2026, 3, 1),
-            date_to=date(2026, 3, 31),
-        )
-        stats = get_user_detailed_statistics(
-            self.user,
-            container=container,
-            stats_filter=stats_filter,
-        )
-
-        frequent_products = {
-            item['product_name']: item['receipt_count']
-            for item in stats['top_receipt_frequent_products']
-        }
-        self.assertEqual(frequent_products['Хлеб'], 3)
-        self.assertEqual(frequent_products['Телевизор'], 1)
-
-        product_names = [
-            item['product_name']
-            for item in stats['top_receipt_frequent_products']
-        ]
-        self.assertEqual(product_names[0], 'Хлеб')
-
-    def test_receipt_frequent_product_purchases_view_returns_line_items(
-        self,
-    ) -> None:
-        """Htmx drill-down lists purchase dates/prices for one product."""
-        account = Account.objects.first()
-        if account is None:
-            msg = 'No account found in fixtures'
-            raise ValueError(msg)
-
-        seller = Seller.objects.create(
-            user=self.user,
-            name_seller='Дриллдаун товара магазин',
-        )
-        matching_a = Product.objects.create(
-            user=self.user,
-            product_name='Молоко 3.2%',
-            price=Decimal('80.00'),
-            quantity=Decimal('1.00'),
-            amount=Decimal('80.00'),
-        )
-        matching_b = Product.objects.create(
-            user=self.user,
-            product_name='Молоко 3.2%',
-            price=Decimal('85.00'),
-            quantity=Decimal('1.00'),
-            amount=Decimal('85.00'),
-        )
-        other_product = Product.objects.create(
-            user=self.user,
-            product_name='Йогурт',
-            price=Decimal('40.00'),
-            quantity=Decimal('1.00'),
-            amount=Decimal('40.00'),
-        )
-        receipt_a = Receipt.objects.create(
-            user=self.user,
-            seller=seller,
-            account=account,
-            receipt_date='2026-04-02 08:00:00',
-            number_receipt=557001,
-            operation_type=RECEIPT_OPERATION_PURCHASE,
-            total_sum=Decimal('80.00'),
-        )
-        receipt_a.product.add(matching_a)
-        receipt_b = Receipt.objects.create(
-            user=self.user,
-            seller=seller,
-            account=account,
-            receipt_date='2026-04-09 08:00:00',
-            number_receipt=557002,
-            operation_type=RECEIPT_OPERATION_PURCHASE,
-            total_sum=Decimal('125.00'),
-        )
-        receipt_b.product.add(matching_b, other_product)
-
-        self.client.force_login(self.user)
-        url = reverse('users:statistics_receipts_product_purchases')
-        response = self.client.get(
-            url,
-            {
-                'product_name': 'Молоко 3.2%',
-                'period': 'range',
-                'date_from': '2026-04-01',
-                'date_to': '2026-04-30',
-            },
-        )
-
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'Молоко 3.2%')
-        self.assertContains(response, '80')
-        self.assertContains(response, '85')
-        self.assertNotContains(response, 'Йогурт')
 
     def test_operations_search_filters_income_expense(self) -> None:
         container = ApplicationContainer()
@@ -983,7 +657,6 @@ class GetUserDetailedStatisticsServiceTest(TestCase):
         self.assertContains(response, 'hx-target="#statistics-content"')
         self.assertContains(response, 'name="operations_search"')
         self.assertContains(response, 'name="transfers_search"')
-        self.assertContains(response, 'name="receipts_search"')
         self.assertContains(response, 'hx-target="#statistics-results"')
         self.assertContains(response, 'id="incomeExpenseChart"')
         self.assertContains(response, 'id="balanceForecastChart"')
@@ -1001,6 +674,253 @@ class GetUserDetailedStatisticsServiceTest(TestCase):
         self.assertContains(response, 'Лимиты')
         self.assertContains(response, 'Открыть полную таблицу')
         self.assertContains(response, reverse('budget:list'))
+
+
+class DetailedStatisticsReceiptsCleanupTest(TestCase):
+    """Чековая вкладка убрана, но сами чеки из статистики не выпали."""
+
+    fixtures = [
+        'users.yaml',
+        'finance_account.yaml',
+        'receipt_product.yaml',
+        'receipt_seller.yaml',
+        'receipt_receipt.yaml',
+        'categories.yaml',
+        'transactions.yaml',
+    ]
+
+    def setUp(self) -> None:
+        cache.clear()
+        user = User.objects.first()
+        if user is None:
+            msg = 'No user found in fixtures'
+            raise ValueError(msg)
+        self.user: UserType = user
+        self.client.force_login(self.user)
+
+    def tearDown(self) -> None:
+        cache.clear()
+        super().tearDown()
+
+    def test_receipts_tab_and_kpi_card_are_gone(self) -> None:
+        response = self.client.get(reverse('users:statistics'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, 'Статистика по чекам')
+        self.assertNotContains(response, 'data-panel="receipts"')
+        self.assertNotContains(response, 'id="receiptCategoryChart"')
+        self.assertNotContains(response, 'name="receipts_search"')
+        self.assertNotContains(response, 'Чеков')
+
+    def test_unknown_tab_opens_monthly(self) -> None:
+        response = self.client.get(
+            reverse('users:statistics'),
+            {'tab': 'receipts'},
+        )
+
+        self.assertContains(response, 'data-initial-tab="monthly"')
+
+    def test_known_tab_is_kept(self) -> None:
+        response = self.client.get(
+            reverse('users:statistics'),
+            {'tab': 'categories'},
+        )
+
+        self.assertContains(response, 'data-initial-tab="categories"')
+
+    def test_every_tab_button_has_its_pane(self) -> None:
+        response = self.client.get(reverse('users:statistics'))
+        html = response.content.decode()
+
+        buttons = set(
+            re.findall(r'class="statistics-tab-btn" data-tab="([a-z]+)"', html),
+        )
+        panels = set(re.findall(r'data-panel="([a-z]+)"', html))
+        self.assertEqual(buttons, panels)
+
+    def test_dynamics_charts_stay_on_the_page(self) -> None:
+        response = self.client.get(reverse('users:statistics'))
+
+        self.assertContains(response, 'data-panel="monthly"')
+        self.assertContains(response, 'id="incomeExpenseChart"')
+
+    def test_old_receipt_drilldown_routes_are_gone(self) -> None:
+        for name in (
+            'users:statistics_receipts_category_products',
+            'users:statistics_receipts_product_purchases',
+        ):
+            with self.subTest(name=name), self.assertRaises(NoReverseMatch):
+                reverse(name)
+
+        for path in (
+            '/users/statistics/receipts/category-products/',
+            '/users/statistics/receipts/product-purchases/',
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(self.client.get(path).status_code, 404)
+
+    def test_receipts_still_reach_the_remaining_statistics(self) -> None:
+        stats = get_user_detailed_statistics(
+            self.user,
+            container=ApplicationContainer(),
+            stats_filter=StatisticsFilters(
+                period='range',
+                date_from=date(2000, 1, 1),
+                date_to=timezone.localdate(),
+            ),
+        )
+
+        self.assertTrue(stats['receipt_page'].paginator.object_list)
+        self.assertTrue(stats['months_data'])
+        self.assertTrue(stats['chart_combined']['labels'])
+        for removed_key in (
+            'receipt_info_by_month',
+            'receipt_category_shares',
+            'receipt_category_chart',
+            'top_receipt_products',
+            'top_receipt_sellers',
+            'top_receipt_frequent_products',
+            'average_receipts_by_month',
+        ):
+            with self.subTest(key=removed_key):
+                self.assertNotIn(removed_key, stats)
+
+
+class ReceiptsInStatisticsTotalsTest(TestCase):
+    """Чеки без связанной Transaction попадают в расходы и график."""
+
+    def setUp(self) -> None:
+        cache.clear()
+        self.user: UserType = User.objects.create_user(
+            username='receipt-totals',
+            password='testpass123',  # nosec B106: test-only password
+        )
+        self.account = Account.objects.create(
+            user=self.user,
+            name_account='Карта',
+            balance=Decimal('10000.00'),
+            currency='RUB',
+        )
+        self.seller = Seller.objects.create(
+            user=self.user,
+            name_seller='Магазин',
+        )
+        self.today = timezone.localdate()
+        self.expense_category = Category.objects.create(
+            user=self.user,
+            name='Продукты',
+            type=TransactionType.EXPENSE,
+        )
+        Transaction.objects.create(
+            user=self.user,
+            account=self.account,
+            category=self.expense_category,
+            amount=Decimal('200.00'),
+            date=timezone.now(),
+            type=TransactionType.EXPENSE,
+        )
+        self._receipt(RECEIPT_OPERATION_PURCHASE, '300.00')
+        self._receipt(RECEIPT_OPERATION_RETURN, '100.00')
+        self._receipt(RECEIPT_OPERATION_SALE_WIN, '500.00')
+
+    def tearDown(self) -> None:
+        cache.clear()
+        super().tearDown()
+
+    def _receipt(self, operation_type: int, total: str) -> Receipt:
+        return Receipt.objects.create(
+            user=self.user,
+            account=self.account,
+            seller=self.seller,
+            receipt_date=timezone.now(),
+            operation_type=operation_type,
+            total_sum=Decimal(total),
+        )
+
+    def test_monthly_totals_and_chart_include_receipts(self) -> None:
+        self.client.force_login(self.user)
+
+        response = self.client.get(
+            reverse('users:statistics'),
+            {'period': 'month'},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        chart = response.context['chart_combined']
+        self.assertEqual(sum(v for v in chart['expense_data'] if v), 400.0)
+        self.assertEqual(sum(v for v in chart['income_data'] if v), 500.0)
+        months = response.context['months_data']
+        self.assertEqual(months[-1]['expenses'], 400.0)
+        self.assertEqual(months[-1]['income'], 500.0)
+        summary_cards = {
+            card['key']: card for card in response.context['summary_cards']
+        }
+        self.assertEqual(summary_cards['expenses']['value'], 400.0)
+        self.assertEqual(summary_cards['income']['value'], 500.0)
+
+    def test_receipts_search_keeps_totals_and_does_not_poison_cache(
+        self,
+    ) -> None:
+        self.client.force_login(self.user)
+
+        searched = self.client.get(
+            reverse('users:statistics'),
+            {'period': 'month', 'receipts_search': 'ничего не найдено'},
+        )
+        plain = self.client.get(
+            reverse('users:statistics'),
+            {'period': 'month'},
+        )
+
+        self.assertFalse(searched.context['receipt_page'].paginator.object_list)
+        for label, response in (('searched', searched), ('plain', plain)):
+            with self.subTest(request=label):
+                chart = response.context['chart_combined']
+                self.assertEqual(
+                    sum(v for v in chart['expense_data'] if v),
+                    400.0,
+                )
+                self.assertEqual(
+                    sum(v for v in chart['income_data'] if v),
+                    500.0,
+                )
+                months = response.context['months_data']
+                self.assertEqual(months[-1]['expenses'], 400.0)
+                self.assertEqual(months[-1]['income'], 500.0)
+
+    def test_closing_balance_does_not_depend_on_the_range_start(self) -> None:
+        previous_month_end = self.today.replace(day=1) - timedelta(days=1)
+        Receipt.objects.create(
+            user=self.user,
+            account=self.account,
+            seller=self.seller,
+            receipt_date=timezone.make_aware(
+                datetime.combine(previous_month_end, time(hour=12)),
+            ),
+            operation_type=RECEIPT_OPERATION_PURCHASE,
+            total_sum=Decimal('700.00'),
+        )
+        self.client.force_login(self.user)
+
+        single_month = self.client.get(
+            reverse('users:statistics'),
+            {'period': 'month'},
+        )
+        two_months = self.client.get(
+            reverse('users:statistics'),
+            {
+                'period': 'range',
+                'date_from': previous_month_end.replace(day=1).isoformat(),
+                'date_to': self.today.isoformat(),
+            },
+        )
+
+        closing_balance = single_month.context['months_data'][-1]['balance']
+        self.assertEqual(closing_balance, -600.0)
+        self.assertEqual(
+            two_months.context['months_data'][-1]['balance'],
+            closing_balance,
+        )
 
 
 class CreditCardPaymentScheduleTest(TestCase):

@@ -64,10 +64,6 @@
 
     <div class="receipts-toolbar">
         <div class="receipts-pills">
-            <a class="receipts-chip" href="{% url 'receipts:products' %}">
-                {% include 'partials/_icon.html' with icon='star' %}
-                {% translate 'Часто покупаемые товары' %}
-            </a>
             <a class="receipts-chip" href="{% url 'receipts:create_seller' %}">
                 {% include 'partials/_icon.html' with icon='store' %}
                 {% translate 'Добавить продавца' %}
