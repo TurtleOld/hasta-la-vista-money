@@ -1,13 +1,9 @@
 from collections import defaultdict
-from collections.abc import Generator, Iterable
-from datetime import datetime
+from collections.abc import Generator
 from typing import Any, cast
 
 from django.core.cache import cache
-from django.db.models import Count, Model, QuerySet, Sum
-from django.db.models.functions import TruncMonth
-
-from hasta_la_vista_money.users.models import User
+from django.db.models import Model, QuerySet
 
 
 class CategoryTreeBuilder:
@@ -161,45 +157,3 @@ def get_cached_category_tree(
     cache.set(cache_key, tree, 300)
 
     return tree
-
-
-def collect_info_receipt(
-    user: User,
-    users: Iterable[User] | None = None,
-    start: datetime | None = None,
-    end: datetime | None = None,
-    account_ids: list[int] | None = None,
-    currency: str = '',
-    category_keys: list[str] | None = None,
-) -> Any:
-    """
-    Сбор информации о чеках для отображения на страницах сайта.
-
-    :param user: User
-    :return: QuerySet с данными о чеках
-    """
-    users = users or [user]
-    queryset = user.receipt_users.model.objects.filter(user__in=users)
-    if start is not None:
-        queryset = queryset.filter(receipt_date__gte=start)
-    if end is not None:
-        queryset = queryset.filter(receipt_date__lte=end)
-    if account_ids:
-        queryset = queryset.filter(account_id__in=account_ids)
-    if currency:
-        queryset = queryset.filter(account__currency=currency)
-    if category_keys and 'receipt' not in category_keys:
-        queryset = queryset.none()
-    return (
-        queryset.annotate(month=TruncMonth('receipt_date'))
-        .values(
-            'month',
-            'account__name_account',
-            'user__username',
-        )
-        .annotate(
-            count=Count('id'),
-            total_amount=Sum('total_sum'),
-        )
-        .order_by('-month')
-    )

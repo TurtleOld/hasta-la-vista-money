@@ -24,18 +24,45 @@ class ReceiptListMobileActionsTests(TestCase):
         )
         self.assertContains(response, 'Сканировать QR')
 
-    def test_more_menu_collects_secondary_actions(self) -> None:
-        response = self.client.get(reverse('receipts:list'))
+    def _block(self, html: str, start: str, end: str) -> str:
+        return html.split(start, 1)[1].split(end, 1)[0]
 
-        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
-        self.assertContains(response, 'data-receipts-more-link', count=4)
+    def _action_blocks(self) -> tuple[str, str]:
+        html = self.client.get(reverse('receipts:list')).content.decode()
+        return (
+            self._block(
+                html,
+                'receipts-actions-desktop',
+                'receipts-actions-mobile',
+            ),
+            self._block(html, 'receipts-actions-mobile', '</header>'),
+        )
+
+    def test_more_menu_collects_secondary_actions(self) -> None:
+        _desktop, mobile = self._action_blocks()
+
+        self.assertEqual(mobile.count('data-receipts-more-link'), 3)
         for url in (
             reverse('receipts:category_twins'),
-            reverse('users:statistics'),
-            reverse('receipts:products'),
+            reverse('receipts:analytics'),
             reverse('receipts:create_seller'),
         ):
-            self.assertContains(response, f'href="{url}"')
+            self.assertIn(f'href="{url}"', mobile)
+
+    def test_frequently_bought_products_item_is_gone(self) -> None:
+        response = self.client.get(reverse('receipts:list'))
+
+        self.assertNotContains(response, 'Часто покупаемые товары')
+        self.assertNotContains(response, reverse('receipts:products'))
+
+    def test_navigation_leads_to_receipt_analytics(self) -> None:
+        desktop, mobile = self._action_blocks()
+
+        for block in (desktop, mobile):
+            self.assertIn(f'href="{reverse("receipts:analytics")}"', block)
+            self.assertIn('Аналитика чеков', block)
+            self.assertNotIn('Детальная статистика', block)
+            self.assertNotIn(reverse('receipts:products'), block)
 
     def test_more_menu_is_native_disclosure(self) -> None:
         response = self.client.get(reverse('receipts:list'))
@@ -48,16 +75,12 @@ class ReceiptListMobileActionsTests(TestCase):
         )
 
     def test_desktop_actions_are_kept(self) -> None:
-        response = self.client.get(reverse('receipts:list'))
+        desktop, _mobile = self._action_blocks()
 
-        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
-        self.assertContains(
-            response,
-            'class="receipts-actions receipts-actions-desktop"',
-        )
-        self.assertContains(response, f'href="{reverse("receipts:create")}"')
-        self.assertContains(
-            response,
-            f'href="{reverse("receipts:category_twins")}"',
-        )
-        self.assertContains(response, f'href="{reverse("users:statistics")}"')
+        for url in (
+            reverse('receipts:create'),
+            reverse('receipts:category_twins'),
+            reverse('receipts:analytics'),
+        ):
+            self.assertIn(f'href="{url}"', desktop)
+        self.assertNotIn('Детальная статистика', desktop)

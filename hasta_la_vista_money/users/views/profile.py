@@ -3,7 +3,7 @@ from csv import writer
 from dataclasses import replace
 from functools import partial
 from io import StringIO
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Final, cast
 
 from django.contrib import messages
 from django.contrib.auth.forms import PasswordChangeForm
@@ -17,7 +17,6 @@ from django.http import (
     HttpResponseRedirect,
     JsonResponse,
 )
-from django.shortcuts import render
 from django.urls import reverse_lazy
 from django.utils import timezone
 from django.views import View
@@ -39,10 +38,7 @@ from hasta_la_vista_money.users.services.cache import (
     invalidate_user_detailed_statistics_cache,
 )
 from hasta_la_vista_money.users.services.detailed_statistics import (
-    UNCATEGORIZED_CATEGORY_LABEL,
     StatisticsFilters,
-    _frequent_product_purchases,
-    _receipt_category_products,
     _resolve_statistics_members,
     get_user_detailed_statistics,
 )
@@ -66,6 +62,23 @@ from hasta_la_vista_money.users.timezones import get_available_timezones
 
 if TYPE_CHECKING:
     from hasta_la_vista_money.core.types import RequestWithContainer
+
+
+_STATISTICS_TABS: Final = (
+    'monthly',
+    'operations',
+    'transfers',
+    'categories',
+    'creditcards',
+    'budgets',
+    'calendar',
+)
+
+
+def _statistics_tab(request: HttpRequest) -> str:
+    """Open the requested tab, unknown names fall back to the monthly one."""
+    tab = request.GET.get('tab', '')
+    return tab if tab in _STATISTICS_TABS else 'monthly'
 
 
 def _statistics_filter(
@@ -215,6 +228,7 @@ class UserStatisticsView(LoginRequiredMixin, TemplateView):
 
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
         context = super().get_context_data(**kwargs)
+        context['statistics_tab'] = _statistics_tab(self.request)
         user = self.request.user
         request_with_container = cast('RequestWithContainer', self.request)
         if isinstance(user, User):
@@ -232,105 +246,6 @@ class UserStatisticsView(LoginRequiredMixin, TemplateView):
                 ).items(),
             )
         return context
-
-
-class ReceiptCategoryProductsView(LoginRequiredMixin, View):
-    """Htmx drill-down for the receipts-tab category-share donut.
-
-    Returns the products bought within one `ProductCategory` for the
-    same period/scope as the currently displayed statistics, so a click
-    on a donut segment can load them in place without a page navigation.
-    """
-
-    def get(
-        self,
-        request: HttpRequest,
-        *args: Any,
-        **kwargs: Any,
-    ) -> HttpResponse:
-        user = request.user
-        if not isinstance(user, User):
-            return HttpResponse(status=401)
-
-        stats_filter, _ = _statistics_filter(request, user)
-        today = timezone.now().date()
-        period_start, period_end = stats_filter.date_range(today)
-        users = _resolve_statistics_members(user, stats_filter)
-
-        raw_category_id = request.GET.get('category_id', '')
-        category_id = (
-            int(raw_category_id) if raw_category_id.isdigit() else None
-        )
-        category_name = (
-            request.GET.get('category_name') or UNCATEGORIZED_CATEGORY_LABEL
-        )
-
-        products = _receipt_category_products(
-            users,
-            stats_filter,
-            period_start,
-            period_end,
-            category_id,
-        )
-
-        return render(
-            request,
-            'users/partials/_receipt_category_products.html',
-            {
-                'category_name': category_name,
-                'currency': stats_filter.currency,
-                'products': products,
-            },
-        )
-
-
-class ReceiptFrequentProductPurchasesView(LoginRequiredMixin, View):
-    """Htmx drill-down for the receipts-tab "Часто покупаемое" block.
-
-    Returns the individual purchase line items (date, price) for one
-    product name over the currently displayed statistics period/scope,
-    so a click on the product loads them in place without a page
-    navigation.
-    """
-
-    def get(
-        self,
-        request: HttpRequest,
-        *args: Any,
-        **kwargs: Any,
-    ) -> HttpResponse:
-        user = request.user
-        if not isinstance(user, User):
-            return HttpResponse(status=401)
-
-        stats_filter, _ = _statistics_filter(request, user)
-        today = timezone.now().date()
-        period_start, period_end = stats_filter.date_range(today)
-        users = _resolve_statistics_members(user, stats_filter)
-
-        product_name = request.GET.get('product_name', '')
-
-        purchases = (
-            _frequent_product_purchases(
-                users,
-                stats_filter,
-                period_start,
-                period_end,
-                product_name,
-            )
-            if product_name
-            else []
-        )
-
-        return render(
-            request,
-            'users/partials/_receipt_product_purchases.html',
-            {
-                'product_name': product_name,
-                'currency': stats_filter.currency,
-                'purchases': purchases,
-            },
-        )
 
 
 def _write_safe_row(csv_writer: Any, row: list[object]) -> None:

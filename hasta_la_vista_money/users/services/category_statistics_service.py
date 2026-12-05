@@ -3,15 +3,15 @@ from collections.abc import Iterable
 from datetime import date, timedelta
 from typing import Any
 
-from django.db.models import Avg, Count, F, Q, QuerySet, Sum, Window
-from django.db.models.functions import RowNumber, TruncMonth
+from django.db.models import F, Q, QuerySet, Sum, Window
+from django.db.models.functions import RowNumber, TruncDate, TruncMonth
 
 from hasta_la_vista_money import constants
 from hasta_la_vista_money.finance_account.models import (
     Account,
     TransferMoneyLog,
 )
-from hasta_la_vista_money.receipts.models import Product, Receipt
+from hasta_la_vista_money.receipts.models import Receipt
 from hasta_la_vista_money.transactions.models import (
     Category,
     Transaction,
@@ -22,8 +22,6 @@ from hasta_la_vista_money.users.services.monthly_statistics_service import (
     StatisticsFilters,
     _date_to_aware,
 )
-
-UNCATEGORIZED_CATEGORY_LABEL = 'Без категории'
 
 
 def _category_ids(keys: list[str], prefix: str) -> list[int]:
@@ -87,6 +85,8 @@ def _filtered_receipts(
     start: date,
     end: date,
     account: Account | None = None,
+    *,
+    apply_search: bool = True,
 ) -> QuerySet[Receipt]:
     queryset = Receipt.objects.filter(
         user__in=users,
@@ -99,7 +99,7 @@ def _filtered_receipts(
         queryset = queryset.filter(account_id__in=stats_filter.account_ids)
     if stats_filter.currency:
         queryset = queryset.filter(account__currency=stats_filter.currency)
-    if stats_filter.receipts_search:
+    if apply_search and stats_filter.receipts_search:
         search = stats_filter.receipts_search
         lookup = (
             Q(seller__name_seller__icontains=search)
@@ -115,6 +115,46 @@ def _filtered_receipts(
     ):
         queryset = queryset.none()
     return queryset
+
+
+def _receipt_amounts_by_bucket(
+    users: Iterable[User],
+    stats_filter: StatisticsFilters,
+    start: date,
+    end: date,
+    *,
+    monthly: bool,
+) -> tuple[dict[date, float], dict[date, float]]:
+    """Receipt expenses and income per bucket, signed by operation type.
+
+    Purchases and returns of a sale are spending, a purchase return reduces
+    it and a sale or win is income. Returns None-operation receipts untouched.
+    """
+    bucket = (
+        TruncMonth('receipt_date') if monthly else TruncDate('receipt_date')
+    )
+    rows = (
+        _filtered_receipts(users, stats_filter, start, end, apply_search=False)
+        .annotate(bucket=bucket)
+        .values('bucket', 'operation_type')
+        .annotate(total=Sum('total_sum'))
+    )
+    expenses: defaultdict[date, float] = defaultdict(float)
+    income: defaultdict[date, float] = defaultdict(float)
+    for row in rows:
+        key = row['bucket'].date() if monthly else row['bucket']
+        total = float(row['total'] or 0)
+        operation_type = row['operation_type']
+        if operation_type in {
+            constants.RECEIPT_OPERATION_PURCHASE,
+            constants.RECEIPT_OPERATION_SALE_WIN_RETURN,
+        }:
+            expenses[key] += total
+        elif operation_type == constants.RECEIPT_OPERATION_RETURN:
+            expenses[key] -= total
+        elif operation_type == constants.RECEIPT_OPERATION_SALE_WIN:
+            income[key] += total
+    return dict(expenses), dict(income)
 
 
 def _filtered_accounts(
@@ -402,153 +442,7 @@ def _transfer_logs(
     return queryset
 
 
-def _product_totals_by_name(products: QuerySet[Product]) -> QuerySet[Any]:
-    """Aggregate a product queryset into per-name totals, richest first."""
-    return (
-        products.values('product_name')
-        .annotate(total=Sum('amount'), quantity=Sum('quantity'))
-        .order_by('-total')
-    )
-
-
-def _receipt_details(
-    users: Iterable[User],
-    stats_filter: StatisticsFilters,
-    start: date,
-    end: date,
-) -> tuple[
-    list[dict[str, Any]],
-    list[dict[str, Any]],
-    list[dict[str, Any]],
-    list[dict[str, Any]],
-]:
-    receipts = _filtered_receipts(users, stats_filter, start, end)
-    products = _product_totals_by_name(
-        Product.objects.filter(receipt_products__in=receipts),
-    )[: constants.RECEIPT_RANK_LIMIT]
-    sellers = (
-        receipts.values('seller__name_seller')
-        .annotate(total=Sum('total_sum'), count=Count('id'))
-        .order_by('-total')[: constants.RECEIPT_RANK_LIMIT]
-    )
-    averages = (
-        receipts.annotate(month=TruncMonth('receipt_date'))
-        .values('month')
-        .annotate(avg_total=Avg('total_sum'), count=Count('id'))
-        .order_by('month')
-    )
-    frequent_products = _frequently_purchased_products(
-        users,
-        stats_filter,
-        start,
-        end,
-    )
-    return list(products), list(sellers), list(averages), frequent_products
-
-
-def _receipt_category_shares(
-    users: Iterable[User],
-    stats_filter: StatisticsFilters,
-    start: date,
-    end: date,
-) -> list[dict[str, Any]]:
-    """Share of receipt-item spend per `ProductCategory` for the period.
-
-    Categories with no product spend in the period never appear, since
-    they simply have no joined rows to aggregate.
-    """
-    receipts = _filtered_receipts(users, stats_filter, start, end)
-    rows = list(
-        Product.objects.filter(receipt_products__in=receipts)
-        .values('category_id', 'category__name')
-        .annotate(total=Sum('amount'))
-        .order_by('-total'),
-    )
-    grand_total = sum(float(row['total'] or 0) for row in rows)
-
-    shares: list[dict[str, Any]] = []
-    for row in rows:
-        total = float(row['total'] or 0)
-        if total <= 0:
-            continue
-        shares.append(
-            {
-                'category_id': row['category_id'],
-                'category_name': (
-                    row['category__name'] or UNCATEGORIZED_CATEGORY_LABEL
-                ),
-                'total': total,
-                'percent': (
-                    total / grand_total * constants.PERCENTAGE_MULTIPLIER
-                    if grand_total
-                    else 0.0
-                ),
-            },
-        )
-    return shares
-
-
-def _receipt_category_products(
-    users: Iterable[User],
-    stats_filter: StatisticsFilters,
-    start: date,
-    end: date,
-    category_id: int | None,
-) -> list[dict[str, Any]]:
-    """Products bought within one product category for the period."""
-    receipts = _filtered_receipts(users, stats_filter, start, end)
-    return list(
-        _product_totals_by_name(
-            Product.objects.filter(
-                receipt_products__in=receipts,
-                category_id=category_id,
-            ),
-        ),
-    )
-
-
-def _frequently_purchased_products(
-    users: Iterable[User],
-    stats_filter: StatisticsFilters,
-    start: date,
-    end: date,
-) -> list[dict[str, Any]]:
-    """Top products ranked by number of distinct receipts they appear in.
-
-    Ranks by receipt count, not by spend or total quantity, so a cheap
-    staple bought every week outranks a single big-ticket purchase.
-    """
-    receipts = _filtered_receipts(users, stats_filter, start, end)
-    return list(
-        Product.objects.filter(receipt_products__in=receipts)
-        .values('product_name')
-        .annotate(receipt_count=Count('receipt_products', distinct=True))
-        .order_by('-receipt_count')[: constants.RECEIPT_RANK_LIMIT],
-    )
-
-
-def _frequent_product_purchases(
-    users: Iterable[User],
-    stats_filter: StatisticsFilters,
-    start: date,
-    end: date,
-    product_name: str,
-) -> list[dict[str, Any]]:
-    """Individual purchase line items for one product name in the period."""
-    receipts = _filtered_receipts(users, stats_filter, start, end)
-    return list(
-        Product.objects.filter(
-            receipt_products__in=receipts,
-            product_name=product_name,
-        )
-        .annotate(receipt_date=F('receipt_products__receipt_date'))
-        .values('receipt_date', 'price', 'quantity')
-        .order_by('-receipt_date'),
-    )
-
-
 __all__ = [
-    'UNCATEGORIZED_CATEGORY_LABEL',
     '_category_children_totals',
     '_category_choices',
     '_category_drilldown_transactions',
@@ -557,13 +451,8 @@ __all__ = [
     '_filtered_accounts',
     '_filtered_receipts',
     '_filtered_transactions',
-    '_frequent_product_purchases',
-    '_frequently_purchased_products',
     '_match_income_expense_search',
-    '_product_totals_by_name',
-    '_receipt_category_products',
-    '_receipt_category_shares',
-    '_receipt_details',
+    '_receipt_amounts_by_bucket',
     '_sum_amount_for_period',
     '_top_categories_qs',
     '_top_categories_with_comparison',

@@ -45,7 +45,6 @@ from hasta_la_vista_money.receipts.models import Receipt
 from hasta_la_vista_money.receipts.services.receipt_creator import (
     receipt_balance_delta,
 )
-from hasta_la_vista_money.services.views import collect_info_receipt
 from hasta_la_vista_money.transactions.models import (
     Transaction,
     TransactionType,
@@ -62,8 +61,7 @@ from hasta_la_vista_money.users.services.category_statistics_service import (
     _filtered_receipts,
     _filtered_transactions,
     _match_income_expense_search,
-    _receipt_category_shares,
-    _receipt_details,
+    _receipt_amounts_by_bucket,
     _top_categories_with_comparison,
     _transfer_logs,
 )
@@ -278,7 +276,6 @@ class UserDetailedStatisticsDict(TypedDict):
     suggested_plan_categories: list[SuggestedPlanCategoryDict]
     top_expense_categories: list[dict[str, Any]]
     top_income_categories: list[dict[str, Any]]
-    receipt_info_by_month: QuerySet[Receipt]
     income_expense: list[IncomeExpenseDict]
     transfer_money_log: QuerySet[TransferMoneyLog]
     accounts: QuerySet[Account]
@@ -294,12 +291,6 @@ class UserDetailedStatisticsDict(TypedDict):
     statistics_member_choices: list[StatisticsChoiceDict]
     statistics_members: list[User]
     statistics_alerts: list[dict[str, Any]]
-    top_receipt_products: list[dict[str, Any]]
-    top_receipt_sellers: list[dict[str, Any]]
-    top_receipt_frequent_products: list[dict[str, Any]]
-    average_receipts_by_month: list[dict[str, Any]]
-    receipt_category_shares: list[dict[str, Any]]
-    receipt_category_chart: dict[str, list[Any]]
     receipt_page: Page[Receipt]
     income_expense_page: Page[Any]
     transfer_money_log_page: Page[TransferMoneyLog]
@@ -389,7 +380,21 @@ def _build_chart(
     exp_map = dict(zip(exp_dates, exp_amts, strict=False))
     inc_map = dict(zip(inc_dates, inc_amts, strict=False))
 
-    all_dates = sorted(set(exp_dates + inc_dates))
+    receipt_expenses, receipt_income = _receipt_amounts_by_bucket(
+        users,
+        stats_filter,
+        start,
+        end,
+        monthly=False,
+    )
+    for day, amount in receipt_expenses.items():
+        key = day.isoformat()
+        exp_map[key] = exp_map.get(key, constants.ZERO) + amount
+    for day, amount in receipt_income.items():
+        key = day.isoformat()
+        inc_map[key] = inc_map.get(key, constants.ZERO) + amount
+
+    all_dates = sorted(set(exp_map) | set(inc_map))
     if not all_dates:
         all_dates = []
 
@@ -1121,17 +1126,6 @@ def _credit_card_utilization_chart(
     return {'labels': labels, 'values': values}
 
 
-def _build_receipt_category_chart(
-    shares: list[dict[str, Any]],
-) -> dict[str, list[Any]]:
-    """Donut-chart-ready series for the receipts-tab category shares."""
-    return {
-        'labels': [item['category_name'] for item in shares],
-        'values': [item['total'] for item in shares],
-        'category_ids': [item['category_id'] for item in shares],
-    }
-
-
 def _card_limit_left(card: Account) -> Decimal:
     """Остаток лимита: остаток счёта в пределах от нуля до лимита."""
     limit = Decimal(card.limit_credit or 0)
@@ -1533,32 +1527,6 @@ def _build_statistics_aggregates(
 
     start_dt = _date_to_aware(period_start)
     end_dt = _date_to_aware(period_end, end_of_day=True)
-    receipt_info_by_month = list(
-        collect_info_receipt(
-            user=user,
-            users=users,
-            start=start_dt,
-            end=end_dt,
-            account_ids=stats_filter.account_ids,
-            currency=stats_filter.currency,
-            category_keys=stats_filter.category_keys,
-        ),
-    )
-    (
-        top_receipt_products,
-        top_receipt_sellers,
-        average_receipts_by_month,
-        top_receipt_frequent_products,
-    ) = _receipt_details(users, stats_filter, period_start, period_end)
-    receipt_category_shares = _receipt_category_shares(
-        users,
-        stats_filter,
-        period_start,
-        period_end,
-    )
-    receipt_category_chart = _build_receipt_category_chart(
-        receipt_category_shares,
-    )
 
     income_category_ids = _category_ids(
         stats_filter.category_keys,
@@ -1652,13 +1620,6 @@ def _build_statistics_aggregates(
         'suggested_plan_categories': suggested_plan_categories,
         'top_expense_categories': top_expense_categories,
         'top_income_categories': top_income_categories,
-        'receipt_info_by_month': receipt_info_by_month,
-        'top_receipt_products': top_receipt_products,
-        'top_receipt_sellers': top_receipt_sellers,
-        'top_receipt_frequent_products': top_receipt_frequent_products,
-        'average_receipts_by_month': average_receipts_by_month,
-        'receipt_category_shares': receipt_category_shares,
-        'receipt_category_chart': receipt_category_chart,
         'income_expense': income_expense,
         'balances_by_currency': dict(balances_by_currency),
         'delta_by_currency': delta_by_currency,
@@ -1799,7 +1760,6 @@ __all__ = [
     '_build_chart',
     '_build_expenses_receipts_dicts',
     '_build_payment_schedule',
-    '_build_receipt_category_chart',
     '_build_single_card_month',
     '_calculate_grace_period_end',
     '_card_months_block',

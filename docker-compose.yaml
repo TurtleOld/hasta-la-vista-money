@@ -36,6 +36,7 @@ services:
   embeddings:
     image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.6
     command: ["--model-id", "${RECEIPT_CATEGORY_EMBEDDING_MODEL:-intfloat/multilingual-e5-small}"]
+    mem_limit: ${EMBEDDINGS_MEM_LIMIT:-2g}
     volumes:
       - embeddings_data:/data
     restart: unless-stopped

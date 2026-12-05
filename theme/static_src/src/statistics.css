@@ -344,7 +344,6 @@
   .statistics-tab-btn:hover,
   .statistics-tab-btn.is-active,
   .statistics-app[data-active-tab='monthly'] .statistics-tab-btn[data-tab='monthly'],
-  .statistics-app[data-active-tab='receipts'] .statistics-tab-btn[data-tab='receipts'],
   .statistics-app[data-active-tab='operations'] .statistics-tab-btn[data-tab='operations'],
   .statistics-app[data-active-tab='transfers'] .statistics-tab-btn[data-tab='transfers'],
   .statistics-app[data-active-tab='categories'] .statistics-tab-btn[data-tab='categories'],
@@ -360,7 +359,6 @@
   }
 
   .statistics-app[data-active-tab='monthly'] .statistics-pane[data-panel='monthly'],
-  .statistics-app[data-active-tab='receipts'] .statistics-pane[data-panel='receipts'],
   .statistics-app[data-active-tab='operations'] .statistics-pane[data-panel='operations'],
   .statistics-app[data-active-tab='transfers'] .statistics-pane[data-panel='transfers'],
   .statistics-app[data-active-tab='categories'] .statistics-pane[data-panel='categories'],

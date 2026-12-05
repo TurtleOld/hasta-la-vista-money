@@ -5,7 +5,6 @@ New code should import directly from the specific sub-module.
 """
 
 from hasta_la_vista_money.users.services.category_statistics_service import (
-    UNCATEGORIZED_CATEGORY_LABEL,
     _category_children_totals,
     _category_choices,
     _category_drilldown_transactions,
@@ -14,13 +13,7 @@ from hasta_la_vista_money.users.services.category_statistics_service import (
     _filtered_accounts,
     _filtered_receipts,
     _filtered_transactions,
-    _frequent_product_purchases,
-    _frequently_purchased_products,
     _match_income_expense_search,
-    _product_totals_by_name,
-    _receipt_category_products,
-    _receipt_category_shares,
-    _receipt_details,
     _sum_amount_for_period,
     _top_categories_qs,
     _top_categories_with_comparison,
@@ -73,7 +66,6 @@ from hasta_la_vista_money.users.services.summary_statistics_service import (
     _build_chart,
     _build_expenses_receipts_dicts,
     _build_payment_schedule,
-    _build_receipt_category_chart,
     _build_single_card_month,
     _calculate_grace_period_end,
     _card_months_block,
@@ -92,7 +84,6 @@ from hasta_la_vista_money.users.services.summary_statistics_service import (
 )
 
 __all__ = [
-    'UNCATEGORIZED_CATEGORY_LABEL',
     'BudgetDataDict',
     'CardHistoryDict',
     'CardMonthDict',
@@ -122,7 +113,6 @@ __all__ = [
     '_build_chart',
     '_build_expenses_receipts_dicts',
     '_build_payment_schedule',
-    '_build_receipt_category_chart',
     '_build_single_card_month',
     '_calculate_grace_period_end',
     '_card_months_block',
@@ -140,8 +130,6 @@ __all__ = [
     '_filtered_accounts',
     '_filtered_receipts',
     '_filtered_transactions',
-    '_frequent_product_purchases',
-    '_frequently_purchased_products',
     '_match_income_expense_search',
     '_member_choices',
     '_month_ranges_for_filter',
@@ -156,10 +144,6 @@ __all__ = [
     '_planning_amounts_by_month',
     '_positive_int',
     '_pre_period_debt_for_card',
-    '_product_totals_by_name',
-    '_receipt_category_products',
-    '_receipt_category_shares',
-    '_receipt_details',
     '_resolve_statistics_members',
     '_six_months_data',
     '_statistics_alerts',

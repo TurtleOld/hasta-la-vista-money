@@ -1,11 +1,8 @@
-from decimal import Decimal
 from typing import TYPE_CHECKING, Any, cast
 
 import structlog
-from django.contrib.auth.mixins import LoginRequiredMixin
-from django.db.models import Avg, Count, QuerySet, Sum, Window
-from django.db.models.expressions import F
-from django.db.models.functions import RowNumber, TruncMonth
+from django.db.models import Avg, Count, QuerySet, Sum
+from django.db.models.functions import TruncMonth
 
 if TYPE_CHECKING:
     from django.forms import ModelChoiceField
@@ -14,9 +11,6 @@ if TYPE_CHECKING:
     from hasta_la_vista_money.finance_account.models import Account
 
 from django.shortcuts import get_object_or_404
-from django.views.generic import (
-    ListView,
-)
 
 from hasta_la_vista_money import constants
 from hasta_la_vista_money.core.mixins import EntityListViewMixin
@@ -254,75 +248,5 @@ class ReceiptView(BaseEntityFilterView, BaseView, EntityListViewMixin):
         context['receipt_processing_poll_interval'] = (
             constants.RECEIPT_PROCESSING_POLL_INTERVAL
         )
-
-        return context
-
-
-class ProductByMonthView(LoginRequiredMixin, ListView[Receipt]):
-    template_name = 'receipts/purchased_products.html'
-    model = Receipt
-    login_url = '/login/'
-
-    def get_context_data(
-        self,
-        *,
-        object_list: Any = None,
-        **kwargs: Any,
-    ) -> dict[str, Any]:
-        context: dict[str, Any] = super().get_context_data(
-            object_list=object_list,
-            **kwargs,
-        )
-
-        request = cast('RequestWithContainer', self.request)
-        current_user = cast('User', request.user)
-
-        receipt_repository = request.container.receipts.receipt_repository()
-
-        all_purchased_products = (
-            receipt_repository.filter(user=current_user)
-            .select_related('user')
-            .prefetch_related('product')
-            .values('product__product_name')
-            .annotate(products=Count('product__product_name'))
-            .order_by('-products')
-            .distinct()[: constants.RECEIPTS_DISTINCT_LIMIT]
-        )
-
-        purchased_products_by_month = (
-            receipt_repository.filter(user=current_user)
-            .select_related('user')
-            .prefetch_related('product')
-            .annotate(month=TruncMonth('receipt_date'))
-            .values('month', 'product__product_name')
-            .annotate(total_quantity=Sum('product__quantity'))
-            .annotate(
-                rank=Window(
-                    expression=RowNumber(),
-                    partition_by=[F('month')],
-                    order_by=F('total_quantity').desc(),
-                ),
-            )
-            .filter(rank__lte=constants.RECEIPT_RANK_LIMIT)
-            .order_by('month', 'rank')
-        )
-
-        data: dict[Any, dict[str, Decimal]] = {}
-
-        for item in purchased_products_by_month:
-            product_name = item['product__product_name']
-            month = item['month']
-            total_quantity = item['total_quantity']
-
-            if month not in data:
-                data[month] = {}
-
-            if product_name not in data[month]:
-                data[month][product_name] = Decimal(0)
-
-            data[month][product_name] += total_quantity or Decimal(0)
-
-        context['purchased_products_by_month'] = data
-        context['frequently_purchased_products'] = all_purchased_products
 
         return context

@@ -1,3 +1,5 @@
+import { firstVisible, resolveTourElement } from './tour-element.mjs';
+
 // Site Tour using driver.js
 (function() {
     'use strict';
@@ -260,10 +262,12 @@
                     }
                 },
                 {
-                    element: 'a[href*="/receipts/products"]',
+                    element: () => firstVisible(
+                        '.receipts-actions a[href*="/receipts/analytics/"]'
+                    ) || firstVisible('.receipts-menu summary'),
                     popover: {
-                        title: 'Часто покупаемые товары',
-                        description: 'Просмотрите список ваших часто покупаемых товаров',
+                        title: 'Аналитика чеков',
+                        description: 'Разберите, на что уходят деньги по кассовым чекам',
                         side: 'bottom',
                         align: 'start'
                     }
@@ -696,7 +700,7 @@
             }
 
             // Check if all required elements exist
-            const missingElements = tourSteps.filter(step => !document.querySelector(step.element));
+            const missingElements = tourSteps.filter(step => !resolveTourElement(step.element));
 
             if (missingElements.length > 0) {
                 // Don't start tour if essential elements are missing
@@ -706,7 +710,7 @@
             }
 
             try {
-                const validSteps = tourSteps.filter(step => document.querySelector(step.element));
+                const validSteps = tourSteps.filter(step => resolveTourElement(step.element));
                 if (validSteps.length === 0) {
                     return false;
                 }

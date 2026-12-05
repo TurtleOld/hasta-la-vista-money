@@ -1580,28 +1580,22 @@ class TestReviewPendingReceiptView(TestCase):
 del TestReviewPendingReceiptView
 
 
-class TestProductByMonthView(TestCase):
-    fixtures: ClassVar[list[str]] = [  # type: ignore[misc]
-        'users.yaml',
-        'finance_account.yaml',
-        'receipt_seller.yaml',
-        'receipt_receipt.yaml',
-        'receipt_product.yaml',
-    ]
+class TestProductByMonthRedirect(TestCase):
+    """Старая страница часто покупаемых товаров ведёт в Аналитику чеков."""
 
-    def setUp(self) -> None:
-        self.user = UserType.objects.get(pk=1)
+    def test_old_products_page_redirects_permanently(self) -> None:
+        for url in (
+            reverse_lazy('receipts:products'),
+            f'{reverse_lazy("receipts:products")}/',
+        ):
+            with self.subTest(url=url):
+                response = self.client.get(url)
 
-    def test_product_by_month_view(self) -> None:
-        self.client.force_login(self.user)
-        url = reverse_lazy('receipts:products')
-        response = self.client.get(url)
-        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
-
-    def test_product_by_month_view_unauthorized(self) -> None:
-        url = reverse_lazy('receipts:products')
-        response = self.client.get(url)
-        self.assertRedirects(response, '/login/?next=/receipts/products')
+                self.assertEqual(response.status_code, 301)
+                self.assertEqual(
+                    response['Location'],
+                    reverse_lazy('receipts:analytics'),
+                )
 
 
 class TestModelValidation(TestCase):

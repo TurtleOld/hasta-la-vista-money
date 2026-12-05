@@ -1,4 +1,5 @@
 from django.urls import path
+from django.views.generic import RedirectView
 
 from hasta_la_vista_money.receipts.apis import (
     DataUrlAPIView,
@@ -16,7 +17,6 @@ from hasta_la_vista_money.receipts.views import (
     CategoryMergeProposalKeepView,
     CategoryMergeProposalMergeView,
     CategoryMergeProposalView,
-    ProductByMonthView,
     ReceiptAnalyticsCategoryDrilldownView,
     ReceiptAnalyticsProductDrilldownView,
     ReceiptAnalyticsView,
@@ -34,6 +34,12 @@ from hasta_la_vista_money.receipts.views import (
 )
 
 app_name = 'receipts'
+
+_PRODUCTS_REDIRECT = RedirectView.as_view(
+    pattern_name='receipts:analytics',
+    permanent=True,
+)
+
 urlpatterns = [
     path('', ReceiptView.as_view(), name='list'),
     path('analytics/', ReceiptAnalyticsView.as_view(), name='analytics'),
@@ -91,11 +97,8 @@ urlpatterns = [
         SellerDetailAPIView.as_view(),
         name='seller',
     ),
-    path(
-        'products',
-        ProductByMonthView.as_view(),
-        name='products',
-    ),
+    path('products', _PRODUCTS_REDIRECT, name='products'),
+    path('products/', _PRODUCTS_REDIRECT),
     path(
         'upload/',
         UploadImageView.as_view(),

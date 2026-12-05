@@ -10,7 +10,6 @@ from hasta_la_vista_money.receipts.views.category_merge_proposal import (
     CategoryMergeProposalView,
 )
 from hasta_la_vista_money.receipts.views.list import (
-    ProductByMonthView,
     ReceiptView,
 )
 from hasta_la_vista_money.receipts.views.processing import (
@@ -36,7 +35,6 @@ __all__ = [
     'CategoryMergeProposalKeepView',
     'CategoryMergeProposalMergeView',
     'CategoryMergeProposalView',
-    'ProductByMonthView',
     'ReceiptAnalyticsCategoryDrilldownView',
     'ReceiptAnalyticsProductDrilldownView',
     'ReceiptAnalyticsView',

@@ -559,6 +559,10 @@ def _six_months_data(
     today: date,
     stats_filter: StatisticsFilters,
 ) -> list[MonthDataDict]:
+    from hasta_la_vista_money.users.services.category_statistics_service import (
+        _receipt_amounts_by_bucket,
+    )
+
     out = []
 
     month_ranges = _month_ranges_for_filter(today, stats_filter)
@@ -579,6 +583,13 @@ def _six_months_data(
             period_start,
             period_end,
         )
+        receipt_expenses, receipt_income = _receipt_amounts_by_bucket(
+            users,
+            stats_filter,
+            period_start,
+            period_end,
+            monthly=True,
+        )
         planned_income_by_month, planned_expense_by_month = (
             _planning_amounts_by_month(
                 users,
@@ -590,12 +601,20 @@ def _six_months_data(
     else:
         expense_by_month = {}
         income_by_month = {}
+        receipt_expenses = {}
+        receipt_income = {}
         planned_income_by_month = {}
         planned_expense_by_month = {}
 
     for m_start, range_start, range_end in month_ranges:
-        exp_sum = expense_by_month.get(m_start, 0.0)
-        inc_sum = income_by_month.get(m_start, 0.0)
+        exp_sum = expense_by_month.get(m_start, 0.0) + receipt_expenses.get(
+            m_start,
+            0.0,
+        )
+        inc_sum = income_by_month.get(m_start, 0.0) + receipt_income.get(
+            m_start,
+            0.0,
+        )
         plan_inc = planned_income_by_month.get(m_start, 0.0)
         plan_exp = planned_expense_by_month.get(m_start, 0.0)
         out.append(
@@ -631,8 +650,22 @@ def _six_months_data(
             period_end_date,
             stats_filter,
         )
+        receipt_expenses_before, receipt_income_before = (
+            _receipt_amounts_by_bucket(
+                users,
+                stats_filter,
+                date(2000, 1, 1),
+                period_end_date,
+                monthly=False,
+            )
+        )
 
-        running_balance = total_income_before - total_expense_before
+        running_balance = (
+            total_income_before
+            + sum(receipt_income_before.values())
+            - total_expense_before
+            - sum(receipt_expenses_before.values())
+        )
     else:
         running_balance = 0.0
 

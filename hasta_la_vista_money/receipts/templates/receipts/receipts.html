@@ -23,9 +23,9 @@
                     {% include 'partials/_icon.html' with icon='network' %}
                     {% translate 'Категории' %}
                 </a>
-                <a href="{% url 'users:statistics' %}" class="receipts-button receipts-button-secondary">
+                <a href="{% url 'receipts:analytics' %}" class="receipts-button receipts-button-secondary">
                     {% include 'partials/_icon.html' with icon='chart-bar' %}
-                    {% translate 'Детальная статистика' %}
+                    {% translate 'Аналитика чеков' %}
                 </a>
                 <a href="{% url 'receipts:create' %}" class="receipts-button receipts-button-primary">
                     {% include 'partials/_icon.html' with icon='plus' %}
@@ -55,17 +55,11 @@
                             {% include 'partials/_icon.html' with icon='network' %}
                             {% translate 'Категории' %}
                         </a>
-                        <a href="{% url 'users:statistics' %}"
+                        <a href="{% url 'receipts:analytics' %}"
                            class="receipts-menu-link"
                            data-receipts-more-link>
                             {% include 'partials/_icon.html' with icon='chart-bar' %}
-                            {% translate 'Детальная статистика' %}
-                        </a>
-                        <a href="{% url 'receipts:products' %}"
-                           class="receipts-menu-link"
-                           data-receipts-more-link>
-                            {% include 'partials/_icon.html' with icon='star' %}
-                            {% translate 'Часто покупаемые товары' %}
+                            {% translate 'Аналитика чеков' %}
                         </a>
                         <a href="{% url 'receipts:create_seller' %}"
                            class="receipts-menu-link"
