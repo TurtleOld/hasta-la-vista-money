@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
-  RECEIPTS_LIST_PATHS,
   VALID_PAGES,
   currentTourPage,
   isValidPage,
@@ -11,7 +10,7 @@ import {
 test('only the receipt list opens the receipts tour', () => {
   assert.equal(currentTourPage('/receipts/'), 'receipts');
   assert.equal(currentTourPage('/receipts'), 'receipts');
-  assert.ok(RECEIPTS_LIST_PATHS.has('/receipts/'));
+  assert.equal(currentTourPage('/receipts/?group_id=my'), 'receipts');
 });
 
 test('receipt subpages never open the receipts tour', () => {
@@ -33,13 +32,77 @@ test('receipt subpages never open the receipts tour', () => {
   }
 });
 
-test('other pages keep their own tours', () => {
+test('account forms and markup do not open the account list tour', () => {
+  assert.equal(currentTourPage('/finance_account/'), 'finance_account');
+  assert.equal(currentTourPage('/finance_account'), 'finance_account');
+  for (const pathname of [
+    '/finance_account/create/',
+    '/finance_account/change/7/',
+    '/finance_account/transfer-money/',
+    '/finance_account/bank-statement-upload/',
+    '/finance_account/bank-statement-upload/3/markup/',
+  ]) {
+    assert.equal(
+      currentTourPage(pathname),
+      'unknown',
+      `${pathname} started the account list tour`,
+    );
+  }
+});
+
+test('operations list has its own tour instead of the removed expense/income pages', () => {
+  assert.equal(currentTourPage('/finance/'), 'finances');
+  assert.equal(currentTourPage('/finance'), 'finances');
+  for (const pathname of ['/finance/create/', '/finance/categories']) {
+    assert.equal(
+      currentTourPage(pathname),
+      'unknown',
+      `${pathname} started the operations tour`,
+    );
+  }
+  assert.equal(currentTourPage('/expense/'), 'unknown');
+  assert.equal(currentTourPage('/income/'), 'unknown');
+});
+
+test('budget and loan tours are bound to their own screens', () => {
   assert.equal(currentTourPage('/budget/'), 'budget');
-  assert.equal(currentTourPage('/budget/expense/'), 'budget_expense');
-  assert.equal(currentTourPage('/budget/income/'), 'budget_income');
+  assert.equal(currentTourPage('/budget/expenses/'), 'budget_expense');
+  assert.equal(currentTourPage('/budget/incomes/'), 'budget_income');
   assert.equal(currentTourPage('/loan/'), 'loan');
-  assert.equal(currentTourPage('/users/profile/'), 'profile');
-  assert.equal(currentTourPage('/'), 'unknown');
+  for (const pathname of [
+    '/budget/generate-date/',
+    '/budget/change-planning/',
+    '/loan/create/',
+    '/loan/payment/create/',
+  ]) {
+    assert.equal(
+      currentTourPage(pathname),
+      'unknown',
+      `${pathname} started a list tour`,
+    );
+  }
+});
+
+test('profile tour covers both profile routes only', () => {
+  assert.equal(currentTourPage('/users/profile/12/'), 'profile');
+  assert.equal(currentTourPage('/users/profile/12'), 'profile');
+  assert.equal(currentTourPage('/users/list/users/'), 'profile');
+  for (const pathname of [
+    '/users/profile/password/',
+    '/users/profile/',
+    '/users/statistics/',
+    '/users/dashboard/',
+  ]) {
+    assert.equal(
+      currentTourPage(pathname),
+      'unknown',
+      `${pathname} started the profile tour`,
+    );
+  }
+});
+
+test('the removed reports route no longer starts a tour', () => {
+  assert.equal(currentTourPage('/reports/'), 'unknown');
 });
 
 test('every returned page name is whitelisted', () => {
@@ -48,12 +111,16 @@ test('every returned page name is whitelisted', () => {
     '/receipts/create/',
     '/receipts/analytics/',
     '/budget/',
+    '/budget/expenses/',
+    '/budget/incomes/',
+    '/finance/',
     '/expense/',
     '/income/',
     '/loan/',
     '/reports/',
     '/finance_account/',
-    '/users/profile/',
+    '/users/profile/12/',
+    '/users/list/users/',
     '/',
   ];
   for (const pathname of paths) {
@@ -64,4 +131,8 @@ test('every returned page name is whitelisted', () => {
     );
   }
   assert.ok(VALID_PAGES.has('receipts'));
+  assert.ok(VALID_PAGES.has('finances'));
+  assert.ok(!VALID_PAGES.has('expense'));
+  assert.ok(!VALID_PAGES.has('income'));
+  assert.ok(!VALID_PAGES.has('reports'));
 });

@@ -147,6 +147,7 @@
 
 
     {% if user.is_authenticated %}
+    {% include 'partials/_site_tour_texts.html' %}
     <script nonce="{{request.csp_nonce}}">
         window.userIsAuthenticated = true;
     </script>

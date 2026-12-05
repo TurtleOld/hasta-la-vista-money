@@ -1,0 +1,99 @@
+{% load i18n %}
+{# Copy for static/js/site-tour.js: one translated string per node, matched by
+   its data-tour key, so the tour speaks the interface language. #}
+<div id="site-tour-texts" hidden>
+    <span data-tour="button-next">{% translate 'Далее' %}</span>
+    <span data-tour="button-previous">{% translate 'Назад' %}</span>
+    <span data-tour="button-done">{% translate 'Готово' %}</span>
+    <span data-tour="progress">{% translate '{{current}} из {{total}}' %}</span>
+    <span data-tour="dont-show">{% translate 'Больше не показывать' %}</span>
+
+    <span data-tour="nav-title">{% translate 'Навигация' %}</span>
+    <span data-tour="nav-description">{% translate 'Меню для перемещения по разделам сайта' %}</span>
+    <span data-tour="nav-menu-title">{% translate 'Меню' %}</span>
+    <span data-tour="nav-menu-description">{% translate 'На телефоне разделы открываются этой кнопкой' %}</span>
+    <span data-tour="logo-title">{% translate 'Счета' %}</span>
+    <span data-tour="logo-description">{% translate 'Логотип возвращает к списку счетов' %}</span>
+    <span data-tour="nav-receipts-title">{% translate 'Чеки' %}</span>
+    <span data-tour="nav-receipts-description">{% translate 'Список чеков и аналитика расходов по ним' %}</span>
+    <span data-tour="nav-finances-title">{% translate 'Финансы' %}</span>
+    <span data-tour="nav-finances-description">{% translate 'Все операции: доходы, расходы и переводы' %}</span>
+    <span data-tour="nav-budget-title">{% translate 'Бюджет' %}</span>
+    <span data-tour="nav-budget-description">{% translate 'План и факт по категориям и месячные лимиты' %}</span>
+    <span data-tour="nav-loans-title">{% translate 'Кредиты' %}</span>
+    <span data-tour="nav-loans-description">{% translate 'Кредиты, платежи и графики погашения' %}</span>
+    <span data-tour="nav-statistics-title">{% translate 'Статистика' %}</span>
+    <span data-tour="nav-statistics-description">{% translate 'Детальная статистика по операциям, переводам и бюджету' %}</span>
+    <span data-tour="nav-user-menu-title">{% translate 'Меню пользователя' %}</span>
+    <span data-tour="nav-user-menu-description">{% translate 'Смена темы и переход в профиль. Выход из аккаунта — в настройках профиля.' %}</span>
+
+    <span data-tour="balance-title">{% translate 'Общий баланс семьи' %}</span>
+    <span data-tour="balance-description">{% translate 'Остаток по счетам выбранной группы с разбивкой на кредитные деньги и вклады' %}</span>
+    <span data-tour="statistics-link-title">{% translate 'Детальная статистика' %}</span>
+    <span data-tour="statistics-link-description">{% translate 'Доходы, расходы, переводы, топ категорий и план/факт по месяцам' %}</span>
+    <span data-tour="account-create-title">{% translate 'Добавить счет' %}</span>
+    <span data-tour="account-create-description">{% translate 'Создание нового финансового счёта' %}</span>
+    <span data-tour="transfer-title">{% translate 'Перевести средства' %}</span>
+    <span data-tour="transfer-description">{% translate 'Перевод между вашими счетами' %}</span>
+    <span data-tour="groups-title">{% translate 'Группы счетов' %}</span>
+    <span data-tour="groups-description">{% translate 'Переключение между вашей группой и семейными группами: счета и виджеты показывают данные выбранной группы' %}</span>
+    <span data-tour="trend-title">{% translate 'Динамика баланса' %}</span>
+    <span data-tour="trend-description">{% translate 'Баланс выбранного вида счетов в выбранной валюте. Период — 7 дней, 30 дней или 12 месяцев, ниже — изменение за период и график.' %}</span>
+
+    <span data-tour="operations-summary-title">{% translate 'Сводка' %}</span>
+    <span data-tour="operations-summary-description">{% translate 'Доходы, расходы и баланс за выбранный период с графиком последних 14 дней' %}</span>
+    <span data-tour="operations-types-title">{% translate 'Тип операций' %}</span>
+    <span data-tour="operations-types-description">{% translate 'Все операции, только доходы, только расходы или переводы' %}</span>
+    <span data-tour="operations-search-title">{% translate 'Поиск' %}</span>
+    <span data-tour="operations-search-description">{% translate 'Поиск по категории, счёту или сумме. С клавиатуры открывается клавишей «/».' %}</span>
+    <span data-tour="operations-filters-title">{% translate 'Фильтры' %}</span>
+    <span data-tour="operations-filters-description">{% translate 'Период, конкретная дата, счёт, категория и минимальная сумма' %}</span>
+    <span data-tour="operations-create-title">{% translate 'Новая операция' %}</span>
+    <span data-tour="operations-create-description">{% translate 'Добавить доход или расход по счёту' %}</span>
+
+    <span data-tour="receipts-filter-title">{% translate 'Фильтр чеков' %}</span>
+    <span data-tour="receipts-filter-description">{% translate 'Раскройте фильтр по периоду, сумме, продавцу и товарам' %}</span>
+    <span data-tour="receipts-analytics-title">{% translate 'Аналитика чеков' %}</span>
+    <span data-tour="receipts-analytics-description">{% translate 'Разбор расходов по кассовым чекам: категории, продавцы и товары' %}</span>
+    <span data-tour="receipts-more-title">{% translate 'Дополнительные действия' %}</span>
+    <span data-tour="receipts-more-description">{% translate 'Аналитика чеков и добавление продавца находятся в этом меню' %}</span>
+    <span data-tour="receipts-seller-title">{% translate 'Добавить продавца' %}</span>
+    <span data-tour="receipts-seller-description">{% translate 'Новая запись о продавце' %}</span>
+    <span data-tour="receipts-create-title">{% translate 'Добавить чек' %}</span>
+    <span data-tour="receipts-create-description">{% translate 'Добавьте чек вручную' %}</span>
+    <span data-tour="receipts-image-title">{% translate 'Добавить чек из изображения' %}</span>
+    <span data-tour="receipts-image-description">{% translate 'Загрузите фотографию чека — данные распознаются автоматически' %}</span>
+    <span data-tour="receipts-scan-title">{% translate 'Сканировать QR' %}</span>
+    <span data-tour="receipts-scan-description">{% translate 'Наведите камеру на QR-код чека' %}</span>
+    <span data-tour="receipts-groups-title">{% translate 'Группа чеков' %}</span>
+    <span data-tour="receipts-groups-description">{% translate 'Переключение между вашей группой и семейными группами' %}</span>
+
+    <span data-tour="budget-scope-title">{% translate 'Группа' %}</span>
+    <span data-tour="budget-scope-description">{% translate 'Чьи операции учитываются в бюджете' %}</span>
+    <span data-tour="budget-expense-table-title">{% translate 'Таблица расходов' %}</span>
+    <span data-tour="budget-expense-table-description">{% translate 'План и факт расходов по категориям и месяцам' %}</span>
+    <span data-tour="budget-income-table-title">{% translate 'Таблица доходов' %}</span>
+    <span data-tour="budget-income-table-description">{% translate 'План и факт доходов по категориям и месяцам' %}</span>
+    <span data-tour="budget-statistics-title">{% translate 'Статистика' %}</span>
+    <span data-tour="budget-statistics-description">{% translate 'Подробный план/факт по категориям в детальной статистике' %}</span>
+    <span data-tour="budget-months-title">{% translate 'Добавить месяцы' %}</span>
+    <span data-tour="budget-months-description">{% translate 'Сгенерировать месяцы бюджета на следующий период' %}</span>
+    <span data-tour="budget-matrix-expense-title">{% translate 'Таблица расходов' %}</span>
+    <span data-tour="budget-matrix-expense-description">{% translate 'Строки — категории расходов, колонки — месяцы. В каждой колонке: факт, план и прогресс. План меняется прямо в ячейке.' %}</span>
+    <span data-tour="budget-matrix-income-title">{% translate 'Таблица доходов' %}</span>
+    <span data-tour="budget-matrix-income-description">{% translate 'Строки — категории доходов, колонки — месяцы. В каждой колонке: факт, план и прогресс. План меняется прямо в ячейке.' %}</span>
+
+    <span data-tour="loan-create-title">{% translate 'Добавить кредит' %}</span>
+    <span data-tour="loan-create-description">{% translate 'Сумма, ставка, срок и тип кредита' %}</span>
+    <span data-tour="loan-help-title">{% translate 'Подсказка по расчетам' %}</span>
+    <span data-tour="loan-help-description">{% translate 'Формулы аннуитетных платежей и предупреждение о расхождениях с банком' %}</span>
+    <span data-tour="loan-list-title">{% translate 'Список кредитов' %}</span>
+    <span data-tour="loan-list-description">{% translate 'Карточки кредитов: сумма, ставка, срок и переплата. «Просмотр» открывает график платежей, «Внести платеж» — платёж.' %}</span>
+
+    <span data-tour="profile-hero-title">{% translate 'Профиль пользователя' %}</span>
+    <span data-tour="profile-hero-description">{% translate 'Имя, email и дата регистрации' %}</span>
+    <span data-tour="profile-personal-title">{% translate 'Персональная информация' %}</span>
+    <span data-tour="profile-personal-description">{% translate 'Данные профиля и группы, в которых вы состоите' %}</span>
+    <span data-tour="profile-settings-title">{% translate 'Настройки' %}</span>
+    <span data-tour="profile-settings-description">{% translate 'Безопасность, семейный доступ, управление данными и переключатель тура по сайту' %}</span>
+</div>
