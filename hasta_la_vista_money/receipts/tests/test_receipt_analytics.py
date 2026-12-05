@@ -1453,6 +1453,133 @@ class ReceiptAnalyticsViewTest(
         )
         self.assertContains(response, 'Сбросить')
 
+    def test_filters_open_collapsed_behind_a_named_bar(self) -> None:
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+        html = unescape(response.content.decode())
+        disclosure = re.search(r'<details[^>]*>', html)
+        self.assertIsNotNone(disclosure)
+        if disclosure is None:
+            self.fail('Панель фильтров не отрисовалась')
+        self.assertIn('receipts-analytics-disclosure', disclosure.group(0))
+        self.assertNotIn(' open', disclosure.group(0))
+        self.assertIn(
+            'receipts-analytics-filter-bar',
+            html,
+            'у свёрнутой панели нет компактной полосы',
+        )
+
+    def test_bar_names_the_scope_and_the_period(self) -> None:
+        response = self.client.get(self.url)
+
+        self.assertEqual(
+            response.context['active_filter_chips'],
+            [
+                {'label': 'Область чтения', 'value': 'Мои'},
+                {'label': 'Период', 'value': '6 месяцев'},
+            ],
+        )
+
+    def test_bar_adds_chips_only_for_narrowing_filters(self) -> None:
+        response = self.client.get(
+            self.url,
+            {
+                'account': str(self.account.pk),
+                'seller': str(self.seller.pk),
+                'category': UNCATEGORIZED_KEY,
+            },
+        )
+
+        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+        self.assertEqual(
+            [
+                {'label': chip['label'], 'value': chip['value']}
+                for chip in response.context['active_filter_chips'][2:]
+            ],
+            [
+                {'label': 'Счёт', 'value': self.account.name_account},
+                {'label': 'Продавец', 'value': self.seller.name_seller},
+                {'label': 'Категория товара', 'value': 'Без категории'},
+            ],
+        )
+
+    def test_bar_shows_the_bounds_of_a_custom_range(self) -> None:
+        response = self.client.get(
+            self.url,
+            {
+                'period': PERIOD_RANGE,
+                'date_from': '2026-01-01',
+                'date_to': '2026-03-31',
+            },
+        )
+
+        self.assertEqual(
+            response.context['active_filter_chips'][1]['value'],
+            '01.01.2026 — 31.03.2026',
+        )
+
+    def test_bar_names_a_half_filled_range_by_its_bound(self) -> None:
+        response = self.client.get(
+            self.url,
+            {'period': PERIOD_RANGE, 'date_from': '2026-01-01'},
+        )
+
+        self.assertEqual(
+            response.context['active_filter_chips'][1]['value'],
+            'С 01.01.2026',
+        )
+
+        response = self.client.get(
+            self.url,
+            {'period': PERIOD_RANGE, 'date_to': '2026-03-31'},
+        )
+
+        self.assertEqual(
+            response.context['active_filter_chips'][1]['value'],
+            'По 31.03.2026',
+        )
+
+    def test_date_fields_use_the_project_date_widget(self) -> None:
+        response = self.client.get(self.url)
+
+        html = unescape(response.content.decode())
+        for field_id in ('id_date_from', 'id_date_to'):
+            field = re.search(rf'<input id="{field_id}"[^>]*>', html)
+            self.assertIsNotNone(field, f'поле {field_id} не отрисовалось')
+            if field is None:
+                self.fail(f'поле {field_id} не отрисовалось')
+            self.assertIn('data-flatpickr', field.group(0))
+
+    def test_currency_block_is_hidden_with_a_single_currency(self) -> None:
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+        self.assertNotContains(response, 'Валюта аналитики')
+
+    def test_currency_block_appears_with_a_second_currency(self) -> None:
+        self.create_account(self.user, name='Евро', currency='EUR')
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+        self.assertContains(response, 'Валюта аналитики')
+
+    def test_analytics_labels_follow_the_active_language(self) -> None:
+        response = self.client.get(
+            self.url,
+            headers={'accept-language': 'en'},
+        )
+
+        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+        self.assertContains(response, 'Filters')
+        self.assertContains(response, 'Product category')
+        self.assertContains(response, 'Apply')
+        self.assertContains(response, 'Reset')
+        self.assertNotContains(response, 'Применить')
+        self.assertNotContains(response, 'Область чтения')
+        self.assertNotContains(response, 'Фильтры')
+
     def test_other_users_receipts_are_hidden(self) -> None:
         outsider = self.create_user('analytics-view-outsider')
         outsider_account = self.create_account(outsider, name='Чужой счёт')

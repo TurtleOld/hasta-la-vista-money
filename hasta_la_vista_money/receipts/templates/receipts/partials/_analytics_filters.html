@@ -1,7 +1,25 @@
 {% load i18n %}
 
 <div class="receipts-filter receipts-analytics-filter">
-    <div class="receipts-panel receipts-filter-panel">
+    <details class="receipts-panel receipts-analytics-disclosure">
+        <summary class="receipts-analytics-filter-bar">
+            <span class="receipts-analytics-filter-title">
+                {% include 'partials/_icon.html' with icon='filter' %}
+                {% translate 'Фильтры' %}
+            </span>
+            <span class="receipts-analytics-filter-summary">
+                {% for chip in active_filter_chips %}
+                    <span class="receipts-analytics-summary-chip">
+                        <span class="receipts-analytics-summary-key">{{ chip.label }}</span>
+                        {{ chip.value }}
+                    </span>
+                {% endfor %}
+            </span>
+            <span class="receipts-analytics-filter-chevron">
+                {% include 'partials/_icon.html' with icon='chevron-down' %}
+            </span>
+        </summary>
+
         <form id="receipt-analytics-filters"
               class="receipts-filter-form receipts-analytics-filters"
               method="get"
@@ -38,6 +56,8 @@
                         <input id="id_date_from"
                                type="date"
                                name="date_from"
+                               data-flatpickr
+                               data-flatpickr-disable-mobile
                                value="{{ filters.date_from|date:'Y-m-d' }}"
                                class="receipts-filter-input">
                     </div>
@@ -46,6 +66,8 @@
                         <input id="id_date_to"
                                type="date"
                                name="date_to"
+                               data-flatpickr
+                               data-flatpickr-disable-mobile
                                value="{{ filters.date_to|date:'Y-m-d' }}"
                                class="receipts-filter-input">
                     </div>
@@ -53,7 +75,7 @@
             </div>
 
             <div class="receipts-section">
-                <div class="receipts-filter-grid">
+                <div class="receipts-filter-grid receipts-analytics-fields">
                     <div class="receipts-field">
                         <label for="receipt-analytics-account" class="receipts-label">{% translate 'Счёт' %}</label>
                         <select id="receipt-analytics-account"
@@ -133,10 +155,12 @@
                         {% endif %}
                     </div>
                 </div>
-                <div class="receipts-field">
-                    <div class="receipts-label">{% translate 'Валюта аналитики' %}</div>
-                    {% include 'includes/analytics_currency_switcher.html' with analytics_currency_query=filters_query analytics_currency_hx_target='#receipt-analytics-content' %}
-                </div>
+                {% if analytics_currency.currencies|length > 1 %}
+                    <div class="receipts-field">
+                        <div class="receipts-label">{% translate 'Валюта аналитики' %}</div>
+                        {% include 'includes/analytics_currency_switcher.html' with analytics_currency_query=filters_query analytics_currency_hx_target='#receipt-analytics-content' %}
+                    </div>
+                {% endif %}
             </div>
 
             <div class="receipts-section receipts-filter-actions">
@@ -155,5 +179,5 @@
                 </a>
             </div>
         </form>
-    </div>
+    </details>
 </div>

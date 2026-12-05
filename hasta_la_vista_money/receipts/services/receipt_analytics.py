@@ -28,9 +28,9 @@ from hasta_la_vista_money.users.models import User
 from hasta_la_vista_money.users.services.groups import readable_users
 
 UNCATEGORIZED_KEY = 'none'
-UNCATEGORIZED_LABEL = 'Без категории'
-NO_SELLER_LABEL = 'Без продавца'
-OTHER_SERIES_LABEL = 'Остальные'
+UNCATEGORIZED_LABEL = _('Без категории')
+NO_SELLER_LABEL = _('Без продавца')
+OTHER_SERIES_LABEL = _('Остальные')
 PERIOD_CURRENT_MONTH = 'current_month'
 PERIOD_LAST_MONTH = 'last_month'
 PERIOD_RANGE = 'range'
@@ -583,7 +583,7 @@ class ReceiptAnalyticsService:
         if normalized_key == UNCATEGORIZED_KEY:
             category_name: str | None = None
             uncategorized = True
-            name = UNCATEGORIZED_LABEL
+            name = str(UNCATEGORIZED_LABEL)
         else:
             category = self.repository.category_in_scope(
                 users,
@@ -829,7 +829,7 @@ class ReceiptAnalyticsService:
                 {
                     'category_id': row['category_pk'],
                     'category_key': category_key,
-                    'name': row['name'] or UNCATEGORIZED_LABEL,
+                    'name': row['name'] or str(UNCATEGORIZED_LABEL),
                     'total': total,
                     'share_percent': (
                         float(total)
@@ -924,7 +924,7 @@ class ReceiptAnalyticsService:
         monthly: dict[str | None, dict[date, Decimal]] = {}
         for row in rows:
             key = row['category__normalized_name']
-            names[key] = row['name'] or UNCATEGORIZED_LABEL
+            names[key] = row['name'] or str(UNCATEGORIZED_LABEL)
             bucket = monthly.setdefault(key, {})
             month = _local_month_start(row['month'])
             bucket[month] = bucket.get(month, Decimal(0)) + (
@@ -954,7 +954,7 @@ class ReceiptAnalyticsService:
         if rest:
             series.append(
                 {
-                    'label': OTHER_SERIES_LABEL,
+                    'label': str(OTHER_SERIES_LABEL),
                     'values': [
                         float(
                             sum(
@@ -1041,7 +1041,7 @@ class ReceiptAnalyticsService:
         )
         return [
             {
-                'seller_name': seller_key or NO_SELLER_LABEL,
+                'seller_name': seller_key or str(NO_SELLER_LABEL),
                 'receipts_count': receipts_count,
                 'total': total,
                 'share_percent': (
@@ -1086,7 +1086,7 @@ class ReceiptAnalyticsService:
                     'purchased_at': row['receipt_products__receipt_date'],
                     'seller_name': (
                         row['receipt_products__seller__name_seller']
-                        or NO_SELLER_LABEL
+                        or str(NO_SELLER_LABEL)
                     ),
                     'price': row['price'] or Decimal(0),
                     'quantity': (row['quantity'] or Decimal(0)) * sign,

@@ -3835,3 +3835,280 @@ msgstr "Could not send the receipt. Point the camera at it again."
 #: hasta_la_vista_money/receipts/templates/receipts/upload_image.html
 msgid "открыть"
 msgstr "open"
+# ── Аналитика чеков (#1252) ───────────────────────────────────────────────
+
+#: hasta_la_vista_money/receipts/services/receipt_analytics.py
+msgid "3 месяца"
+msgstr "3 months"
+
+#: hasta_la_vista_money/receipts/services/receipt_analytics.py
+msgid "6 месяцев"
+msgstr "6 months"
+
+#: hasta_la_vista_money/receipts/services/receipt_analytics.py
+msgid "12 месяцев"
+msgstr "12 months"
+
+#: hasta_la_vista_money/receipts/services/receipt_analytics.py
+msgid "Текущий месяц"
+msgstr "Current month"
+
+#: hasta_la_vista_money/receipts/services/receipt_analytics.py
+msgid "Прошлый месяц"
+msgstr "Last month"
+
+#: hasta_la_vista_money/receipts/services/receipt_analytics.py
+msgid "Диапазон"
+msgstr "Custom range"
+
+#: hasta_la_vista_money/receipts/services/receipt_analytics.py
+msgid "Всё время"
+msgstr "All time"
+
+#: hasta_la_vista_money/receipts/templates/receipts/analytics.html
+msgid "Аналитика чеков"
+msgstr "Receipt analytics"
+
+#: hasta_la_vista_money/receipts/templates/receipts/analytics.html
+msgid "На что уходят деньги по кассовым чекам"
+msgstr "Where the money goes, receipt by receipt"
+
+#: hasta_la_vista_money/receipts/templates/receipts/analytics.html
+msgid "К списку чеков"
+msgstr "Back to receipts"
+
+#: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_filters.html
+msgid "Фильтры"
+msgstr "Filters"
+
+#: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_filters.html
+msgid "С даты"
+msgstr "From date"
+
+#: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_filters.html
+msgid "По дату"
+msgstr "To date"
+
+#: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_filters.html
+msgid "Все счета"
+msgstr "All accounts"
+
+#: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_filters.html
+msgid "Поиск продавца"
+msgstr "Search for a seller"
+
+#: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_filters.html
+msgid "Все продавцы"
+msgstr "All sellers"
+
+#: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_filters.html
+msgid "Категория товара"
+msgstr "Product category"
+
+#: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_filters.html
+msgid "Все категории"
+msgstr "All categories"
+
+#: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_filters.html
+msgid "Без категории"
+msgstr "Uncategorized"
+
+#: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_filters.html
+msgid "Область чтения"
+msgstr "Read scope"
+
+#: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_filters.html
+msgid "Вся семья"
+msgstr "Whole family"
+
+#: hasta_la_vista_money/templates/includes/analytics_currency_switcher.html
+msgid "Валюта аналитики"
+msgstr "Analytics currency"
+
+#: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_filters.html
+msgid "Применить"
+msgstr "Apply"
+
+#: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_results.html
+msgid "Сводка аналитики чеков"
+msgstr "Receipt analytics summary"
+
+#: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_results.html
+msgid "Чистые траты"
+msgstr "Net spend"
+
+#: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_results.html
+msgid "Средний чек"
+msgstr "Average receipt"
+
+#: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_results.html
+msgid "Корректировка чека"
+msgstr "Receipt adjustment"
+
+#: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_results.html
+msgid "Справочно: скидки, бонусы и округление не входят в суммы по категориям товаров"
+msgstr "For reference: discounts, bonuses and rounding are not part of the product category totals"
+
+#: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_results.html
+msgid "Категории товаров"
+msgstr "Product categories"
+
+#: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_results.html
+msgid "Покупки за вычетом возвратов покупок"
+msgstr "Purchases net of purchase refunds"
+
+#: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_results.html
+msgid "Доля"
+msgstr "Share"
+
+#: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_results.html
+msgid "Позиций"
+msgstr "Items"
+
+#: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_results.html
+msgid "Δ к прошлому периоду"
+msgstr "Δ vs previous period"
+
+#: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_results.html
+msgid "Нажмите строку, чтобы увидеть товары и магазины категории"
+msgstr "Click a row to see the products and stores of the category"
+
+#: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_results.html
+msgid "Структура трат"
+msgstr "Spend structure"
+
+#: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_results.html
+msgid "Диаграмма показывает только категории с положительным итогом"
+msgstr "The chart shows only categories with a positive total"
+
+#: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_results.html
+msgid "Нет категорий с положительным итогом"
+msgstr "No categories with a positive total"
+
+#: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_results.html
+msgid "Динамика по месяцам"
+msgstr "Monthly dynamics"
+
+#: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_results.html
+msgid "Чистые траты по месяцам"
+msgstr "Net spend by month"
+
+#: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_results.html
+msgid "Топ-5 категорий и «Остальные»; выбранная категория идёт отдельной линией"
+msgstr "Top 5 categories and “Others”; the selected category has its own line"
+
+#: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_results.html
+msgid "Топ магазинов"
+msgstr "Top stores"
+
+#: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_results.html
+msgid "Без продаж и выигрышей"
+msgstr "Excluding sales and winnings"
+
+#: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_results.html
+msgid "Магазин"
+msgstr "Store"
+
+#: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_results.html
+msgid "Топ товаров"
+msgstr "Top products"
+
+#: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_results.html
+msgid "По чистой сумме трат"
+msgstr "By net spend"
+
+#: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_results.html
+msgid "Часто покупаемое"
+msgstr "Frequently bought"
+
+#: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_results.html
+msgid "По числу отдельных чеков"
+msgstr "By number of separate receipts"
+
+#: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_results.html
+msgid "Нажмите товар, чтобы увидеть отдельные покупки, магазины и цены"
+msgstr "Click a product to see individual purchases, stores and prices"
+
+#: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_category_drilldown.html
+msgid "Возвраты покупки идут со знаком «минус» и уменьшают чистые траты"
+msgstr "Purchase refunds carry a minus sign and reduce the net spend"
+
+#: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_category_drilldown.html
+msgid "Нет товаров в этой категории за выбранный период"
+msgstr "No products in this category for the selected period"
+
+#: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_category_drilldown.html
+msgid "Разрез категории"
+msgstr "Category breakdown"
+
+#: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_category_drilldown.html
+msgid "Доля в категории"
+msgstr "Share of the category"
+
+#: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_category_drilldown.html
+msgid "По магазинам"
+msgstr "By store"
+
+#: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_category_drilldown.html
+msgid "Средняя цена"
+msgstr "Average price"
+
+#: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_category_drilldown.html
+msgid "Закрыть детализацию категории"
+msgstr "Close the category details"
+
+#: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_product_drilldown.html
+msgid "Нет покупок этого товара за выбранный период"
+msgstr "No purchases of this product in the selected period"
+
+#: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_product_drilldown.html
+msgid "Покупки и возвраты"
+msgstr "Purchases and refunds"
+
+#: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_product_drilldown.html
+msgid "Закрыть список покупок"
+msgstr "Close the purchase list"
+
+#: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_product_drilldown.html
+msgid "Раньше"
+msgstr "Previous"
+
+#: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_product_drilldown.html
+msgid "Дальше"
+msgstr "Next"
+
+#: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_product_drilldown.html
+msgid "Показано"
+msgstr "Showing"
+
+#: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_product_drilldown.html
+msgid "из"
+msgstr "of"
+
+#: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_product_drilldown.html
+msgid "записей"
+msgstr "records"
+
+#: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_product_drilldown.html
+msgid "чеков"
+msgstr "receipts"
+
+#: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_product_drilldown.html
+msgid "позиций"
+msgstr "items"
+
+#: hasta_la_vista_money/receipts/services/receipt_analytics.py
+msgid "Остальные"
+msgstr "Others"
+
+#: hasta_la_vista_money/receipts/services/receipt_analytics.py
+msgid "Без продавца"
+msgstr "No seller"
+
+#: hasta_la_vista_money/receipts/views/analytics.py
+msgid "С %(date)s"
+msgstr "From %(date)s"
+
+#: hasta_la_vista_money/receipts/views/analytics.py
+msgid "По %(date)s"
+msgstr "To %(date)s"
