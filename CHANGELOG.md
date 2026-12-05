@@ -1,5 +1,12 @@
 # История изменений
 
+## [2.27.1](https://github.com/TurtleOld/hasta-la-vista-money/compare/v2.27.0...v2.27.1) (2026-12-05)
+
+
+### 🐛 Исправления
+
+* **deposits:** ensure new deposits debit the selected account ([#1263](https://github.com/TurtleOld/hasta-la-vista-money/issues/1263)) ([ab83155](https://github.com/TurtleOld/hasta-la-vista-money/commit/ab83155b2f1c59b31fd93657e8bea99844960c57))
+
 ## [2.27.0](https://github.com/TurtleOld/hasta-la-vista-money/compare/v2.26.1...v2.27.0) (2026-12-05)
 
 
