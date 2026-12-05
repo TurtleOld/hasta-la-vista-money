@@ -429,6 +429,9 @@ class BankStatementMarkupView(
         by_number = {a.account_number: a for a in accounts if a.account_number}
         remembered = service.remembered_categories(self.object)
         duplicates = service.probable_duplicates(self.object)
+        duplicate_labels = {
+            row_id: found.label for row_id, found in duplicates.items()
+        }
         page = Paginator(
             service.pending_rows(self.object),
             STATEMENT_RECONCILIATION_PAGE_SIZE,
@@ -441,6 +444,7 @@ class BankStatementMarkupView(
         ]
 
         context['remembered_count'] = len(remembered)
+        context['duplicate_count'] = len(duplicates)
         context['exclusions'] = service.confirmed_exclusions(self.object)
         context['legacy_skips'] = service.legacy_skipped_rows(self.object)
         context['exclusion_codes'] = BankStatementRow.ExclusionCode.choices
@@ -455,7 +459,7 @@ class BankStatementMarkupView(
                 ),
                 'categories': categories.get(row.transaction_type or '', []),
                 'remembered_id': remembered.get(row.pk),
-                'duplicate': duplicates.get(row.pk),
+                'duplicate': duplicate_labels.get(row.pk),
                 'kind_label': ROW_KIND_LABELS.get(row.kind, ''),
                 'refund_default': row.kind == RosDorBankRowKind.CANCEL
                 and not any(
@@ -503,6 +507,10 @@ def _markup_decisions(
         if exclusion:
             decisions[int(value)] = ('skip', exclusion)
             continue
+        already = request.POST.get(f'already-{value}')
+        if already:
+            decisions[int(value)] = ('linked', already)
+            continue
         if request.POST.get(f'defer-{value}'):
             continue
         account = request.POST.get(f'account-{value}', '')
@@ -516,15 +524,17 @@ def _markup_decisions(
     return decisions
 
 
-def _excluded_rows(request: HttpRequest, upload_id: int) -> set[int]:
-    """Exclude rows with a chosen reason; every page action submits them."""
-    decisions: dict[int, tuple[str, int | str | None]] = {}
-    for value in request.POST.getlist('row'):
-        if not value.isdigit():
-            continue
-        code = request.POST.get(f'exclude-{value}')
-        if code:
-            decisions[int(value)] = ('skip', code)
+def _resolved_rows(request: HttpRequest, upload_id: int) -> set[int]:
+    """Close the «Уже учтена» and excluded rows of the page.
+
+    Every page action submits these marks, so they never reach the
+    posting actions of the page.
+    """
+    decisions = {
+        row_id: decision
+        for row_id, decision in _markup_decisions(request).items()
+        if decision[0] in {'skip', 'linked'}
+    }
     if decisions:
         _markup_service(request).decide_many(
             upload_id,
@@ -584,13 +594,13 @@ class BankStatementMarkupBulkView(LoginRequiredMixin, View):
             user=user,
             account__user=user,
         )
-        skipped = _excluded_rows(request, upload_id) | _deferred_rows(request)
+        handled = _resolved_rows(request, upload_id) | _deferred_rows(request)
         row_ids = [
             int(value)
             for value in request.POST.getlist('rows')
-            if value.isdigit() and int(value) not in skipped
+            if value.isdigit() and int(value) not in handled
         ]
-        if skipped and not row_ids:
+        if handled and not row_ids:
             return redirect(
                 reverse(
                     'finance_account:bank_statement_markup',
@@ -632,7 +642,7 @@ class BankStatementMarkupRememberedView(LoginRequiredMixin, View):
             user=user,
             account__user=user,
         )
-        _excluded_rows(request, upload_id)
+        _resolved_rows(request, upload_id)
         posted, skipped = _markup_service(request).post_remembered(
             upload_id,
             user.pk,
@@ -647,6 +657,27 @@ class BankStatementMarkupRememberedView(LoginRequiredMixin, View):
                 request,
                 _('Не удалось провести строк: %(count)s') % {'count': skipped},
             )
+        return redirect(
+            reverse('finance_account:bank_statement_markup', args=[upload_id]),
+        )
+
+
+class BankStatementMarkupCloseDuplicatesView(LoginRequiredMixin, View):
+    """Close every found already-recorded row without creating money."""
+
+    def post(self, request: HttpRequest, upload_id: int) -> HttpResponse:
+        user = cast('User', request.user)
+        get_object_or_404(
+            BankStatementUpload,
+            pk=upload_id,
+            user=user,
+            account__user=user,
+        )
+        closed = _markup_service(request).close_duplicates(upload_id, user.pk)
+        messages.success(
+            request,
+            _('Отмечено уже учтённых строк: %(count)s') % {'count': closed},
+        )
         return redirect(
             reverse('finance_account:bank_statement_markup', args=[upload_id]),
         )

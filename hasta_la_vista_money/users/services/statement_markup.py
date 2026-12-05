@@ -1,10 +1,12 @@
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from enum import StrEnum
 from typing import Final
 
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
-from django.db.models import Q, QuerySet
+from django.db.models import Model, Q, QuerySet
 from django.utils import timezone
 from django.utils.translation import gettext as _
 
@@ -58,10 +60,140 @@ from hasta_la_vista_money.users.services.bank_statement_reconciliation import (
     BankStatementReconciliationService,
 )
 
+AUTO_LINK: Final = 'auto'
 REFUND_CATEGORY_NAME: Final = 'Возвраты'
 _NO_MERCHANT_KINDS: Final = frozenset(
     {RosDorBankRowKind.C2C, RosDorBankRowKind.OWN_C2C},
 )
+
+
+class RecordedMovement(StrEnum):
+    """Kind of record that already carries a statement row."""
+
+    TRANSACTION = 'transaction'
+    TRANSFER = 'transfer'
+    RECEIPT = 'receipt'
+
+
+@dataclass(frozen=True)
+class ProbableDuplicate:
+    """Record the user already made for a pending statement row."""
+
+    label: str
+    kind: RecordedMovement
+    movement_id: int
+
+
+def _claimed(
+    links: dict[int, ProbableDuplicate],
+    kind: RecordedMovement,
+) -> set[int]:
+    """Return the ids of this kind the page wants to rely on."""
+    return {found.movement_id for found in links.values() if found.kind == kind}
+
+
+@dataclass(frozen=True)
+class MatchKey:
+    """Fields a recorded movement must keep to close a statement row."""
+
+    transaction_type: str
+    amount: Decimal
+    day: date
+    window: timedelta
+    account_id: int
+
+
+def _transaction_key(movement: Transaction) -> MatchKey:
+    """Match key of a transaction the user recorded by hand."""
+    return MatchKey(
+        transaction_type=movement.type,
+        amount=movement.amount,
+        day=local_row_date(movement.date),
+        window=timedelta(0),
+        account_id=movement.account_id,
+    )
+
+
+def _transfer_key(transfer: TransferMoneyLog, account_id: int) -> MatchKey:
+    """Match key of a transfer seen from one of its sides."""
+    return MatchKey(
+        transaction_type=(
+            TransactionType.EXPENSE
+            if transfer.from_account_id == account_id
+            else TransactionType.INCOME
+        ),
+        amount=transfer.amount,
+        day=local_row_date(transfer.exchange_date),
+        window=TRANSFER_DATE_WINDOW,
+        account_id=account_id,
+    )
+
+
+def _receipt_key(receipt: Receipt) -> MatchKey:
+    """Match key of a receipt."""
+    return MatchKey(
+        transaction_type=(
+            TransactionType.INCOME
+            if receipt_balance_delta(receipt.operation_type, Decimal(1)) > 0
+            else TransactionType.EXPENSE
+        ),
+        amount=receipt.total_sum,
+        day=local_row_date(receipt.receipt_date),
+        window=timedelta(0),
+        account_id=receipt.account_id,
+    )
+
+
+def _key_closes_row(
+    key: MatchKey,
+    row: BankStatementRow,
+    day: date,
+    account_id: int,
+) -> bool:
+    """Tell whether the recorded movement still closes this row."""
+    return (
+        key.account_id == account_id
+        and key.transaction_type == row.transaction_type
+        and key.amount == row.amount
+        and abs(key.day - day) <= key.window
+    )
+
+
+def _lock_claims[MovementT: Model](
+    queryset: QuerySet[MovementT],
+    claimed: set[int],
+) -> list[MovementT]:
+    """Lock these records and return the ones that still exist."""
+    if not claimed:
+        return []
+    return list(queryset.filter(pk__in=claimed).order_by('pk'))
+
+
+def _taken_movements(
+    account_id: int,
+) -> tuple[set[int], set[int], set[int]]:
+    """Return the records statement rows already point at.
+
+    A transfer is mirrored by one row on each side, so only rows of this
+    account occupy it; a transaction or a receipt belongs to one row.
+    """
+    taken_transactions = set(
+        BankStatementRow.objects.filter(
+            transaction__isnull=False,
+        ).values_list('transaction_id', flat=True),
+    )
+    taken_transfers = set(
+        BankStatementRow.objects.filter(
+            transfer__isnull=False,
+            upload__account_id=account_id,
+        ).values_list('transfer_id', flat=True),
+    )
+    taken_receipts = set(
+        BankStatementRow.objects.filter(
+            receipt__isnull=False,
+        ).values_list('receipt_id', flat=True),
+    )
+    return taken_transactions, taken_transfers, taken_receipts
 
 
 class StatementMarkupConflictError(ValueError):
@@ -140,12 +272,12 @@ class StatementMarkupService:
     def probable_duplicates(
         self,
         upload: BankStatementUpload,
-    ) -> dict[int, str]:
+    ) -> dict[int, ProbableDuplicate]:
         """Map pending rows to a movement already recorded by hand.
 
         A movement is a transaction without ``source_ref`` or a receipt of
         the same day, type and amount, or a free mirroring transfer; each
-        one matches at most one row.
+        one matches at most one row and is never reused by another row.
         """
         rows = [
             (row, local_row_date(row.transaction_date))
@@ -157,13 +289,17 @@ class StatementMarkupService:
         start = min(day for _row, day in rows) - TRANSFER_DATE_WINDOW
         end = max(day for _row, day in rows) + TRANSFER_DATE_WINDOW
         account_id = upload.account_id
-        movements: list[tuple[str, Decimal, date, timedelta, str]] = [
+        taken_transactions, taken_transfers, taken_receipts = _taken_movements(
+            account_id,
+        )
+        movements: list[tuple[MatchKey, ProbableDuplicate]] = [
             (
-                movement.type,
-                movement.amount,
-                local_row_date(movement.date),
-                timedelta(0),
-                str(movement.category.name),
+                _transaction_key(movement),
+                ProbableDuplicate(
+                    label=str(movement.category.name),
+                    kind=RecordedMovement.TRANSACTION,
+                    movement_id=movement.pk,
+                ),
             )
             for movement in Transaction.objects.without_adjustments()
             .filter(
@@ -171,48 +307,53 @@ class StatementMarkupService:
                 source_ref__isnull=True,
                 date__date__range=(start, end),
             )
+            .exclude(pk__in=taken_transactions)
             .select_related('category')
             .order_by('date', 'pk')
         ]
-        occupied = BankStatementRow.objects.filter(
-            transfer__isnull=False,
-            upload__account_id=account_id,
-        ).values('transfer_id')
         movements.extend(
             (
-                TransactionType.EXPENSE
-                if transfer.from_account_id == account_id
-                else TransactionType.INCOME,
-                transfer.amount,
-                local_row_date(transfer.exchange_date),
-                TRANSFER_DATE_WINDOW,
-                _('Перевод: {source} → {target}')
-                .format(
-                    source=getattr(transfer.from_account, 'name_account', ''),
-                    target=getattr(transfer.to_account, 'name_account', ''),
-                )
-                .strip(' →'),
+                _transfer_key(transfer, account_id),
+                ProbableDuplicate(
+                    label=_('Перевод: {source} → {target}')
+                    .format(
+                        source=getattr(
+                            transfer.from_account,
+                            'name_account',
+                            '',
+                        ),
+                        target=getattr(
+                            transfer.to_account,
+                            'name_account',
+                            '',
+                        ),
+                    )
+                    .strip(' →'),
+                    kind=RecordedMovement.TRANSFER,
+                    movement_id=transfer.pk,
+                ),
             )
             for transfer in TransferMoneyLog.objects.filter(
                 Q(from_account_id=account_id) | Q(to_account_id=account_id),
                 user_id=upload.user_id,
                 exchange_date__date__range=(start, end),
             )
-            .exclude(pk__in=occupied)
+            .exclude(pk__in=taken_transfers)
             .select_related('from_account', 'to_account')
             .order_by('exchange_date', 'pk')
         )
         movements.extend(
             (
-                TransactionType.INCOME
-                if receipt_balance_delta(receipt.operation_type, Decimal(1)) > 0
-                else TransactionType.EXPENSE,
-                receipt.total_sum,
-                local_row_date(receipt.receipt_date),
-                timedelta(0),
-                _('Чек: {seller}')
-                .format(seller=getattr(receipt.seller, 'name_seller', ''))
-                .strip(' :'),
+                _receipt_key(receipt),
+                ProbableDuplicate(
+                    label=_('Чек: {seller}')
+                    .format(
+                        seller=getattr(receipt.seller, 'name_seller', ''),
+                    )
+                    .strip(' :'),
+                    kind=RecordedMovement.RECEIPT,
+                    movement_id=receipt.pk,
+                ),
             )
             for receipt in Receipt.objects.filter(
                 account_id=account_id,
@@ -220,20 +361,15 @@ class StatementMarkupService:
                 operation_type__in=[value for value, _label in OPERATION_TYPES],
                 receipt_date__date__range=(start, end),
             )
+            .exclude(pk__in=taken_receipts)
             .select_related('seller')
             .order_by('receipt_date', 'pk')
         )
-        duplicates: dict[int, str] = {}
+        duplicates: dict[int, ProbableDuplicate] = {}
         for row, day in rows:
-            for idx, (kind, amount, moment, window, label) in enumerate(
-                movements,
-            ):
-                if (
-                    kind == row.transaction_type
-                    and amount == row.amount
-                    and abs(moment - day) <= window
-                ):
-                    duplicates[row.pk] = label
+            for idx, (key, found) in enumerate(movements):
+                if _key_closes_row(key, row, day, account_id):
+                    duplicates[row.pk] = found
                     del movements[idx]
                     break
         return duplicates
@@ -339,6 +475,108 @@ class StatementMarkupService:
                     self._finalize(upload)
         return posted, len(remembered) - posted
 
+    def close_duplicates(self, upload_id: int, user_id: int) -> int:
+        """Close rows whose movement is already recorded, without money.
+
+        Returns the closed row count.
+        """
+        upload = BankStatementUpload.objects.get(pk=upload_id, user_id=user_id)
+        closed = 0
+        with (
+            audit_operation(kind=AuditOperationKind.STATEMENT_MARKUP),
+            transaction.atomic(),
+        ):
+            links = self._lock_links(
+                upload,
+                self.probable_duplicates(upload),
+            )
+            try:
+                for row_id, found in links.items():
+                    try:
+                        self._decide(
+                            row_id,
+                            user_id,
+                            None,
+                            skip=False,
+                            linked=True,
+                            link=found,
+                            finalize=False,
+                        )
+                    except StatementMarkupConflictError:
+                        continue
+                    closed += 1
+            finally:
+                if closed:
+                    self._finalize(upload)
+        return closed
+
+    @classmethod
+    def _lock_links(
+        cls,
+        upload: BankStatementUpload,
+        links: dict[int, ProbableDuplicate],
+    ) -> dict[int, ProbableDuplicate]:
+        """Lock the claimed records and keep the links that still hold.
+
+        A record is locked before the upload and the row — the order every
+        statement path takes — so two uploads of one account cannot claim
+        the same movement or the same receipt. A record claimed by another
+        row, deleted or edited since the page was read no longer closes
+        its row, so that row stays in the queue.
+        """
+        if not links:
+            return {}
+        account_id = upload.account_id
+        keys = {
+            RecordedMovement.TRANSACTION: {
+                movement.pk: _transaction_key(movement)
+                for movement in _lock_claims(
+                    Transaction.objects.select_for_update(),
+                    _claimed(links, RecordedMovement.TRANSACTION),
+                )
+            },
+            RecordedMovement.TRANSFER: {
+                transfer.pk: _transfer_key(transfer, account_id)
+                for transfer in _lock_claims(
+                    TransferMoneyLog.objects.select_for_update(),
+                    _claimed(links, RecordedMovement.TRANSFER),
+                )
+            },
+            RecordedMovement.RECEIPT: {
+                receipt.pk: _receipt_key(receipt)
+                for receipt in _lock_claims(
+                    Receipt.objects.select_for_update(),
+                    _claimed(links, RecordedMovement.RECEIPT),
+                )
+            },
+        }
+        taken = _taken_movements(account_id)
+        occupied = {
+            RecordedMovement.TRANSACTION: taken[0],
+            RecordedMovement.TRANSFER: taken[1],
+            RecordedMovement.RECEIPT: taken[2],
+        }
+        free = {
+            kind: set(keys[kind]) - occupied[kind] for kind in RecordedMovement
+        }
+        rows = {
+            row.pk: (row, local_row_date(row.transaction_date))
+            for row in cls.pending_rows(upload).filter(pk__in=links)
+            if row.transaction_date is not None
+        }
+        return {
+            row_id: found
+            for row_id, found in links.items()
+            if row_id in rows
+            and found.movement_id in free[found.kind]
+            and _key_closes_row(
+                keys[found.kind][found.movement_id],
+                rows[row_id][0],
+                rows[row_id][1],
+                account_id,
+            )
+        }
+
     def decide_many(
         self,
         upload_id: int,
@@ -347,9 +585,9 @@ class StatementMarkupService:
     ) -> tuple[int, int]:
         """Apply per-row decisions of the markup page as one operation.
 
-        A decision is ``('post', category_id)``, ``('transfer', account_id)``
-        or ``('skip', exclusion_code)``. Returns the decided and the failed
-        row counts.
+        A decision is ``('post', category_id)``, ``('transfer', account_id)``,
+        ``('skip', exclusion_code)`` or ``('linked', None)``. Returns the
+        decided and the failed row counts.
         """
         upload = BankStatementUpload.objects.get(pk=upload_id, user_id=user_id)
         pending = set(
@@ -357,10 +595,26 @@ class StatementMarkupService:
             .filter(pk__in=decisions)
             .values_list('pk', flat=True),
         )
+        found = (
+            self.probable_duplicates(upload)
+            if any(decision == 'linked' for decision, _ in decisions.values())
+            else {}
+        )
         decided = 0
-        with audit_operation(kind=AuditOperationKind.STATEMENT_MARKUP):
+        with (
+            audit_operation(kind=AuditOperationKind.STATEMENT_MARKUP),
+            transaction.atomic(),
+        ):
+            links = self._lock_links(upload, found)
+            live = {
+                row_id: decision
+                for row_id, decision in decisions.items()
+                if not (
+                    decision == ('linked', AUTO_LINK) and row_id not in links
+                )
+            }
             try:
-                for row_id, (decision, value) in decisions.items():
+                for row_id, (decision, value) in live.items():
                     if row_id not in pending:
                         continue
                     try:
@@ -383,6 +637,8 @@ class StatementMarkupService:
                                 else None
                             ),
                             as_transfer=decision == 'transfer',
+                            linked=decision == 'linked',
+                            link=links.get(row_id),
                             finalize=False,
                         )
                     except (StatementMarkupConflictError, ValidationError):
@@ -461,6 +717,8 @@ class StatementMarkupService:
         exclusion_code: str = '',
         transfer_account_id: int | None = None,
         as_transfer: bool = False,
+        linked: bool = False,
+        link: ProbableDuplicate | None = None,
         finalize: bool = True,
     ) -> BankStatementRow:
         upload = (
@@ -489,6 +747,8 @@ class StatementMarkupService:
         if skip:
             row.decision = BankStatementRow.Decision.SKIPPED
             row.exclusion_code = exclusion_code
+        elif linked:
+            self._link_recorded(row, link)
         elif as_transfer:
             row.transfer = self._create_transfer(
                 row,
@@ -507,13 +767,16 @@ class StatementMarkupService:
         if not skip:
             row.exclusion_code = ''
         row.decided_at = timezone.now()
+        row.markup_origin = True
         row.save(
             update_fields=[
                 'transaction',
                 'transfer',
+                'receipt',
                 'decision',
                 'exclusion_code',
                 'decided_at',
+                'markup_origin',
             ],
         )
         BankStatementDecisionAudit.objects.create(
@@ -528,6 +791,27 @@ class StatementMarkupService:
         if finalize:
             self._finalize(upload)
         return row
+
+    @staticmethod
+    def _link_recorded(
+        row: BankStatementRow,
+        link: ProbableDuplicate | None,
+    ) -> None:
+        """Point the row at the record that already carries it.
+
+        A transaction or a transfer proves the row is recorded; a receipt
+        only supports the owner's own claim.
+        """
+        row.decision = BankStatementRow.Decision.ALREADY_RECORDED
+        if link is None or link.kind == RecordedMovement.RECEIPT:
+            if link is not None:
+                row.receipt_id = link.movement_id
+            return
+        row.decision = BankStatementRow.Decision.LINKED
+        if link.kind == RecordedMovement.TRANSACTION:
+            row.transaction_id = link.movement_id
+        else:
+            row.transfer_id = link.movement_id
 
     def _finalize(self, upload: BankStatementUpload) -> None:
         BankStatementReconciliationService.refresh_outcome_counts(upload)

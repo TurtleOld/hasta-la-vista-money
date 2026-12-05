@@ -47,6 +47,7 @@ class LockedStatementRow(NamedTuple):
     decision: str
     upload_id: int
     retention_cleaned_at: datetime | None
+    markup_origin: bool
 
 
 class LockedRelease(NamedTuple):
@@ -67,12 +68,15 @@ def _locked_rows(
 ) -> list[LockedStatementRow]:
     """Read locked rows without choosing any new decision."""
     return [
-        LockedStatementRow(pk, decision, upload_id, cleaned_at)
-        for pk, decision, upload_id, cleaned_at in rows.values_list(
-            'pk',
-            'decision',
-            'upload_id',
-            'upload__retention_cleaned_at',
+        LockedStatementRow(pk, decision, upload_id, cleaned_at, markup_origin)
+        for pk, decision, upload_id, cleaned_at, markup_origin in (
+            rows.values_list(
+                'pk',
+                'decision',
+                'upload_id',
+                'upload__retention_cleaned_at',
+                'markup_origin',
+            )
         )
     ]
 
@@ -213,6 +217,7 @@ class StatementRowRepository:
         reopened: dict[str, None] = {
             'transaction': None,
             'transfer': None,
+            'receipt': None,
             'decided_at': None,
         }
         if clear_canonical:
@@ -221,6 +226,21 @@ class StatementRowRepository:
             decision=decision,
             **reopened,
         )
+
+    def lock_receipt_rows(
+        self,
+        receipt_id: int,
+    ) -> tuple[list[BankStatementUpload], list[LockedStatementRow]]:
+        """Lock the uploads and then the rows that point at one receipt."""
+        rows = BankStatementRow.objects.filter(receipt_id=receipt_id)
+        upload_ids = set(rows.values_list('upload_id', flat=True))
+        if not upload_ids:
+            return [], []
+        uploads = self._lock_uploads(upload_ids)
+        locked = _locked_rows(
+            rows.select_for_update(of=('self',)).order_by('pk'),
+        )
+        return uploads, locked
 
     @staticmethod
     def update_upload_status(upload_ids: set[int], status: str) -> None:

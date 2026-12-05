@@ -155,6 +155,7 @@ OWN_ONLY_SURFACES = frozenset(
         'finance_account:bank_statement_markup',
         'finance_account:bank_statement_markup_bulk',
         'finance_account:bank_statement_markup_category',
+        'finance_account:bank_statement_markup_close_duplicates',
         'finance_account:bank_statement_markup_decide',
         'finance_account:bank_statement_markup_post_remembered',
         'finance_account:bank_statement_markup_undo_exclusion',

@@ -32,6 +32,7 @@ class ApplicationContainer(containers.DeclarativeContainer):
         ReceiptsContainer,
         core=core,
         finance_account=providers.DependenciesContainer(),
+        users=providers.DependenciesContainer(),
     )
 
     transactions = providers.Container(
@@ -74,3 +75,4 @@ class ApplicationContainer(containers.DeclarativeContainer):
 
     transactions.users.override(users)
     finance_account.users.override(users)
+    receipts.users.override(users)

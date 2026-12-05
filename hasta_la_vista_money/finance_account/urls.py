@@ -18,6 +18,7 @@ from hasta_la_vista_money.finance_account.apis import (
 from hasta_la_vista_money.finance_account.bank_statement_views import (
     BankStatementMarkupBulkView,
     BankStatementMarkupCategoryView,
+    BankStatementMarkupCloseDuplicatesView,
     BankStatementMarkupDecisionView,
     BankStatementMarkupRememberedView,
     BankStatementMarkupUndoExclusionView,
@@ -168,6 +169,11 @@ urlpatterns = [
         'bank-statement-upload/<int:upload_id>/markup/remembered/',
         BankStatementMarkupRememberedView.as_view(),
         name='bank_statement_markup_post_remembered',
+    ),
+    path(
+        'bank-statement-upload/<int:upload_id>/markup/close-duplicates/',
+        BankStatementMarkupCloseDuplicatesView.as_view(),
+        name='bank_statement_markup_close_duplicates',
     ),
     path(
         'bank-statement-upload/<int:upload_id>/markup/<int:row_id>/category/',

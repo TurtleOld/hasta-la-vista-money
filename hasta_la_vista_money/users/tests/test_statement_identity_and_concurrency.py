@@ -2505,20 +2505,23 @@ class SharedMovementMigrationTest(TransactionTestCase):
 
         executor = MigrationExecutor(transaction.get_connection())
         executor.migrate(self.migrate_to)
+        migrated_rows = executor.loader.project_state(
+            self.migrate_to,
+        ).apps.get_model('users', 'BankStatementRow')
 
-        first_unresolved_row = BankStatementRow.objects.get(
+        first_unresolved_row = migrated_rows.objects.get(
             pk=first_unresolved.pk,
         )
-        first_resolved_row = BankStatementRow.objects.get(
+        first_resolved_row = migrated_rows.objects.get(
             pk=first_resolved.pk,
         )
-        second_resolved_row = BankStatementRow.objects.get(
+        second_resolved_row = migrated_rows.objects.get(
             pk=second_resolved.pk,
         )
-        second_unresolved_row = BankStatementRow.objects.get(
+        second_unresolved_row = migrated_rows.objects.get(
             pk=second_unresolved.pk,
         )
-        third_rows = BankStatementRow.objects.filter(
+        third_rows = migrated_rows.objects.filter(
             pk__in=[third_first.pk, third_second.pk],
         )
 
@@ -2540,7 +2543,7 @@ class SharedMovementMigrationTest(TransactionTestCase):
             third_movement.pk,
         ):
             self.assertLessEqual(
-                BankStatementRow.objects.filter(
+                migrated_rows.objects.filter(
                     transaction_id=transaction_id,
                 ).count(),
                 1,
@@ -2642,9 +2645,12 @@ class SharedMovementMigrationTest(TransactionTestCase):
         executor = MigrationExecutor(transaction.get_connection())
         executor.migrate(self.migrate_to)
 
-        repeat_row = BankStatementRow.objects.get(pk=repeat.pk)
-        different_row = BankStatementRow.objects.get(pk=different.pk)
-        foreign_row = BankStatementRow.objects.get(pk=foreign.pk)
+        migrated_rows = executor.loader.project_state(
+            self.migrate_to,
+        ).apps.get_model('users', 'BankStatementRow')
+        repeat_row = migrated_rows.objects.get(pk=repeat.pk)
+        different_row = migrated_rows.objects.get(pk=different.pk)
+        foreign_row = migrated_rows.objects.get(pk=foreign.pk)
         self.assertEqual(
             repeat_row.decision,
             BankStatementRow.Decision.DUPLICATE,
@@ -4458,7 +4464,7 @@ class TransferAuditProvenanceRetentionTest(TestCase):
         self.row.refresh_from_db()
         self.assertEqual(
             self.row.decision,
-            BankStatementRow.Decision.PENDING,
+            BankStatementRow.Decision.AWAITING_MARKUP,
         )
         BankStatementUpload.objects.filter(pk=self.upload.pk).update(
             expires_at=timezone.now(),

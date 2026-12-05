@@ -38,6 +38,7 @@ if TYPE_CHECKING:
 RESOLVED_DECISIONS = (
     BankStatementRow.Decision.NEW,
     BankStatementRow.Decision.LINKED,
+    BankStatementRow.Decision.ALREADY_RECORDED,
     BankStatementRow.Decision.TRANSFERRED,
     BankStatementRow.Decision.NOT_A_PAYMENT,
     BankStatementRow.Decision.MUTUAL_CANCEL,

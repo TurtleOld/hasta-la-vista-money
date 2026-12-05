@@ -43,6 +43,9 @@ if TYPE_CHECKING:
     from hasta_la_vista_money.users.services.statement_coverage import (
         CoverageSummary,
     )
+    from hasta_la_vista_money.users.services.statement_markup import (
+        ProbableDuplicate,
+    )
     from hasta_la_vista_money.users.services.statistics import UserStatistics
     from hasta_la_vista_money.users.services.summary_statistics_service import (
         UserDetailedStatisticsDict,
@@ -120,7 +123,7 @@ class StatementMarkupServiceProtocol(Protocol):
     def probable_duplicates(
         self,
         upload: BankStatementUpload,
-    ) -> dict[int, str]: ...
+    ) -> dict[int, ProbableDuplicate]: ...
 
     def post_remembered(
         self,
@@ -135,6 +138,8 @@ class StatementMarkupServiceProtocol(Protocol):
         user_id: int,
         decisions: dict[int, tuple[str, int | str | None]],
     ) -> tuple[int, int]: ...
+
+    def close_duplicates(self, upload_id: int, user_id: int) -> int: ...
 
     def confirmed_exclusions(
         self,
@@ -234,6 +239,8 @@ class StatementRowLinkServiceProtocol(Protocol):
         self,
         movement: Transaction | TransferMoneyLog,
     ) -> bool: ...
+
+    def release_receipt_rows(self, receipt_id: int, user_id: int) -> None: ...
 
     def scrub_deleted_movement_audit(
         self,

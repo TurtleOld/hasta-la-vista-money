@@ -58,6 +58,12 @@
                 {% if remembered_count %}
                     <button type="submit" form="markup-form" formaction="{% url 'finance_account:bank_statement_markup_post_remembered' upload.pk %}" class="finances-button finances-button-secondary">{% translate 'Провести все с подставленной категорией' %} ({{ remembered_count }})</button>
                 {% endif %}
+                {% if duplicate_count %}
+                    <form id="close-duplicates-form" method="post" action="{% url 'finance_account:bank_statement_markup_close_duplicates' upload.pk %}">
+                        {% csrf_token %}
+                        <button type="submit" class="finances-button finances-button-secondary">{% translate 'Отметить как учтённые' %} ({{ duplicate_count }})</button>
+                    </form>
+                {% endif %}
             </div>
 
             {# one form: every action button submits the «Пропустить» marks #}
@@ -119,7 +125,11 @@
                                 {% endfor %}
                             </select>
                             <label class="markup-check-all">
-                                <input type="checkbox" name="defer-{{ row.pk }}"{% if item.duplicate %} checked{% endif %}>
+                                <input type="checkbox" name="already-{{ row.pk }}" value="{% if item.duplicate %}auto{% else %}manual{% endif %}"{% if item.duplicate %} checked{% endif %}>
+                                {% translate 'Уже учтена' %}
+                            </label>
+                            <label class="markup-check-all">
+                                <input type="checkbox" name="defer-{{ row.pk }}">
                                 {% translate 'Отложить' %}
                             </label>
                         </div>

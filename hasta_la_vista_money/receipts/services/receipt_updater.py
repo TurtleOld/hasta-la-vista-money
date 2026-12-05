@@ -30,6 +30,9 @@ from hasta_la_vista_money.receipts.services.receipt_creator import (
 from hasta_la_vista_money.system.models import AuditOperationKind
 from hasta_la_vista_money.system.services.audit_context import audit_operation
 from hasta_la_vista_money.users.models import User
+from hasta_la_vista_money.users.protocols.services import (
+    StatementRowLinkServiceProtocol,
+)
 
 if TYPE_CHECKING:
     from hasta_la_vista_money.finance_account.repositories.account_repository import (  # noqa: E501
@@ -60,6 +63,7 @@ class ReceiptUpdaterService:
         receipt_repository: ReceiptRepositoryProtocol,
         seller_repository: SellerRepositoryProtocol,
         category_correction_service: ProductCategoryCorrectionServiceProtocol,
+        statement_row_links: StatementRowLinkServiceProtocol,
     ) -> None:
         """Initialize ReceiptUpdaterService.
 
@@ -78,6 +82,7 @@ class ReceiptUpdaterService:
         self.receipt_repository = receipt_repository
         self.seller_repository = seller_repository
         self.category_correction_service = category_correction_service
+        self.statement_row_links = statement_row_links
 
     @audit_operation(kind=AuditOperationKind.RECEIPT_EDIT)
     @transaction.atomic
@@ -106,6 +111,7 @@ class ReceiptUpdaterService:
         old_total_sum = receipt.total_sum
         old_account_id = receipt.account_id
         old_operation_type = receipt.operation_type
+        old_receipt_date = receipt.receipt_date
         previous_products = list(receipt.product.all())
         previous = _PreviousProductsSnapshot(
             categories={
@@ -178,6 +184,21 @@ class ReceiptUpdaterService:
         )
         receipt.save()
 
+        receipt.refresh_from_db(
+            fields=['account', 'receipt_date', 'total_sum', 'operation_type'],
+        )
+        if (
+            receipt.account_id != old_account_id
+            or receipt.total_sum != old_total_sum
+            or receipt.operation_type != old_operation_type
+            or receipt.receipt_date != old_receipt_date
+        ):
+            # The receipt closed a statement row; once it no longer matches,
+            # the row returns to its queue before the account is locked.
+            self.statement_row_links.release_receipt_rows(
+                receipt.pk,
+                user.pk,
+            )
         old_delta = receipt_balance_delta(old_operation_type, old_total_sum)
         new_delta = receipt_balance_delta(
             receipt.operation_type,
