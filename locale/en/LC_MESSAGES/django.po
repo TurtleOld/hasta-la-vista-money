@@ -1191,19 +1191,22 @@ msgstr ""
 
 #: hasta_la_vista_money/deposits/forms.py:470
 msgid ""
-"Перевести деньги с выбранного собственного счёта — вклад появится вместе с "
-"движением по счёту."
+"Спишет сумму с выбранного счёта в приложении. Выберите, если деньги вклада "
+"уже лежат на одном из ваших счетов — даже когда вклад в банке уже открыт."
 msgstr ""
-"Transfer money from one of your accounts. The deposit and the account "
-"transaction will both be recorded."
+"Debits the amount from the account you select. Choose it when the deposit "
+"money is already on one of your accounts in the app — even if the bank has "
+"already opened the deposit."
 
 #: hasta_la_vista_money/deposits/forms.py:480
 msgid ""
-"Зафиксировать вклад, который уже открыт в банке, без перевода с других "
-"счетов — удобно добавить задним числом."
+"Деньги ни с какого счёта не спишутся: остаток вклада только фиксируется. "
+"Только для вкладов, деньги которых уже не входят в остатки ваших счетов в "
+"приложении."
 msgstr ""
-"Record a deposit you already opened at the bank without transferring money "
-"from another account. You can also use this to record a past deposit."
+"Nothing is debited from any account: the deposit balance is only recorded. "
+"Use it only for deposits whose money is not part of your account balances "
+"in the app."
 
 #: hasta_la_vista_money/deposits/forms.py:491
 msgid "Выберите банк для срочного вклада."
@@ -1226,6 +1229,14 @@ msgstr ""
 #: hasta_la_vista_money/deposits/forms.py:556
 msgid "Выберите счёт для финансирования вклада."
 msgstr "Select the account that will fund the deposit."
+
+#: hasta_la_vista_money/deposits/forms.py:618
+msgid ""
+"Начальная позиция не переводит деньги: выберите «Открываю новый вклад», "
+"чтобы списать сумму со счёта."
+msgstr ""
+"The opening position does not move money: choose “Open a new deposit” to "
+"debit the amount from an account."
 
 #: hasta_la_vista_money/deposits/forms.py:564
 msgid "Укажите дату начала учёта вклада."

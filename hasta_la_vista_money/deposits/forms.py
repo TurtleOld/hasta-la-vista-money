@@ -247,6 +247,8 @@ class CreateDepositForm(forms.Form):
     )
     rate_kind = forms.ChoiceField(
         choices=DepositTerm.RateKind.choices,
+        initial=DepositTerm.RateKind.FIXED,
+        required=False,
         label=_('Тип ставки'),
         help_text=_(
             'Фиксированная — одна ставка на весь срок. Плавающая — '
@@ -467,8 +469,10 @@ class CreateDepositForm(forms.Form):
                 'title': str(_('Открываю новый вклад')),
                 'description': str(
                     _(
-                        'Перевести деньги с выбранного собственного счёта '
-                        '— вклад появится вместе с движением по счёту.',
+                        'Спишет сумму с выбранного счёта в приложении. '
+                        'Выберите, если деньги вклада уже лежат на одном '
+                        'из ваших счетов — даже когда вклад в банке уже '
+                        'открыт.',
                     ),
                 ),
             },
@@ -477,9 +481,10 @@ class CreateDepositForm(forms.Form):
                 'title': str(_('Добавляю уже открытый вклад')),
                 'description': str(
                     _(
-                        'Зафиксировать вклад, который уже открыт в банке, '
-                        'без перевода с других счетов — удобно добавить '
-                        'задним числом.',
+                        'Деньги ни с какого счёта не спишутся: остаток '
+                        'вклада только фиксируется. Только для вкладов, '
+                        'деньги которых уже не входят в остатки ваших '
+                        'счетов в приложении.',
                     ),
                 ),
             },
@@ -505,6 +510,7 @@ class CreateDepositForm(forms.Form):
 
     def clean(self) -> dict[str, Any]:
         cleaned_data = super().clean() or {}
+        self._clean_rate_kind(cleaned_data)
         cleaned_data.setdefault('day_count_convention', None)
         if not cleaned_data['day_count_convention']:
             cleaned_data['day_count_convention'] = (
@@ -548,14 +554,6 @@ class CreateDepositForm(forms.Form):
             )
         opening_method = cleaned_data.get('opening_method')
         if (
-            opening_method == DepositPrincipalEvent.Type.FUNDING
-            and cleaned_data.get('source_account') is None
-        ):
-            self.add_error(
-                'source_account',
-                _('Выберите счёт для финансирования вклада.'),
-            )
-        if (
             opening_method == DepositPrincipalEvent.Type.OPENING_POSITION
             and cleaned_data.get('tracking_started_on') is None
         ):
@@ -563,6 +561,7 @@ class CreateDepositForm(forms.Form):
                 'tracking_started_on',
                 _('Укажите дату начала учёта вклада.'),
             )
+        self._clean_opening_method(cleaned_data)
         if cleaned_data.get(
             'payout_schedule_kind',
         ) == DepositTerm.PayoutScheduleKind.CUSTOM and not cleaned_data.get(
@@ -580,6 +579,49 @@ class CreateDepositForm(forms.Form):
         self._clean_top_up_terms(cleaned_data)
         self._clean_early_closure_terms(cleaned_data)
         return cleaned_data
+
+    def _clean_rate_kind(self, cleaned_data: dict[str, Any]) -> None:
+        """Fill in the rate kind only where the choice is optional.
+
+        The create form leaves the rare terms untouched by default, so the
+        fixed-rate contract is its fallback; the renewal form keeps the
+        choice required, because a renewal must not silently turn a
+        floating-rate deposit into a fixed-rate one.
+        """
+        rate_kind_field = cast('forms.ChoiceField', self.fields['rate_kind'])
+        if rate_kind_field.required or cleaned_data.get('rate_kind'):
+            return
+        cleaned_data['rate_kind'] = DepositTerm.RateKind.FIXED
+
+    def _clean_opening_method(self, cleaned_data: dict[str, Any]) -> None:
+        """Keep the accounting method and the money source consistent.
+
+        Funding requires an account to debit, while the opening position
+        never moves money — a source account submitted there would be
+        dropped silently and leave the deposit's amount undebited. The
+        rejection is reported on the switch the user can see, because the
+        source account field is hidden in that mode.
+        """
+        source_account = cleaned_data.get('source_account')
+        opening_method = cleaned_data.get('opening_method')
+        if opening_method == DepositPrincipalEvent.Type.FUNDING:
+            if source_account is None:
+                self.add_error(
+                    'source_account',
+                    _('Выберите счёт для финансирования вклада.'),
+                )
+            return
+        if (
+            opening_method == DepositPrincipalEvent.Type.OPENING_POSITION
+            and source_account is not None
+        ):
+            self.add_error(
+                'opening_method',
+                _(
+                    'Начальная позиция не переводит деньги: выберите '
+                    '«Открываю новый вклад», чтобы списать сумму со счёта.',
+                ),
+            )
 
     def _clean_early_closure_terms(
         self,
@@ -700,6 +742,9 @@ class RenewDepositForm(CreateDepositForm):
             'tracking_started_on',
         ):
             self.fields.pop(field_name)
+
+        rate_kind_field = cast('forms.ChoiceField', self.fields['rate_kind'])
+        rate_kind_field.required = True
 
         next_opened_on = term.matures_on + timedelta(days=1)
         duration = term.matures_on - term.opened_on

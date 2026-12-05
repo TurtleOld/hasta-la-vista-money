@@ -176,6 +176,70 @@ class CreateDepositFormTests(TestCase):
         self.assertFalse(form.is_valid())
         self.assertIn('tracking_started_on', form.errors)
 
+    def test_rate_kind_defaults_to_fixed_when_the_form_omits_it(self) -> None:
+        """An untouched rate kind falls back to the fixed-rate contract.
+
+        ``rate_kind`` lives in the collapsed rare-terms block, so the
+        default create form posts without any explicit choice — the same
+        way ``day_count_convention`` and the payout schedule already do.
+        """
+        user = cast('User', UserFactory())
+        form = CreateDepositForm(
+            user=user,
+            data={
+                'name': 'Действующий вклад',
+                'bank': _sberbank().pk,
+                'currency': 'RUB',
+                'balance': '50000.00',
+                'opened_on': '2026-06-01',
+                'matures_on': '2027-02-01',
+                'annual_rate': '15.50',
+                'opening_method': 'opening_position',
+                'tracking_started_on': '2026-06-01',
+            },
+        )
+
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(
+            form.cleaned_data['rate_kind'],
+            DepositTerm.RateKind.FIXED,
+        )
+
+    def test_opening_position_rejects_a_source_account(self) -> None:
+        """Recording an already open deposit never moves money.
+
+        A submitted source account must not be dropped silently: that
+        would create a deposit whose amount was never debited from the
+        account the user picked to fund it.
+        """
+        user = cast('User', UserFactory())
+        source_account = Account.objects.create(
+            user=user,
+            name_account='Основной счёт',
+            type_account=constants.ACCOUNT_TYPE_DEBIT,
+            currency='RUB',
+            balance='100000.00',
+        )
+        form = CreateDepositForm(
+            user=user,
+            data={
+                'name': 'Действующий вклад',
+                'bank': _sberbank().pk,
+                'currency': 'RUB',
+                'balance': '50000.00',
+                'opened_on': '2026-06-01',
+                'matures_on': '2027-02-01',
+                'annual_rate': '15.50',
+                'opening_method': 'opening_position',
+                'tracking_started_on': '2026-06-01',
+                'rate_kind': 'fixed',
+                'source_account': source_account.pk,
+            },
+        )
+
+        self.assertFalse(form.is_valid())
+        self.assertIn('opening_method', form.errors)
+
 
 class CreateDepositFormForecastTermsTests(TestCase):
     def _base_data(self) -> dict[str, object]:
@@ -393,6 +457,26 @@ class RenewDepositFormTests(TestCase):
         self.assertEqual(form.initial['top_up_deadline'], date(2026, 8, 2))
         self.assertNotIn('name', form.fields)
         self.assertNotIn('balance', form.fields)
+
+    def test_renewal_keeps_the_rate_kind_required(self) -> None:
+        """A renewal never falls back to a fixed rate on its own.
+
+        Only the create form treats an untouched rate kind as the
+        fixed-rate default; a renewal must state it, otherwise a floating
+        deposit could silently continue as a fixed one.
+        """
+        user = cast('User', UserFactory())
+        term = _active_term(user)
+        data = {
+            'opened_on': '2027-01-01',
+            'matures_on': '2027-12-31',
+            'annual_rate': '12.00',
+        }
+
+        form = RenewDepositForm(term=term, data=data)
+
+        self.assertFalse(form.is_valid())
+        self.assertIn('rate_kind', form.errors)
 
 
 def _active_term(user: 'User') -> DepositTerm:
