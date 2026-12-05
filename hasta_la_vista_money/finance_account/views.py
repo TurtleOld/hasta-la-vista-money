@@ -359,7 +359,7 @@ class FinancesFilter:
             (
                 'q',
                 str(_('{quarter} квартал')).format(quarter=quarter),
-                '3 мес.',
+                str(_('3 мес.')),
             ),
             ('y', str(today.year), str(_('год'))),
             ('all', str(_('Всё время')), str(_('архив'))),

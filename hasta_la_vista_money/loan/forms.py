@@ -39,7 +39,7 @@ class LoanForm(ModelForm[Loan]):
                 'class': 'loan-form-datetime',
                 'data-flatpickr': 'true',
                 'data-flatpickr-mode': 'date',
-                'placeholder': 'ДД.ММ.ГГГГ',
+                'placeholder': _('ДД.ММ.ГГГГ'),
             },
         ),
         input_formats=list(constants.HTML5_DATE_INPUT_FORMATS),

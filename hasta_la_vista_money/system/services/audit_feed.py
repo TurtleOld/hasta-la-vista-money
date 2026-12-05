@@ -21,7 +21,7 @@ from django.db.models.fields import CharField
 from django.db.models.functions import Cast, Coalesce, Concat, TruncSecond
 from django.urls import reverse
 from django.utils import timezone
-from django.utils.translation import gettext as _gettext
+from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
 
 from hasta_la_vista_money.system.audit_registry import (
@@ -511,7 +511,7 @@ def _build_statement_upload_operation(
         return None
     diff = upload_entry.diff or {}
     account_slot = (
-        _gettext('Счёт «%(name)s»') % {'name': upload_entry.object_name}
+        gettext('Счёт «%(name)s»') % {'name': upload_entry.object_name}
         if upload_entry.object_name
         else ''
     )
@@ -523,7 +523,7 @@ def _build_statement_upload_operation(
         unresolved = int(diff.get('unresolved', 0))
         slots = [
             account_slot,
-            _gettext('строк %(rows)s, нерешённых %(unresolved)s')
+            gettext('строк %(rows)s, нерешённых %(unresolved)s')
             % {'rows': rows, 'unresolved': unresolved},
         ]
     elif 'explanation_code' in diff:
@@ -635,8 +635,8 @@ def _statement_import_caption(
     period_to: str | None,
 ) -> str:
     slots = [
-        _gettext('Счёт «%(name)s»') % {'name': account_name or EMPTY},
-        _gettext(
+        gettext('Счёт «%(name)s»') % {'name': account_name or EMPTY},
+        gettext(
             'создано %(created)s, пропущено дублями %(skipped)s',
         )
         % {'created': created, 'skipped': skipped},
@@ -645,7 +645,7 @@ def _statement_import_caption(
     period_to_label = _format_period_date(period_to)
     if period_from_label and period_to_label:
         slots.append(
-            _gettext('операции с %(from)s по %(to)s')
+            gettext('операции с %(from)s по %(to)s')
             % {'from': period_from_label, 'to': period_to_label},
         )
     return ' · '.join(slot for slot in slots if slot)
@@ -850,7 +850,7 @@ def _build_collapsed_operation(
             created_at=created_at,
             archival=True,
         )
-    title = _gettext('Массовое изменение · %(count)s записей') % {
+    title = gettext('Массовое изменение · %(count)s записей') % {
         'count': size,
     }
     return RenderedOperation(
@@ -946,7 +946,7 @@ def _caption_body(model_label: str, changes: list[RenderedChange]) -> str:
     text = ', '.join(labels)
     remaining = len(changed) - _CAPTION_FIELD_LIMIT
     if remaining > 0:
-        text += str(_gettext(' и ещё %(count)s') % {'count': remaining})
+        text += str(gettext(' и ещё %(count)s') % {'count': remaining})
     return text
 
 
@@ -1004,4 +1004,4 @@ def _fallback_title(entries: list[AuditLog]) -> str:
         if candidate is not None and candidate.object_name:
             name = candidate.object_name
             break
-    return _gettext('Изменение счёта «%(name)s»') % {'name': name}
+    return gettext('Изменение счёта «%(name)s»') % {'name': name}

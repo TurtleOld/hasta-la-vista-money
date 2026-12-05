@@ -75,7 +75,7 @@ class TransactionForm(
                 'class': FORM_CONTROL_CLASS,
                 'data-flatpickr': 'true',
                 'data-flatpickr-mode': 'datetime',
-                'placeholder': 'ДД.ММ.ГГГГ ЧЧ:ММ',
+                'placeholder': _('ДД.ММ.ГГГГ ЧЧ:ММ'),
             },
         ),
         input_formats=list(constants.HTML5_DATETIME_LOCAL_INPUT_FORMATS),

@@ -2,6 +2,7 @@ from typing import Literal, TypedDict, cast
 
 from django.db.models import Sum
 from django.utils import timezone
+from django.utils.translation import gettext as _
 
 from hasta_la_vista_money import constants
 from hasta_la_vista_money.finance_account.models import Account
@@ -52,12 +53,13 @@ def get_user_notifications(user: User) -> list[NotificationDict]:
         notifications.append(
             {
                 'type': 'warning',
-                'title': 'Низкий баланс на счетах',
-                'message': 'На следующих счетах низкий баланс: {}'.format(
-                    ', '.join(
+                'title': _('Низкий баланс на счетах'),
+                'message': _('На следующих счетах низкий баланс: %(accounts)s')
+                % {
+                    'accounts': ', '.join(
                         [acc.name_account for acc in low_balance_accounts],
                     ),
-                ),
+                },
                 'icon': 'exclamation',
             },
         )
@@ -85,10 +87,13 @@ def get_user_notifications(user: User) -> list[NotificationDict]:
         notifications.append(
             {
                 'type': 'danger',
-                'title': 'Превышение расходов',
+                'title': _('Превышение расходов'),
                 'message': (
-                    f'В текущем месяце расходы превышают доходы на '
-                    f'{current_month_expenses - current_month_income:.2f} ₽'
+                    _(
+                        'В текущем месяце расходы превышают доходы на '
+                        '%(amount).2f ₽',
+                    )
+                    % {'amount': current_month_expenses - current_month_income}
                 ),
                 'icon': 'arrow-circle-down',
             },
@@ -102,9 +107,9 @@ def get_user_notifications(user: User) -> list[NotificationDict]:
         notifications.append(
             {
                 'type': 'success',
-                'title': 'Отличные сбережения',
+                'title': _('Отличные сбережения'),
                 'message': (
-                    'Вы сэкономили более 20% от доходов в текущем месяце'
+                    _('Вы сэкономили более 20% от доходов в текущем месяце')
                 ),
                 'icon': 'check-circle',
             },

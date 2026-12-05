@@ -12,6 +12,7 @@ from django.core.cache import cache
 from django.db.models import Sum
 from django.db.models.functions import TruncMonth
 from django.utils import timezone
+from django.utils.translation import gettext
 from typing_extensions import TypedDict
 
 from hasta_la_vista_money import constants
@@ -418,11 +419,11 @@ def _month_ranges_for_filter(
 
 def _period_choices() -> list[StatisticsChoiceDict]:
     return [
-        {'value': 'month', 'label': 'Текущий месяц'},
-        {'value': '3', 'label': '3 месяца'},
-        {'value': '6', 'label': '6 месяцев'},
-        {'value': '12', 'label': '12 месяцев'},
-        {'value': 'range', 'label': 'Диапазон'},
+        {'value': 'month', 'label': gettext('Текущий месяц')},
+        {'value': '3', 'label': gettext('3 месяца')},
+        {'value': '6', 'label': gettext('6 месяцев')},
+        {'value': '12', 'label': gettext('12 месяцев')},
+        {'value': 'range', 'label': gettext('Диапазон')},
     ]
 
 
@@ -452,15 +453,15 @@ def _member_choices(
     request: Any | None,
 ) -> list[StatisticsChoiceDict]:
     if request is None:
-        return [{'value': 'my', 'label': 'Мои данные'}]
+        return [{'value': 'my', 'label': gettext('Мои данные')}]
 
     family_groups = get_family_groups(user, request)
     family_users = readable_users(user, 'family')
     choices: list[StatisticsChoiceDict] = [
-        {'value': 'my', 'label': 'Мои данные'},
+        {'value': 'my', 'label': gettext('Мои данные')},
     ]
     if family_groups:
-        choices.append({'value': 'family', 'label': 'Вся семья'})
+        choices.append({'value': 'family', 'label': gettext('Вся семья')})
     choices.extend(
         {'value': f'user-{member.pk}', 'label': member.username}
         for member in family_users
@@ -767,7 +768,7 @@ def _budgets_data(
             {
                 'category_name': category.name
                 if category is not None
-                else 'Общий лимит',
+                else gettext('Общий лимит'),
                 'period': budget.period.strftime('%B %Y'),
                 'amount_limit': limit,
                 'actual_expenses': actual,

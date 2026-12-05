@@ -236,7 +236,8 @@ class BankStatementUploadView(
             )
             messages.error(
                 self.request,
-                f'Произошла ошибка при загрузке файла: {e!s}',
+                _('Произошла ошибка при загрузке файла: %(error)s')
+                % {'error': e},
             )
             return self.form_invalid(form)
 
