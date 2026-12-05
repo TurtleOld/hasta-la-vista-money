@@ -410,6 +410,130 @@ class DepositViewSmokeTests(TestCase):
         event = DepositPrincipalEvent.objects.get(deposit=deposit)
         self.assertEqual(event.type, DepositPrincipalEvent.Type.FUNDING)
 
+    def test_default_create_form_debits_the_source_account(self) -> None:
+        """Opening a new deposit moves money off the chosen account.
+
+        The contract terms the user never opened are posted without a rate
+        kind, exactly as the default form renders them; the deposit must
+        still be created and the source account debited.
+        """
+        source_account = Account.objects.create(
+            user=self.user,
+            name_account='Основной счёт',
+            type_account=constants.ACCOUNT_TYPE_DEBIT,
+            currency='RUB',
+            balance=Decimal('100000.00'),
+        )
+        opened_on = timezone.localdate()
+
+        response = self.client.post(
+            reverse('deposits:create'),
+            {
+                'opening_method': 'funding',
+                'source_account': source_account.pk,
+                'name': 'Вклад без ставки',
+                'bank': self.sberbank_pk,
+                'currency': 'RUB',
+                'balance': '60000.00',
+                'opened_on': opened_on.isoformat(),
+                'matures_on': (opened_on + timedelta(days=184)).isoformat(),
+                'annual_rate': '14.25',
+            },
+        )
+
+        deposit = Deposit.objects.get(account__user=self.user)
+        self.assertRedirects(response, deposit.get_absolute_url())
+        self.assertEqual(
+            deposit.current_term.rate_kind,
+            DepositTerm.RateKind.FIXED,
+        )
+        source_account.refresh_from_db()
+        self.assertEqual(source_account.balance, Decimal('40000.00'))
+        self.assertEqual(deposit.account.balance, Decimal('60000.00'))
+
+    def test_closed_deposit_proceeds_fund_the_next_deposit(self) -> None:
+        """Closing one deposit and opening another moves money both ways.
+
+        The reported scenario: the closure credits the chosen account, and
+        the next deposit funded from that same account debits it again.
+        """
+        source_account = Account.objects.create(
+            user=self.user,
+            name_account='Основной счёт',
+            type_account=constants.ACCOUNT_TYPE_DEBIT,
+            currency='RUB',
+            balance=Decimal('100000.00'),
+        )
+        today = timezone.localdate()
+        matures_on = today
+
+        first_response = self.client.post(
+            reverse('deposits:create'),
+            {
+                'opening_method': 'funding',
+                'source_account': source_account.pk,
+                'name': 'Первый вклад',
+                'bank': self.sberbank_pk,
+                'currency': 'RUB',
+                'balance': '30000.00',
+                'opened_on': (today - timedelta(days=184)).isoformat(),
+                'matures_on': matures_on.isoformat(),
+                'annual_rate': '14.25',
+            },
+        )
+
+        first_deposit = Deposit.objects.get(name='Первый вклад')
+        self.assertRedirects(first_response, first_deposit.get_absolute_url())
+        source_account.refresh_from_db()
+        self.assertEqual(source_account.balance, Decimal('70000.00'))
+        self.assertEqual(first_deposit.account.balance, Decimal('30000.00'))
+
+        close_response = self.client.post(
+            reverse('deposits:close', kwargs={'pk': first_deposit.pk}),
+            {
+                'destination': 'internal_account',
+                'destination_account': str(source_account.pk),
+                'principal': '30000.00',
+                'gross': '100.00',
+                'withholding': '0.00',
+                'posting_on': today.isoformat(),
+                'value_on': today.isoformat(),
+            },
+        )
+
+        self.assertRedirects(close_response, first_deposit.get_absolute_url())
+        source_account.refresh_from_db()
+        first_deposit.account.refresh_from_db()
+        self.assertEqual(source_account.balance, Decimal('100100.00'))
+        self.assertEqual(first_deposit.account.balance, Decimal('0.00'))
+
+        second_response = self.client.post(
+            reverse('deposits:create'),
+            {
+                'opening_method': 'funding',
+                'source_account': source_account.pk,
+                'name': 'Второй вклад',
+                'bank': self.sberbank_pk,
+                'currency': 'RUB',
+                'balance': '20000.00',
+                'opened_on': today.isoformat(),
+                'matures_on': (today + timedelta(days=184)).isoformat(),
+                'annual_rate': '14.25',
+            },
+        )
+
+        second_deposit = Deposit.objects.get(name='Второй вклад')
+        self.assertRedirects(second_response, second_deposit.get_absolute_url())
+        source_account.refresh_from_db()
+        self.assertEqual(source_account.balance, Decimal('80100.00'))
+        self.assertEqual(second_deposit.account.balance, Decimal('20000.00'))
+        self.assertEqual(
+            DepositPrincipalEvent.objects.get(
+                deposit=second_deposit,
+            ).type,
+            DepositPrincipalEvent.Type.FUNDING,
+        )
+
     def test_funding_workflow_shows_currency_validation_error(self) -> None:
         """Currency mismatch between source account and deposit is caught and
         shown as a validation error without side effects."""

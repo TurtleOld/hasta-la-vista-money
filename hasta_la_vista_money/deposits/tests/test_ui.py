@@ -84,12 +84,21 @@ class DepositCreateFormLayoutTests(TestCase):
         self.assertNotIn('open', details)
 
     def test_opening_method_explains_both_workflows(self) -> None:
+        """Each mode states whether it moves money off an account.
+
+        The trap this documents: a deposit already opened at the bank made
+        users pick the opening-position mode without realising it records
+        the balance without debiting any account in the app.
+        """
         response = self.client.get(self.url)
 
         self.assertContains(response, 'Открываю новый вклад')
         self.assertContains(response, 'Добавляю уже открытый вклад')
-        self.assertContains(response, 'собственного счёта')
-        self.assertContains(response, 'задним числом')
+        self.assertContains(response, 'Спишет сумму с выбранного счёта')
+        self.assertContains(
+            response,
+            'Деньги ни с какого счёта не спишутся',
+        )
         content = response.content.decode()
         funding = _tag_for(content, 'data-deposit-opening-group="funding"')
         existing = _tag_for(
@@ -100,6 +109,25 @@ class DepositCreateFormLayoutTests(TestCase):
             self.fail('Opening method groups are missing.')
         self.assertNotIn('is-hidden-icon', funding)
         self.assertIn('is-hidden-icon', existing)
+
+    def test_collapsed_contract_terms_carry_their_own_default_choice(
+        self,
+    ) -> None:
+        """The rare-terms block never holds a required choice with no default.
+
+        ``rate_kind`` is hidden inside the collapsed block, so the form has
+        to preselect the fixed-rate contract — otherwise the first submit is
+        rejected by a field the user never saw.
+        """
+        response = self.client.get(self.url)
+
+        content = response.content.decode()
+        self.assertIsNotNone(
+            re.search(
+                r'<input[^>]*name="rate_kind"[^>]*value="fixed"[^>]*checked',
+                content,
+            ),
+        )
 
     def test_existing_deposit_method_shows_tracking_date_not_source(
         self,
