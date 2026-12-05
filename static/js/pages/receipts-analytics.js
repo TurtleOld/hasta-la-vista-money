@@ -6,6 +6,7 @@ const TREND_CANVAS_ID = 'receiptAnalyticsTrendChart';
 const CHART_CANVAS_IDS = [CHART_CANVAS_ID, TREND_CANVAS_ID];
 const CONTENT_ID = 'receipt-analytics-content';
 const DRILLDOWN_ID = 'receipt-analytics-drilldown';
+const PRODUCT_DRILLDOWN_ID = 'receipt-analytics-product-drilldown';
 const FILTERS_FORM_ID = 'receipt-analytics-filters';
 const SELLER_SEARCH_ID = 'receipt-analytics-seller-search';
 
@@ -66,30 +67,34 @@ function categoryKey(data, index) {
   return keys[index] || '';
 }
 
-function drilldownRowButton(key) {
+function drilldownRowButton(target, key) {
   const row = Array.from(
     document.querySelectorAll('[data-drilldown-row]'),
-  ).find((candidate) => candidate.dataset.drilldownRow === key);
+  ).find(
+    (candidate) =>
+      candidate.dataset.drilldownTarget === target &&
+      candidate.dataset.drilldownRow === key,
+  );
   return row ? row.querySelector('.receipts-analytics-row-button') : null;
 }
 
 /* A chart segment cannot carry hx-get, so its click activates the row button:
    one request path also keeps a single hx-sync source. */
-function openCategoryDrilldown(key) {
-  const button = drilldownRowButton(key);
+function openDrilldown(target, key) {
+  const button = drilldownRowButton(target, key);
   if (button) {
     button.click();
   }
 }
 
-function markActiveDrilldownRow() {
-  const panel = document.querySelector(
-    '#' + DRILLDOWN_ID + ' [data-drilldown-category]',
-  );
-  const key = panel ? panel.dataset.drilldownCategory : '';
+function markActiveDrilldownRows() {
   Array.from(document.querySelectorAll('[data-drilldown-row]')).forEach(
     (row) => {
-      const active = key !== '' && row.dataset.drilldownRow === key;
+      const container = document.getElementById(row.dataset.drilldownTarget);
+      const panel = container ? container.firstElementChild : null;
+      const active =
+        panel !== null &&
+        panel.dataset.drilldownKey === row.dataset.drilldownRow;
       row.classList.toggle('is-active', active);
       const button = row.querySelector('.receipts-analytics-row-button');
       if (button) {
@@ -166,7 +171,7 @@ function renderDonut() {
         if (!elements || elements.length === 0) {
           return;
         }
-        openCategoryDrilldown(categoryKey(data, elements[0].index));
+        openDrilldown(DRILLDOWN_ID, categoryKey(data, elements[0].index));
       },
       plugins: {
         legend: {
@@ -313,7 +318,7 @@ function initAnalytics() {
   renderDonut();
   renderTrend();
   initSellerSearch();
-  markActiveDrilldownRow();
+  markActiveDrilldownRows();
 }
 
 if (document.readyState === 'loading') {
@@ -367,8 +372,13 @@ document.body.addEventListener('htmx:afterSwap', (event) => {
     return;
   }
   if (target.id === DRILLDOWN_ID) {
-    markActiveDrilldownRow();
+    markActiveDrilldownRows();
     renderTrend();
+    revealDrilldown(target);
+    return;
+  }
+  if (target.id === PRODUCT_DRILLDOWN_ID) {
+    markActiveDrilldownRows();
     revealDrilldown(target);
   }
 });
@@ -380,30 +390,31 @@ document.body.addEventListener('click', (event) => {
   if (!target || !target.closest || !target.closest('[data-drilldown-close]')) {
     return;
   }
-  const container = document.getElementById(DRILLDOWN_ID);
-  const opener = document.querySelector(
-    '[data-drilldown-row].is-active .receipts-analytics-row-button',
-  );
-  const htmxApi = typeof htmx === 'undefined' ? null : htmx;
+  const closeButton = target.closest('[data-drilldown-close]');
+  const container = closeButton.closest('[data-drilldown-container]');
+  const opener = container
+    ? document.querySelector(
+        '[data-drilldown-target="' +
+          container.id +
+          '"].is-active .receipts-analytics-row-button',
+      )
+    : null;
   /* hx-sync parks the pending drill-down on the panel container, so the abort
      has to reach that element: aborting only the row that started the request
      left a late response free to reopen a panel the user had closed. */
-  if (htmxApi && container) {
-    htmxApi.trigger(container, 'htmx:abort');
+  if (typeof htmx !== 'undefined' && container) {
+    htmx.trigger(container, 'htmx:abort');
   }
   if (opener) {
-    if (htmxApi) {
-      htmxApi.trigger(opener, 'htmx:abort');
-    }
-    /* Give the focus back before the panel holding the focused close button
-       disappears. */
     opener.focus();
   }
   if (container) {
     container.replaceChildren();
   }
-  markActiveDrilldownRow();
-  renderTrend();
+  markActiveDrilldownRows();
+  if (container && container.id === DRILLDOWN_ID) {
+    renderTrend();
+  }
 });
 
 /* A history restore swaps a server-rendered page back in without running this

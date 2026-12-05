@@ -63,8 +63,9 @@
                             {% for row in overview.categories %}
                                 {% querystring filters_query category=row.category_id|default:'none' as drilldown_query %}
                                 <tr class="receipts-analytics-row"
-                                    data-drilldown-row="{{ row.category_id|default:'none' }}">
-                                    <td>
+                                    data-drilldown-row="{{ row.category_id|default:'none' }}"
+                                    data-drilldown-target="receipt-analytics-drilldown">
+                                    <td class="receipts-analytics-name">
                                         <button type="button"
                                                 class="receipts-analytics-row-button"
                                                 hx-get="{% url 'receipts:analytics_category' %}{{ drilldown_query }}"
@@ -162,5 +163,162 @@
         {% endif %}
     </div>
 
-    <div id="receipt-analytics-drilldown" class="receipts-analytics-drilldown"></div>
+    {% if overview.top_sellers or overview.top_products %}
+        <div class="receipts-analytics-tops">
+            {% if overview.top_sellers %}
+            <section class="receipts-card" aria-labelledby="receipt-analytics-top-sellers">
+                <header class="receipts-card-hd">
+                    <h2 id="receipt-analytics-top-sellers">
+                        {% include 'partials/_icon.html' with icon='store' %}
+                        {% translate 'Топ магазинов' %}
+                    </h2>
+                    <span class="receipts-muted">
+                        {% translate 'Без продаж и выигрышей' %}
+                    </span>
+                </header>
+                <div class="receipts-section">
+                    <div class="receipts-analytics-table-wrap">
+                        <table class="receipts-analytics-table">
+                            <thead>
+                                <tr>
+                                    <th scope="col" class="receipts-analytics-rank">№</th>
+                                    <th scope="col" class="receipts-analytics-name">{% translate 'Магазин' %}</th>
+                                    <th scope="col" class="receipts-analytics-right">{% translate 'Сумма' %}</th>
+                                    <th scope="col" class="receipts-analytics-right">{% translate 'Чеков' %}</th>
+                                    <th scope="col" class="receipts-analytics-right">{% translate 'Доля' %}</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for row in overview.top_sellers %}
+                                    <tr>
+                                        <td class="receipts-analytics-rank">{{ forloop.counter }}</td>
+                                        <td class="receipts-analytics-name">{{ row.seller_name }}</td>
+                                        <td class="receipts-analytics-right {% if row.total < 0 %}receipts-negative{% endif %}">
+                                            {{ row.total|comma }} {{ filters.currency }}
+                                        </td>
+                                        <td class="receipts-analytics-right">{{ row.receipts_count }}</td>
+                                        <td class="receipts-analytics-right">
+                                            {% if row.share_percent is not None %}
+                                                {{ row.share_percent|floatformat:1 }}%
+                                            {% else %}
+                                                <span class="receipts-muted">—</span>
+                                            {% endif %}
+                                        </td>
+                                    </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+            {% endif %}
+
+            {% if overview.top_products %}
+            <section class="receipts-card" aria-labelledby="receipt-analytics-top-products">
+                <header class="receipts-card-hd">
+                    <h2 id="receipt-analytics-top-products">
+                        {% include 'partials/_icon.html' with icon='shopping-bag' %}
+                        {% translate 'Топ товаров' %}
+                    </h2>
+                    <span class="receipts-muted">
+                        {% translate 'По чистой сумме трат' %}
+                    </span>
+                </header>
+                <div class="receipts-section">
+                    <div class="receipts-analytics-table-wrap">
+                        <table class="receipts-analytics-table">
+                            <thead>
+                                <tr>
+                                    <th scope="col" class="receipts-analytics-rank">№</th>
+                                    <th scope="col" class="receipts-analytics-name">{% translate 'Товар' %}</th>
+                                    <th scope="col" class="receipts-analytics-right">{% translate 'Количество' %}</th>
+                                    <th scope="col" class="receipts-analytics-right">{% translate 'Сумма' %}</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for row in overview.top_products %}
+                                    <tr>
+                                        <td class="receipts-analytics-rank">{{ forloop.counter }}</td>
+                                        <td class="receipts-analytics-name">{{ row.product_name }}</td>
+                                        <td class="receipts-analytics-right">{{ row.quantity|comma }}</td>
+                                        <td class="receipts-analytics-right {% if row.total < 0 %}receipts-negative{% endif %}">
+                                            {{ row.total|comma }} {{ filters.currency }}
+                                        </td>
+                                    </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+            {% endif %}
+        </div>
+    {% endif %}
+
+    {% if overview.frequent_products %}
+        <section class="receipts-card" aria-labelledby="receipt-analytics-frequent">
+            <header class="receipts-card-hd">
+                <h2 id="receipt-analytics-frequent">
+                    {% include 'partials/_icon.html' with icon='view-list' %}
+                    {% translate 'Часто покупаемое' %}
+                </h2>
+                <span class="receipts-muted">
+                    {% translate 'По числу отдельных чеков' %}
+                </span>
+            </header>
+            <div class="receipts-section">
+                <div class="receipts-analytics-table-wrap">
+                    <table class="receipts-analytics-table">
+                        <thead>
+                            <tr>
+                                <th scope="col" class="receipts-analytics-rank">№</th>
+                                <th scope="col">{% translate 'Товар' %}</th>
+                                <th scope="col" class="receipts-analytics-right">{% translate 'Чеков' %}</th>
+                                <th scope="col" class="receipts-analytics-right receipts-analytics-optional">{% translate 'Количество' %}</th>
+                                <th scope="col" class="receipts-analytics-right">{% translate 'Сумма' %}</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for row in overview.frequent_products %}
+                                {% querystring filters_query product=row.product_name as purchases_query %}
+                                <tr class="receipts-analytics-row"
+                                    data-drilldown-row="{{ row.product_name }}"
+                                    data-drilldown-target="receipt-analytics-product-drilldown">
+                                    <td class="receipts-analytics-rank">{{ forloop.counter }}</td>
+                                    <td>
+                                        <button type="button"
+                                                class="receipts-analytics-row-button"
+                                                hx-get="{% url 'receipts:analytics_product' %}{{ purchases_query }}"
+                                                hx-target="#receipt-analytics-product-drilldown"
+                                                hx-swap="innerHTML"
+                                                hx-sync="#receipt-analytics-product-drilldown:replace"
+                                                aria-controls="receipt-analytics-product-drilldown"
+                                                aria-expanded="false">
+                                            {{ row.product_name }}
+                                        </button>
+                                    </td>
+                                    <td class="receipts-analytics-right">{{ row.receipts_count }}</td>
+                                    <td class="receipts-analytics-right receipts-analytics-optional">{{ row.quantity|comma }}</td>
+                                    <td class="receipts-analytics-right {% if row.total < 0 %}receipts-negative{% endif %}">
+                                        {{ row.total|comma }} {{ filters.currency }}
+                                    </td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                <p class="receipts-muted receipts-analytics-hint receipts-analytics-drilldown-hint">
+                    {% translate 'Нажмите товар, чтобы увидеть отдельные покупки, магазины и цены' %}
+                </p>
+            </div>
+        </section>
+
+        <div id="receipt-analytics-product-drilldown"
+             class="receipts-analytics-drilldown"
+             data-drilldown-container></div>
+    {% endif %}
+
+    <div id="receipt-analytics-drilldown"
+         class="receipts-analytics-drilldown"
+         data-drilldown-container></div>
 </section>

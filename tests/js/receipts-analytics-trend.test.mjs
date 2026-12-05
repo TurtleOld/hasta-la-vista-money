@@ -143,7 +143,12 @@ test('closing the drill-down shows the trend of the whole screen again', () => {
   handlers[0]({
     target: {
       closest: (selector) =>
-        selector === '[data-drilldown-close]' ? {} : null,
+        selector === '[data-drilldown-close]'
+          ? {
+              closest: (inner) =>
+                inner === '[data-drilldown-container]' ? container : null,
+            }
+          : null,
     },
   });
 

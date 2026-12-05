@@ -2432,6 +2432,28 @@
   grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
 }
 
+.receipts-analytics-tops {
+  align-items: start;
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.receipts-analytics-tops > :only-child {
+  grid-column: 1 / -1;
+}
+
+.receipts-analytics-name {
+  width: 100%;
+}
+
+.receipts-analytics-rank {
+  color: var(--receipts-muted);
+  font-size: 0.75rem;
+  text-align: right;
+  width: 2rem;
+}
+
 .receipts-analytics-table-wrap {
   overflow-x: auto;
 }
@@ -2439,6 +2461,7 @@
 .receipts-analytics-table {
   border-collapse: collapse;
   font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
   width: 100%;
 }
 
@@ -2463,7 +2486,8 @@
   background: color-mix(in oklab, var(--receipts-accent) 6%, transparent);
 }
 
-.receipts-analytics-right {
+.receipts-analytics-right,
+.receipts-analytics-table th.receipts-analytics-right {
   text-align: right;
   white-space: nowrap;
 }
@@ -2479,12 +2503,25 @@
 
 @media (max-width: 768px) {
   .receipts-analytics-categories,
-  .receipts-analytics-scope {
+  .receipts-analytics-scope,
+  .receipts-analytics-tops {
     grid-template-columns: minmax(0, 1fr);
   }
 
   .receipts-analytics-date-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* A phone pays for the columns with padding; a number never breaks apart. */
+@media (max-width: 600px) {
+  .receipts-analytics-table th,
+  .receipts-analytics-table td {
+    padding: 0.45rem 0.3rem;
+  }
+
+  .receipts-analytics-optional {
+    display: none;
   }
 }
 
@@ -2586,6 +2623,20 @@
 .receipts-analytics-drilldown-panel:has(.receipts-analytics-radio[value='products']:checked) [data-drilldown-panel='products'],
 .receipts-analytics-drilldown-panel:has(.receipts-analytics-radio[value='sellers']:checked) [data-drilldown-panel='sellers'] {
   display: block;
+}
+
+.receipts-analytics-purchases-foot {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  justify-content: space-between;
+  padding-top: 0.25rem;
+}
+
+.receipts-analytics-purchases-pages {
+  display: flex;
+  gap: 0.5rem;
 }
 
 .receipts-analytics-drilldown-scroll {

@@ -9,6 +9,7 @@ from django.shortcuts import render
 from django.views import View
 from django.views.generic import TemplateView
 
+from hasta_la_vista_money import constants
 from hasta_la_vista_money.finance_account.analytics_currency import (
     AnalyticsCurrency,
     get_analytics_currency,
@@ -28,7 +29,17 @@ if TYPE_CHECKING:
 
 _CONTENT_TEMPLATE = 'receipts/partials/_analytics_content.html'
 _DRILLDOWN_TEMPLATE = 'receipts/partials/_analytics_category_drilldown.html'
+_PRODUCT_DRILLDOWN_TEMPLATE = (
+    'receipts/partials/_analytics_product_drilldown.html'
+)
 _HISTORY_RESTORE_HEADER = 'HX-History-Restore-Request'
+
+
+def _page_number(value: str | None) -> int:
+    try:
+        return max(int(value or constants.ONE), constants.ONE)
+    except (TypeError, ValueError):
+        return constants.ONE
 
 
 def _analytics_filters(
@@ -153,4 +164,40 @@ class ReceiptAnalyticsCategoryDrilldownView(LoginRequiredMixin, View):
             request,
             _DRILLDOWN_TEMPLATE,
             {'drilldown': drilldown, 'currency': filters.currency},
+        )
+
+
+class ReceiptAnalyticsProductDrilldownView(LoginRequiredMixin, View):
+    """HTMX panel with the individual purchases of one product."""
+
+    def get(
+        self,
+        request: HttpRequest,
+        *args: Any,
+        **kwargs: Any,
+    ) -> HttpResponse:
+        user = request.user
+        if not isinstance(user, User):
+            return HttpResponse(status=401)
+        request_with_container = cast('RequestWithContainer', request)
+        filters, _ = _analytics_filters(
+            request_with_container,
+            user,
+            remember=False,
+        )
+        container = request_with_container.container.receipts
+        purchases = container.receipt_analytics_service().get_product_purchases(
+            user=user,
+            filters=filters,
+            product_name=request.GET.get('product', ''),
+            page=_page_number(request.GET.get('page')),
+        )
+        return render(
+            request,
+            _PRODUCT_DRILLDOWN_TEMPLATE,
+            {
+                'purchases': purchases,
+                'currency': filters.currency,
+                'filters_query': filters.as_query(),
+            },
         )

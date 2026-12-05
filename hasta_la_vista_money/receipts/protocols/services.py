@@ -27,6 +27,7 @@ from hasta_la_vista_money.receipts.services.receipt_analytics import (
     ReceiptAnalyticsFilterOptionsDict,
     ReceiptAnalyticsFilters,
     ReceiptAnalyticsOverviewDict,
+    ReceiptAnalyticsProductPurchasesDict,
     ReceiptAnalyticsScreenDict,
 )
 from hasta_la_vista_money.receipts.services.receipt_creator import (
@@ -334,3 +335,11 @@ class ReceiptAnalyticsServiceProtocol(Protocol):
         filters: ReceiptAnalyticsFilters,
         category_key: str,
     ) -> ReceiptAnalyticsCategoryDrilldownDict: ...
+
+    def get_product_purchases(
+        self,
+        *,
+        user: User,
+        filters: ReceiptAnalyticsFilters,
+        product_name: str,
+    ) -> ReceiptAnalyticsProductPurchasesDict: ...
