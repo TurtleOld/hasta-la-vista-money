@@ -1,734 +1,652 @@
-import { firstVisible, resolveTourElement } from './tour-element.mjs';
+import {
+  firstVisible,
+  isElementVisible,
+  resolveTourElement,
+} from './tour-element.mjs';
+import { pickResumeStep, restartTour } from './tour-driver.mjs';
 import { currentTourPage, isValidPage } from './tour-pages.mjs';
 
 // Site Tour using driver.js
-(function() {
-    'use strict';
+(function () {
+  'use strict';
 
-    // Create SiteTour object immediately
-    window.SiteTour = window.SiteTour || {};
+  window.SiteTour = window.SiteTour || {};
 
-    // Check if user is authenticated (driver.js should only be available for authenticated users)
-    if (typeof window.userIsAuthenticated === 'undefined') {
-        // User is not authenticated, don't load tour
+  // Check if user is authenticated (driver.js should only be available for
+  // authenticated users)
+  if (typeof window.userIsAuthenticated === 'undefined') {
+    // User is not authenticated, don't load tour
+    return;
+  }
+
+  const TEXTS_ELEMENT_ID = 'site-tour-texts';
+  const CHECKBOX_ELEMENT_ID = 'siteTourDontShowCheckbox';
+  const DISABLED_STORAGE_KEY = 'siteTourGloballyDisabled';
+  const TOUR_START_DELAY_MS = 2500;
+  // driver.js replaces the highlighted element's own ARIA wiring with its
+  // dialog attributes, so the originals are kept to be put back.
+  const ARIA_ATTRIBUTES = ['aria-haspopup', 'aria-expanded', 'aria-controls'];
+
+  let texts = new Map();
+  let driver = null;
+  let tourSteps = [];
+  let filterWasExpanded = false;
+  let helpWasOpen = false;
+  let lastShownIndex = 0;
+  let skipHandle = null;
+  const savedAria = new Map();
+
+  // Wait for driver.js to be available (it should be loaded via CDN or bundler)
+  function initTourWhenReady(retryCount = 0) {
+    const driverConstructor = window.driver && window.driver.js;
+
+    if (!driverConstructor) {
+      if (retryCount < 50) {
+        // Max 50 retries = 5 seconds
+        setTimeout(() => initTourWhenReady(retryCount + 1), 100);
+      }
+      return;
+    }
+
+    // The tour copy is translated in the template; without it the popovers
+    // would show keys instead of sentences.
+    if (!loadTexts()) {
+      console.warn('[SiteTour] Tour texts are missing, skipping the tour');
+      return;
+    }
+
+    // The IIFE returns an object with a 'driver' property containing the
+    // actual constructor
+    const actualConstructor = driverConstructor.driver || driverConstructor;
+
+    // Initialize driver instance
+    try {
+      driver = new actualConstructor({
+        allowClose: true,
+        nextBtnText: text('button-next'),
+        prevBtnText: text('button-previous'),
+        doneBtnText: text('button-done'),
+        progressText: text('progress'),
+        showProgress: true,
+        overlayOpacity: 0.75,
+        stagePadding: 10,
+        onPopoverRender: renderPopover,
+        onDestroyed: restoreAllAria,
+      });
+    } catch (error) {
+      console.error('[SiteTour] Error creating driver instance:', error);
+      return;
+    }
+
+    const pageTours = buildPageTours();
+
+    // Get current page
+    const currentPage = currentTourPage(window.location.pathname);
+
+    // Validate page name to prevent generic object injection attacks
+    // Use only if it's in our whitelist (VALID_PAGES)
+    const validatedPage = isValidPage(currentPage) ? currentPage : 'unknown';
+
+    // Get tour steps for current page (safely access with validated key)
+    tourSteps =
+      validatedPage !== 'unknown' && pageTours[validatedPage]
+        ? pageTours[validatedPage]
+        : [];
+
+    // Start the tour
+    function startTour() {
+      try {
+        if (isTourGloballyDisabled() || tourSteps.length === 0) {
+          return false;
+        }
+
+        // A step whose target is hidden on this screen (a desktop menu on a
+        // phone, an empty table, a closed section) has nothing to point at.
+        const visibleSteps = tourSteps.filter((step) =>
+          isElementVisible(resolveTourElement(step.element)),
+        );
+
+        if (visibleSteps.length === 0) {
+          return false;
+        }
+
+        restartTour(driver, visibleSteps);
+        return true;
+      } catch (error) {
+        console.error('[SiteTour] Error starting tour:', error);
+        return false;
+      }
+    }
+
+    // Initialize tour - show on every page load (unless globally disabled)
+    function initTour() {
+      if (isTourGloballyDisabled()) {
         return;
+      }
+
+      // Show tour after content is loaded
+      setTimeout(() => {
+        startTour();
+      }, TOUR_START_DELAY_MS);
     }
 
-    // Wait for driver.js to be available (it should be loaded via CDN or bundler)
-    function initTourWhenReady(retryCount = 0) {
-        const driverConstructor = window.driver && window.driver.js;
+    // Export functions for manual triggering
+    window.SiteTour = {
+      start: startTour,
+      restart: () => startTour(),
+      enableTour: () => {
+        enableTourGlobally();
+        return startTour();
+      },
+      disableTour: disableTourGlobally,
+      restartAll: () => {
+        enableTourGlobally();
+        return startTour();
+      },
+      driver,
+      currentPage: validatedPage,
+    };
 
-        if (!driverConstructor) {
-            if (retryCount < 50) { // Max 50 retries = 5 seconds
-                setTimeout(() => initTourWhenReady(retryCount + 1), 100);
-            }
-            return;
-        }
-
-        // The IIFE returns an object with a 'driver' property containing the actual constructor
-        const actualConstructor = driverConstructor.driver || driverConstructor;
-
-        // Initialize driver instance
-        let driver;
-        try {
-            driver = new actualConstructor({
-                allowClose: true,
-                nextBtnText: 'Далее',
-                prevBtnText: 'Назад',
-                doneBtnText: 'Готово',
-                showProgress: true,
-                opacity: 0.75,
-                padding: 10
-            });
-        } catch (error) {
-            console.error('[SiteTour] Error creating driver instance:', error);
-            return;
-        }
-
-        // Helper function to toggle receipt filter
-        function toggleReceiptFilter(show = true) {
-            const filterCollapse = document.getElementById('filterCollapse');
-            const filterToggle = document.getElementById('filterToggle');
-            const filterToggleIcon = document.getElementById('filterToggleIcon');
-
-            if (!filterCollapse || !filterToggle || !filterToggleIcon) return;
-
-            if (show) {
-                filterCollapse.classList.remove('hidden');
-                filterToggle.setAttribute('aria-expanded', 'true');
-                filterToggleIcon.classList.add('rotate-180');
-            } else {
-                filterCollapse.classList.add('hidden');
-                filterToggle.setAttribute('aria-expanded', 'false');
-                filterToggleIcon.classList.remove('rotate-180');
-            }
-        }
-
-        // Common navbar steps (shown only on finance_account page)
-        const financeAccountNavbarSteps = [
-            {
-                element: '#navbar',
-                popover: {
-                    title: 'Навигация',
-                    description: 'Используйте это меню для перемещения по сайту',
-                    side: 'bottom',
-                    align: 'start'
-                }
-            },
-            {
-                element: '#account-list',
-                popover: {
-                    title: 'Список счетов',
-                    description: 'Нажатие на логотип возвращает на главную и список счетов',
-                    side: 'bottom',
-                    align: 'start'
-                }
-            },
-            {
-                element: '#receipts',
-                popover: {
-                    title: 'Чеки',
-                    description: 'Управление вашими чеками',
-                    side: 'bottom',
-                    align: 'start'
-                }
-            },
-            {
-                element: '#finances',
-                popover: {
-                    title: 'Финансы',
-                    description: 'Здесь вы управляете всеми операциями — доходами и расходами.',
-                    side: 'bottom',
-                    align: 'start'
-                }
-            },
-            {
-                element: '#budget',
-                popover: {
-                    title: 'Бюджет',
-                    description: 'Здесь вы можете управлять вашим бюджетом',
-                    side: 'bottom',
-                    align: 'start'
-                }
-            },
-            {
-                element: '#loans',
-                popover: {
-                    title: 'Кредиты',
-                    description: 'Здесь вы можете управлять вашими кредитами',
-                    side: 'bottom',
-                    align: 'start'
-                }
-            },
-            {
-                element: '#reports',
-                popover: {
-                    title: 'Отчеты',
-                    description: 'Анализ ваших финансов с помощью отчетов',
-                    side: 'bottom',
-                    align: 'start'
-                },
-            },
-            {
-                element: '#user-menu',
-                popover: {
-                    title: 'Меню пользователя',
-                    description: 'Здесь можно сменить тему и перейти в профиль. Выход из аккаунта перенесен в настройки профиля.',
-                    side: 'bottom',
-                    align: 'start'
-                }
-            }
-        ];
-
-        const pageTours = {
-            finance_account: [
-                ...financeAccountNavbarSteps,
-                {
-                    element: '#detailed-statistics',
-                    popover: {
-                        title: 'Детальная статистика',
-                        description: 'Нажмите здесь для просмотра детальной статистики по доходам, расходам, чекам и переводам',
-                        side: 'bottom',
-                        align: 'start'
-                    }
-                },
-                {
-                    element: '#finance-account-create',
-                    popover: {
-                        title: 'Добавить счет',
-                        description: 'Нажмите здесь для создания нового финансового счета',
-                        side: 'bottom',
-                        align: 'start'
-                    }
-                },
-                {
-                    element: '#transfer-money-between-accounts',
-                    popover: {
-                        title: 'Перевести средства',
-                        description: 'Нажмите здесь для перевода средств между вашими счетами',
-                        side: 'bottom',
-                        align: 'start'
-                    }
-                },
-                {
-                    element: '#group-accounts',
-                    popover: {
-                        title: 'Группа счетов',
-                        description: 'Здесь будет отображаться список всех групп, в которых вы состоите.<br>Создание группы происходит в настройках.\nПереключаться между группами по выбору из выпадающего списка',
-                        side: 'bottom',
-                        align: 'start'
-                    }
-                },
-                {
-                    element: '#balance-trend-widget',
-                    popover: {
-                        title: 'Динамика баланса',
-                        description: 'Здесь отображается текущий баланс вашей группы счетов и динамика изменения баланса.<br><br>• <strong>Текущий баланс</strong> - общая сумма всех счетов<br>• <strong>Период (7 и 30 дней, 12 месяцев)</strong> - переключение периода анализа<br>• <strong>Изменение в ₽</strong> - абсолютное изменение за период<br>• <strong>Процент (%)</strong> - процентное изменение за период<br>• <strong>График</strong> - визуализация динамики баланса с цветовой кодировкой (зеленый - рост, красный - падение)',
-                        side: 'bottom',
-                        align: 'start'
-                    }
-                },
-                {
-                    element: '#sum-all-groups-accounts',
-                    popover: {
-                        title: 'Сумма всех счетов со всех групп',
-                        description: 'Здесь будет отображаться сумма всех счетов всех групп, в которых вы состоите',
-                        side: 'bottom',
-                        align: 'start'
-                    }
-                }
-            ],
-            receipts: [
-                {
-                    element: '#filterToggle',
-                    popover: {
-                        title: 'Фильтр чеков',
-                        description: 'Нажмите здесь для раскрытия фильтра. Фильтр позволяет вам:<br>• Фильтровать чеки по периоду<br>• Задавать диапазон сумм<br>• Выбирать продавца<br>• Искать товары в чеках',
-                        side: 'bottom',
-                        align: 'start'
-                    },
-                    onHighlightStarted: () => {
-                        toggleReceiptFilter(true);
-                    },
-                    onDeselected: () => {
-                        toggleReceiptFilter(false);
-                    }
-                },
-                {
-                    element: () => firstVisible(
-                        '.receipts-actions a[href*="/receipts/analytics/"]'
-                    ) || firstVisible('.receipts-menu summary'),
-                    popover: {
-                        title: 'Аналитика чеков',
-                        description: 'Разберите, на что уходят деньги по кассовым чекам',
-                        side: 'bottom',
-                        align: 'start'
-                    }
-                },
-                {
-                    element: 'a[href*="/receipts/create_seller/"]',
-                    popover: {
-                        title: 'Добавить продавца',
-                        description: 'Создайте новую запись о продавце',
-                        side: 'bottom',
-                        align: 'start'
-                    }
-                },
-                {
-                    element: 'a[href*="/receipts/create/"]',
-                    popover: {
-                        title: 'Добавить чек',
-                        description: 'Вручную добавьте новый чек в систему',
-                        side: 'bottom',
-                        align: 'start'
-                    }
-                },
-                {
-                    element: 'a[href*="/receipts/upload/"]',
-                    popover: {
-                        title: 'Добавить чек из изображения',
-                        description: 'Загрузите фотографию чека для автоматической обработки',
-                        side: 'bottom',
-                        align: 'start'
-                    }
-                },
-                {
-                    element: '#receipt-group-select',
-                    popover: {
-                        title: 'Группа чеков',
-                        description: 'Фильтруйте чеки по группам счетов',
-                        side: 'bottom',
-                        align: 'start'
-                    }
-                }
-            ],
-            expense: [
-                {
-                    element: '#toggle-group-filter',
-                    popover: {
-                        title: 'Фильтр по группе',
-                        description: 'Нажмите здесь для раскрытия фильтра по группе. Это позволит вам просматривать расходы для разных групп счетов.',
-                        side: 'bottom',
-                        align: 'end'
-                    }
-                },
-                {
-                    element: 'a[href*="/expense/create"]',
-                    popover: {
-                        title: 'Добавить расход',
-                        description: 'Нажмите здесь для создания нового расхода',
-                        side: 'bottom',
-                        align: 'end'
-                    }
-                },
-                {
-                    element: 'a[href*="/expense/category"]',
-                    popover: {
-                        title: 'Управление категориями',
-                        description: 'Нажмите здесь для управления категориями расходов',
-                        side: 'bottom',
-                        align: 'end'
-                    }
-                },
-                {
-                    element: '.expense-table',
-                    popover: {
-                        title: 'Таблица расходов',
-                        description: 'Здесь отображается список всех ваших расходов с информацией о сумме, дате, категории и счете.<br><br>Вы можете сортировать и фильтровать данные используя заголовки колонок.<br><br><strong>Важно:</strong> В таблице также отображаются чеки.',
-                        side: 'top',
-                        align: 'start'
-                    }
-                }
-            ],
-            income: [
-                {
-                    element: '#toggle-group-filter',
-                    popover: {
-                        title: 'Фильтр по группе',
-                        description: 'Нажмите здесь для раскрытия фильтра по группе. Это позволит вам просматривать доходы для разных групп счетов.',
-                        side: 'bottom',
-                        align: 'end'
-                    }
-                },
-                {
-                    element: 'a[href*="/income/create"]',
-                    popover: {
-                        title: 'Добавить доход',
-                        description: 'Нажмите здесь для создания нового дохода',
-                        side: 'bottom',
-                        align: 'end'
-                    }
-                },
-                {
-                    element: 'a[href*="/income/category"]',
-                    popover: {
-                        title: 'Управление категориями',
-                        description: 'Нажмите здесь для управления категориями доходов',
-                        side: 'bottom',
-                        align: 'end'
-                    }
-                },
-                {
-                    element: '.income-table',
-                    popover: {
-                        title: 'Таблица доходов',
-                        description: 'Здесь отображается список всех ваших доходов с информацией о сумме, дате, категории и счете. Вы можете сортировать и фильтровать данные используя заголовки колонок.',
-                        side: 'top',
-                        align: 'start'
-                    }
-                }
-            ],
-            budget: [
-                {
-                    element: '#budget-expense-table-btn',
-                    popover: {
-                        title: 'Таблица расходов',
-                        description: 'Нажмите здесь для просмотра таблицы всех расходов по категориям и месяцам. Вы сможете увидеть план и фактические расходы, а также управлять планированием.',
-                        side: 'bottom',
-                        align: 'start'
-                    },
-                    onNextClick: () => {
-                        // Переход в таблицу расходов
-                        const btn = document.querySelector('#budget-expense-table-btn');
-                        if (btn) {
-                            setTimeout(() => {
-                                btn.click();
-                                setTimeout(() => {
-                                    // Ждем загрузки страницы
-                                    if (window.SiteTour && window.SiteTour.driver) {
-                                        window.SiteTour.driver.drive(1);
-                                    }
-                                }, 1500);
-                            }, 100);
-                        }
-                    }
-                },
-                {
-                    element: '#expense-budget-table',
-                    popover: {
-                        title: 'Таблица расходов',
-                        description: 'Здесь вы видите таблицу с планируемыми и фактическими расходами.<br><br><strong>Структура таблицы:</strong><br>• Каждая строка - это категория расходов<br>• Каждая колонка - это месяц<br>• Слева план (Plan), справа фактические расходы (Fact)<br><br>Вы можете редактировать плановые значения прямо в таблице, кликнув по нужной ячейке.',
-                        side: 'top',
-                        align: 'start'
-                    },
-                    onNextClick: () => {
-                        // Переход назад на главную бюджета
-                        const backBtn = document.querySelector('a[href*="/budget"]:first-of-type');
-                        if (backBtn) {
-                            setTimeout(() => {
-                                backBtn.click();
-                                setTimeout(() => {
-                                    if (window.SiteTour && window.SiteTour.driver) {
-                                        window.SiteTour.driver.drive(2);
-                                    }
-                                }, 1500);
-                            }, 100);
-                        }
-                    }
-                },
-                {
-                    element: '#budget-income-table-btn',
-                    popover: {
-                        title: 'Таблица доходов',
-                        description: 'Нажмите здесь для просмотра таблицы всех доходов по категориям и месяцам. Аналогично таблице расходов, вы можете планировать и отслеживать доходы.',
-                        side: 'bottom',
-                        align: 'start'
-                    },
-                    onNextClick: () => {
-                        // Переход в таблицу доходов
-                        const btn = document.querySelector('#budget-income-table-btn');
-                        if (btn) {
-                            setTimeout(() => {
-                                btn.click();
-                                setTimeout(() => {
-                                    if (window.SiteTour && window.SiteTour.driver) {
-                                        window.SiteTour.driver.drive(3);
-                                    }
-                                }, 1500);
-                            }, 100);
-                        }
-                    }
-                },
-                {
-                    element: '#income-budget-table',
-                    popover: {
-                        title: 'Таблица доходов',
-                        description: 'Здесь отображается таблица с планируемыми и фактическими доходами.<br><br><strong>Структура таблицы:</strong><br>• Каждая строка - это категория дохода<br>• Каждая колонка - это месяц<br>• Слева план (Plan), справа фактические доходы (Fact)<br><br>Вы можете редактировать плановые значения доходов, кликнув по нужной ячейке.',
-                        side: 'top',
-                        align: 'start'
-                    },
-                    onNextClick: () => {
-                        // Переход назад на главную бюджета
-                        const backBtn = document.querySelector('a[href*="/budget"]:first-of-type');
-                        if (backBtn) {
-                            setTimeout(() => {
-                                backBtn.click();
-                                setTimeout(() => {
-                                    if (window.SiteTour && window.SiteTour.driver) {
-                                        window.SiteTour.driver.drive(4);
-                                    }
-                                }, 1500);
-                            }, 100);
-                        }
-                    }
-                },
-                {
-                    element: '#budget-reports-btn',
-                    popover: {
-                        title: 'Отчёты',
-                        description: 'Здесь вы можете переходить к разделу отчетов для более детального анализа ваших доходов и расходов с различными диаграммами и статистикой.',
-                        side: 'bottom',
-                        align: 'start'
-                    }
-                },
-                {
-                    element: '#budget-add-months-btn',
-                    popover: {
-                        title: 'Добавить ещё месяцы',
-                        description: 'Нажмите эту кнопку для добавления новых месяцев к вашему плану бюджета. Это позволит вам планировать расходы и доходы на более длительный период.',
-                        side: 'bottom',
-                        align: 'start'
-                    }
-                }
-            ],
-            budget_expense: [
-                {
-                    element: '#expense-budget-table',
-                    popover: {
-                        title: 'Таблица расходов',
-                        description: 'Здесь вы видите таблицу с планируемыми и фактическими расходами.<br><br><strong>Структура таблицы:</strong><br>• <strong>Строки</strong> - категории расходов<br>• <strong>Колонки</strong> - месяцы<br>• <strong>Слева (Plan)</strong> - плановые расходы<br>• <strong>Справа (Fact)</strong> - фактические расходы<br><br><strong>Редактирование:</strong> Кликните по ячейке плана, чтобы отредактировать плановое значение. Система автоматически сохранит изменения.',
-                        side: 'top',
-                        align: 'start'
-                    }
-                }
-            ],
-            budget_income: [
-                {
-                    element: '#income-budget-table',
-                    popover: {
-                        title: 'Таблица доходов',
-                        description: 'Здесь отображается таблица с планируемыми и фактическими доходами.<br><br><strong>Структура таблицы:</strong><br>• <strong>Строки</strong> - категории доходов<br>• <strong>Колонки</strong> - месяцы<br>• <strong>Слева (Plan)</strong> - плановые доходы<br>• <strong>Справа (Fact)</strong> - фактические доходы<br><br><strong>Редактирование:</strong> Кликните по ячейке плана, чтобы отредактировать плановое значение. Система автоматически сохранит изменения.',
-                        side: 'top',
-                        align: 'start'
-                    }
-                }
-            ],
-            loan: [
-                {
-                    element: 'a[href*="/loan/create"]',
-                    popover: {
-                        title: 'Добавить кредит',
-                        description: 'Нажмите здесь для создания нового кредита. Вы сможете указать сумму, ставку и срок кредита.',
-                        side: 'bottom',
-                        align: 'start'
-                    }
-                },
-                {
-                    element: 'details.group',
-                    popover: {
-                        title: 'Подсказка по расчетам',
-                        description: 'Раскройте этот раздел для получения информации о расчетах кредитов. Здесь содержатся формулы для расчета аннуитетных платежей и прочие справочные данные.',
-                        side: 'bottom',
-                        align: 'start'
-                    },
-                    onHighlightStarted: () => {
-                        const details = document.querySelector('details.group');
-                        if (details) {
-                            details.open = true;
-                        }
-                    },
-                    onDeselected: () => {
-                        const details = document.querySelector('details.group');
-                        if (details) {
-                            details.open = false;
-                        }
-                    }
-                },
-                {
-                    element: '#loans-list',
-                    popover: {
-                        title: 'Список кредитов',
-                        description: 'Здесь отображаются все ваши кредиты в виде карточек.<br><br><strong>Каждая карточка показывает:</strong><br>• Номер и тип кредита<br>• Сумму, ставку и срок<br>• Общую сумму к возврату<br>• Размер переплаты<br><br><strong>Действия:</strong> Нажмите кнопку "График" для просмотра расписания платежей или "Платеж" для внесения платежа',
-                        side: 'top',
-                        align: 'start'
-                    }
-                }
-            ],
-            reports: [
-            ],
-            profile: [
-                {
-                    element: '.profile-hero-card',
-                    popover: {
-                        title: 'Профиль пользователя',
-                        description: 'Здесь отображаются основные данные аккаунта: имя, email и дата регистрации.',
-                        side: 'bottom',
-                        align: 'start'
-                    }
-                },
-                {
-                    element: '#personal-tab',
-                    popover: {
-                        title: 'Персональная информация',
-                        description: 'На этой вкладке можно обновить данные профиля и посмотреть группы, в которых вы состоите.',
-                        side: 'bottom',
-                        align: 'start'
-                    }
-                },
-                {
-                    element: '#settings-tab',
-                    popover: {
-                        title: 'Настройки',
-                        description: 'Здесь находятся безопасность, семейный доступ, управление данными и переключатель тура по сайту.',
-                        side: 'bottom',
-                        align: 'end'
-                    }
-                }
-            ]
-        };
-
-        // Get current page
-        const currentPage = currentTourPage(window.location.pathname);
-
-        // Validate page name to prevent generic object injection attacks
-        // Use only if it's in our whitelist (VALID_PAGES)
-        const validatedPage = isValidPage(currentPage) ? currentPage : 'unknown';
-
-        // Get tour steps for current page (safely access with validated key)
-        const tourSteps = (validatedPage !== 'unknown' && pageTours[validatedPage]) ? pageTours[validatedPage] : [];
-
-        // Check if tour is globally disabled
-        function isTourGloballyDisabled() {
-            try {
-                const disabled = localStorage.getItem('siteTourGloballyDisabled');
-                return !!disabled;
-            } catch (error) {
-                console.warn('[SiteTour] localStorage not available:', error);
-                return false;
-            }
-        }
-
-        // Mark tour as globally disabled
-        function disableTourGlobally() {
-            try {
-                localStorage.setItem('siteTourGloballyDisabled', 'true');
-            } catch (error) {
-                console.warn('[SiteTour] Could not save to localStorage:', error);
-            }
-        }
-
-        // Enable tour globally
-        function enableTourGlobally() {
-            try {
-                localStorage.removeItem('siteTourGloballyDisabled');
-            } catch (error) {
-                console.warn('[SiteTour] Could not access localStorage:', error);
-            }
-        }
-
-        // Helper function to create checkbox HTML for popover
-        function createDontShowCheckboxHtml() {
-            const checkboxHtml = `
-                <div style="margin-top: 10px; padding-top: 10px; border-top: 1px solid #ddd;">
-                    <label style="display: flex; align-items: center; font-size: 14px; margin: 0; cursor: pointer;">
-                        <input type="checkbox" id="siteTourDontShowCheckbox"
-                               style="margin-right: 8px; cursor: pointer; width: 16px; height: 16px;">
-                        <span>Больше не показывать</span>
-                    </label>
-                </div>
-            `;
-            return checkboxHtml;
-        }
-
-        // Override the popover description to add checkbox to last step
-        function enhancePopoverWithCheckbox(steps) {
-            if (steps.length === 0) return steps;
-
-            // Clone the steps to avoid mutating original
-            const enhancedSteps = steps.map((step, index) => {
-                const newStep = { ...step };
-
-                // Add checkbox HTML to the last step
-                if (index === steps.length - 1) {
-                    const originalDesc = newStep.popover.description || '';
-                    const descriptionWithHtml = originalDesc + createDontShowCheckboxHtml();
-                    newStep.popover.description = descriptionWithHtml;
-
-                    // Add callback to handle checkbox change
-                    const originalOnHighlightStarted = newStep.onHighlightStarted;
-                    newStep.onHighlightStarted = () => {
-                        if (originalOnHighlightStarted) {
-                            originalOnHighlightStarted();
-                        }
-
-                        // Set up checkbox listener after a short delay to ensure it's in DOM
-                        setTimeout(() => {
-                            const checkbox = document.getElementById('siteTourDontShowCheckbox');
-                            if (checkbox) {
-                                checkbox.addEventListener('change', () => {
-                                    if (checkbox.checked) {
-                                        disableTourGlobally();
-                                    }
-                                });
-                            }
-                        }, 100);
-                    };
-                }
-
-                return newStep;
-            });
-
-            return enhancedSteps;
-        }
-
-        // Start the tour
-        function startTour() {
-            // Check if tour is globally disabled
-            if (isTourGloballyDisabled()) {
-                return false;
-            }
-
-            if (tourSteps.length === 0) {
-                return false;
-            }
-
-            // Check if all required elements exist
-            const missingElements = tourSteps.filter(step => !resolveTourElement(step.element));
-
-            if (missingElements.length > 0) {
-                // Don't start tour if essential elements are missing
-                if (missingElements.length === tourSteps.length) {
-                    return false;
-                }
-            }
-
-            try {
-                const validSteps = tourSteps.filter(step => resolveTourElement(step.element));
-                if (validSteps.length === 0) {
-                    return false;
-                }
-
-                const enhancedSteps = enhancePopoverWithCheckbox(validSteps);
-
-                driver.setSteps(enhancedSteps);
-                driver.drive(0);
-                return true;
-            } catch (error) {
-                console.error('[SiteTour] Error starting tour:', error);
-                return false;
-            }
-        }
-
-        // Initialize tour - show on every page load (unless globally disabled)
-        function initTour() {
-            if (isTourGloballyDisabled()) {
-                return;
-            }
-
-            // Show tour after content is loaded
-            setTimeout(() => {
-                startTour();
-            }, 2500);
-        }
-
-        // Export functions for manual triggering
-        window.SiteTour = {
-            start: startTour,
-            restart: () => {
-                return startTour();
-            },
-            enableTour: () => {
-                enableTourGlobally();
-                return startTour();
-            },
-            disableTour: () => {
-                disableTourGlobally();
-            },
-            restartAll: () => {
-                try {
-                    enableTourGlobally();
-                } catch (error) {
-                    console.warn('[SiteTour] Could not clear localStorage:', error);
-                }
-                return startTour();
-            },
-            driver: driver,
-            currentPage: validatedPage
-        };
-
-        // Initialize on page load
-        if (document.readyState === 'loading') {
-            document.addEventListener('DOMContentLoaded', initTour);
-        } else {
-            // DOM is already loaded
-            initTour();
-        }
-    }
-
-    // Start initialization when DOM is ready
+    // Initialize on page load
     if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', () => initTourWhenReady(0));
+      document.addEventListener('DOMContentLoaded', initTour);
     } else {
-        initTourWhenReady(0);
+      // DOM is already loaded
+      initTour();
     }
+  }
+
+  // ── Tour copy ──────────────────────────────────────────────────────────
+  function loadTexts() {
+    const source = document.getElementById(TEXTS_ELEMENT_ID);
+    texts = new Map();
+    if (!source) {
+      return false;
+    }
+    source.querySelectorAll('[data-tour]').forEach((node) => {
+      texts.set(node.dataset.tour, node.innerHTML.trim());
+    });
+    return texts.size > 0;
+  }
+
+  function text(key) {
+    return texts.get(key) || '';
+  }
+
+  // Build a step whose copy comes from the translated texts. Every step also
+  // remembers the ARIA wiring driver.js is about to overwrite and re-checks
+  // that its target is still on screen, because a media query change or an
+  // HTMX swap can move it away between steps.
+  function tourStep({ element, title, description, side, align, hooks = {} }) {
+    const { onHighlightStarted, ...rest } = hooks;
+    return {
+      element,
+      popover: {
+        title: text(title),
+        description: text(description),
+        side: side || 'bottom',
+        align: align || 'start',
+      },
+      ...rest,
+      onHighlightStarted: (highlighted, step, options) => {
+        rememberAria(highlighted);
+        const index = driver.getActiveIndex();
+        if (!highlighted || !isElementVisible(highlighted)) {
+          skipUnavailableStep(index, index < lastShownIndex ? -1 : 1);
+          return;
+        }
+        lastShownIndex = index;
+        if (onHighlightStarted) {
+          onHighlightStarted(highlighted, step, options);
+        }
+      },
+    };
+  }
+
+  function isStepAvailable(step) {
+    return isElementVisible(resolveTourElement(step.element));
+  }
+
+  // driver.js is still finishing the transition that reached the unavailable
+  // step, so the tour is rebuilt once that transition is over.
+  function skipUnavailableStep(index, direction) {
+    if (skipHandle !== null) {
+      return;
+    }
+    skipHandle = window.setTimeout(() => {
+      skipHandle = null;
+      if (!driver || !driver.isActive()) {
+        return;
+      }
+      const resume = pickResumeStep(
+        driver.getConfig().steps || [],
+        index,
+        direction,
+        isStepAvailable,
+      );
+      if (!resume) {
+        driver.destroy();
+        return;
+      }
+      restartTour(driver, resume.steps, resume.index);
+    }, 0);
+  }
+
+  function buildPageTours() {
+    return {
+      finance_account: [
+        ...navbarSteps(),
+        tourStep({
+          element: '.accounts-hero',
+          title: 'balance-title',
+          description: 'balance-description',
+        }),
+        tourStep({
+          element: '#detailed-statistics',
+          title: 'statistics-link-title',
+          description: 'statistics-link-description',
+        }),
+        tourStep({
+          element: '#finance-account-create',
+          title: 'account-create-title',
+          description: 'account-create-description',
+        }),
+        tourStep({
+          element: '#transfer-money-between-accounts',
+          title: 'transfer-title',
+          description: 'transfer-description',
+        }),
+        tourStep({
+          element: '#group-accounts',
+          title: 'groups-title',
+          description: 'groups-description',
+        }),
+        tourStep({
+          element: '#balance-trend-widget',
+          title: 'trend-title',
+          description: 'trend-description',
+        }),
+      ],
+
+      finances: [
+        tourStep({
+          element: '.finances-summary',
+          title: 'operations-summary-title',
+          description: 'operations-summary-description',
+        }),
+        tourStep({
+          element: '.finances-segment',
+          title: 'operations-types-title',
+          description: 'operations-types-description',
+        }),
+        tourStep({
+          element: '#finances-search',
+          title: 'operations-search-title',
+          description: 'operations-search-description',
+        }),
+        tourStep({
+          element: '.finances-toolbar-filters',
+          title: 'operations-filters-title',
+          description: 'operations-filters-description',
+        }),
+        tourStep({
+          element: '#finances-create',
+          title: 'operations-create-title',
+          description: 'operations-create-description',
+        }),
+      ],
+
+      receipts: [
+        tourStep({
+          element: '#filterToggle',
+          title: 'receipts-filter-title',
+          description: 'receipts-filter-description',
+          hooks: {
+            onHighlightStarted: openReceiptFilter,
+            onDeselected: restoreReceiptFilter,
+          },
+        }),
+        tourStep({
+          element: () =>
+            firstVisible('.receipts-actions a[href*="/receipts/analytics/"]'),
+          title: 'receipts-analytics-title',
+          description: 'receipts-analytics-description',
+        }),
+        /* The mobile header keeps analytics and the seller link behind its
+           own "more" menu, so a phone gets that entry point instead. */
+        tourStep({
+          element: () => firstVisible('.receipts-menu summary'),
+          title: 'receipts-more-title',
+          description: 'receipts-more-description',
+          align: 'end',
+        }),
+        tourStep({
+          element: () => firstVisible('a[href*="/receipts/create_seller/"]'),
+          title: 'receipts-seller-title',
+          description: 'receipts-seller-description',
+        }),
+        tourStep({
+          element: () => firstVisible('a[href*="/receipts/create/"]'),
+          title: 'receipts-create-title',
+          description: 'receipts-create-description',
+        }),
+        tourStep({
+          element: () =>
+            firstVisible(
+              'a[href*="/receipts/upload/"]:not([href*="mode=scan"])',
+            ),
+          title: 'receipts-image-title',
+          description: 'receipts-image-description',
+        }),
+        tourStep({
+          element: () => firstVisible('.receipts-scan-action'),
+          title: 'receipts-scan-title',
+          description: 'receipts-scan-description',
+        }),
+        tourStep({
+          element: '.receipts-group-chips',
+          title: 'receipts-groups-title',
+          description: 'receipts-groups-description',
+        }),
+      ],
+
+      budget: [
+        tourStep({
+          element: '.budget-scope',
+          title: 'budget-scope-title',
+          description: 'budget-scope-description',
+        }),
+        tourStep({
+          element: '#budget-expense-table-btn',
+          title: 'budget-expense-table-title',
+          description: 'budget-expense-table-description',
+        }),
+        tourStep({
+          element: '#budget-income-table-btn',
+          title: 'budget-income-table-title',
+          description: 'budget-income-table-description',
+        }),
+        tourStep({
+          element: '#budget-reports-btn',
+          title: 'budget-statistics-title',
+          description: 'budget-statistics-description',
+        }),
+        tourStep({
+          element: '#budget-add-months-btn',
+          title: 'budget-months-title',
+          description: 'budget-months-description',
+        }),
+      ],
+
+      /* The matrices live on their own pages, so each one gets a tour of its
+         own instead of an unreachable step inside the overview. */
+      budget_expense: [
+        tourStep({
+          element: '#expense-budget-table',
+          title: 'budget-matrix-expense-title',
+          description: 'budget-matrix-expense-description',
+          side: 'top',
+        }),
+      ],
+
+      budget_income: [
+        tourStep({
+          element: '#income-budget-table',
+          title: 'budget-matrix-income-title',
+          description: 'budget-matrix-income-description',
+          side: 'top',
+        }),
+      ],
+
+      loan: [
+        tourStep({
+          element: () => firstVisible('a[href*="/loan/create"]'),
+          title: 'loan-create-title',
+          description: 'loan-create-description',
+        }),
+        tourStep({
+          element: () => firstVisible('details.group'),
+          title: 'loan-help-title',
+          description: 'loan-help-description',
+          hooks: {
+            onHighlightStarted: openLoanHelp,
+            onDeselected: restoreLoanHelp,
+          },
+        }),
+        tourStep({
+          element: () => firstVisible('#loan-results .loan-grid'),
+          title: 'loan-list-title',
+          description: 'loan-list-description',
+          side: 'top',
+        }),
+      ],
+
+      profile: [
+        tourStep({
+          element: '.profile-hero-card',
+          title: 'profile-hero-title',
+          description: 'profile-hero-description',
+        }),
+        tourStep({
+          element: '#personal-tab',
+          title: 'profile-personal-title',
+          description: 'profile-personal-description',
+        }),
+        tourStep({
+          element: '#settings-tab',
+          title: 'profile-settings-title',
+          description: 'profile-settings-description',
+          align: 'end',
+        }),
+      ],
+    };
+  }
+
+  // Common navbar steps. The desktop menu is hidden behind `hidden lg:flex`
+  // and the menu toggle is hidden on large screens, so one list serves both
+  // and the visibility filter keeps the steps each screen can point at.
+  function navbarSteps() {
+    return [
+      tourStep({
+        element: '#navbar',
+        title: 'nav-title',
+        description: 'nav-description',
+      }),
+      tourStep({
+        element: '#mobileMenuToggle',
+        title: 'nav-menu-title',
+        description: 'nav-menu-description',
+      }),
+      tourStep({
+        element: '#account-list',
+        title: 'logo-title',
+        description: 'logo-description',
+      }),
+      tourStep({
+        element: '#receipts',
+        title: 'nav-receipts-title',
+        description: 'nav-receipts-description',
+      }),
+      tourStep({
+        element: '#finances',
+        title: 'nav-finances-title',
+        description: 'nav-finances-description',
+      }),
+      tourStep({
+        element: '#budget',
+        title: 'nav-budget-title',
+        description: 'nav-budget-description',
+      }),
+      tourStep({
+        element: '#loans',
+        title: 'nav-loans-title',
+        description: 'nav-loans-description',
+      }),
+      tourStep({
+        element: '#statistics',
+        title: 'nav-statistics-title',
+        description: 'nav-statistics-description',
+      }),
+      tourStep({
+        element: '#user-menu',
+        title: 'nav-user-menu-title',
+        description: 'nav-user-menu-description',
+      }),
+    ];
+  }
+
+  // ── Popover content ────────────────────────────────────────────────────
+  function renderPopover(popover, { config, state }) {
+    // driver.js strips the previous target's ARIA wiring right after this
+    // render, so this is the point where it can be put back.
+    restoreAria(state.previousElement);
+
+    const steps = config.steps || [];
+    if (state.activeIndex !== steps.length - 1) {
+      return;
+    }
+
+    // The popover is rebuilt for every step, but a manual restart renders the
+    // last step again: never mount a second checkbox.
+    if (popover.description.querySelector(`#${CHECKBOX_ELEMENT_ID}`)) {
+      return;
+    }
+
+    popover.description.append(createDontShowCheckbox());
+  }
+
+  function createDontShowCheckbox() {
+    const wrapper = document.createElement('div');
+    wrapper.className = 'site-tour-dont-show';
+
+    const label = document.createElement('label');
+    label.className = 'site-tour-dont-show-label';
+
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.id = CHECKBOX_ELEMENT_ID;
+    checkbox.className = 'site-tour-dont-show-input';
+    checkbox.addEventListener('change', () => {
+      if (checkbox.checked) {
+        disableTourGlobally();
+      } else {
+        enableTourGlobally();
+      }
+    });
+
+    const caption = document.createElement('span');
+    caption.textContent = text('dont-show');
+
+    label.append(checkbox, caption);
+    wrapper.append(label);
+    return wrapper;
+  }
+
+  // ── Saved ARIA wiring ──────────────────────────────────────────────────
+  function rememberAria(element) {
+    if (!element || typeof element.getAttribute !== 'function') {
+      return;
+    }
+    if (savedAria.has(element)) {
+      return;
+    }
+    const saved = {};
+    ARIA_ATTRIBUTES.forEach((name) => {
+      saved[name] = element.getAttribute(name);
+    });
+    savedAria.set(element, saved);
+  }
+
+  function restoreAria(element) {
+    const saved = element ? savedAria.get(element) : undefined;
+    if (!saved) {
+      return;
+    }
+    ARIA_ATTRIBUTES.forEach((name) => {
+      if (saved[name] === null) {
+        element.removeAttribute(name);
+      } else {
+        element.setAttribute(name, saved[name]);
+      }
+    });
+  }
+
+  function restoreAllAria() {
+    Array.from(savedAria.keys()).forEach(restoreAria);
+    savedAria.clear();
+  }
+
+  // ── Elements the tour opens ────────────────────────────────────────────
+  function openReceiptFilter() {
+    const collapse = document.getElementById('filterCollapse');
+    const toggle = document.getElementById('filterToggle');
+    if (!collapse || !toggle) {
+      return;
+    }
+    filterWasExpanded = toggle.getAttribute('aria-expanded') === 'true';
+    collapse.classList.remove('hidden');
+    toggle.setAttribute('aria-expanded', 'true');
+  }
+
+  function restoreReceiptFilter() {
+    const collapse = document.getElementById('filterCollapse');
+    const toggle = document.getElementById('filterToggle');
+    if (!collapse || !toggle) {
+      return;
+    }
+    // The filter is collapsed by default; leave it that way unless the
+    // visitor had opened it before the tour reached this step.
+    collapse.classList.toggle('hidden', !filterWasExpanded);
+    toggle.setAttribute('aria-expanded', filterWasExpanded ? 'true' : 'false');
+  }
+
+  function openLoanHelp() {
+    const help = document.querySelector('details.group');
+    if (!help) {
+      return;
+    }
+    helpWasOpen = help.open;
+    help.open = true;
+  }
+
+  function restoreLoanHelp() {
+    const help = document.querySelector('details.group');
+    if (!help) {
+      return;
+    }
+    help.open = helpWasOpen;
+  }
+
+  // ── Global switch ──────────────────────────────────────────────────────
+  function isTourGloballyDisabled() {
+    try {
+      return !!localStorage.getItem(DISABLED_STORAGE_KEY);
+    } catch (error) {
+      console.warn('[SiteTour] localStorage not available:', error);
+      return false;
+    }
+  }
+
+  function disableTourGlobally() {
+    try {
+      localStorage.setItem(DISABLED_STORAGE_KEY, 'true');
+    } catch (error) {
+      console.warn('[SiteTour] Could not save to localStorage:', error);
+    }
+  }
+
+  function enableTourGlobally() {
+    try {
+      localStorage.removeItem(DISABLED_STORAGE_KEY);
+    } catch (error) {
+      console.warn('[SiteTour] Could not access localStorage:', error);
+    }
+  }
+
+  // Start initialization when DOM is ready
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => initTourWhenReady(0));
+  } else {
+    initTourWhenReady(0);
+  }
 })();

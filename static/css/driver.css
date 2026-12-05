@@ -372,3 +372,27 @@
 .driver-popover-arrow-none {
   display: none;
 }
+
+/* "Don't show again" switch on the last tour step (rendered by site-tour.js).
+   Kept here instead of inline styles so a policy without style-src-attr
+   'unsafe-inline' still renders it. */
+.site-tour-dont-show {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid #ddd;
+}
+
+.site-tour-dont-show-label {
+  display: flex;
+  align-items: center;
+  margin: 0;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.site-tour-dont-show-input {
+  width: 16px;
+  height: 16px;
+  margin-right: 8px;
+  cursor: pointer;
+}

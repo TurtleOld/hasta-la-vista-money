@@ -9854,3 +9854,195 @@ msgstr "Mark as already recorded"
 #, python-format
 msgid "Отмечено уже учтённых строк: %(count)s"
 msgstr "Already recorded rows marked: %(count)s"
+
+#: hasta_la_vista_money/templates/partials/_site_tour_texts.html:8
+msgid "{{current}} из {{total}}"
+msgstr "{{current}} of {{total}}"
+
+#: hasta_la_vista_money/templates/partials/_site_tour_texts.html:9
+msgid "Больше не показывать"
+msgstr "Don't show again"
+
+#: hasta_la_vista_money/templates/partials/_site_tour_texts.html:11
+msgid "Навигация"
+msgstr "Navigation"
+
+#: hasta_la_vista_money/templates/partials/_site_tour_texts.html:12
+msgid "Меню для перемещения по разделам сайта"
+msgstr "Menu for moving between the site sections"
+
+#: hasta_la_vista_money/templates/partials/_site_tour_texts.html:13
+msgid "Меню"
+msgstr "Menu"
+
+#: hasta_la_vista_money/templates/partials/_site_tour_texts.html:14
+msgid "На телефоне разделы открываются этой кнопкой"
+msgstr "On a phone the sections open with this button"
+
+#: hasta_la_vista_money/templates/partials/_site_tour_texts.html:16
+msgid "Логотип возвращает к списку счетов"
+msgstr "The logo takes you back to the account list"
+
+#: hasta_la_vista_money/templates/partials/_site_tour_texts.html:18
+msgid "Список чеков и аналитика расходов по ним"
+msgstr "Receipt list and the spending analytics built on it"
+
+#: hasta_la_vista_money/templates/partials/_site_tour_texts.html:20
+msgid "Все операции: доходы, расходы и переводы"
+msgstr "All operations: income, expenses and transfers"
+
+#: hasta_la_vista_money/templates/partials/_site_tour_texts.html:22
+msgid "План и факт по категориям и месячные лимиты"
+msgstr "Plan against fact by category, plus monthly limits"
+
+#: hasta_la_vista_money/templates/partials/_site_tour_texts.html:24
+msgid "Кредиты, платежи и графики погашения"
+msgstr "Loans, payments and repayment schedules"
+
+#: hasta_la_vista_money/templates/partials/_site_tour_texts.html:26
+msgid "Детальная статистика по операциям, переводам и бюджету"
+msgstr "Detailed statistics on operations, transfers and budget"
+
+#: hasta_la_vista_money/templates/partials/_site_tour_texts.html:27
+msgid "Меню пользователя"
+msgstr "User menu"
+
+#: hasta_la_vista_money/templates/partials/_site_tour_texts.html:28
+msgid "Смена темы и переход в профиль. Выход из аккаунта — в настройках профиля."
+msgstr "Switch the theme and open your profile. Signing out lives in the profile settings."
+
+#: hasta_la_vista_money/templates/partials/_site_tour_texts.html:31
+msgid "Остаток по счетам выбранной группы с разбивкой на кредитные деньги и вклады"
+msgstr "Balance across the selected group's accounts, split into credit money and deposits"
+
+#: hasta_la_vista_money/templates/partials/_site_tour_texts.html:33
+msgid "Доходы, расходы, переводы, топ категорий и план/факт по месяцам"
+msgstr "Income, expenses, transfers, top categories and plan/fact by month"
+
+#: hasta_la_vista_money/templates/partials/_site_tour_texts.html:35
+msgid "Создание нового финансового счёта"
+msgstr "Create a new finance account"
+
+#: hasta_la_vista_money/templates/partials/_site_tour_texts.html:37
+msgid "Перевод между вашими счетами"
+msgstr "Transfer money between your accounts"
+
+#: hasta_la_vista_money/templates/partials/_site_tour_texts.html:38
+msgid "Группы счетов"
+msgstr "Account groups"
+
+#: hasta_la_vista_money/templates/partials/_site_tour_texts.html:39
+msgid "Переключение между вашей группой и семейными группами: счета и виджеты показывают данные выбранной группы"
+msgstr "Switch between your own group and family groups: accounts and widgets show the selected group's data"
+
+#: hasta_la_vista_money/templates/partials/_site_tour_texts.html:41
+msgid "Баланс выбранного вида счетов в выбранной валюте. Период — 7 дней, 30 дней или 12 месяцев, ниже — изменение за период и график."
+msgstr "Balance of the selected account kind in the selected currency. The period is 7 days, 30 days or 12 months; below it are the change over that period and the chart."
+
+#: hasta_la_vista_money/templates/partials/_site_tour_texts.html:43
+msgid "Сводка"
+msgstr "Summary"
+
+#: hasta_la_vista_money/templates/partials/_site_tour_texts.html:44
+msgid "Доходы, расходы и баланс за выбранный период с графиком последних 14 дней"
+msgstr "Income, expenses and the period balance, with the last 14 days as a chart"
+
+#: hasta_la_vista_money/templates/partials/_site_tour_texts.html:46
+msgid "Все операции, только доходы, только расходы или переводы"
+msgstr "All operations, income only, expenses only, or transfers"
+
+#: hasta_la_vista_money/templates/partials/_site_tour_texts.html:48
+msgid "Поиск по категории, счёту или сумме. С клавиатуры открывается клавишей «/»."
+msgstr "Search by category, account or amount. Press \"/\" to focus it from the keyboard."
+
+#: hasta_la_vista_money/templates/partials/_site_tour_texts.html:50
+msgid "Период, конкретная дата, счёт, категория и минимальная сумма"
+msgstr "Period, exact date, account, category and minimum amount"
+
+#: hasta_la_vista_money/templates/partials/_site_tour_texts.html:52
+msgid "Добавить доход или расход по счёту"
+msgstr "Add income or an expense on an account"
+
+#: hasta_la_vista_money/templates/partials/_site_tour_texts.html:55
+msgid "Раскройте фильтр по периоду, сумме, продавцу и товарам"
+msgstr "Open the filter by period, amount, seller and products"
+
+#: hasta_la_vista_money/templates/partials/_site_tour_texts.html:57
+msgid "Разбор расходов по кассовым чекам: категории, продавцы и товары"
+msgstr "Break down cash receipt spending by categories, sellers and products"
+
+#: hasta_la_vista_money/templates/partials/_site_tour_texts.html:59
+msgid "Аналитика чеков и добавление продавца находятся в этом меню"
+msgstr "Receipt analytics and adding a seller live in this menu"
+
+#: hasta_la_vista_money/templates/partials/_site_tour_texts.html:61
+msgid "Новая запись о продавце"
+msgstr "Create a new seller record"
+
+#: hasta_la_vista_money/templates/partials/_site_tour_texts.html:63
+msgid "Добавьте чек вручную"
+msgstr "Add a receipt by hand"
+
+#: hasta_la_vista_money/templates/partials/_site_tour_texts.html:65
+msgid "Загрузите фотографию чека — данные распознаются автоматически"
+msgstr "Upload a photo of the receipt and the details are recognised automatically"
+
+#: hasta_la_vista_money/templates/partials/_site_tour_texts.html:69
+msgid "Переключение между вашей группой и семейными группами"
+msgstr "Switch between your own group and family groups"
+
+#: hasta_la_vista_money/templates/partials/_site_tour_texts.html:72
+msgid "Чьи операции учитываются в бюджете"
+msgstr "Whose operations the budget counts"
+
+#: hasta_la_vista_money/templates/partials/_site_tour_texts.html:74
+msgid "План и факт расходов по категориям и месяцам"
+msgstr "Planned and actual expenses by category and month"
+
+#: hasta_la_vista_money/templates/partials/_site_tour_texts.html:76
+msgid "План и факт доходов по категориям и месяцам"
+msgstr "Planned and actual income by category and month"
+
+#: hasta_la_vista_money/templates/partials/_site_tour_texts.html:78
+msgid "Подробный план/факт по категориям в детальной статистике"
+msgstr "Detailed plan/fact by category in the statistics view"
+
+#: hasta_la_vista_money/templates/partials/_site_tour_texts.html:80
+msgid "Сгенерировать месяцы бюджета на следующий период"
+msgstr "Generate budget months for the next period"
+
+#: hasta_la_vista_money/templates/partials/_site_tour_texts.html:82
+msgid "Строки — категории расходов, колонки — месяцы. В каждой колонке: факт, план и прогресс. План меняется прямо в ячейке."
+msgstr "Rows are expense categories and columns are months. Every column shows fact, plan and progress. The plan is edited right in its cell."
+
+#: hasta_la_vista_money/templates/partials/_site_tour_texts.html:84
+msgid "Строки — категории доходов, колонки — месяцы. В каждой колонке: факт, план и прогресс. План меняется прямо в ячейке."
+msgstr "Rows are income categories and columns are months. Every column shows fact, plan and progress. The plan is edited right in its cell."
+
+#: hasta_la_vista_money/templates/partials/_site_tour_texts.html:87
+msgid "Сумма, ставка, срок и тип кредита"
+msgstr "Amount, rate, term and loan type"
+
+#: hasta_la_vista_money/templates/partials/_site_tour_texts.html:89
+msgid "Формулы аннуитетных платежей и предупреждение о расхождениях с банком"
+msgstr "Annuity payment formulas, plus a warning about differences with the bank"
+
+#: hasta_la_vista_money/templates/partials/_site_tour_texts.html:90
+msgid "Список кредитов"
+msgstr "Loan list"
+
+#: hasta_la_vista_money/templates/partials/_site_tour_texts.html:91
+msgid "Карточки кредитов: сумма, ставка, срок и переплата. «Просмотр» открывает график платежей, «Внести платеж» — платёж."
+msgstr "Loan cards with amount, rate, term and overpayment. View opens the payment schedule; Make a payment records one."
+
+#: hasta_la_vista_money/templates/partials/_site_tour_texts.html:94
+msgid "Имя, email и дата регистрации"
+msgstr "Name, email and registration date"
+
+#: hasta_la_vista_money/templates/partials/_site_tour_texts.html:96
+msgid "Данные профиля и группы, в которых вы состоите"
+msgstr "Profile details and the groups you belong to"
+
+#: hasta_la_vista_money/templates/partials/_site_tour_texts.html:98
+msgid "Безопасность, семейный доступ, управление данными и переключатель тура по сайту"
+msgstr "Security, family access, data management and the site tour switch"
