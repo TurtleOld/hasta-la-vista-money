@@ -1,5 +1,33 @@
 # История изменений
 
+## [2.27.0](https://github.com/TurtleOld/hasta-la-vista-money/compare/v2.26.1...v2.27.0) (2026-12-05)
+
+
+### ✨ Новые возможности
+
+* **deposits:** redesign deposit creation form, detail page, and list UI ([#1237](https://github.com/TurtleOld/hasta-la-vista-money/issues/1237)) ([c22d560](https://github.com/TurtleOld/hasta-la-vista-money/commit/c22d56037660543fff271e61895a079224b35c70))
+* **deposits:** simplify RU deposit forms, add hints, and allow manual forecast edit ([#1235](https://github.com/TurtleOld/hasta-la-vista-money/issues/1235)) ([a47dc63](https://github.com/TurtleOld/hasta-la-vista-money/commit/a47dc63370787c56cd5f40788086ae14bfb0e975))
+* **deposits:** support calendar-month payouts, next-day top-ups, and forecast skip ([#1241](https://github.com/TurtleOld/hasta-la-vista-money/issues/1241)) ([8fb3011](https://github.com/TurtleOld/hasta-la-vista-money/commit/8fb301194a250b8771b87804428b65567e7c2281))
+* **finance_account:** add already-recorded checkbox and bulk duplicate close to statement markup ([#1260](https://github.com/TurtleOld/hasta-la-vista-money/issues/1260)) ([feab85e](https://github.com/TurtleOld/hasta-la-vista-money/commit/feab85e17cb28a2d2c57f7f278cb081b2a016ef5))
+* **receipts:** add base receipt analytics screen ([#1249](https://github.com/TurtleOld/hasta-la-vista-money/issues/1249)) ([f7a4713](https://github.com/TurtleOld/hasta-la-vista-money/commit/f7a4713cecdaefe454cab512ac61fb3a863510ce))
+* **receipts:** add category drill-down to receipt analytics ([#1250](https://github.com/TurtleOld/hasta-la-vista-money/issues/1250)) ([e0e54e5](https://github.com/TurtleOld/hasta-la-vista-money/commit/e0e54e56d902753788b978b8b4dca5a69a2e82c0))
+* **receipts:** add monthly category spend dynamics to receipt analytics ([#1251](https://github.com/TurtleOld/hasta-la-vista-money/issues/1251)) ([eb54c6b](https://github.com/TurtleOld/hasta-la-vista-money/commit/eb54c6b3e3b6223dcd4479aec086298cc4d62d93))
+* **receipts:** add top sellers, top products and frequent items blocks ([#1253](https://github.com/TurtleOld/hasta-la-vista-money/issues/1253)) ([55191e6](https://github.com/TurtleOld/hasta-la-vista-money/commit/55191e6f45fb34b273f8fd5f0dafbdb11d941e6c))
+* **receipts:** switch navigation to receipt analytics and clean up detailed statistics ([#1254](https://github.com/TurtleOld/hasta-la-vista-money/issues/1254)) ([aad1a22](https://github.com/TurtleOld/hasta-la-vista-money/commit/aad1a22a9082e6b8c90363183cac5c746276277c))
+
+
+### 🐛 Исправления
+
+* **deposits:** fix interest forecast calculation, payout duplicates, and form bugs ([#1234](https://github.com/TurtleOld/hasta-la-vista-money/issues/1234)) ([88f3806](https://github.com/TurtleOld/hasta-la-vista-money/commit/88f38066e2edfa709e03d388a37f9f84a09973fb))
+* **receipts:** polish receipt analytics UI/UX and filter panel ([#1255](https://github.com/TurtleOld/hasta-la-vista-money/issues/1255)) ([592f2fe](https://github.com/TurtleOld/hasta-la-vista-money/commit/592f2fe57f55eb10840bbf475c04971bbdc969e1))
+* **ui:** update site tour routes, selectors, visibility, and i18n ([#1261](https://github.com/TurtleOld/hasta-la-vista-money/issues/1261)) ([9debd23](https://github.com/TurtleOld/hasta-la-vista-money/commit/9debd2354ba9ce8d211bf38085722022fc0ff1d0))
+* **users:** preserve RosDorBank rows sharing a document number ([#1230](https://github.com/TurtleOld/hasta-la-vista-money/issues/1230)) ([67f3e8f](https://github.com/TurtleOld/hasta-la-vista-money/commit/67f3e8f20c5ff26462a6aeb8fba1b0df083e3cbe))
+
+
+### 📚 Документация
+
+* **receipts:** add receipts analytics glossary and switch tracker to github issues ([#1248](https://github.com/TurtleOld/hasta-la-vista-money/issues/1248)) ([9fb3dbb](https://github.com/TurtleOld/hasta-la-vista-money/commit/9fb3dbb4191d2ee62225f767edde929a1da92836))
+
 ## [2.26.1](https://github.com/TurtleOld/hasta-la-vista-money/compare/v2.26.0...v2.26.1) (2026-11-29)
 
 
