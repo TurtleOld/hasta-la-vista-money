@@ -13,6 +13,7 @@ from decimal import Decimal
 from typing import Final
 
 from django.db.models import Q
+from django.utils.translation import gettext as _
 
 from hasta_la_vista_money.deposits.models import (
     DepositCapitalizationEvent,
@@ -128,7 +129,7 @@ class DepositMovementSource:
             FinancialMovement(
                 effective_on=event.posting_on,
                 delta=-event.net if event.reversal_of_id else event.net,
-                description='Капитализация процентов',
+                description=_('Капитализация процентов'),
             )
             for event in (*capitalized_on_own_account, *paid_to_own_account)
         ]

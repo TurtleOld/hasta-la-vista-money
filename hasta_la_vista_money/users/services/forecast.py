@@ -7,6 +7,7 @@ from typing import Any
 from dateutil.relativedelta import relativedelta
 from django.db.models import Sum
 from django.utils import timezone
+from django.utils.translation import gettext as _
 from typing_extensions import TypedDict
 
 from hasta_la_vista_money import constants
@@ -140,7 +141,8 @@ def build_payment_calendar(
                     {
                         'date': due,
                         'type': 'credit_card',
-                        'title': f'{card["name"]}: конец грейса',
+                        'title': _('%(card)s: конец грейса')
+                        % {'card': card['name']},
                         'amount': payment['remaining_debt'],
                         'currency': card.get('currency', ''),
                         'is_overdue': payment.get('is_overdue', False),
@@ -161,7 +163,8 @@ def build_payment_calendar(
             {
                 'date': schedule.date.date(),
                 'type': 'loan',
-                'title': f'Кредит #{schedule.loan_id}',
+                'title': _('Кредит #%(loan_id)s')
+                % {'loan_id': schedule.loan_id},
                 'amount': float(schedule.monthly_payment),
                 'currency': schedule.loan.account.currency,
                 'is_overdue': False,

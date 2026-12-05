@@ -29,7 +29,7 @@
                         <div class="profile-user-meta">
                             <p>
                                 {% include 'partials/_icon.html' with icon='mail' %}
-                                <span>{{ user.email|default:"Email не указан" }}</span>
+                                <span>{{ user.email|default:_("Email не указан") }}</span>
                             </p>
                             <p>
                                 {% include 'partials/_icon.html' with icon='calendar' %}

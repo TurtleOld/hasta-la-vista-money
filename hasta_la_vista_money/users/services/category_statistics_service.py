@@ -5,6 +5,7 @@ from typing import Any
 
 from django.db.models import F, Q, QuerySet, Sum, Window
 from django.db.models.functions import RowNumber, TruncDate, TruncMonth
+from django.utils.translation import gettext as _
 
 from hasta_la_vista_money import constants
 from hasta_la_vista_money.finance_account.models import (
@@ -179,7 +180,7 @@ def _category_choices(users: Iterable[User]) -> list[StatisticsChoiceDict]:
             'name',
         )
     ]
-    choices.append({'value': 'receipt', 'label': 'Чеки'})
+    choices.append({'value': 'receipt', 'label': _('Чеки')})
     return choices
 
 

@@ -1,9 +1,9 @@
 {% extends 'base.html' %}
 {% load i18n %}
-{% block title %}Удалить пользователя из семьи{% endblock %}
+{% block title %}{% translate "Удалить пользователя из семьи" %}{% endblock %}
 {% block content %}
 <div class="mx-auto mt-4 max-w-3xl px-4">
-    <h2 class="text-2xl font-bold text-gray-900 dark:text-white">Удалить пользователя из семьи</h2>
+    <h2 class="text-2xl font-bold text-gray-900 dark:text-white">{% translate "Удалить пользователя из семьи" %}</h2>
     <form method="post" id="delete-user-from-group-form">
         {% csrf_token %}
         {% include 'forms/_form.html' with form=form %}

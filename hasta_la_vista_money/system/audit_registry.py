@@ -55,12 +55,12 @@ class AuditField:
     participant: bool = False
 
 
-RECEIPT_OPERATION_TYPES: Final[Mapping[Any, str]] = MappingProxyType(
+RECEIPT_OPERATION_TYPES: Final[Mapping[Any, str | Promise]] = MappingProxyType(
     {
-        1: 'Приход',
-        2: 'Возврат прихода',
-        3: 'Расход',
-        4: 'Возврат расхода',
+        1: _('Приход'),
+        2: _('Возврат прихода'),
+        3: _('Расход'),
+        4: _('Возврат расхода'),
     },
 )
 

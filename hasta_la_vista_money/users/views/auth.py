@@ -15,6 +15,7 @@ from django.http import (
 )
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse_lazy
+from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
 from django.views.generic import CreateView, View
 
@@ -68,27 +69,18 @@ class LoginUser(SuccessMessageMixin[UserLoginForm], LoginView):
         if not hasattr(request, 'axes_checked'):
             request.axes_checked = True  # type: ignore[attr-defined]
             if hasattr(request, 'axes_locked_out'):
-                if request.headers.get('x-requested-with') == 'XMLHttpRequest':
-                    return JsonResponse(
-                        {
-                            'success': False,
-                            'error': (
-                                'Слишком много неудачных попыток входа. '
-                                'Ваш браузер и компьютер заблокированы '
-                                'для входа в это приложение. '
-                                'Попробуйте позже или '
-                                'обратитесь к администратору.'
-                            ),
-                        },
-                        status=429,
-                    )
-                messages.error(
-                    request,
+                error_message = gettext(
                     'Слишком много неудачных попыток входа. '
                     'Ваш браузер и компьютер заблокированы '
                     'для входа в это приложение. '
                     'Попробуйте позже или обратитесь к администратору.',
                 )
+                if request.headers.get('x-requested-with') == 'XMLHttpRequest':
+                    return JsonResponse(
+                        {'success': False, 'error': error_message},
+                        status=429,
+                    )
+                messages.error(request, error_message)
                 return self.render_to_response(self.get_context_data())
         return super().dispatch(request, *args, **kwargs)
 
@@ -133,7 +125,7 @@ class LoginUser(SuccessMessageMixin[UserLoginForm], LoginView):
                 refresh_token,
             )
 
-        error_message = 'Неправильный логин или пароль!'
+        error_message = gettext('Неправильный логин или пароль!')
         messages.error(self.request, error_message)
 
         if is_ajax:
@@ -282,7 +274,8 @@ class SetPasswordUserView(LoginRequiredMixin, PasswordChangeView):
         set_user_password(form, self.request)
         messages.success(
             self.request,
-            f'Пароль успешно установлен для пользователя {form.user}',
+            gettext('Пароль успешно установлен для пользователя %(user)s')
+            % {'user': form.user},
         )
         return super().form_valid(form)
 

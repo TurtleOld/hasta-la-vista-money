@@ -12,6 +12,7 @@ from django.core.paginator import Page, Paginator
 from django.db.models import Min, Q, QuerySet, Sum
 from django.db.models.functions import TruncMonth
 from django.utils import timezone
+from django.utils.translation import gettext, gettext_noop
 from typing_extensions import TypedDict
 
 from core.protocols.services import AccountServiceProtocol
@@ -461,17 +462,17 @@ class _SummaryCardDefinition(NamedTuple):
 _SUMMARY_CARD_DEFINITIONS: tuple[_SummaryCardDefinition, ...] = (
     _SummaryCardDefinition(
         key='expenses',
-        label='Расходы за месяц',
+        label=gettext_noop('Расходы за месяц'),
         positive_is_good=False,
     ),
     _SummaryCardDefinition(
         key='income',
-        label='Доходы за месяц',
+        label=gettext_noop('Доходы за месяц'),
         positive_is_good=True,
     ),
     _SummaryCardDefinition(
         key='savings',
-        label='Сбережения за месяц',
+        label=gettext_noop('Сбережения за месяц'),
         positive_is_good=True,
     ),
 )
@@ -522,7 +523,7 @@ def _summary_cards(months_data: list[MonthDataDict]) -> list[SummaryCardDict]:
         cards.append(
             {
                 'key': definition.key,
-                'label': definition.label,
+                'label': gettext(definition.label),
                 'value': current_value,
                 'delta': delta,
                 'delta_percent': percent,
@@ -573,7 +574,7 @@ def _statistics_alerts(
         [
             {
                 'type': 'danger' if budget['over_limit'] else 'warning',
-                'title': 'Бюджет',
+                'title': gettext('Бюджет'),
                 'message': '{}: {:.1f}%'.format(
                     budget['category_name'],
                     budget['usage_percent'],
@@ -592,8 +593,9 @@ def _statistics_alerts(
                 alerts.append(
                     {
                         'type': 'danger',
-                        'title': 'Кредитная карта',
-                        'message': f'{card["name"]}: грейс просрочен',
+                        'title': gettext('Кредитная карта'),
+                        'message': gettext('%(card)s: грейс просрочен')
+                        % {'card': card['name']},
                     },
                 )
             elif (
@@ -604,11 +606,14 @@ def _statistics_alerts(
                 alerts.append(
                     {
                         'type': 'warning',
-                        'title': 'Кредитная карта',
-                        'message': '{}: до конца грейса {} дн.'.format(
-                            card['name'],
-                            payment['days_until_due'],
-                        ),
+                        'title': gettext('Кредитная карта'),
+                        'message': gettext(
+                            '%(card)s: до конца грейса %(days)s дн.',
+                        )
+                        % {
+                            'card': card['name'],
+                            'days': payment['days_until_due'],
+                        },
                     },
                 )
 
@@ -631,8 +636,9 @@ def _statistics_alerts(
         alerts.append(
             {
                 'type': 'danger',
-                'title': 'Расходы выше доходов',
-                'message': f'Превышение за месяц: {expenses - income:.2f} ₽',
+                'title': gettext('Расходы выше доходов'),
+                'message': gettext('Превышение за месяц: %(amount).2f ₽')
+                % {'amount': expenses - income},
             },
         )
     return alerts[: constants.TEN]

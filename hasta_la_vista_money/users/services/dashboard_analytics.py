@@ -12,6 +12,7 @@ import numpy as np
 from django.core.cache import cache
 from django.db.models import Q, Sum
 from django.utils import timezone
+from django.utils.translation import gettext as _
 
 from hasta_la_vista_money import constants
 from hasta_la_vista_money.deposits.reporting import (
@@ -51,7 +52,7 @@ def calculate_linear_trend(
     min_data_points_for_trend = 2
     if len(dates) < min_data_points_for_trend:
         return {
-            'error': 'Недостаточно данных для расчёта динамики',
+            'error': _('Недостаточно данных для расчёта динамики'),
             'slope': 0.0,
             'intercept': 0.0,
             'r_squared': 0.0,
@@ -342,7 +343,7 @@ def get_drill_down_data(
         }
 
     if not category_id.isdigit():
-        return {'error': 'Категория не найдена', 'data': []}
+        return {'error': _('Категория не найдена'), 'data': []}
     category_pk = int(category_id)
 
     category = Category.objects.filter(
@@ -352,7 +353,7 @@ def get_drill_down_data(
     ).first()
 
     if not category:
-        return {'error': 'Категория не найдена', 'data': []}
+        return {'error': _('Категория не найдена'), 'data': []}
 
     subcategories = (
         Transaction.objects.without_adjustments()

@@ -1303,23 +1303,24 @@ class DepositsTranslationTests(TestCase):
             ),
         )
 
-    def test_deposits_interface_has_no_english_labels(self) -> None:
-        with translation.override('en'):
-            list_response = self.client.get(reverse('deposits:list'))
-            detail_response = self.client.get(
-                self.deposit.get_absolute_url(),
-            )
-            create_response = self.client.get(reverse('deposits:create'))
-
-        list_content = list_response.content.decode()
-        detail_content = detail_response.content.decode()
-        create_content = create_response.content.decode()
-        self.assertIn('Счета', list_content)
-        self.assertNotIn('Accounts', list_content)
-        self.assertIn('Срок', detail_content)
-        self.assertNotIn('>Term<', detail_content)
-        self.assertIn('Сохранить', create_content)
-        self.assertNotIn('>Save<', create_content)
+    def test_deposits_interface_follows_the_active_language(self) -> None:
+        pages = (
+            (reverse('deposits:list'), '>Счета<', '>Accounts<'),
+            (self.deposit.get_absolute_url(), '>Срок<', '>Term<'),
+            (reverse('deposits:create'), '>Сохранить<', '>Save<'),
+        )
+        for url, russian_label, english_label in pages:
+            with self.subTest(url=url):
+                russian = self.client.get(
+                    url,
+                    headers={'accept-language': 'ru'},
+                )
+                english = self.client.get(
+                    url,
+                    headers={'accept-language': 'en'},
+                )
+                self.assertContains(russian, russian_label)
+                self.assertContains(english, english_label)
 
 
 class RenewMaturedDepositSmokeTests(TestCase):

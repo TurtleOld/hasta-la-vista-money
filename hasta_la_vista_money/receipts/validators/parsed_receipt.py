@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from typing import Any, Final
 
+from django.utils.translation import gettext, gettext_noop
+
 from hasta_la_vista_money.receipts.parsers.date_parser import (
     ReceiptDateParseError,
     ReceiptDateParser,
@@ -15,41 +17,48 @@ from hasta_la_vista_money.receipts.parsers.date_parser import (
 class ReceiptParseValidationError(ValueError):
     """Raised when a mapped FNS receipt payload is invalid.
 
-    ``user_message`` carries an end-user-facing explanation in Russian for the
+    ``user_message`` carries a localized explanation for the
     processing log. When omitted, callers fall back to a generic message.
     """
 
-    def __init__(self, message: str, *, user_message: str | None = None):
+    def __init__(
+        self,
+        message: str,
+        *,
+        user_message: str | None = None,
+    ) -> None:
         super().__init__(message)
-        self.user_message = user_message
+        self.user_message = (
+            gettext(user_message) if user_message is not None else None
+        )
 
 
-_USER_MSG_TOTAL_MISMATCH = (
+_USER_MSG_TOTAL_MISMATCH = gettext_noop(
     'Сумма позиций не совпадает с итогом чека. '
     'Скорее всего, несколько позиций не распознались — '
-    'попробуйте загрузить более чёткое фото.'
+    'попробуйте загрузить более чёткое фото.',
 )
-_USER_MSG_NO_ITEMS = (
+_USER_MSG_NO_ITEMS = gettext_noop(
     'Не удалось распознать ни одной позиции на чеке. '
-    'Попробуйте загрузить более чёткое фото.'
+    'Попробуйте загрузить более чёткое фото.',
 )
-_USER_MSG_BAD_TOTAL = (
+_USER_MSG_BAD_TOTAL = gettext_noop(
     'Не удалось распознать итоговую сумму чека. '
-    'Попробуйте загрузить более чёткое фото.'
+    'Попробуйте загрузить более чёткое фото.',
 )
-_USER_MSG_BAD_DATE = (
-    'Не удалось распознать дату чека. Попробуйте загрузить более чёткое фото.'
+_USER_MSG_BAD_DATE = gettext_noop(
+    'Не удалось распознать дату чека. Попробуйте загрузить более чёткое фото.',
 )
-_USER_MSG_BAD_SELLER = (
-    'Не удалось распознать продавца. Попробуйте загрузить более чёткое фото.'
+_USER_MSG_BAD_SELLER = gettext_noop(
+    'Не удалось распознать продавца. Попробуйте загрузить более чёткое фото.',
 )
-_USER_MSG_BAD_ITEM = (
+_USER_MSG_BAD_ITEM = gettext_noop(
     'Одна из позиций чека распозналась некорректно. '
-    'Попробуйте загрузить более чёткое фото.'
+    'Попробуйте загрузить более чёткое фото.',
 )
-_USER_MSG_BAD_STRUCTURE = (
+_USER_MSG_BAD_STRUCTURE = gettext_noop(
     'Сервис распознавания вернул чек в неожиданном формате. '
-    'Попробуйте загрузить чек ещё раз.'
+    'Попробуйте загрузить чек ещё раз.',
 )
 
 

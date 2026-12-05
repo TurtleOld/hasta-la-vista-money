@@ -164,15 +164,15 @@ class DashboardView(LoginRequiredMixin, TemplateView):
 
         context['default_period'] = 'month'
         context['available_widgets'] = [
-            {'type': 'balance', 'name': 'Баланс счетов'},
-            {'type': 'expenses_chart', 'name': 'График расходов'},
-            {'type': 'expense_heatmap', 'name': 'Тепловая карта расходов'},
-            {'type': 'hot_budget_categories', 'name': 'Горячие категории'},
-            {'type': 'income_chart', 'name': 'График доходов'},
-            {'type': 'comparison', 'name': 'Сравнение периодов'},
-            {'type': 'trend', 'name': 'Динамика и прогнозы'},
-            {'type': 'top_categories', 'name': 'Топ категорий'},
-            {'type': 'recent_transactions', 'name': 'Последние операции'},
+            {'type': 'balance', 'name': _('Баланс счетов')},
+            {'type': 'expenses_chart', 'name': _('График расходов')},
+            {'type': 'expense_heatmap', 'name': _('Тепловая карта расходов')},
+            {'type': 'hot_budget_categories', 'name': _('Горячие категории')},
+            {'type': 'income_chart', 'name': _('График доходов')},
+            {'type': 'comparison', 'name': _('Сравнение периодов')},
+            {'type': 'trend', 'name': _('Динамика и прогнозы')},
+            {'type': 'top_categories', 'name': _('Топ категорий')},
+            {'type': 'recent_transactions', 'name': _('Последние операции')},
         ]
         user = self.request.user
         if isinstance(user, User):

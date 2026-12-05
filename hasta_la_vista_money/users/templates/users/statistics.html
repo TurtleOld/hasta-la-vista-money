@@ -802,6 +802,18 @@
     </div>
 </div>
 
+{% translate "Дата" as chart_date %}
+{% translate "Доходы" as chart_income %}
+{% translate "Расходы" as chart_expenses %}
+{% translate "Скользящее среднее расходов (3 мес.)" as chart_moving_average %}
+{% translate "Нижняя граница прогноза" as chart_forecast_lower %}
+{% translate "Верхняя граница прогноза" as chart_forecast_upper %}
+{% translate "Баланс и прогноз" as chart_balance_forecast %}
+{% translate "Утилизация лимита, %" as chart_utilization %}
+{% blocktranslate with currency=statistics_filter.currency asvar chart_amount_currency %}Сумма ({{ currency }}){% endblocktranslate %}
+{% blocktranslate with currency=statistics_filter.currency asvar chart_balance_currency %}Баланс ({{ currency }}){% endblocktranslate %}
+{% translate "Нет данных для отображения графика" as chart_no_data %}
+{% translate "Нет данных по утилизации лимита" as chart_no_utilization %}
 <script nonce="{{ request.csp_nonce }}" src="{% static 'js/chart.umd.min.js' %}"></script>
 <script nonce="{{ request.csp_nonce }}">
     function initialStatisticsTab() {
@@ -836,7 +848,7 @@
     }
 
     function showChartEmptyState(ctx) {
-        ctx.parentElement.innerHTML = '<div class="statistics-empty"><svg class="statistics-empty-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 3v18h18M7 14l3-3 4 4 5-7"></path></svg><p>Нет данных для отображения графика</p></div>';
+        ctx.parentElement.innerHTML = '<div class="statistics-empty"><svg class="statistics-empty-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 3v18h18M7 14l3-3 4 4 5-7"></path></svg><p>{{ chart_no_data|force_escape|escapejs }}</p></div>';
     }
 
     function hasNonNullValue(values) {
@@ -881,7 +893,7 @@
             x: {
                 title: {
                     display: true,
-                    text: 'Дата',
+                    text: '{{ chart_date|escapejs }}',
                     color: themeColors.textColor,
                 },
                 ticks: {
@@ -915,14 +927,14 @@
                 labels: chartData.labels || [],
                 datasets: [
                     {
-                        label: 'Доходы',
+                        label: '{{ chart_income|escapejs }}',
                         data: chartData.income_data || [],
                         backgroundColor: 'rgba(22, 163, 74, 0.7)',
                         borderColor: 'rgb(22, 163, 74)',
                         borderWidth: 1,
                     },
                     {
-                        label: 'Расходы',
+                        label: '{{ chart_expenses|escapejs }}',
                         data: chartData.expense_data || [],
                         backgroundColor: 'rgba(220, 38, 38, 0.7)',
                         borderColor: 'rgb(220, 38, 38)',
@@ -930,7 +942,7 @@
                     },
                     {
                         type: 'line',
-                        label: 'Скользящее среднее расходов (3 мес.)',
+                        label: '{{ chart_moving_average|escapejs }}',
                         data: chartData.expense_moving_average || [],
                         borderColor: 'rgb(124, 58, 237)',
                         backgroundColor: 'rgba(124, 58, 237, 0.1)',
@@ -960,7 +972,7 @@
                     tooltip: chartTooltipOptions(themeColors),
                 },
                 scales: (function() {
-                    const axisOptions = chartAxisOptions(themeColors, 'Сумма ({{ statistics_filter.currency }})');
+                    const axisOptions = chartAxisOptions(themeColors, '{{ chart_amount_currency|escapejs }}');
                     axisOptions.y.beginAtZero = true;
                     return axisOptions;
                 })(),
@@ -994,7 +1006,7 @@
                 labels: chartData.labels || [],
                 datasets: [
                     {
-                        label: 'Нижняя граница прогноза',
+                        label: '{{ chart_forecast_lower|escapejs }}',
                         data: chartData.forecast_lower || [],
                         borderColor: 'rgba(14, 165, 233, 0)',
                         backgroundColor: 'rgba(14, 165, 233, 0.15)',
@@ -1004,7 +1016,7 @@
                         tension: 0.25,
                     },
                     {
-                        label: 'Верхняя граница прогноза',
+                        label: '{{ chart_forecast_upper|escapejs }}',
                         data: chartData.forecast_upper || [],
                         borderColor: 'rgba(14, 165, 233, 0)',
                         backgroundColor: 'rgba(14, 165, 233, 0.15)',
@@ -1014,7 +1026,7 @@
                         tension: 0.25,
                     },
                     {
-                        label: 'Баланс и прогноз',
+                        label: '{{ chart_balance_forecast|escapejs }}',
                         data: chartData.forecast_balance || [],
                         borderColor: 'rgb(14, 165, 233)',
                         backgroundColor: 'rgba(14, 165, 233, 0.1)',
@@ -1040,13 +1052,13 @@
                             padding: 20,
                             color: textColor,
                             filter: function(legendItem) {
-                                return legendItem.text === 'Баланс и прогноз';
+                                return legendItem.text === '{{ chart_balance_forecast|escapejs }}';
                             },
                         },
                     },
                     tooltip: chartTooltipOptions(themeColors),
                 },
-                scales: chartAxisOptions(themeColors, 'Баланс ({{ statistics_filter.currency }})'),
+                scales: chartAxisOptions(themeColors, '{{ chart_balance_currency|escapejs }}'),
             },
         });
     }
@@ -1075,7 +1087,7 @@
             }
             const utilizationData = JSON.parse(source.textContent || '{}');
             if (!utilizationData.labels || utilizationData.labels.length === 0) {
-                canvas.parentElement.innerHTML = '<p class="statistics-empty">Нет данных по утилизации лимита</p>';
+                canvas.parentElement.innerHTML = '<p class="statistics-empty">{{ chart_no_utilization|force_escape|escapejs }}</p>';
                 return;
             }
             if (canvas._statisticsChart && typeof canvas._statisticsChart.destroy === 'function') {
@@ -1087,7 +1099,7 @@
                     labels: utilizationData.labels,
                     datasets: [
                         {
-                            label: 'Утилизация лимита, %',
+                            label: '{{ chart_utilization|escapejs }}',
                             data: utilizationData.values || [],
                             borderColor: 'rgb(14, 165, 233)',
                             backgroundColor: 'rgba(14, 165, 233, 0.35)',
