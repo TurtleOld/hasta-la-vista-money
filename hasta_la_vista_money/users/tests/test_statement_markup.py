@@ -2322,7 +2322,7 @@ class StatementAlreadyRecordedTest(StatementMarkupFixture):
 
         first.refresh_from_db()
         second.refresh_from_db()
-        self.assertContains(page, 'Убрать уже учтённые (1)')
+        self.assertContains(page, 'Отметить как учтённые (1)')
         self.assertEqual(
             (first.decision, first.receipt),
             (BankStatementRow.Decision.ALREADY_RECORDED, receipt),
@@ -2410,7 +2410,7 @@ class StatementAlreadyRecordedTest(StatementMarkupFixture):
 
         response = self.client.get(self._markup_url())
 
-        self.assertContains(response, 'Убрать уже учтённые (1)')
+        self.assertContains(response, 'Отметить как учтённые (1)')
         self.assertContains(response, 'id="close-duplicates-form"')
 
     def test_header_hides_the_mass_button_without_duplicates(self) -> None:
@@ -2419,7 +2419,7 @@ class StatementAlreadyRecordedTest(StatementMarkupFixture):
 
         response = self.client.get(self._markup_url())
 
-        self.assertNotContains(response, 'Убрать уже учтённые')
+        self.assertNotContains(response, 'Отметить как учтённые')
 
     def test_mass_button_closes_every_found_duplicate(self) -> None:
         self.client.force_login(self.user)
@@ -2442,7 +2442,7 @@ class StatementAlreadyRecordedTest(StatementMarkupFixture):
         )
         self.assertEqual(self.account.balance, Decimal('1000.00'))
         self.assertEqual(Transaction.objects.count(), 2)
-        self.assertContains(response, 'Убрано уже учтённых строк: 2')
+        self.assertContains(response, 'Отмечено уже учтённых строк: 2')
 
     def test_mass_button_closes_one_of_two_identical_rows(self) -> None:
         self.client.force_login(self.user)
@@ -2456,7 +2456,7 @@ class StatementAlreadyRecordedTest(StatementMarkupFixture):
         first.refresh_from_db()
         second.refresh_from_db()
         self.account.refresh_from_db()
-        self.assertContains(page, 'Убрать уже учтённые (1)')
+        self.assertContains(page, 'Отметить как учтённые (1)')
         self.assertEqual(
             (first.decision, first.transaction),
             (BankStatementRow.Decision.LINKED, movement),
@@ -2465,7 +2465,7 @@ class StatementAlreadyRecordedTest(StatementMarkupFixture):
             second.decision,
             BankStatementRow.Decision.AWAITING_MARKUP,
         )
-        self.assertContains(response, 'Убрано уже учтённых строк: 1')
+        self.assertContains(response, 'Отмечено уже учтённых строк: 1')
         self.assertEqual(self.account.balance, Decimal('1000.00'))
 
     def test_mass_button_does_not_reuse_a_linked_movement(self) -> None:

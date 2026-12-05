@@ -61,7 +61,7 @@
                 {% if duplicate_count %}
                     <form id="close-duplicates-form" method="post" action="{% url 'finance_account:bank_statement_markup_close_duplicates' upload.pk %}">
                         {% csrf_token %}
-                        <button type="submit" class="finances-button finances-button-secondary">{% translate 'Убрать уже учтённые' %} ({{ duplicate_count }})</button>
+                        <button type="submit" class="finances-button finances-button-secondary">{% translate 'Отметить как учтённые' %} ({{ duplicate_count }})</button>
                     </form>
                 {% endif %}
             </div>

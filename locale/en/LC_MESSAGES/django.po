@@ -9847,10 +9847,10 @@ msgid "Операции"
 msgstr "Transactions"
 
 #: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_markup.html:64
-msgid "Убрать уже учтённые"
-msgstr "Remove already recorded"
+msgid "Отметить как учтённые"
+msgstr "Mark as already recorded"
 
 #: hasta_la_vista_money/finance_account/bank_statement_views.py:679
 #, python-format
-msgid "Убрано уже учтённых строк: %(count)s"
-msgstr "Already recorded rows removed: %(count)s"
+msgid "Отмечено уже учтённых строк: %(count)s"
+msgstr "Already recorded rows marked: %(count)s"

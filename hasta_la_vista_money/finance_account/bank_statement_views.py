@@ -676,7 +676,7 @@ class BankStatementMarkupCloseDuplicatesView(LoginRequiredMixin, View):
         closed = _markup_service(request).close_duplicates(upload_id, user.pk)
         messages.success(
             request,
-            _('Убрано уже учтённых строк: %(count)s') % {'count': closed},
+            _('Отмечено уже учтённых строк: %(count)s') % {'count': closed},
         )
         return redirect(
             reverse('finance_account:bank_statement_markup', args=[upload_id]),
