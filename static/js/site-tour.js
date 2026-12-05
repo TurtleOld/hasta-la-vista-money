@@ -1,4 +1,5 @@
 import { firstVisible, resolveTourElement } from './tour-element.mjs';
+import { currentTourPage, isValidPage } from './tour-pages.mjs';
 
 // Site Tour using driver.js
 (function() {
@@ -12,54 +13,6 @@ import { firstVisible, resolveTourElement } from './tour-element.mjs';
         // User is not authenticated, don't load tour
         return;
     }
-
-        // Determine current page from URL
-        // Valid page names for security validation
-        const VALID_PAGES = new Set([
-            'receipts',
-            'budget_expense',
-            'budget_income',
-            'budget',
-            'expense',
-            'income',
-            'loan',
-            'reports',
-            'finance_account',
-            'profile'
-        ]);
-
-        function getCurrentPage() {
-            const pathname = window.location.pathname;
-
-            if (pathname.includes('/receipts')) {
-                return 'receipts';
-            } else if (pathname.includes('/expense') && pathname.includes('/budget')) {
-                return 'budget_expense';
-            } else if (pathname.includes('/income') && pathname.includes('/budget')) {
-                return 'budget_income';
-            } else if (pathname.includes('/budget')) {
-                return 'budget';
-            } else if (pathname.includes('/expense')) {
-                return 'expense';
-            } else if (pathname.includes('/income')) {
-                return 'income';
-            } else if (pathname.includes('/loan')) {
-                return 'loan';
-            } else if (pathname.includes('/reports')) {
-                return 'reports';
-            } else if (pathname.includes('/finance_account')) {
-                return 'finance_account';
-            } else if (pathname.includes('/users/profile/')) {
-                return 'profile';
-            }
-
-            return 'unknown';
-        }
-
-        // Validate page name to prevent object injection attacks
-        function isValidPage(pageName) {
-            return VALID_PAGES.has(pageName);
-        }
 
     // Wait for driver.js to be available (it should be loaded via CDN or bundler)
     function initTourWhenReady(retryCount = 0) {
@@ -595,7 +548,7 @@ import { firstVisible, resolveTourElement } from './tour-element.mjs';
         };
 
         // Get current page
-        const currentPage = getCurrentPage();
+        const currentPage = currentTourPage(window.location.pathname);
 
         // Validate page name to prevent generic object injection attacks
         // Use only if it's in our whitelist (VALID_PAGES)

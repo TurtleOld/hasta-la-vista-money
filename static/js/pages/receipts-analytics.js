@@ -1,3 +1,8 @@
+import {
+  filtersPanelWasOpen,
+  rememberFiltersPanel,
+} from '../filters-panel-state.mjs';
+
 const CHART_DATA_ID = 'receipt-analytics-chart-data';
 const CHART_CANVAS_ID = 'receiptAnalyticsChart';
 const TREND_DATA_ID = 'receipt-analytics-trend-data';
@@ -9,6 +14,8 @@ const DRILLDOWN_ID = 'receipt-analytics-drilldown';
 const PRODUCT_DRILLDOWN_ID = 'receipt-analytics-product-drilldown';
 const FILTERS_FORM_ID = 'receipt-analytics-filters';
 const SELLER_SEARCH_ID = 'receipt-analytics-seller-search';
+const FILTERS_DISCLOSURE_CLASS = 'receipts-analytics-disclosure';
+const DATE_FIELD_IDS = new Set(['id_date_from', 'id_date_to']);
 
 const DONUT_COLORS = [
   'rgb(14, 165, 233)',
@@ -180,6 +187,7 @@ function renderDonut() {
             color: textColor,
             usePointStyle: true,
             padding: 12,
+            font: { size: 11 },
           },
         },
         tooltip: {
@@ -314,7 +322,44 @@ function initSellerSearch() {
   });
 }
 
+/* The panel is swapped on every filter change and a Back reload starts the
+   page again, so its one open flag is kept in sessionStorage. */
+function openStorage() {
+  try {
+    return globalThis.sessionStorage ?? null;
+  } catch (_error) {
+    return null;
+  }
+}
+
+function navigationEntries() {
+  if (typeof performance === 'undefined') {
+    return [];
+  }
+  return performance.getEntriesByType?.('navigation') ?? [];
+}
+
+const filtersStorage = openStorage();
+let filtersExpanded = filtersPanelWasOpen(filtersStorage, navigationEntries());
+
+function syncFiltersDisclosure() {
+  const disclosure = document.querySelector('.' + FILTERS_DISCLOSURE_CLASS);
+  if (disclosure) {
+    disclosure.open = filtersExpanded;
+  }
+}
+
+/* A date only reaches the server through the range period, so picking one
+   switches the period chip instead of leaving it on the previous preset. */
+function selectRangePeriod(form) {
+  const range = form.querySelector('input[name="period"][value="range"]');
+  if (range && !range.checked) {
+    range.checked = true;
+  }
+}
+
 function initAnalytics() {
+  syncFiltersDisclosure();
   renderDonut();
   renderTrend();
   initSellerSearch();
@@ -421,6 +466,23 @@ document.body.addEventListener('click', (event) => {
    bundle again, so the chart and the panel state are rebuilt here. */
 document.body.addEventListener('htmx:historyRestore', initAnalytics);
 
+/* `toggle` does not bubble, so the state snapshot needs the capture phase. */
+document.body.addEventListener(
+  'toggle',
+  (event) => {
+    const target = event.target;
+    if (
+      target &&
+      target.classList &&
+      target.classList.contains(FILTERS_DISCLOSURE_CLASS)
+    ) {
+      filtersExpanded = target.open;
+      rememberFiltersPanel(filtersStorage, filtersExpanded);
+    }
+  },
+  true,
+);
+
 /* Auto-apply every filter control except the seller search box.
 
    htmx event filters would need new Function(), which the project CSP
@@ -434,6 +496,9 @@ document.body.addEventListener('change', (event) => {
   const form = target.closest('#' + FILTERS_FORM_ID);
   if (!form || typeof form.requestSubmit !== 'function') {
     return;
+  }
+  if (DATE_FIELD_IDS.has(target.id) && target.value !== '') {
+    selectRangePeriod(form);
   }
   form.requestSubmit();
 });

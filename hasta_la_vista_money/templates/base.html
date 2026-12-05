@@ -6,8 +6,9 @@
 {% load compress %}
 
 
+{% get_current_language as LANGUAGE_CODE %}
 <!DOCTYPE html>
-<html lang="ru" {% if user.is_authenticated and user.theme == 'dark' %}class="dark" data-bs-theme="dark" data-theme="dark" data-theme-mode="dark"{% elif user.is_authenticated and user.theme == 'auto' %}data-bs-theme="light" data-theme="light" data-theme-mode="auto"{% else %}data-bs-theme="light" data-theme="light" data-theme-mode="light"{% endif %}>
+<html lang="{{ LANGUAGE_CODE }}" {% if user.is_authenticated and user.theme == 'dark' %}class="dark" data-bs-theme="dark" data-theme="dark" data-theme-mode="dark"{% elif user.is_authenticated and user.theme == 'auto' %}data-bs-theme="light" data-theme="light" data-theme-mode="auto"{% else %}data-bs-theme="light" data-theme="light" data-theme-mode="light"{% endif %}>
 <head>
     {% block head %}
         <title>{% block title %}{% endblock %} - Hasta La Vista, Money!</title>
@@ -39,7 +40,7 @@
         <link nonce="{{request.csp_nonce}}" rel="stylesheet" type="text/css" href="{% static 'css/styles.min.css' %}?v={% word_hash %}">
         <link nonce="{{request.csp_nonce}}" rel="stylesheet" type="text/css" href="{% static 'js/dist/app.css' %}?v={% word_hash %}">
         <link nonce="{{request.csp_nonce}}" rel="stylesheet" href="{% static 'css/driver.css' %}">
-        <meta name="htmx-config" content='{"inlineStyleNonce":"{{ request.csp_nonce }}"}'>
+        <meta name="htmx-config" content='{"inlineStyleNonce":"{{ request.csp_nonce }}","refreshOnHistoryMiss":true}'>
         {% block extra_head %}
         {% endblock %}
     {% endblock %}

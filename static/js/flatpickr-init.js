@@ -4,13 +4,28 @@ import { Russian } from 'flatpickr/dist/l10n/ru.js';
 
 const FLATPICKR_SELECTOR = '[data-flatpickr]';
 
+/* flatpickr defaults to English, so only a Russian page needs a locale. */
+function pageLocale() {
+  return (document.documentElement.lang || '').toLowerCase().startsWith('ru')
+    ? Russian
+    : undefined;
+}
+
+function flatpickrInputs(root) {
+  const inputs = Array.from(root.querySelectorAll(FLATPICKR_SELECTOR));
+  if (root.matches?.(FLATPICKR_SELECTOR)) {
+    inputs.push(root);
+  }
+  return inputs;
+}
+
 function buildFlatpickrOptions(element) {
   const mode = element.dataset.flatpickrMode ?? 'date';
 
   if (mode === 'datetime') {
     const now = new Date();
     return {
-      locale: Russian,
+      locale: pageLocale(),
       enableTime: true,
       time_24hr: true,
       dateFormat: 'Y-m-d\\TH:i',
@@ -35,7 +50,7 @@ function buildFlatpickrOptions(element) {
     const bothSet = fromInput?.value && toInput?.value;
 
     return {
-      locale: Russian,
+      locale: pageLocale(),
       mode: 'range',
       dateFormat: 'Y-m-d',
       altInput: true,
@@ -58,7 +73,7 @@ function buildFlatpickrOptions(element) {
   }
 
   return {
-    locale: Russian,
+    locale: pageLocale(),
     dateFormat: 'Y-m-d',
     altInput: true,
     altFormat: 'd.m.Y',
@@ -143,5 +158,21 @@ if (bodyElement) {
     if (target instanceof Element) {
       initializeFlatpickr(target);
     }
+  });
+
+  /* A swapped-out input keeps its calendar and its document listeners alive,
+     so drop the instance before htmx removes the node. */
+  bodyElement.addEventListener('htmx:beforeCleanupElement', (event) => {
+    const { elt } = event.detail ?? {};
+    if (!(elt instanceof Element)) {
+      return;
+    }
+    flatpickrInputs(elt).forEach((input) => input._flatpickr?.destroy());
+  });
+
+  /* A history restore swaps a cached page back in without this bundle
+     running again, so the date inputs have to be re-initialised by hand. */
+  bodyElement.addEventListener('htmx:historyRestore', () => {
+    initializeFlatpickr();
   });
 }

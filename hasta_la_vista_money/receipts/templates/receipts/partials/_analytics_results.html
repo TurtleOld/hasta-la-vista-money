@@ -108,10 +108,12 @@
 
                 <div class="receipts-analytics-chart-box">
                     {% if overview.chart.values %}
+                        <h3>{% translate 'Структура трат' %}</h3>
                         {{ overview.chart|json_script:'receipt-analytics-chart-data' }}
-                        <canvas id="receiptAnalyticsChart"
-                                height="260"
-                                data-currency="{{ filters.currency }}"></canvas>
+                        <div class="receipts-analytics-chart-frame">
+                            <canvas id="receiptAnalyticsChart"
+                                    data-currency="{{ filters.currency }}"></canvas>
+                        </div>
                         <p class="receipts-muted receipts-analytics-hint">
                             {% translate 'Диаграмма показывает только категории с положительным итогом' %}
                         </p>
@@ -145,10 +147,11 @@
         {% if overview.trend.series %}
             <div class="receipts-section">
                 {{ overview.trend|json_script:'receipt-analytics-trend-data' }}
-                <div class="receipts-analytics-chart-box receipts-analytics-trend-box">
-                    <canvas id="receiptAnalyticsTrendChart"
-                            height="260"
-                            data-currency="{{ filters.currency }}"></canvas>
+                <div class="receipts-analytics-chart-box">
+                    <div class="receipts-analytics-chart-frame receipts-analytics-trend-frame">
+                        <canvas id="receiptAnalyticsTrendChart"
+                                data-currency="{{ filters.currency }}"></canvas>
+                    </div>
                 </div>
                 <p class="receipts-muted receipts-analytics-hint">
                     {% translate 'Топ-5 категорий и «Остальные»; выбранная категория идёт отдельной линией' %}
