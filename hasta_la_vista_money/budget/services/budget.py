@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 from django.db.models import QuerySet, Sum
 from django.db.models.functions import TruncMonth
 from django.utils import timezone
+from django.utils.translation import gettext as _
 from typing_extensions import TypedDict
 
 from hasta_la_vista_money import constants
@@ -351,7 +352,7 @@ class BudgetService:
             monthly_limits.append(
                 _build_budget_progress(
                     period=month,
-                    category='Общий лимит',
+                    category=_('Общий лимит'),
                     category_id=None,
                     fact=fact,
                     limit=monthly_limit_by_period[month],

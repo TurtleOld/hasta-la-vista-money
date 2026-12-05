@@ -45,17 +45,17 @@ def _sberbank() -> Bank:
 
 
 class TopUpDepositFormLabelTests(TestCase):
-    def test_labels_stay_russian_under_english_locale(self) -> None:
+    def test_labels_are_translated_under_english_locale(self) -> None:
         user = cast('User', UserFactory())
         with translation.override('en'):
             form = TopUpDepositForm(user=user, currency='RUB')
             self.assertEqual(
                 str(form.fields['source_account'].label),
-                'Счёт списания',
+                'Source account',
             )
             self.assertEqual(
                 str(form.fields['amount'].label),
-                'Сумма пополнения',
+                'Top-up amount',
             )
 
 

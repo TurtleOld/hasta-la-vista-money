@@ -198,7 +198,7 @@ class LoanCreateView(
         if not all(
             [type_loan, date, loan_amount, annual_interest_rate, period_loan],
         ):
-            form.add_error(None, 'Все поля должны быть заполнены')
+            form.add_error(None, _('Все поля должны быть заполнены'))
             return self.form_invalid(form)
 
         request = cast('RequestWithContainer', self.request)

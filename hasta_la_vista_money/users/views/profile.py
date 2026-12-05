@@ -19,6 +19,7 @@ from django.http import (
 )
 from django.urls import reverse_lazy
 from django.utils import timezone
+from django.utils.translation import gettext
 from django.views import View
 from django.views.generic import TemplateView, UpdateView
 
@@ -183,7 +184,7 @@ class ExportUserDataView(LoginRequiredMixin, View):
             return HttpResponse('Unauthorized', status=401)
         users = readable_users(request.user, request.GET.get('group_id'))
         if not users:
-            raise Http404('Группа не найдена')
+            raise Http404(gettext('Группа не найдена'))
         user_data = get_user_export_data(request.user, users)
         response = HttpResponse(
             json.dumps(user_data, ensure_ascii=False, indent=2, default=str),
@@ -273,27 +274,39 @@ class UserStatisticsExportView(LoginRequiredMixin, View):
         csv_writer = writer(buffer)
         write_row = partial(_write_safe_row, csv_writer)
         write_row(
-            ['Раздел', 'Дата/период', 'Тип', 'Описание', 'Сумма'],
+            [
+                gettext('Раздел'),
+                gettext('Дата/период'),
+                gettext('Тип'),
+                gettext('Описание'),
+                gettext('Сумма'),
+            ],
         )
         for month in stats['months_data']:
             write_row(
-                ['Месяцы', month['month'], 'Доходы', 'Факт', month['income']],
+                [
+                    gettext('Месяцы'),
+                    month['month'],
+                    gettext('Доходы'),
+                    gettext('Факт'),
+                    month['income'],
+                ],
             )
             write_row(
                 [
-                    'Месяцы',
+                    gettext('Месяцы'),
                     month['month'],
-                    'Расходы',
-                    'Факт',
+                    gettext('Расходы'),
+                    gettext('Факт'),
                     month['expenses'],
                 ],
             )
             write_row(
                 [
-                    'Месяцы',
+                    gettext('Месяцы'),
                     month['month'],
-                    'Сбережения',
-                    'Факт',
+                    gettext('Сбережения'),
+                    gettext('Факт'),
                     month['savings'],
                 ],
             )
@@ -301,7 +314,7 @@ class UserStatisticsExportView(LoginRequiredMixin, View):
         for item in stats['income_expense']:
             write_row(
                 [
-                    'Операции',
+                    gettext('Операции'),
                     item['date'],
                     item['type'],
                     '{} / {} / {}'.format(
@@ -316,7 +329,7 @@ class UserStatisticsExportView(LoginRequiredMixin, View):
         for receipt in stats['receipt_page'].paginator.object_list:
             write_row(
                 [
-                    'Чеки',
+                    gettext('Чеки'),
                     receipt.receipt_date,
                     'receipt',
                     '{} / {} / {}'.format(
@@ -331,7 +344,7 @@ class UserStatisticsExportView(LoginRequiredMixin, View):
         for event in stats['payment_calendar']:
             write_row(
                 [
-                    'Календарь',
+                    gettext('Календарь'),
                     event['date'],
                     event['type'],
                     event['title'],

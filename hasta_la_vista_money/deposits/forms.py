@@ -34,7 +34,7 @@ def _deposit_date_widget() -> forms.DateInput:
             'lang': 'ru-RU',
             'data-flatpickr': 'true',
             'data-flatpickr-mode': 'date',
-            'placeholder': 'ДД.ММ.ГГГГ',
+            'placeholder': _('ДД.ММ.ГГГГ'),
         },
     )
 

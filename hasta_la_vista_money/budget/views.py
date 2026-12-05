@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING, Any, TypedDict, cast
 
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.shortcuts import get_object_or_404
+from django.utils.translation import gettext as _
 from django.views.generic import ListView
 from drf_spectacular.openapi import AutoSchema
 from drf_spectacular.utils import OpenApiResponse, extend_schema
@@ -63,10 +64,10 @@ def _scope_choices(
 ) -> list[BudgetScopeChoiceDict]:
     family_groups = get_family_groups(user, request)
     choices: list[BudgetScopeChoiceDict] = [
-        {'value': 'my', 'label': 'Мой бюджет'},
+        {'value': 'my', 'label': _('Мой бюджет')},
     ]
     if family_groups:
-        choices.append({'value': 'family', 'label': 'Семья'})
+        choices.append({'value': 'family', 'label': _('Семья')})
     return choices
 
 

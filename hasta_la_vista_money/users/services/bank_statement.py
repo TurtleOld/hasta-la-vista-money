@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Any, cast
 import camelot
 import structlog
 from django.utils import timezone
+from django.utils.translation import gettext
 from pdfminer.high_level import extract_pages, extract_text
 from pdfminer.layout import LTTextContainer, LTTextLine
 from pdfminer.pdfparser import PDFSyntaxError
@@ -659,7 +660,9 @@ class _GenericBankParser(BaseBankStatementParser):
             raise
         except Exception as e:
             logger.exception('bank_statement_parse_failed')
-            error_msg = f'Не удалось обработать PDF файл: {e!s}'
+            error_msg = gettext('Не удалось обработать PDF файл: %(error)s') % {
+                'error': e,
+            }
             raise BankStatementParseError(error_msg) from e
         else:
             return StatementParseResult(
@@ -1612,7 +1615,9 @@ class _SberbankParser(BaseBankStatementParser):
             raise
         except Exception as e:
             logger.exception('bank_statement_parse_failed')
-            error_msg = f'Не удалось обработать PDF файл: {e!s}'
+            error_msg = gettext('Не удалось обработать PDF файл: %(error)s') % {
+                'error': e,
+            }
             raise BankStatementParseError(error_msg) from e
         else:
             period_match = SBERBANK_PERIOD_PATTERN.search(full_text)
@@ -2084,8 +2089,8 @@ class _OzonBankParser(BaseBankStatementParser):
                 operation_rows += table_operation_rows
 
             if operation_rows == 0:
-                error_msg = (
-                    'В выписке Ozon не найдены строки банковских операций'
+                error_msg = gettext(
+                    'В выписке Ozon не найдены строки банковских операций',
                 )
                 raise BankStatementParseError(error_msg)
 
@@ -2103,7 +2108,9 @@ class _OzonBankParser(BaseBankStatementParser):
             raise
         except Exception as e:
             logger.exception('bank_statement_parse_failed', parser='ozon')
-            error_msg = f'Не удалось обработать PDF Ozon: {e!s}'
+            error_msg = gettext('Не удалось обработать PDF Ozon: %(error)s') % {
+                'error': e,
+            }
             raise BankStatementParseError(error_msg) from e
         else:
             # Ticket 05 does not read the closing balance or period even
@@ -2399,7 +2406,9 @@ class _RosDorBankParser(BaseBankStatementParser):
             raise
         except Exception as e:
             logger.exception('bank_statement_parse_failed', parser='rosdorbank')
-            error_msg = f'Не удалось обработать PDF РосДорБанка: {e!s}'
+            error_msg = gettext(
+                'Не удалось обработать PDF РосДорБанка: %(error)s',
+            ) % {'error': e}
             raise BankStatementParseError(error_msg) from e
         else:
             return result
@@ -2439,7 +2448,9 @@ class _RosDorBankParser(BaseBankStatementParser):
             if line.text in ROSDORBANK_TABLE_HEADERS:
                 columns.setdefault(line.text, line)
         if header is None or len(columns) < len(ROSDORBANK_TABLE_HEADERS):
-            error_msg = 'В выписке РосДорБанка не найдены шапка или таблица'
+            error_msg = gettext(
+                'В выписке РосДорБанка не найдены шапка или таблица',
+            )
             raise BankStatementParseError(error_msg)
 
         table_lines, closing_balance = self._split_totals(lines, columns)
@@ -2577,7 +2588,7 @@ class _RosDorBankParser(BaseBankStatementParser):
         day: date_type | None,
     ) -> _RosDorBankRow:
         if day is None:
-            error_msg = 'Строка операции до даты дня в выписке'
+            error_msg = gettext('Строка операции до даты дня в выписке')
             raise BankStatementParseError(error_msg)
         row = _RosDorBankRow(date=day)
         rows.append(row)
@@ -2585,7 +2596,9 @@ class _RosDorBankParser(BaseBankStatementParser):
 
     def _build_transaction(self, row: _RosDorBankRow) -> dict[str, Any]:
         if row.number is None or row.amount is None or not row.lines:
-            error_msg = 'Не удалось разобрать строку операции РосДорБанка'
+            error_msg = gettext(
+                'Не удалось разобрать строку операции РосДорБанка',
+            )
             raise BankStatementParseError(error_msg)
         bik_line, *body_lines = row.lines
         account = re.search(r'р/с: (\d{20})', bik_line)

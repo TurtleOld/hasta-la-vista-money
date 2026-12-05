@@ -123,7 +123,7 @@ class Seller(models.Model):
         blank=True,
         null=True,
         db_index=True,
-        verbose_name='ИНН',
+        verbose_name=_('ИНН'),
     )
     created_at = models.DateTimeField(
         auto_now_add=True,
@@ -385,7 +385,7 @@ class Product(models.Model):
         default=0,
         max_digits=10,
         decimal_places=2,
-        verbose_name='Количество',
+        verbose_name=_('Количество'),
     )
     amount = models.DecimalField(default=0, max_digits=10, decimal_places=2)
     nds_type = models.IntegerField(default=None, null=True, blank=True)

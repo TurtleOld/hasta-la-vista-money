@@ -12,6 +12,7 @@ from django.db.models import QuerySet
 from django.http import Http404, HttpRequest, HttpResponse, JsonResponse
 from django.urls import reverse
 from django.utils.decorators import method_decorator
+from django.utils.translation import gettext as _
 from django.views import View
 from django.views.decorators.cache import never_cache
 from django.views.generic import TemplateView
@@ -141,7 +142,7 @@ class AuditLogView(LoginRequiredMixin, TemplateView):
             self.request.GET.get('group_id'),
         )
         if not users:
-            raise Http404('Группа не найдена')
+            raise Http404(_('Группа не найдена'))
         return users
 
     def get_queryset(self) -> QuerySet[AuditLog]:
@@ -171,9 +172,9 @@ class AuditLogView(LoginRequiredMixin, TemplateView):
         try:
             page = int(self.request.GET.get('page', '1'))
         except (TypeError, ValueError):
-            raise Http404('Страница не найдена') from None
+            raise Http404(_('Страница не найдена')) from None
         if page < 1:
-            raise Http404('Страница не найдена')
+            raise Http404(_('Страница не найдена'))
         feed_page = list_operations(
             self.get_queryset(),
             page=page,
@@ -263,7 +264,7 @@ class AuditOperationView(LoginRequiredMixin, TemplateView):
             kwargs['operation_key'],
         )
         if operation is None:
-            raise Http404('Операция не найдена')
+            raise Http404(_('Операция не найдена'))
         ctx['operation'] = operation
         account_raw = self.request.GET.get('account', '')
         ctx['filter_account_id'] = parse_account_id(account_raw)
