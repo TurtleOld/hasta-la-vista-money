@@ -12,12 +12,17 @@ from django.utils import timezone
 
 from config.containers import ApplicationContainer
 from hasta_la_vista_money import constants
+from hasta_la_vista_money.deposits.models import (
+    Deposit,
+    DepositPrincipalEvent,
+)
 from hasta_la_vista_money.finance_account.factories import (
     AccountFactory,
     TransferMoneyLogFactory,
 )
 from hasta_la_vista_money.finance_account.models import (
     Account,
+    Bank,
     StatementPeriodCoverage,
     TransferMoneyLog,
 )
@@ -2209,6 +2214,60 @@ class TestTransferService(TestCase):
         self.to_account.refresh_from_db()
         self.assertEqual(deposit_account.balance, Decimal('5000.00'))
         self.assertEqual(self.to_account.balance, Decimal('500.00'))
+        self.assertTrue(
+            TransferMoneyLog.objects.filter(pk=transfer_log.pk).exists(),
+        )
+
+    def test_delete_transfer_rejects_deposit_principal_link(self) -> None:
+        """A transfer that records deposit principal stays even without
+        accounts attached to it."""
+        bank, _ = Bank.objects.get_or_create(
+            code='SBERBANK',
+            defaults={'name': 'Сбербанк', 'is_system': True},
+        )
+        deposit_account = Account.objects.create_deposit(
+            user=self.user,
+            name_account='Вклад',
+            bank=bank,
+            currency='RUB',
+            balance=Decimal('5000.00'),
+        )
+        deposit = Deposit.objects.create(
+            account=deposit_account,
+            name='Вклад',
+            bank=bank,
+        )
+        event = DepositPrincipalEvent.objects.create(
+            deposit=deposit,
+            type=DepositPrincipalEvent.Type.FUNDING,
+            amount=Decimal('100.00'),
+            effective_on=date(2024, 1, 1),
+            source_account=self.from_account,
+        )
+        transfer_log = TransferMoneyLog.objects.create(
+            user=self.user,
+            from_account=self.from_account,
+            to_account=deposit_account,
+            amount=Decimal('100.00'),
+            exchange_date=datetime(
+                2024,
+                1,
+                1,
+                tzinfo=timezone.get_current_timezone(),
+            ),
+            deposit_principal_event=event,
+        )
+        TransferMoneyLog.objects.filter(pk=transfer_log.pk).update(
+            from_account=None,
+            to_account=None,
+        )
+
+        with self.assertRaises(ValidationError):
+            self.transfer_service.delete_transfer(
+                transfer_id=transfer_log.pk,
+                user=self.user,
+            )
+
         self.assertTrue(
             TransferMoneyLog.objects.filter(pk=transfer_log.pk).exists(),
         )

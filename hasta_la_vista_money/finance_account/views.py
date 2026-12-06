@@ -55,6 +55,7 @@ from hasta_la_vista_money.constants import (
     RECEIPT_OPERATION_PURCHASE,
 )
 from hasta_la_vista_money.deposits.models import (
+    Deposit,
     DepositCapitalizationEvent,
     InterestPayoutDestination,
 )
@@ -128,6 +129,7 @@ class FinancesTransaction:
     copy_url: str
     delete_url: str
     can_edit: bool
+    detail_url: str = ''
     is_receipt: bool = False
     transfer_amount: Decimal | None = None
     transfer_from_account_name: str = ''
@@ -1322,6 +1324,7 @@ def _build_transfer_row(
         from_account_name = transfer.from_account.name_account
     if transfer.to_account is not None:
         to_account_name = transfer.to_account.name_account
+    deposit = _deposit_of_transfer(transfer)
     return FinancesTransaction(
         key=f'transfer-{transfer.pk}',
         source='transfer',
@@ -1338,11 +1341,20 @@ def _build_transfer_row(
             'finance_account:transfer_delete',
             kwargs={'pk': transfer.pk},
         ),
-        can_edit=transfer.user_id == current_user.pk,
+        can_edit=transfer.user_id == current_user.pk and deposit is None,
+        detail_url=('' if deposit is None else deposit.get_absolute_url()),
         transfer_amount=transfer.amount,
         transfer_from_account_name=from_account_name,
         transfer_to_account_name=to_account_name,
     )
+
+
+def _deposit_of_transfer(transfer: TransferMoneyLog) -> Deposit | None:
+    """Return the deposit whose principal this transfer moved, if any."""
+    event = transfer.deposit_principal_event
+    if event is None:
+        return None
+    return event.deposit
 
 
 def _transfer_sources(
@@ -1388,7 +1400,12 @@ def _transfer_sources(
                 output_field=models.DecimalField(),
             ),
             magnitude=models.F('amount'),
-            related=('from_account', 'to_account', 'user'),
+            related=(
+                'from_account',
+                'to_account',
+                'user',
+                'deposit_principal_event__deposit',
+            ),
             build=lambda obj: _build_transfer_row(obj, current_user),
         ),
     ]
@@ -1483,6 +1500,10 @@ def _build_interest_row(
         copy_url='',
         delete_url='',
         can_edit=False,
+        detail_url=reverse(
+            'deposits:detail',
+            kwargs={'pk': event.deposit_id},
+        ),
     )
 
 
@@ -1694,7 +1715,12 @@ def _recent_transactions(
     )
     transfer_qs = (
         TransferMoneyLog.objects.filter(user__in=user_list)
-        .select_related('from_account', 'to_account', 'user')
+        .select_related(
+            'from_account',
+            'to_account',
+            'user',
+            'deposit_principal_event__deposit',
+        )
         .order_by('-exchange_date')[:limit]
     )
     interest_qs = (

@@ -10057,3 +10057,23 @@ msgstr "Profile details and the groups you belong to"
 #: hasta_la_vista_money/templates/partials/_site_tour_texts.html:98
 msgid "Безопасность, семейный доступ, управление данными и переключатель тура по сайту"
 msgstr "Security, family access, data management and the site tour switch"
+
+#: hasta_la_vista_money/deposits/services.py:86
+msgid "Финансирование вклада."
+msgstr "Deposit funding."
+
+#: hasta_la_vista_money/deposits/services.py:87
+msgid "Пополнение тела вклада."
+msgstr "Deposit principal top-up."
+
+#: hasta_la_vista_money/deposits/services.py:90
+msgid "Возврат тела вклада при закрытии."
+msgstr "Deposit principal returned on closure."
+
+#: hasta_la_vista_money/finance_account/models.py:517
+msgid "Событие тела вклада"
+msgstr "Deposit principal event"
+
+#: hasta_la_vista_money/finance_account/services/transfer_service.py:202
+msgid "Нельзя удалить перевод: это перемещение тела вклада. Используйте сервис вкладов."
+msgstr "The transfer cannot be deleted: it records a deposit principal movement. Use the deposit service."

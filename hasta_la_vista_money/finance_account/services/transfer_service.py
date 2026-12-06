@@ -178,7 +178,8 @@ class TransferService:
         Raises:
             PermissionDenied: If the transfer does not belong to the user.
             ValidationError: If one of transfer accounts was already deleted,
-                or if either side is a deposit account.
+                if either side is a deposit account, or if the transfer
+                records a deposit principal movement.
         """
         try:
             transfer_log = (
@@ -195,6 +196,13 @@ class TransferService:
 
         from_account = transfer_log.from_account
         to_account = transfer_log.to_account
+        if transfer_log.deposit_principal_event_id is not None:
+            raise ValidationError(
+                _(
+                    'Нельзя удалить перевод: это перемещение тела вклада. '
+                    'Используйте сервис вкладов.',
+                ),
+            )
         if from_account is None or to_account is None:
             raise ValidationError(
                 _(
