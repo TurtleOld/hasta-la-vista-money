@@ -10077,3 +10077,52 @@ msgstr "Deposit principal event"
 #: hasta_la_vista_money/finance_account/services/transfer_service.py:202
 msgid "Нельзя удалить перевод: это перемещение тела вклада. Используйте сервис вкладов."
 msgstr "The transfer cannot be deleted: it records a deposit principal movement. Use the deposit service."
+
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:951
+msgid "Срок сверки выписки истёк."
+msgstr "The statement reconciliation deadline has passed."
+
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:956
+msgid "Выбранная операция больше не подходит."
+msgstr "The chosen transaction no longer fits."
+
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:960
+msgid "Строка выписки связана с выбранной операцией."
+msgstr "The statement row is linked to the chosen transaction."
+
+#: hasta_la_vista_money/finance_account/templates/finance_account/partials/statement_manual_link_modal.html:5
+msgid "Привязать к учтённой операции"
+msgstr "Link to a recorded transaction"
+
+#: hasta_la_vista_money/finance_account/templates/finance_account/partials/statement_manual_link_modal.html:6
+#, python-format
+msgid "Операции этого счёта за ±%(days)s дней. Привязка не меняет деньги: она подтверждает, что движение уже учтено."
+msgstr "Transactions of this account within ±%(days)s days. Linking moves no money: it confirms the movement is already recorded."
+
+#: hasta_la_vista_money/finance_account/templates/finance_account/partials/statement_manual_link_modal.html:11
+msgid "Выберите операцию…"
+msgstr "Choose a transaction…"
+
+#: hasta_la_vista_money/finance_account/templates/finance_account/partials/statement_manual_link_modal.html:18
+msgid "За расширенный период операций этого направления нет."
+msgstr "No transactions of this direction in the extended period."
+
+#: hasta_la_vista_money/finance_account/templates/finance_account/partials/statement_manual_link_modal.html:25
+msgid "Привязать"
+msgstr "Link"
+
+#: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_reconciliation.html:172
+msgid "Уже связана с другой строкой выписки:"
+msgstr "Already linked to another statement row:"
+
+#: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_reconciliation.html:202
+msgid "Найти операцию вручную"
+msgstr "Find a transaction manually"
+
+#: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_reconciliation.html:214
+msgid "Исключить"
+msgstr "Exclude"
+
+#: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_reconciliation.html:219
+msgid "Подходящего движения в учёте нет: найдите его вручную или исключите строку с причиной."
+msgstr "No matching recorded movement: find it manually or exclude the row with a reason."
