@@ -5048,6 +5048,10 @@ msgstr "Editing the account preserves its transaction history."
 msgid "Быстро"
 msgstr "Quick entry"
 
+#: hasta_la_vista_money/finance_account/templates/finance_account/create.html:74
+msgid "Очистить сумму"
+msgstr "Clear amount"
+
 #: hasta_la_vista_money/finance_account/templates/finance_account/create.html:88
 msgid "Найти категорию"
 msgstr "Find a category"

@@ -1508,6 +1508,18 @@ span.flatpickr-weekday {
   background: var(--bg-elev);
 }
 
+.cmp-amt-meta .cmp-amt-reset {
+  padding: 3px;
+  width: 20px;
+  height: 20px;
+  justify-content: center;
+  color: var(--finances-muted);
+}
+
+.cmp-amt-meta .cmp-amt-reset:hover {
+  color: var(--finances-text);
+}
+
 /* Form sections */
 .cmp-body {
   padding: 8px 0 0;
