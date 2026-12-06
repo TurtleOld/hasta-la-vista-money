@@ -43,6 +43,7 @@ from hasta_la_vista_money.users.models import (
 )
 from hasta_la_vista_money.users.services.accounting_control import (
     AccountingControlService,
+    _reupload_label,
 )
 from hasta_la_vista_money.users.services.statement_balance_verification import (
     BalanceVerificationState,
@@ -417,6 +418,119 @@ class TestAccountServices(TestCase):
         self.assertEqual(summary.ledger_balance, Decimal('400.00'))
         self.assertEqual(summary.discrepancy, Decimal('500.00'))
         self.assertEqual(summary.detail, 'Расхождение 500.00 RUB')
+
+    def test_problem_uploads_name_their_open_rows_and_period(self) -> None:
+        service = self.container.users.accounting_control_service()
+        unresolved = self._upload(
+            total_transactions=2,
+            statement_period_from=date(2026, 3, 1),
+            statement_period_to=date(2026, 3, 31),
+        )
+        self._row(
+            unresolved,
+            1,
+            decision=BankStatementRow.Decision.PENDING,
+        )
+        self._row(
+            unresolved,
+            2,
+            decision=BankStatementRow.Decision.AWAITING_MARKUP,
+        )
+        legacy = self._upload(total_transactions=1)
+        self._row(legacy, 3, decision=BankStatementRow.Decision.SKIPPED)
+        resolved = self._upload(
+            total_transactions=1,
+            statement_period_from=date(2026, 3, 1),
+            statement_period_to=date(2026, 3, 31),
+        )
+        self._row(resolved, 4, decision=BankStatementRow.Decision.NEW)
+
+        summary = service.build(
+            self.account1,
+            date(2026, 3, 1),
+            date(2026, 3, 31),
+        )
+
+        problem = {item.upload.pk: item for item in summary.problem_uploads}
+        self.assertEqual(
+            set(problem),
+            {unresolved.pk, legacy.pk, resolved.pk},
+        )
+        self.assertEqual(problem[unresolved.pk].open_rows, 2)
+        self.assertEqual(problem[unresolved.pk].awaiting_markup, 1)
+        self.assertEqual(problem[unresolved.pk].legacy_skips, 0)
+        self.assertEqual(
+            problem[unresolved.pk].period_label,
+            'Период выписки: 01.03.2026 — 31.03.2026',
+        )
+        self.assertEqual(problem[legacy.pk].open_rows, 0)
+        self.assertEqual(problem[legacy.pk].awaiting_markup, 0)
+        self.assertEqual(problem[legacy.pk].legacy_skips, 1)
+        self.assertIn(
+            'период выписки не указан',
+            problem[legacy.pk].period_label,
+        )
+
+    def test_resolved_statement_without_metadata_asks_for_reupload(
+        self,
+    ) -> None:
+        service = self.container.users.accounting_control_service()
+        upload = self._upload(
+            total_transactions=1,
+            statement_period_from=date(2026, 3, 1),
+            statement_period_to=date(2026, 3, 31),
+        )
+        self._row(upload, 1, decision=BankStatementRow.Decision.NEW)
+
+        summary = service.build(
+            self.account1,
+            date(2026, 3, 1),
+            date(2026, 3, 31),
+        )
+
+        control = {item.upload.pk: item for item in summary.problem_uploads}
+        self.assertEqual(set(control), {upload.pk})
+        self.assertTrue(control[upload.pk].needs_reupload)
+        self.assertIn(
+            'валюта остатка',
+            control[upload.pk].reupload_label,
+        )
+        self.assertIn(
+            'тип остатка',
+            control[upload.pk].reupload_label,
+        )
+
+    def test_reupload_label_names_the_missing_period_without_a_balance(
+        self,
+    ) -> None:
+        upload = self._upload(total_transactions=1)
+
+        label = _reupload_label(upload, data_available=True)
+
+        self.assertNotEqual(label, '')
+        self.assertIn('период выписки', label)
+        self.assertIn('Загрузите выписку повторно', label)
+
+    def test_reupload_label_is_empty_for_confirmed_metadata(self) -> None:
+        upload = self._upload(
+            total_transactions=1,
+            statement_period_from=date(2026, 3, 1),
+            statement_period_to=date(2026, 3, 31),
+        )
+        upload.statement_closing_balance = Decimal('100.00')
+        upload.balance_currency = 'RUB'
+        upload.balance_type = BankStatementUpload.BalanceType.CLOSING_DAY
+
+        self.assertEqual(_reupload_label(upload, data_available=True), '')
+
+    def test_reupload_label_asks_for_a_new_file_when_data_is_cleaned(
+        self,
+    ) -> None:
+        upload = self._upload(total_transactions=1)
+
+        label = _reupload_label(upload, data_available=False)
+
+        self.assertIn('очищены', label)
 
     def test_explicit_statement_period_records_coverage(self) -> None:
         upload = self._upload(total_transactions=1)

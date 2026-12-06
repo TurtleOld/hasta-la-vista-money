@@ -9,10 +9,11 @@ from datetime import date
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
-from django.db.models import Count, Exists, F, OuterRef, Q
+from django.db.models import Count, Exists, F, OuterRef, Q, QuerySet
 from django.utils import timezone
 from django.utils.translation import gettext as _
 
+from hasta_la_vista_money import constants
 from hasta_la_vista_money.finance_account.models import (
     StatementPeriodCoverage,
 )
@@ -25,6 +26,7 @@ from hasta_la_vista_money.users.services.statement_balance_verification import (
     StatementBalanceVerificationService,
 )
 from hasta_la_vista_money.users.services.statement_completion import (
+    OPEN_DECISIONS,
     is_empty_parse,
 )
 from hasta_la_vista_money.users.services.statement_coverage import (
@@ -46,6 +48,89 @@ RESOLVED_DECISIONS = (
 
 
 @dataclass(frozen=True)
+class _UploadRowCounts:
+    """Row decisions of one upload inside the selected period."""
+
+    awaiting_markup: int
+    open_rows: int
+    legacy_skips: int
+
+
+def _period_label(upload: BankStatementUpload) -> str:
+    """Return the statement period, or the upload date when it has none."""
+    if (
+        upload.statement_period_from is not None
+        and upload.statement_period_to is not None
+    ):
+        return str(
+            _('Период выписки: %(start)s — %(end)s')
+            % {
+                'start': upload.statement_period_from.strftime(
+                    constants.STATEMENT_DATE_FORMAT,
+                ),
+                'end': upload.statement_period_to.strftime(
+                    constants.STATEMENT_DATE_FORMAT,
+                ),
+            },
+        )
+    return str(
+        _('Загружена %(date)s, период выписки не указан')
+        % {
+            'date': timezone.localtime(upload.created_at).strftime(
+                constants.STATEMENT_DATE_FORMAT,
+            ),
+        },
+    )
+
+
+def _reupload_label(
+    upload: BankStatementUpload,
+    *,
+    data_available: bool,
+) -> str:
+    """Return the hint to re-upload a statement with missing metadata.
+
+    An upload keeps the metadata its parser extracted at the time. A new
+    upload reads the period, currency and balance from the file itself;
+    none of them is invented from the transaction dates or the account
+    currency, so a missing value is a reason to re-upload the file.
+
+    Args:
+        upload: Statement upload shown in the control entry.
+        data_available: Whether the PDF and its bank data are still kept.
+
+    Returns:
+        User-facing re-upload hint, or an empty string when the upload
+        already has its period, currency and balance type.
+    """
+    if not data_available:
+        return str(
+            _(
+                'Банковские данные выписки очищены или срок их хранения '
+                'истёк: загрузите файл повторно.',
+            ),
+        )
+    missing: list[str] = []
+    if (
+        upload.statement_period_from is None
+        or upload.statement_period_to is None
+    ):
+        missing.append(str(_('период выписки')))
+    if not upload.balance_currency:
+        missing.append(str(_('валюта остатка')))
+    if upload.balance_type == BankStatementUpload.BalanceType.UNKNOWN:
+        missing.append(str(_('тип остатка')))
+    if upload.statement_closing_balance is None:
+        missing.append(str(_('остаток по выписке')))
+    if not missing:
+        return ''
+    return str(
+        _('Не извлечено из файла: %(missing)s. Загрузите выписку повторно.')
+        % {'missing': ', '.join(missing)},
+    )
+
+
+@dataclass(frozen=True)
 class UploadControl:
     """Technical processing and bank data state of one upload."""
 
@@ -55,6 +140,11 @@ class UploadControl:
     data_available: bool
     data_label: str
     awaiting_markup: int
+    open_rows: int
+    legacy_skips: int
+    period_label: str
+    needs_reupload: bool
+    reupload_label: str
     requires_legacy_review: bool
     legacy_review_label: str
     empty_parse: bool
@@ -97,6 +187,7 @@ class AccountingControlSummary:
     """Five separate measurements for one account period."""
 
     uploads: tuple[UploadControl, ...]
+    problem_uploads: tuple[UploadControl, ...]
     rows: RowResolution
     exclusions: tuple[BankStatementRow, ...]
     coverage: CoverageSummary
@@ -189,23 +280,22 @@ class AccountingControlService:
                 exclusion_code__in=BankStatementRow.ExclusionCode.values,
             ).order_by('transaction_date', 'pk'),
         )
-        awaiting_by_upload = dict(
-            rows.filter(
-                decision=BankStatementRow.Decision.AWAITING_MARKUP,
-            )
-            .values_list('upload_id')
-            .annotate(count=Count('pk')),
-        )
+        counts_by_upload = self._row_counts_by_upload(rows)
         balance_checks = tuple(
             self._balance_verification_service.describe(
                 self._balance_verification_service.inspect_actuality(upload),
             )
             for upload in uploads
         )
+        upload_controls = tuple(
+            self._upload_control(upload, counts_by_upload) for upload in uploads
+        )
         return AccountingControlSummary(
-            uploads=tuple(
-                self._upload_control(upload, awaiting_by_upload)
-                for upload in uploads
+            uploads=upload_controls,
+            problem_uploads=tuple(
+                item
+                for item in upload_controls
+                if item.open_rows or item.legacy_skips or item.reupload_label
             ),
             rows=RowResolution(
                 awaiting_markup=int(row_counts['awaiting_markup'] or 0),
@@ -233,6 +323,50 @@ class AccountingControlService:
                 ),
             ),
         )
+
+    @staticmethod
+    def _row_counts_by_upload(
+        rows: QuerySet[BankStatementRow],
+    ) -> dict[int, _UploadRowCounts]:
+        """Return the unresolved row counts of every upload at once."""
+        return {
+            upload_id: _UploadRowCounts(
+                awaiting_markup=int(awaiting_markup),
+                open_rows=int(open_rows),
+                legacy_skips=int(legacy_skips),
+            )
+            for upload_id, awaiting_markup, open_rows, legacy_skips in (
+                rows.order_by()
+                .values('upload_id')
+                .annotate(
+                    awaiting_markup=Count(
+                        'pk',
+                        filter=Q(
+                            decision=BankStatementRow.Decision.AWAITING_MARKUP,
+                        ),
+                    ),
+                    open_rows=Count(
+                        'pk',
+                        filter=Q(decision__in=OPEN_DECISIONS),
+                    ),
+                    legacy_skips=Count(
+                        'pk',
+                        filter=Q(decision=BankStatementRow.Decision.SKIPPED)
+                        & ~Q(
+                            exclusion_code__in=(
+                                BankStatementRow.ExclusionCode.values
+                            ),
+                        ),
+                    ),
+                )
+                .values_list(
+                    'upload_id',
+                    'awaiting_markup',
+                    'open_rows',
+                    'legacy_skips',
+                )
+            )
+        }
 
     @staticmethod
     def _balance_summary(
@@ -377,12 +511,20 @@ class AccountingControlService:
     @staticmethod
     def _upload_control(
         upload: BankStatementUpload,
-        awaiting_by_upload: dict[int, int],
+        counts_by_upload: dict[int, _UploadRowCounts],
     ) -> UploadControl:
         """Describe technical processing and data availability of an upload."""
         data_available = (
             upload.expires_at > timezone.now()
             and upload.retention_cleaned_at is None
+        )
+        counts = counts_by_upload.get(
+            upload.pk,
+            _UploadRowCounts(awaiting_markup=0, open_rows=0, legacy_skips=0),
+        )
+        reupload_label = _reupload_label(
+            upload,
+            data_available=data_available,
         )
         has_markup_rows = bool(getattr(upload, 'has_markup_rows', False))
         requires_legacy_review = (
@@ -415,7 +557,12 @@ class AccountingControlService:
                 if data_available
                 else _('Данные очищены или срок истёк'),
             ),
-            awaiting_markup=int(awaiting_by_upload.get(upload.pk, 0)),
+            awaiting_markup=counts.awaiting_markup,
+            open_rows=counts.open_rows,
+            legacy_skips=counts.legacy_skips,
+            period_label=_period_label(upload),
+            needs_reupload=bool(reupload_label),
+            reupload_label=reupload_label,
             requires_legacy_review=requires_legacy_review,
             legacy_review_label=str(legacy_label),
             empty_parse=empty_parse,

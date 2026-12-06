@@ -26,7 +26,20 @@ from django.utils import timezone
 from django.utils.translation import gettext
 from pdfminer.high_level import extract_pages, extract_text
 from pdfminer.layout import LTTextContainer, LTTextLine
+from pdfminer.pdfpage import PDFPage
 from pdfminer.pdfparser import PDFSyntaxError
+
+from hasta_la_vista_money.constants import (
+    CBR_ACCOUNT_DIGITS,
+    CBR_CURRENCY_ACCOUNT_SLICE,
+    CBR_CURRENCY_CODES,
+    OZON_ACCOUNT_PATTERN,
+    OZON_CLOSING_PATTERN,
+    OZON_PERIOD_PATTERN,
+    STATEMENT_CURRENCY_LABEL,
+    STATEMENT_CURRENCY_NAMES,
+    STATEMENT_CURRENCY_WINDOW,
+)
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -346,6 +359,53 @@ def _parse_ru_money(text: str) -> Decimal | None:
         return Decimal(normalized)
     except InvalidOperation:
         return None
+
+
+def _currency_from_account_number(account_number: str | None) -> str | None:
+    """Return the currency a 20-digit account number encodes.
+
+    The CBR account structure keeps the currency code right after the
+    five-digit balance account; any other code proves no currency.
+
+    Args:
+        account_number: Account number as printed by the bank.
+
+    Returns:
+        ISO currency code from the CBR table, or ``None``.
+    """
+    if account_number is None:
+        return None
+    digits = re.sub(r'\D', '', account_number)
+    if len(digits) != CBR_ACCOUNT_DIGITS:
+        return None
+    return CBR_CURRENCY_CODES.get(digits[CBR_CURRENCY_ACCOUNT_SLICE])
+
+
+def _currency_from_text(full_text: str) -> str | None:
+    """Return the currency printed next to the statement's currency label.
+
+    Only the value following the header label counts: a currency token
+    inside an operation description is not the statement currency.
+
+    Args:
+        full_text: Statement text with its header.
+
+    Returns:
+        ISO currency code printed by the bank, or ``None``.
+    """
+    normalized = full_text.casefold().replace('\xa0', ' ')
+    for label in STATEMENT_CURRENCY_LABEL.finditer(normalized):
+        window = normalized[
+            label.end() : label.end() + STATEMENT_CURRENCY_WINDOW
+        ]
+        found = sorted(
+            (match.start(), currency)
+            for name, currency in STATEMENT_CURRENCY_NAMES
+            if (match := re.search(rf'\b{re.escape(name)}\b', window))
+        )
+        if found:
+            return found[0][1]
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -668,6 +728,7 @@ class _GenericBankParser(BaseBankStatementParser):
             return StatementParseResult(
                 transactions=transactions,
                 closing_balance=closing_balance,
+                closing_balance_currency=_currency_from_text(full_text),
                 bank=self.bank_code,
                 format_version=self.format_version,
             )
@@ -926,6 +987,8 @@ class _RaiffeisenBankParser(_GenericBankParser):
         closing_date, closing_balance = self._extract_closing(full_text)
         result.closing_balance_date = closing_date
         result.closing_balance = closing_balance
+        if closing_date is not None and closing_balance is not None:
+            result.closing_balance_semantics = 'closing_day'
         return result
 
     @staticmethod
@@ -1624,6 +1687,7 @@ class _SberbankParser(BaseBankStatementParser):
             return StatementParseResult(
                 transactions=transactions,
                 closing_balance=closing_balance,
+                closing_balance_currency=_currency_from_text(full_text),
                 period_start=(
                     _parse_ru_date(period_match.group(1))
                     if period_match is not None
@@ -2076,6 +2140,7 @@ class _OzonBankParser(BaseBankStatementParser):
         """Parse every potential Ozon operation into a traceable row."""
         try:
             logger.info('bank_statement_parse_started', parser='ozon')
+            metadata_text = self._read_metadata_text()
             tables = self._read_tables(edge_tol=OZON_TABLE_EDGE_TOL)
             transactions: list[dict[str, Any]] = []
             operation_rows = 0
@@ -2113,14 +2178,88 @@ class _OzonBankParser(BaseBankStatementParser):
             }
             raise BankStatementParseError(error_msg) from e
         else:
-            # Ticket 05 does not read the closing balance or period even
-            # when the document prints them; coverage and balance
-            # verification belong to tickets 09-10 and none is invented.
+            period_start, period_end = self._extract_period(metadata_text)
+            closing_balance, closing_date = self._extract_closing(
+                metadata_text,
+                period_end,
+            )
             return StatementParseResult(
                 transactions=transactions,
+                closing_balance=closing_balance,
+                closing_balance_date=closing_date,
+                closing_balance_currency=_currency_from_text(metadata_text),
+                closing_balance_semantics=(
+                    'closing_day'
+                    if closing_balance is not None and closing_date is not None
+                    else None
+                ),
+                account_number=self._extract_account_number(metadata_text),
+                period_start=period_start,
+                period_end=period_end,
                 bank=self.bank_code,
                 format_version=self.format_version,
             )
+
+    def _read_metadata_text(self) -> str:
+        """Read the header and totals pages that print the statement data.
+
+        Only the first and the last page are laid out: the document is not
+        read twice for metadata the header and totals already print.
+
+        Returns:
+            Text of the metadata pages, or an empty string when unreadable.
+        """
+        try:
+            with self.pdf_path.open('rb') as stream:
+                page_count = len(list(PDFPage.get_pages(stream)))
+            pages = [0] if page_count <= 1 else [0, page_count - 1]
+            return extract_text(
+                str(self.pdf_path),
+                page_numbers=pages,
+                maxpages=len(pages),
+            )
+        except (OSError, ValueError, PDFSyntaxError) as error:
+            logger.warning(
+                'bank_statement_metadata_text_unavailable',
+                parser='ozon',
+                error=str(error),
+            )
+            return ''
+
+    @staticmethod
+    def _extract_period(
+        text: str,
+    ) -> tuple[date_type | None, date_type | None]:
+        """Return the explicitly printed statement period."""
+        match = OZON_PERIOD_PATTERN.search(text)
+        if match is None:
+            return None, None
+        return _parse_ru_date(match.group(1)), _parse_ru_date(match.group(2))
+
+    @staticmethod
+    def _extract_account_number(text: str) -> str | None:
+        """Return the explicitly printed personal account number."""
+        match = OZON_ACCOUNT_PATTERN.search(text)
+        return match.group(1) if match is not None else None
+
+    @staticmethod
+    def _extract_closing(
+        text: str,
+        period_end: date_type | None,
+    ) -> tuple[Decimal | None, date_type | None]:
+        """Return the printed outgoing balance and its closing day.
+
+        The document prints the balance without a time, so only the
+        statement's own period end can date it; a balance without that
+        bound keeps no date instead of borrowing one.
+        """
+        match = OZON_CLOSING_PATTERN.search(text)
+        if match is None:
+            return None, None
+        balance = _parse_ru_money(match.group(1))
+        if balance is None:
+            return None, None
+        return balance, period_end
 
     def _parse_table(
         self,
@@ -2455,12 +2594,19 @@ class _RosDorBankParser(BaseBankStatementParser):
 
         table_lines, closing_balance = self._split_totals(lines, columns)
         rows = self._group_rows(table_lines, columns)
+        account_number = header.group(1)
         return StatementParseResult(
             transactions=[self._build_transaction(row) for row in rows],
             closing_balance=closing_balance,
             closing_balance_date=self._parse_day(header.group(3)),
+            closing_balance_currency=(
+                _currency_from_account_number(account_number)
+                or _currency_from_text(
+                    '\n'.join(line.text for line in lines),
+                )
+            ),
             closing_balance_semantics='closing_day',
-            account_number=header.group(1),
+            account_number=account_number,
             period_start=self._parse_day(header.group(2)),
             period_end=self._parse_day(header.group(3)),
             requires_markup=True,
