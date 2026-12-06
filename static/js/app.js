@@ -11,3 +11,6 @@ import './budget-forms.js';
 import './site-tour.js';
 import './tour-controls.js';
 import './flatpickr-init.js';
+import { mountThousandsInputs } from './thousands-input.mjs';
+
+mountThousandsInputs();

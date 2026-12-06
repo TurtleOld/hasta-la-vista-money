@@ -273,7 +273,10 @@
     const cleaned = normalizeDrawerAmount(value);
     drawerState.amount = cleaned;
     const input = drawerAmountInput();
-    if (input && input.value !== cleaned) input.value = cleaned;
+    const shown = input
+      ? input.value.replace(/[\s\u00a0\u202f]/g, '').replace(/,/g, '.')
+      : '';
+    if (input && shown !== cleaned) input.value = cleaned;
     applyDrawerState();
   }
 
