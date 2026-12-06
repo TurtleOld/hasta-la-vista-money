@@ -2622,6 +2622,7 @@ class _RosDorBankParser(BaseBankStatementParser):
             'description': description,
             'source_ref': f'{row.number}-{row.date:%d.%m.%Y}',
             'source': 'rosdorbank',
+            'date_only': True,
             'kind': kind,
             'merchant_key': merchant_key,
             'counterparty_account': account.group(1) if account else None,
