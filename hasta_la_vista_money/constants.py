@@ -241,6 +241,10 @@ ACCOUNT_ARCHIVE_NONZERO_BALANCE_MESSAGE: Final = _(
 ACCOUNT_DEPOSIT_MANAGED_BY_DEPOSIT_MESSAGE: Final = _(
     'Счётом вклада можно управлять только через вклад.',
 )
+ACCOUNT_CLOSED_DEPOSIT_UNARCHIVE_MESSAGE: Final = _(
+    'Счёт закрытого вклада нельзя вернуть из архива вручную. '
+    'Аннулируйте закрытие вклада.',
+)
 SUCCESS_MESSAGE_ARCHIVE_ACCOUNT: Final = _('Счёт отправлен в архив.')
 SUCCESS_MESSAGE_UNARCHIVE_ACCOUNT: Final = _('Счёт возвращён из архива.')
 ANOTHER_ACCRUAL_ACCOUNT: Final = _(
