@@ -52,7 +52,6 @@
             <div></div>
         </section>
 
-        {# ── Page header ──────────────────────────────────────── #}
         <div class="accounts-page-hd">
             <div class="accounts-page-title">
                 <span class="accounts-page-ico">
@@ -83,10 +82,8 @@
             </div>
         </div>
 
-        {# ── Main grid ────────────────────────────────────────── #}
         <div class="accounts-grid">
 
-            {# ── Accounts panel ───────────────────────────────── #}
             <section class="accounts-panel">
                 <div class="accounts-panel-hd">
                     <h2>{% translate 'Счета' %}</h2>
@@ -137,13 +134,10 @@
                 {% endif %}
             </section>
 
-            {# ── Sidebar ──────────────────────────────────────── #}
             <aside class="accounts-sidebar">
 
-                {# ── Balance trend ────────────────────────────── #}
                 {% include 'finance_account/_balance_trend_widget.html' %}
 
-                {# ── Last operations ──────────────────────────── #}
                 <section class="accounts-panel">
                     <div class="accounts-panel-hd">
                         <h2>
@@ -163,7 +157,6 @@
         </div>
     </div>
 
-    {# ── Quick add: FAB + drawer ──────────────────────────────── #}
     {% if drawer_accounts %}
     <button type="button" class="accounts-fab" data-open="0" aria-label="{% translate 'Новая операция' %}">
         <span class="plus">+</span>
