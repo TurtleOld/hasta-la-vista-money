@@ -18,7 +18,6 @@ from django.forms import (
     ChoiceField,
     DateField,
     DateInput,
-    DecimalField,
     FileField,
     FileInput,
     Form,
@@ -30,6 +29,7 @@ from django.forms import (
 from django.utils.translation import gettext_lazy as _
 
 from hasta_la_vista_money import constants
+from hasta_la_vista_money.core.decimal_fields import DecimalField
 from hasta_la_vista_money.finance_account.base_forms import (
     BaseAccountForm,
     BaseTransferForm,
@@ -490,6 +490,7 @@ class TransferMoneyAccountForm(BaseTransferForm, FormValidationMixin):
             'amount',
             'notes',
         ]
+        field_classes = {'amount': DecimalField}
         labels = {
             'exchange_date': _('Дата перевода'),
         }

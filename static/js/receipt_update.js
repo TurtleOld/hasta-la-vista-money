@@ -1,3 +1,5 @@
+import { parseDecimalInput } from './decimal-input.js';
+
 (function() {
     function initReceiptUpdate() {
         const container = document.getElementById('product-forms');
@@ -44,7 +46,7 @@
 
         const newPriceInput = newForm.querySelector('input[name*="price"]') || newForm.querySelector('input.price') || newForm.querySelector('.price input');
         const newQuantityInput = newForm.querySelector('input[name*="quantity"]') || newForm.querySelector('input.quantity') || newForm.querySelector('.quantity input');
-        
+
         if (newPriceInput) {
             newPriceInput.addEventListener('input', amountUpdate);
             newPriceInput.addEventListener('change', amountUpdate);
@@ -89,10 +91,10 @@
                 return;
             }
 
-            const price = parseFloat(String(priceInput.value).replace(',', '.').replace(/\s/g, '')) || 0;
-            const quantity = parseFloat(String(quantityInput.value).replace(',', '.').replace(/\s/g, '')) || 0;
+            const price = parseDecimalInput(priceInput.value) || 0;
+            const quantity = parseDecimalInput(quantityInput.value) || 0;
             const amount = (price * quantity).toFixed(2);
-            
+
             amountInput.value = amount;
             amountInput.dispatchEvent(new Event('change', { bubbles: true }));
 
@@ -120,7 +122,7 @@
     function attachEventListeners() {
         const priceInputs = container.querySelectorAll('input[name*="price"]');
         const quantityInputs = container.querySelectorAll('input[name*="quantity"]');
-        
+
         [...priceInputs, ...quantityInputs].forEach(input => {
             input.removeEventListener('input', amountUpdate);
             input.removeEventListener('change', amountUpdate);
@@ -137,10 +139,10 @@
         const priceInput = form.querySelector('input[name*="price"]') || form.querySelector('input.price') || form.querySelector('.price input');
         const quantityInput = form.querySelector('input[name*="quantity"]') || form.querySelector('input.quantity') || form.querySelector('.quantity input');
         const amountInput = form.querySelector('input[name*="amount"]') || form.querySelector('input.amount') || form.querySelector('.amount input');
-        
+
         if (priceInput && quantityInput && amountInput) {
-            const price = parseFloat(String(priceInput.value).replace(',', '.').replace(/\s/g, '')) || 0;
-            const quantity = parseFloat(String(quantityInput.value).replace(',', '.').replace(/\s/g, '')) || 0;
+            const price = parseDecimalInput(priceInput.value) || 0;
+            const quantity = parseDecimalInput(quantityInput.value) || 0;
             if (price > 0 && quantity > 0) {
                 const amount = (price * quantity).toFixed(2);
                 amountInput.value = amount;

@@ -3,8 +3,10 @@
 from datetime import date
 from datetime import datetime as dt
 from decimal import Decimal
+from json import dumps
 from typing import TYPE_CHECKING, Any, cast
 
+from django.core.exceptions import ValidationError as FormValidationError
 from django.shortcuts import get_object_or_404, render
 from django.urls import reverse_lazy
 from django.utils import timezone
@@ -30,6 +32,7 @@ from hasta_la_vista_money.budget.presentation import build_budget_matrix_context
 from hasta_la_vista_money.budget.serializers import BudgetCurrencySerializer
 from hasta_la_vista_money.budget.services.budget import get_categories
 from hasta_la_vista_money.budget.views import _resolve_budget_scope
+from hasta_la_vista_money.core.decimal_fields import DecimalField
 from hasta_la_vista_money.core.mixins import (
     FormErrorHandlingMixin,
     UserAuthMixin,
@@ -49,6 +52,37 @@ if TYPE_CHECKING:
 
 def _is_htmx_request(request: Request) -> bool:
     return request.headers.get('HX-Request') == 'true'
+
+
+def _clean_budget_amount(value: Any, *, required: bool = True) -> Decimal:
+    amount: Decimal | None = DecimalField(
+        min_value=constants.ZERO,
+        max_digits=constants.TWELVE,
+        decimal_places=constants.DECIMAL_PLACES_PRECISION,
+        required=required,
+    ).clean(value)
+    return Decimal(0) if amount is None else amount
+
+
+def _budget_amount_error(
+    request: Request,
+    field: str,
+    error: FormValidationError,
+) -> Response:
+    response = Response(
+        {field: error.messages},
+        status=status.HTTP_400_BAD_REQUEST,
+    )
+    if _is_htmx_request(request):
+        response['HX-Trigger'] = dumps(
+            {
+                'budget:amount-error': {
+                    'field': field,
+                    'message': error.messages[0],
+                },
+            },
+        )
+    return response
 
 
 def _budget_range_from_request(request: Request) -> str:
@@ -428,9 +462,12 @@ class SavePlanningAPIView(APIView, UserAuthMixin, FormErrorHandlingMixin):
             ) from e
 
         try:
-            amount = Decimal(str(request.data['amount']))
-        except (ValueError, TypeError, KeyError):
-            amount = Decimal(0)
+            amount = _clean_budget_amount(
+                request.data.get('amount'),
+                required=False,
+            )
+        except FormValidationError as e:
+            return _budget_amount_error(request, 'amount', e)
 
         type_ = request.data.get('type')
         planning_repository = (
@@ -529,18 +566,11 @@ class SaveBudgetLimitAPIView(APIView, UserAuthMixin, FormErrorHandlingMixin):
             ) from e
 
         try:
-            amount_limit = Decimal(str(request.data['amount_limit']))
-        except (ValueError, TypeError, KeyError) as e:
-            raise ValidationError(
-                detail='Invalid amount_limit value',
-                code='invalid_amount_limit',
-            ) from e
-
-        if amount_limit < 0:
-            raise ValidationError(
-                detail='amount_limit must be greater than or equal to zero',
-                code='invalid_amount_limit',
+            amount_limit = _clean_budget_amount(
+                request.data.get('amount_limit'),
             )
+        except FormValidationError as e:
+            return _budget_amount_error(request, 'amount_limit', e)
 
         try:
             alert_threshold = int(request.data.get('alert_threshold') or 80)

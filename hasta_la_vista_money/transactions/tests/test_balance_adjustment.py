@@ -2,11 +2,14 @@
 
 from decimal import Decimal
 
-from django.test import TestCase
+from django.conf import settings
+from django.core.exceptions import ValidationError
+from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
-from django.utils import timezone
+from django.utils import timezone, translation
 
 from hasta_la_vista_money import constants
+from hasta_la_vista_money.finance_account.forms import BalanceAdjustmentForm
 from hasta_la_vista_money.finance_account.models import Account
 from hasta_la_vista_money.system.models import AuditLog, AuditOperationKind
 from hasta_la_vista_money.system.services.audit_feed import list_operations
@@ -18,6 +21,31 @@ from hasta_la_vista_money.transactions.models import (
 from hasta_la_vista_money.users.models import User
 
 TEST_PASSWORD = 'pwd123456!'  # nosec B105
+
+
+class BalanceAdjustmentAmountTest(SimpleTestCase):
+    def test_normalizes_amounts_in_each_locale(self) -> None:
+        field = BalanceAdjustmentForm().fields['actual_balance']
+        for language in ('ru', 'en'):
+            with translation.override(language):
+                for value in (
+                    '80343.58',
+                    '80343,58',
+                    '80 343,58',
+                    '80\xa0343,58',
+                    '80\u202f343.58',
+                ):
+                    with self.subTest(language=language, value=value):
+                        self.assertEqual(
+                            field.clean(value),
+                            Decimal('80343.58'),
+                        )
+
+    def test_rejects_malformed_and_out_of_range_amounts(self) -> None:
+        field = BalanceAdjustmentForm().fields['actual_balance']
+        for value in ('1,234.56', '80 34,58', '1,2 34', '1,234', '-1', 'NaN'):
+            with self.subTest(value=value), self.assertRaises(ValidationError):
+                field.clean(value)
 
 
 class BalanceAdjustmentViewTest(TestCase):
@@ -58,6 +86,30 @@ class BalanceAdjustmentViewTest(TestCase):
             ),
         )
         self.assertEqual(response.status_code, 200)
+
+        self.assertContains(response, 'inputmode="decimal"')
+        self.assertContains(response, 'type="text" name="actual_balance"')
+
+    def test_accepts_both_decimal_separators_in_each_locale(self) -> None:
+        for language in ('ru-RU', 'en'):
+            self.client.cookies[settings.LANGUAGE_COOKIE_NAME] = language
+            for actual, expected in (
+                ('80343.58', Decimal('80343.58')),
+                ('80343,59', Decimal('80343.59')),
+                ('80 343,60', Decimal('80343.60')),
+                ('80\xa0343,61', Decimal('80343.61')),
+            ):
+                with self.subTest(language=language, actual=actual):
+                    response = self._post(self.account, actual)
+                    self.assertEqual(response.status_code, 302)
+                    self.assertEqual(
+                        response['Content-Language'],
+                        language.lower(),
+                    )
+                    self.assertEqual(
+                        self._balance(self.account),
+                        expected,
+                    )
 
     def test_higher_actual_creates_income(self) -> None:
         self._post(self.account, '150.50')

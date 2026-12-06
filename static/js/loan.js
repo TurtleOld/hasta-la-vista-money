@@ -1,3 +1,5 @@
+import { parseDecimalInput } from './decimal-input.js';
+
 /* global bootstrap */
 import { icon } from './icons.js';
 
@@ -39,12 +41,12 @@ class LoanManager {
         if (loanAmount && interestRate && period) {
             const updatePreview = () => {
                 if (loanAmount.value && interestRate.value && period.value) {
-                    const amount = parseFloat(loanAmount.value);
-                    const rate = parseFloat(interestRate.value) / 100 / 12;
+                    const amount = parseDecimalInput(loanAmount.value);
+                    const rate = parseDecimalInput(interestRate.value) / 100 / 12;
                     const months = parseInt(period.value);
                     const type = typeLoan ? typeLoan.value : 'Annuity';
 
-                    if (rate > 0 && months > 0) {
+                    if (amount > 0 && rate > 0 && months > 0) {
                         const result = this.calculateLoan(amount, rate, months, type);
                         this.showCalculationPreview(result);
                     }
