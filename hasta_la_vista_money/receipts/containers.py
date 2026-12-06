@@ -9,6 +9,7 @@ from hasta_la_vista_money.receipts.protocols.services import (
     CategoryTwinDetectionServiceProtocol,
     ExternalProductCategoryServiceProtocol,
     ProductCategoryCorrectionServiceProtocol,
+    ProductReclassificationServiceProtocol,
     ReceiptAnalyticsServiceProtocol,
     ReceiptCreatorServiceProtocol,
     ReceiptDeleterServiceProtocol,
@@ -43,6 +44,9 @@ from hasta_la_vista_money.receipts.services.product_categories import (
 )
 from hasta_la_vista_money.receipts.services.product_category_correction import (
     ProductCategoryCorrectionService,
+)
+from hasta_la_vista_money.receipts.services.product_reclassification import (
+    ProductReclassificationService,
 )
 from hasta_la_vista_money.receipts.services.receipt_analytics import (
     ReceiptAnalyticsService,
@@ -128,6 +132,15 @@ class ReceiptsContainer(containers.DeclarativeContainer):
         ExternalProductCategoryService,
         transport=category_model_transport,
         product_category_repository=product_category_repository,
+    )
+    product_reclassification_service: providers.Factory[
+        ProductReclassificationServiceProtocol
+    ] = providers.Factory(
+        ProductReclassificationService,
+        category_classifier=receipt_item_category_service,
+        external_category_service=external_product_category_service,
+        product_repository=product_repository,
+        mapping_repository=product_name_category_mapping_repository,
     )
     category_twin_detection_service: providers.Factory[
         CategoryTwinDetectionServiceProtocol

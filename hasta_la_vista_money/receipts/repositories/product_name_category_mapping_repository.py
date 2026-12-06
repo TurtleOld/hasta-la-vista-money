@@ -43,6 +43,37 @@ class ProductNameCategoryMappingRepository:
         )
         return mapping
 
+    def create_if_absent(
+        self,
+        *,
+        user: User,
+        normalized_product_name: str,
+        category: ProductCategory,
+    ) -> bool:
+        """Pin a normalized name to a category unless it is pinned already.
+
+        Args:
+            user: Owner of the mapping.
+            normalized_product_name: Canonical form of the product name.
+            category: Category to pin the name to.
+
+        Returns:
+            Whether a new mapping was created.
+
+        Raises:
+            ValidationError: If the category belongs to another user.
+        """
+        if user.pk != category.user_id:
+            raise ValidationError(
+                'Mapping category must belong to the mapping owner.',
+            )
+        _mapping, created = ProductNameCategoryMapping.objects.get_or_create(
+            user=user,
+            normalized_product_name=normalized_product_name,
+            defaults={'category': category},
+        )
+        return created
+
     def repoint_category(
         self,
         *,
