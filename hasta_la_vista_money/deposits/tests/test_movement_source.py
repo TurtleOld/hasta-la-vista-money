@@ -1,7 +1,7 @@
 """Unit tests for DepositMovementSource translating deposit events into
 FinancialMovement values for finance_account's balance facade."""
 
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING, cast
 
@@ -11,9 +11,14 @@ from hasta_la_vista_money.deposits.models import (
     Deposit,
     DepositCapitalizationEvent,
     DepositPrincipalEvent,
+    InterestPayoutDestination,
 )
 from hasta_la_vista_money.deposits.movement_source import DepositMovementSource
-from hasta_la_vista_money.finance_account.models import Account, Bank
+from hasta_la_vista_money.finance_account.models import (
+    Account,
+    Bank,
+    TransferMoneyLog,
+)
 from hasta_la_vista_money.users.factories import UserFactory
 
 if TYPE_CHECKING:
@@ -68,7 +73,31 @@ class DepositMovementSourceTests(TestCase):
         self.assertEqual(movements[0].effective_on, date(2026, 1, 10))
         self.assertEqual(movements[0].delta, Decimal('-500.00'))
 
-    def test_withdrawal_is_left_to_its_transfer_log(self) -> None:
+    def test_event_with_transfer_log_is_not_published_again(self) -> None:
+        event = DepositPrincipalEvent.objects.create(
+            deposit=self.deposit,
+            type=DepositPrincipalEvent.Type.WITHDRAWAL,
+            amount=Decimal('300.00'),
+            effective_on=date(2026, 1, 15),
+            destination_account=self.wallet,
+        )
+        TransferMoneyLog.objects.create(
+            user=self.user,
+            from_account=self.deposit.account,
+            to_account=self.wallet,
+            amount=Decimal('300.00'),
+            exchange_date=datetime(2026, 1, 15, tzinfo=UTC),
+            deposit_principal_event=event,
+        )
+
+        movements = self.source.list_financial_movements(
+            [self.wallet],
+            since=date(2026, 1, 1),
+        )
+
+        self.assertEqual(movements, [])
+
+    def test_event_without_transfer_log_is_published(self) -> None:
         DepositPrincipalEvent.objects.create(
             deposit=self.deposit,
             type=DepositPrincipalEvent.Type.WITHDRAWAL,
@@ -82,7 +111,25 @@ class DepositMovementSourceTests(TestCase):
             since=date(2026, 1, 1),
         )
 
-        self.assertEqual(movements, [])
+        self.assertEqual(len(movements), 1)
+        self.assertEqual(movements[0].delta, Decimal('300.00'))
+
+    def test_external_closure_moves_the_deposit_account_out(self) -> None:
+        DepositPrincipalEvent.objects.create(
+            deposit=self.deposit,
+            type=DepositPrincipalEvent.Type.PLANNED_CLOSURE,
+            amount=Decimal('700.00'),
+            effective_on=date(2026, 1, 20),
+            destination=InterestPayoutDestination.EXTERNAL,
+        )
+
+        movements = self.source.list_financial_movements(
+            [self.deposit.account],
+            since=date(2026, 1, 1),
+        )
+
+        self.assertEqual(len(movements), 1)
+        self.assertEqual(movements[0].delta, Decimal('-700.00'))
 
     def test_capitalization_onto_deposit_account_is_a_positive_movement(
         self,

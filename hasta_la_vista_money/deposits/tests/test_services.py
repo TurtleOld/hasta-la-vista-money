@@ -535,10 +535,70 @@ class DepositServiceIntegrationTests(TestCase):
             DepositPrincipalEvent.objects.filter(deposit=deposit).count(),
             3,
         )
-        reversal_log = TransferMoneyLog.objects.get(user=user)
+        top_up_log, reversal_log = TransferMoneyLog.objects.filter(
+            user=user,
+        ).order_by('pk')
+        self.assertEqual(top_up_log.deposit_principal_event, original)
+        self.assertEqual(top_up_log.from_account, source_account)
+        self.assertEqual(top_up_log.to_account, deposit.account)
+        self.assertEqual(top_up_log.amount, Decimal('250.00'))
+        self.assertEqual(reversal_log.deposit_principal_event, reversal)
         self.assertEqual(reversal_log.from_account, deposit.account)
         self.assertEqual(reversal_log.to_account, source_account)
         self.assertEqual(reversal_log.amount, Decimal('250.00'))
+
+    def test_reverse_funding_returns_principal_to_source_account(self) -> None:
+        user = cast('User', UserFactory())
+        source_account = Account.objects.create(
+            user=user,
+            name_account='Основной счёт',
+            type_account='Debit',
+            currency='RUB',
+            balance=Decimal('1000.00'),
+        )
+        service = ApplicationContainer().deposits.deposit_service()
+        deposit = service.create_funded_term_deposit(
+            FundDepositCommand(
+                user=user,
+                name='Вклад с отменой финансирования',
+                bank=_sberbank(),
+                currency='RUB',
+                amount=Decimal('400.00'),
+                source_account_id=source_account.pk,
+                opened_on=date(2026, 3, 1),
+                matures_on=date(2026, 9, 1),
+                annual_rate=Decimal('12.00'),
+                rate_kind=DepositTerm.RateKind.FIXED,
+            ),
+        )
+        funding_event = DepositPrincipalEvent.objects.get(
+            deposit=deposit,
+            type=DepositPrincipalEvent.Type.FUNDING,
+        )
+
+        reversal = service.reverse_deposit_event(
+            ReverseDepositEventCommand(
+                user=user,
+                deposit_id=deposit.pk,
+                event_kind='principal',
+                event_id=funding_event.pk,
+                reason='Открытие проведено ошибочно.',
+                reversed_on=date(2026, 3, 2),
+            ),
+        )
+
+        source_account.refresh_from_db()
+        deposit.account.refresh_from_db()
+        self.assertEqual(source_account.balance, Decimal('1000.00'))
+        self.assertEqual(deposit.account.balance, Decimal('0.00'))
+        funding_log, reversal_log = TransferMoneyLog.objects.filter(
+            user=user,
+        ).order_by('pk')
+        self.assertEqual(funding_log.deposit_principal_event, funding_event)
+        self.assertEqual(reversal_log.deposit_principal_event, reversal)
+        self.assertEqual(reversal_log.from_account, deposit.account)
+        self.assertEqual(reversal_log.to_account, source_account)
+        self.assertEqual(reversal_log.amount, Decimal('400.00'))
 
     def test_top_up_transfers_principal_within_term_conditions(self) -> None:
         user = cast('User', UserFactory())
@@ -590,7 +650,11 @@ class DepositServiceIntegrationTests(TestCase):
         self.assertEqual(event.effective_on, date(2026, 6, 30))
         self.assertEqual(event.source_account, source_account)
         self.assertFalse(Transaction.objects.filter(user=user).exists())
-        self.assertFalse(TransferMoneyLog.objects.filter(user=user).exists())
+        top_up_log = TransferMoneyLog.objects.get(user=user)
+        self.assertEqual(top_up_log.deposit_principal_event, event)
+        self.assertEqual(top_up_log.from_account, source_account)
+        self.assertEqual(top_up_log.to_account, deposit.account)
+        self.assertEqual(top_up_log.amount, Decimal('250.00'))
         with self.assertRaises(ProtectedError):
             deposit.delete()
         with self.assertRaises(ProtectedError):
@@ -1137,7 +1201,15 @@ class DepositServiceIntegrationTests(TestCase):
         self.assertEqual(event.source_account, source_account)
         self.assertEqual(event.effective_on, date(2026, 8, 1))
         self.assertFalse(Transaction.objects.filter(user=user).exists())
-        self.assertFalse(TransferMoneyLog.objects.filter(user=user).exists())
+        funding_log = TransferMoneyLog.objects.get(user=user)
+        self.assertEqual(funding_log.deposit_principal_event, event)
+        self.assertEqual(funding_log.from_account, source_account)
+        self.assertEqual(funding_log.to_account, deposit.account)
+        self.assertEqual(funding_log.amount, Decimal('150000.00'))
+        self.assertEqual(
+            timezone.localtime(funding_log.exchange_date).date(),
+            date(2026, 8, 1),
+        )
         kpis_after = get_dashboard_month_kpis(user, currency='RUB')
         for field in ('income', 'expenses', 'net_result', 'savings_rate'):
             with self.subTest(field=field):
@@ -2658,7 +2730,14 @@ class CloseMaturedDepositServiceTests(TestCase):
         self.assertTrue(result.interest_event.is_final)
         self.assertEqual(result.interest_event.gross, Decimal('12000.00'))
         self.assertFalse(Transaction.objects.filter(user=user).exists())
-        self.assertFalse(TransferMoneyLog.objects.filter(user=user).exists())
+        closure_log = TransferMoneyLog.objects.get(user=user)
+        self.assertEqual(
+            closure_log.deposit_principal_event,
+            result.principal_event,
+        )
+        self.assertEqual(closure_log.from_account, deposit.account)
+        self.assertEqual(closure_log.to_account, destination)
+        self.assertEqual(closure_log.amount, Decimal('100000.00'))
         self.assertFalse(
             DepositInterestForecast.objects.filter(
                 term=term,
@@ -2719,6 +2798,7 @@ class CloseMaturedDepositServiceTests(TestCase):
         self.assertEqual(kpis['income'], Decimal('12000.00'))
         self.assertEqual(kpis['expenses'], Decimal('1560.00'))
         self.assertEqual(kpis['net_result'], Decimal('10440.00'))
+        self.assertFalse(TransferMoneyLog.objects.filter(user=user).exists())
         with self.assertRaises(ValidationError):
             service.confirm_interest_payment(
                 CapitalizeInterestCommand(
@@ -2915,6 +2995,73 @@ class CloseDepositEarlyServiceTests(TestCase):
             kpis_before,
         )
         self.assertFalse(Transaction.objects.filter(user=user).exists())
+
+    def test_early_closure_to_own_account_returns_principal_as_transfer(
+        self,
+    ) -> None:
+        user = cast('User', UserFactory())
+        deposit = self._open_active_deposit(user)
+        destination = Account.objects.create(
+            user=user,
+            name_account='Счёт возврата',
+            currency='RUB',
+            balance=Decimal('0.00'),
+        )
+        service = ApplicationContainer().deposits.deposit_service()
+
+        result = service.close_deposit_early(
+            CloseDepositEarlyCommand(
+                user=user,
+                deposit_id=deposit.pk,
+                destination=(
+                    DepositCapitalizationEvent.Destination.INTERNAL_ACCOUNT
+                ),
+                destination_account_id=destination.pk,
+                principal=Decimal('100000.00'),
+                gross=Decimal('500.00'),
+                withholding=Decimal('65.00'),
+                net=Decimal('435.00'),
+                prior_interest_adjustment=Decimal(),
+                posting_on=timezone.localdate(),
+                value_on=timezone.localdate(),
+                closure_reason='Досрочное расторжение по заявлению клиента.',
+            ),
+        )
+
+        closure_log = TransferMoneyLog.objects.get(user=user)
+        self.assertEqual(
+            closure_log.deposit_principal_event,
+            result.principal_event,
+        )
+        self.assertEqual(closure_log.from_account, deposit.account)
+        self.assertEqual(closure_log.to_account, destination)
+        self.assertEqual(closure_log.amount, Decimal('100000.00'))
+
+    def test_early_closure_to_external_recipient_creates_no_transfer(
+        self,
+    ) -> None:
+        user = cast('User', UserFactory())
+        deposit = self._open_active_deposit(user)
+        service = ApplicationContainer().deposits.deposit_service()
+
+        service.close_deposit_early(
+            CloseDepositEarlyCommand(
+                user=user,
+                deposit_id=deposit.pk,
+                destination=DepositCapitalizationEvent.Destination.EXTERNAL,
+                destination_account_id=None,
+                principal=Decimal('100000.00'),
+                gross=Decimal('500.00'),
+                withholding=Decimal('65.00'),
+                net=Decimal('435.00'),
+                prior_interest_adjustment=Decimal(),
+                posting_on=timezone.localdate(),
+                value_on=timezone.localdate(),
+                closure_reason='Досрочное расторжение по заявлению клиента.',
+            ),
+        )
+
+        self.assertFalse(TransferMoneyLog.objects.filter(user=user).exists())
 
     def test_close_preserves_previous_payout_and_counts_adjustment_once(
         self,
@@ -3115,6 +3262,11 @@ class WithdrawDepositPrincipalServiceTests(TestCase):
                 event_type=DepositAuditEvent.Type.EXCLUSION,
             ).exists(),
         )
+        withdrawal_log = TransferMoneyLog.objects.get(user=user)
+        self.assertEqual(withdrawal_log.deposit_principal_event, event)
+        self.assertEqual(withdrawal_log.from_account, deposit.account)
+        self.assertEqual(withdrawal_log.to_account, destination)
+        self.assertEqual(withdrawal_log.amount, Decimal('450.00'))
 
     def test_withdrawal_below_minimum_balance_without_reason_fails(
         self,

@@ -266,6 +266,7 @@ HIDDEN_AUDIT_FIELDS: Final[Mapping[str, frozenset[str]]] = MappingProxyType(
                 'user_id',
                 'created_at',
                 'updated_at',
+                'deposit_principal_event_id',
                 'source_fingerprint',
                 'source_fingerprint_key_version',
                 'source_fingerprint_format_version',

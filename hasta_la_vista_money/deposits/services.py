@@ -2,12 +2,14 @@ import contextlib
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from typing import Final
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import QuerySet
 from django.utils import timezone
 from django.utils.formats import date_format
+from django.utils.functional import Promise
 from django.utils.translation import gettext_lazy as _
 
 from hasta_la_vista_money import constants
@@ -80,6 +82,21 @@ from hasta_la_vista_money.users.services.cache import (
     invalidate_user_detailed_statistics_cache,
 )
 from hasta_la_vista_money.users.services.groups import readable_users
+
+_PRINCIPAL_TRANSFER_NOTES: Final[dict[str, Promise]] = {
+    DepositPrincipalEvent.Type.FUNDING: _('Финансирование вклада.'),
+    DepositPrincipalEvent.Type.TOP_UP: _('Пополнение тела вклада.'),
+    DepositPrincipalEvent.Type.WITHDRAWAL: _('Частичное снятие тела вклада.'),
+    DepositPrincipalEvent.Type.PLANNED_CLOSURE: _(
+        'Возврат тела вклада при закрытии.',
+    ),
+    DepositPrincipalEvent.Type.EARLY_CLOSURE: _(
+        'Возврат тела вклада при закрытии.',
+    ),
+}
+_PRINCIPAL_REVERSAL_TRANSFER_NOTE: Final[Promise] = _(
+    'Аннулирование события тела вклада.',
+)
 
 
 @dataclass(frozen=True)
@@ -246,12 +263,19 @@ class DepositService:
                 deposit.account.pk: command.amount,
             },
         )
-        self.deposit_repository.create_principal_event(
+        funding_event = self.deposit_repository.create_principal_event(
             deposit=deposit,
             type=DepositPrincipalEvent.Type.FUNDING,
             amount=command.amount,
             effective_on=command.opened_on,
             source_account=locked_accounts[source_account.pk],
+        )
+        self._record_principal_transfer(
+            user=command.user,
+            event=funding_event,
+            from_account=locked_accounts[source_account.pk],
+            to_account=deposit.account,
+            occurred_on=command.opened_on,
         )
         self._recalculate_forecast_for_term(deposit.current_term)
         return deposit
@@ -1067,11 +1091,8 @@ class DepositService:
             locked_accounts = self.balance_service.apply_account_deltas(
                 account_deltas,
             )
-            self._create_principal_reversal_log(
-                command,
-                event,
-                locked_accounts,
-            )
+        else:
+            locked_accounts = {}
 
         reversal = self.deposit_repository.create_principal_event(
             deposit=event.deposit,
@@ -1086,6 +1107,13 @@ class DepositService:
             reversal_of=event,
             reversal_reason=reason,
         )
+        if locked_accounts:
+            self._record_principal_reversal_transfer(
+                command,
+                event,
+                reversal,
+                locked_accounts,
+            )
         with contextlib.suppress(ValidationError):
             self._recalculate_forecast_for_term(
                 event.deposit.current_term,
@@ -1178,6 +1206,14 @@ class DepositService:
             reversal_of=event,
             reversal_reason=reason,
         )
+        if event.destination_account is not None:
+            self._record_principal_transfer(
+                user=command.user,
+                event=principal_reversal,
+                from_account=event.destination_account,
+                to_account=deposit.account,
+                occurred_on=command.reversed_on,
+            )
         self.deposit_repository.create_capitalization_event(
             deposit=deposit,
             forecast=interest_event.forecast,
@@ -1344,38 +1380,65 @@ class DepositService:
                 _('Сначала аннулируйте более поздние события вклада.'),
             )
 
-    def _create_principal_reversal_log(
+    def _record_principal_transfer(
         self,
-        command: ReverseDepositEventCommand,
+        *,
+        user: User,
         event: DepositPrincipalEvent,
-        accounts: dict[int, Account],
+        from_account: Account,
+        to_account: Account,
+        occurred_on: date,
     ) -> None:
-        from_account: Account | None = None
-        to_account: Account | None = None
-        if event.type in (
-            DepositPrincipalEvent.Type.FUNDING,
-            DepositPrincipalEvent.Type.TOP_UP,
-        ):
-            from_account = accounts[event.deposit.account_id]
-            if event.source_account_id is not None:
-                to_account = accounts[event.source_account_id]
-        elif event.type == DepositPrincipalEvent.Type.WITHDRAWAL:
-            if event.destination_account_id is not None:
-                from_account = accounts[event.destination_account_id]
-            to_account = accounts[event.deposit.account_id]
-        if from_account is None or to_account is None:
-            return
+        """Record the account-to-account movement of a principal event.
+
+        The log links back to its event, so the event is not published
+        again as a standalone balance movement.
+        """
         self.transfer_money_log_repository.create_log(
-            user=command.user,
+            user=user,
             from_account=from_account,
             to_account=to_account,
             amount=event.amount,
             exchange_date=datetime.combine(
-                command.reversed_on,
+                occurred_on,
                 datetime.min.time(),
                 tzinfo=UTC,
             ),
-            notes=_('Аннулирование события тела вклада.'),
+            notes=(
+                _PRINCIPAL_REVERSAL_TRANSFER_NOTE
+                if event.reversal_of_id
+                else _PRINCIPAL_TRANSFER_NOTES[event.type]
+            ),
+            deposit_principal_event=event,
+        )
+
+    def _record_principal_reversal_transfer(
+        self,
+        command: ReverseDepositEventCommand,
+        original: DepositPrincipalEvent,
+        reversal: DepositPrincipalEvent,
+        accounts: dict[int, Account],
+    ) -> None:
+        deposit_account_id = original.deposit.account_id
+        if original.type in (
+            DepositPrincipalEvent.Type.FUNDING,
+            DepositPrincipalEvent.Type.TOP_UP,
+        ):
+            from_account_id: int | None = deposit_account_id
+            to_account_id = original.source_account_id
+        elif original.destination_account_id is not None:
+            from_account_id = original.destination_account_id
+            to_account_id = deposit_account_id
+        else:
+            return
+        if from_account_id not in accounts or to_account_id not in accounts:
+            return
+        self._record_principal_transfer(
+            user=command.user,
+            event=reversal,
+            from_account=accounts[from_account_id],
+            to_account=accounts[to_account_id],
+            occurred_on=command.reversed_on,
         )
 
     @staticmethod
@@ -1466,17 +1529,12 @@ class DepositService:
             exception_reason=exception_reason,
             external_id=command.external_id,
         )
-        self.transfer_money_log_repository.create_log(
+        self._record_principal_transfer(
             user=command.user,
+            event=event,
             from_account=source,
             to_account=locked_accounts[destination.pk],
-            amount=command.amount,
-            exchange_date=datetime.combine(
-                command.effective_on,
-                datetime.min.time(),
-                tzinfo=UTC,
-            ),
-            notes=_('Частичное снятие тела вклада.'),
+            occurred_on=command.effective_on,
         )
         self._recalculate_forecast_for_term(term, command.effective_on)
         if exception_reason:
@@ -1564,6 +1622,13 @@ class DepositService:
             source_account=locked_accounts[source.pk],
             exception_reason=exception_reason,
             external_id=command.external_id,
+        )
+        self._record_principal_transfer(
+            user=command.user,
+            event=event,
+            from_account=locked_accounts[source.pk],
+            to_account=deposit_account,
+            occurred_on=command.effective_on,
         )
         self._recalculate_forecast_for_term(term, command.effective_on)
         if exception_reason:
@@ -1824,6 +1889,14 @@ class DepositService:
             exception_reason=command.closure_reason.strip(),
             external_id=command.external_id,
         )
+        if destination_account is not None:
+            self._record_principal_transfer(
+                user=command.user,
+                event=principal_event,
+                from_account=closed_account,
+                to_account=destination_account,
+                occurred_on=command.value_on,
+            )
         interest_event = self.deposit_repository.create_capitalization_event(
             deposit=deposit,
             forecast=None,
@@ -1974,6 +2047,14 @@ class DepositService:
             destination_account=destination_account,
             external_id=command.external_id,
         )
+        if destination_account is not None:
+            self._record_principal_transfer(
+                user=command.user,
+                event=principal_event,
+                from_account=closed_account,
+                to_account=destination_account,
+                occurred_on=command.value_on,
+            )
         interest_event = self.deposit_repository.create_capitalization_event(
             deposit=deposit,
             forecast=forecast,

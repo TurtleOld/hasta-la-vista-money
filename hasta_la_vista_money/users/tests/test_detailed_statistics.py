@@ -25,7 +25,9 @@ from hasta_la_vista_money.constants import (
     RECEIPT_OPERATION_RETURN,
     RECEIPT_OPERATION_SALE_WIN,
 )
-from hasta_la_vista_money.finance_account.models import Account
+from hasta_la_vista_money.deposits.commands import FundDepositCommand
+from hasta_la_vista_money.deposits.models import DepositTerm
+from hasta_la_vista_money.finance_account.models import Account, Bank
 from hasta_la_vista_money.receipts.models import Receipt, Seller
 from hasta_la_vista_money.transactions.models import (
     Category,
@@ -78,6 +80,69 @@ class GetUserDetailedStatisticsServiceTest(TestCase):
     def tearDown(self) -> None:
         cache.clear()
         super().tearDown()
+
+    def test_deposit_principal_transfers_keep_income_and_expenses(
+        self,
+    ) -> None:
+        """Moving money between own accounts is not income or expense."""
+
+        container = ApplicationContainer()
+        stats_filter = StatisticsFilters()
+        cache.clear()
+        before = get_user_detailed_statistics(
+            self.user,
+            container=container,
+            stats_filter=stats_filter,
+        )
+        bank, _ = Bank.objects.get_or_create(
+            code='SBERBANK',
+            defaults={'name': 'Сбербанк', 'is_system': True},
+        )
+        source = Account.objects.create(
+            user=self.user,
+            name_account='Savings',
+            currency='RUB',
+            balance=Decimal('1000.00'),
+        )
+        container.deposits.deposit_service().create_funded_term_deposit(
+            FundDepositCommand(
+                user=self.user,
+                name='Вклад',
+                bank=bank,
+                currency='RUB',
+                amount=Decimal('400.00'),
+                source_account_id=source.pk,
+                opened_on=date(2026, 1, 1),
+                matures_on=date(2026, 12, 31),
+                annual_rate=Decimal('12.00'),
+                rate_kind=DepositTerm.RateKind.FIXED,
+            ),
+        )
+        cache.clear()
+        after = get_user_detailed_statistics(
+            self.user,
+            container=container,
+            stats_filter=stats_filter,
+        )
+
+        self.assertEqual(
+            [
+                (month.get('income'), month.get('expenses'))
+                for month in after['months_data']
+            ],
+            [
+                (month.get('income'), month.get('expenses'))
+                for month in before['months_data']
+            ],
+        )
+        self.assertEqual(
+            after['chart_combined']['income_data'],
+            before['chart_combined']['income_data'],
+        )
+        self.assertEqual(
+            after['chart_combined']['expense_data'],
+            before['chart_combined']['expense_data'],
+        )
 
     def test_get_user_detailed_statistics(self) -> None:
         container = ApplicationContainer()

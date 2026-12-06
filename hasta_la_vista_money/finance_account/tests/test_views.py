@@ -9,6 +9,7 @@ from django.contrib.auth.models import Group
 from django.contrib.messages import get_messages
 from django.core.handlers.wsgi import WSGIRequest
 from django.db import connection
+from django.template.loader import render_to_string
 from django.test import RequestFactory, TestCase
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse, reverse_lazy
@@ -19,6 +20,10 @@ from hasta_la_vista_money.constants import (
     ACCOUNT_TYPE_CREDIT,
     ACCOUNT_TYPE_CREDIT_CARD,
     ACCOUNT_TYPE_DEPOSIT,
+)
+from hasta_la_vista_money.deposits.models import (
+    Deposit,
+    DepositPrincipalEvent,
 )
 from hasta_la_vista_money.finance_account.factories import AccountFactory
 from hasta_la_vista_money.finance_account.models import (
@@ -381,6 +386,94 @@ class TestFinancesView(TestCase):
             transactions[0].transfer_to_account_name,
             self.other_account.name_account,
         )
+        self.assertTrue(transactions[0].can_edit)
+        self.assertEqual(transactions[0].detail_url, '')
+
+    def test_finances_render_deposit_transfer_as_read_only_row(self) -> None:
+        bank, _ = Bank.objects.get_or_create(
+            code='SBERBANK',
+            defaults={'name': 'Сбербанк', 'is_system': True},
+        )
+        deposit_account = Account.objects.create_deposit(
+            user=self.user,
+            name_account='Вклад',
+            bank=bank,
+            currency='RUB',
+            balance=Decimal('100.00'),
+        )
+        deposit = Deposit.objects.create(
+            account=deposit_account,
+            name='Вклад',
+            bank=bank,
+        )
+        event = DepositPrincipalEvent.objects.create(
+            deposit=deposit,
+            type=DepositPrincipalEvent.Type.FUNDING,
+            amount=Decimal('100.00'),
+            effective_on=date(2026, 1, 10),
+            source_account=self.account,
+        )
+        TransferMoneyLog.objects.create(
+            user=self.user,
+            from_account=self.account,
+            to_account=deposit_account,
+            amount=Decimal('100.00'),
+            exchange_date=timezone.now(),
+            deposit_principal_event=event,
+        )
+        request = self.factory.get('/finance/?type=transfer')
+        request.user = self.user
+        setup_container_for_request(request)
+
+        transactions = _finances_transactions(
+            request=request,
+            users=[self.user],
+            finances_filter=FinancesFilter(type='transfer'),
+        )
+
+        self.assertEqual(len(transactions), 1)
+        row = transactions[0]
+        self.assertFalse(row.can_edit)
+        self.assertEqual(
+            row.detail_url,
+            reverse('deposits:detail', kwargs={'pk': deposit.pk}),
+        )
+        request.META['CSRF_COOKIE'] = 'csrf'
+        html = render_to_string(
+            'finance_account/partials/_finances_row.html',
+            {'tx': row, 'request': request},
+            request=request,
+        )
+        self.assertEqual(html.count(row.detail_url), 1)
+        self.assertNotIn('finances-row-actions-swipe is-danger', html)
+        self.assertNotIn('transfer_delete', html)
+
+    def test_finances_render_plain_transfer_with_actions(self) -> None:
+        TransferMoneyLog.objects.create(
+            user=self.user,
+            from_account=self.account,
+            to_account=self.other_account,
+            amount=Decimal('75.00'),
+            exchange_date=timezone.now(),
+        )
+        request = self.factory.get('/finance/?type=transfer')
+        request.user = self.user
+        setup_container_for_request(request)
+        row = _finances_transactions(
+            request=request,
+            users=[self.user],
+            finances_filter=FinancesFilter(type='transfer'),
+        )[0]
+
+        request.META['CSRF_COOKIE'] = 'csrf'
+        html = render_to_string(
+            'finance_account/partials/_finances_row.html',
+            {'tx': row, 'request': request},
+            request=request,
+        )
+
+        self.assertIn(row.delete_url, html)
+        self.assertNotIn('—', html)
 
     def test_finances_filter_transfers_by_account(self) -> None:
         transfer = TransferMoneyLog.objects.create(

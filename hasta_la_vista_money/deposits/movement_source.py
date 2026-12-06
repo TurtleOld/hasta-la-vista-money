@@ -22,11 +22,6 @@ from hasta_la_vista_money.deposits.models import (
 from hasta_la_vista_money.finance_account.models import Account
 from hasta_la_vista_money.finance_account.services import FinancialMovement
 
-_TRANSFER_LOGGED_REVERSAL_TYPES: Final = (
-    DepositPrincipalEvent.Type.FUNDING,
-    DepositPrincipalEvent.Type.TOP_UP,
-    DepositPrincipalEvent.Type.WITHDRAWAL,
-)
 _DEPOSIT_ACCOUNT_INFLOW_TYPES: Final = (
     DepositPrincipalEvent.Type.FUNDING,
     DepositPrincipalEvent.Type.TOP_UP,
@@ -65,31 +60,22 @@ class DepositMovementSource:
         account_ids: set[int],
         since: date,
     ) -> list[FinancialMovement]:
-        """Publish principal events not already recorded as transfers.
+        """Publish principal events that no transfer log already records.
 
-        Withdrawals and reversals of funding, top-ups and withdrawals are
-        accompanied by a `TransferMoneyLog` row, which `BalanceHistoryService`
-        already undoes; publishing them here would count them twice. A
-        reversal event carries the original's type and accounts, so its
-        movement is the original's with the opposite sign.
+        An event that moved money between two owned accounts is recorded as
+        a `TransferMoneyLog`, which `BalanceHistoryService` already undoes;
+        publishing it here would count it twice. Events without such a
+        second owned account — an opening position, or a closure to an
+        external recipient — are only visible here.
         """
-        events = (
-            DepositPrincipalEvent.objects.select_related(
-                'deposit',
-            )
-            .filter(
-                Q(source_account_id__in=account_ids)
-                | Q(destination_account_id__in=account_ids)
-                | Q(deposit__account_id__in=account_ids),
-                effective_on__gte=since,
-            )
-            .exclude(
-                Q(type=DepositPrincipalEvent.Type.WITHDRAWAL)
-                | Q(
-                    reversal_of__isnull=False,
-                    type__in=_TRANSFER_LOGGED_REVERSAL_TYPES,
-                ),
-            )
+        events = DepositPrincipalEvent.objects.select_related(
+            'deposit',
+        ).filter(
+            Q(source_account_id__in=account_ids)
+            | Q(destination_account_id__in=account_ids)
+            | Q(deposit__account_id__in=account_ids),
+            effective_on__gte=since,
+            transfer_log__isnull=True,
         )
         movements: list[FinancialMovement] = []
         for event in events:

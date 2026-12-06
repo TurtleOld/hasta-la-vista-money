@@ -121,7 +121,13 @@
                     </form>
                 {% endif %}
             {% else %}
-                <span class="finances-muted">—</span>
+                {% if tx.detail_url %}
+                    <a class="finances-muted" href="{{ tx.detail_url }}" title="{% translate 'Открыть вклад' %}" aria-label="{% translate 'Открыть вклад' %}">
+                        {% include 'partials/_swipe_icons.html' with icon='view' %}
+                    </a>
+                {% else %}
+                    <span class="finances-muted">—</span>
+                {% endif %}
             {% endif %}
         </div>
     </div>
