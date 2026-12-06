@@ -104,6 +104,14 @@ class AccountRepository:
         account.archived_at = None
         account.save(update_fields=['archived_at', 'updated_at'])
 
+    def belongs_to_closed_deposit(self, account_id: int) -> bool:
+        """Whether the account belongs to a deposit with a closed term."""
+        return Account.objects.filter(
+            pk=account_id,
+            deposit__terms__is_current=True,
+            deposit__terms__closed_on__isnull=False,
+        ).exists()
+
     def get_by_user(self, user: User) -> QuerySet[Account]:
         """Get all accounts for a user.
 
@@ -128,11 +136,11 @@ class AccountRepository:
         return Account.objects.by_user_with_related(user)
 
     def get_by_users(self, users: Iterable[User]) -> AccountQuerySet:
-        """Get accounts of the given users."""
+        """Get accounts of the given users with card rendering relations."""
         return (
             Account.objects.get_queryset()
             .filter(user__in=users)
-            .select_related('user')
+            .select_related('user', 'deposit')
         )
 
     def get_currencies_by_users(self, users: Iterable[User]) -> list[str]:

@@ -508,6 +508,14 @@ class TransferMoneyLog(TimeStampedModel):
         verbose_name=_('Примечания'),
         help_text=_('Дополнительная информация о переводе'),
     )
+    deposit_principal_event = models.OneToOneField(
+        'deposits.DepositPrincipalEvent',
+        on_delete=models.PROTECT,
+        related_name='transfer_log',
+        null=True,
+        blank=True,
+        verbose_name=_('Событие тела вклада'),
+    )
     # Safe technical provenance of a statement-origin bank copy. It stays
     # after cleanup and is never a guess from a weak reference or amount.
     source_fingerprint = models.CharField(

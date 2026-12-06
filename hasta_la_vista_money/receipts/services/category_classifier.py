@@ -19,6 +19,7 @@ from core.services.embedding import (
 from hasta_la_vista_money import constants
 from hasta_la_vista_money.receipts.models import (
     Product,
+    ProductCategory,
     ProductCategorySource,
     ProductNameCategoryMapping,
 )
@@ -126,34 +127,41 @@ class ReceiptItemCategoryService:
                 ProductCategorySource.WRITING_MATCH,
             )
 
-        pinned_category = self._pinned_category(user, normalized_name)
+        pinned_category = self.pinned_category(user, normalized_name)
         if pinned_category is not None:
-            return pinned_category, ProductCategorySource.NAME_MATCH
+            return pinned_category.name, ProductCategorySource.NAME_MATCH
 
-        writing_match_category = self._writing_match_category(
+        writing_match_category = self.writing_match_category(
             user,
             normalized_name,
         )
         if writing_match_category is not None:
-            return writing_match_category, ProductCategorySource.WRITING_MATCH
+            return (
+                writing_match_category.name,
+                ProductCategorySource.WRITING_MATCH,
+            )
 
-        semantic_match_category = self._semantic_match_category(
+        semantic_match_category = self.semantic_match_category(
             user,
             product_name,
         )
         if semantic_match_category is not None:
-            return semantic_match_category, ProductCategorySource.SEMANTIC_MATCH
+            return (
+                semantic_match_category.name,
+                ProductCategorySource.SEMANTIC_MATCH,
+            )
 
         return (
             constants.DEFAULT_PRODUCT_CATEGORY,
             ProductCategorySource.WRITING_MATCH,
         )
 
-    def _pinned_category(
+    def pinned_category(
         self,
         user: User,
         normalized_name: str,
-    ) -> str | None:
+    ) -> ProductCategory | None:
+        """Return the category pinned to a normalized product name."""
         mapping = (
             ProductNameCategoryMapping.objects.filter(
                 user=user,
@@ -162,18 +170,24 @@ class ReceiptItemCategoryService:
             .select_related('category')
             .first()
         )
-        return mapping.category.name if mapping else None
+        return mapping.category if mapping else None
 
-    def _writing_match_category(
+    def writing_match_category(
         self,
         user: User,
         normalized_name: str,
-    ) -> str | None:
+        exclude_product_ids: Iterable[int] = (),
+    ) -> ProductCategory | None:
+        """Return the closest categorized name above the writing threshold."""
         threshold = settings.RECEIPT_CATEGORY_WRITING_SIMILARITY_THRESHOLD
+        candidates = Product.objects.filter(user=user).exclude(
+            category__isnull=True,
+        )
+        excluded = list(exclude_product_ids)
+        if excluded:
+            candidates = candidates.exclude(pk__in=excluded)
         match = (
-            Product.objects.filter(user=user)
-            .exclude(category__isnull=True)
-            .annotate(
+            candidates.annotate(
                 similarity=TrigramSimilarity(
                     Lower('product_name'),
                     normalized_name,
@@ -184,13 +198,15 @@ class ReceiptItemCategoryService:
             .order_by('-similarity', '-created_at')
             .first()
         )
-        return match.category.name if match and match.category else None
+        return match.category if match and match.category else None
 
-    def _semantic_match_category(
+    def semantic_match_category(
         self,
         user: User,
         product_name: str,
-    ) -> str | None:
+        exclude_product_ids: Iterable[int] = (),
+    ) -> ProductCategory | None:
+        """Return the closest categorized name by embedding distance."""
         try:
             query_vector = self._embedding_provider.embed(product_name)
         except EmbeddingServiceError:
@@ -204,17 +220,26 @@ class ReceiptItemCategoryService:
 
         threshold = settings.RECEIPT_CATEGORY_SEMANTIC_SIMILARITY_THRESHOLD
         max_distance = 1 - threshold
-        match = (
+        candidates = (
             Product.objects.filter(user=user)
-            .exclude(category__isnull=True)
+            .exclude(
+                category__isnull=True,
+            )
             .exclude(name_embedding__isnull=True)
-            .annotate(distance=CosineDistance('name_embedding', query_vector))
+        )
+        excluded = list(exclude_product_ids)
+        if excluded:
+            candidates = candidates.exclude(pk__in=excluded)
+        match = (
+            candidates.annotate(
+                distance=CosineDistance('name_embedding', query_vector),
+            )
             .filter(distance__lte=max_distance)
             .select_related('category')
             .order_by('distance', '-created_at')
             .first()
         )
-        return match.category.name if match and match.category else None
+        return match.category if match and match.category else None
 
     def _backfill_missing_embeddings(self, user: User) -> None:
         """Compute and cache embeddings for candidates that lack one yet.

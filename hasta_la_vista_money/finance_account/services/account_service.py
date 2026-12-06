@@ -155,8 +155,8 @@ class AccountService:
             limit,
         )
 
-    def _lock_regular_account(self, user: User, account_id: int) -> Account:
-        """Lock an own non-deposit account inside the caller's transaction."""
+    def _lock_own_account(self, user: User, account_id: int) -> Account:
+        """Lock an own account inside the caller's transaction."""
         account = self.account_repository.get_by_ids_for_update(
             {account_id},
         ).get(account_id)
@@ -164,10 +164,19 @@ class AccountService:
             raise PermissionDenied(
                 _('У вас нет прав на операции с этим счётом.'),
             )
+        return account
+
+    @staticmethod
+    def _reject_deposit_account(account: Account) -> None:
         if account.is_deposit:
             raise ValidationError(
                 constants.ACCOUNT_DEPOSIT_MANAGED_BY_DEPOSIT_MESSAGE,
             )
+
+    def _lock_regular_account(self, user: User, account_id: int) -> Account:
+        """Lock an own non-deposit account inside the caller's transaction."""
+        account = self._lock_own_account(user, account_id)
+        self._reject_deposit_account(account)
         return account
 
     def archive_account(self, *, user: User, account_id: int) -> None:
@@ -182,9 +191,18 @@ class AccountService:
                 self.account_repository.archive(account.pk)
 
     def unarchive_account(self, *, user: User, account_id: int) -> None:
-        """Return an own regular account from the archive."""
+        """Return an own regular account from the archive.
+
+        The account of a closed deposit comes back only when its closure
+        is annulled, so a manual unarchive is refused.
+        """
         with db_transaction.atomic():
-            account = self._lock_regular_account(user, account_id)
+            account = self._lock_own_account(user, account_id)
+            if self.account_repository.belongs_to_closed_deposit(account.pk):
+                raise ValidationError(
+                    constants.ACCOUNT_CLOSED_DEPOSIT_UNARCHIVE_MESSAGE,
+                )
+            self._reject_deposit_account(account)
             with audit_operation(kind=AuditOperationKind.ACCOUNT_EDIT):
                 self.account_repository.unarchive(account.pk)
 

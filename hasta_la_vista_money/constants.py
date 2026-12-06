@@ -241,6 +241,10 @@ ACCOUNT_ARCHIVE_NONZERO_BALANCE_MESSAGE: Final = _(
 ACCOUNT_DEPOSIT_MANAGED_BY_DEPOSIT_MESSAGE: Final = _(
     'Счётом вклада можно управлять только через вклад.',
 )
+ACCOUNT_CLOSED_DEPOSIT_UNARCHIVE_MESSAGE: Final = _(
+    'Счёт закрытого вклада нельзя вернуть из архива вручную. '
+    'Аннулируйте закрытие вклада.',
+)
 SUCCESS_MESSAGE_ARCHIVE_ACCOUNT: Final = _('Счёт отправлен в архив.')
 SUCCESS_MESSAGE_UNARCHIVE_ACCOUNT: Final = _('Счёт возвращён из архива.')
 ANOTHER_ACCRUAL_ACCOUNT: Final = _(
@@ -497,6 +501,7 @@ STATEMENT_RETENTION_DAYS: Final = 30
 STATEMENT_RETENTION_DAYS_MIN: Final = 1
 STATEMENT_RETENTION_DAYS_MAX: Final = 365
 STATEMENT_TRANSFER_DATE_WINDOW_DAYS: Final = 1
+STATEMENT_MANUAL_LINK_WINDOW_DAYS: Final = 7
 STATEMENT_UPLOAD_STALE_MINUTES: Final = 30
 STATEMENT_IMPORT_MAX_RETRIES: Final = 3
 STATEMENT_IMPORT_RETRY_DELAY_SECONDS: Final = 60

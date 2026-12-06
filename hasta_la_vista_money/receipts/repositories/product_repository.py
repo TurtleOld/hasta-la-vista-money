@@ -4,11 +4,11 @@ This module provides data access layer for Product model,
 including filtering and CRUD operations.
 """
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import Count, QuerySet
+from django.db.models import Count, Q, QuerySet
 
 from hasta_la_vista_money import constants
 from hasta_la_vista_money.receipts.models import (
@@ -97,6 +97,72 @@ class ProductRepository:
             .select_related('user', 'category')
             .first()
         )
+
+    def list_reclassification_candidates(
+        self,
+        *,
+        users: Iterable[User] | None,
+        category_names: Sequence[str],
+        include_uncategorized: bool,
+    ) -> QuerySet[Product]:
+        """Return non-manual rows sitting in the selected source categories.
+
+        Args:
+            users: Restrict the selection to these owners. Defaults to all
+                owners.
+            category_names: Category names the rows are selected from, in
+                their normalized form.
+            include_uncategorized: Also select rows without a category.
+
+        Returns:
+            QuerySet of candidate product rows with their owner and
+            category loaded.
+        """
+        selection = Q(
+            category__normalized_name__in=[
+                normalize_product_category_name(name) for name in category_names
+            ],
+        )
+        if include_uncategorized:
+            selection |= Q(category__isnull=True)
+        products = Product.objects.filter(selection).exclude(
+            category_source=ProductCategorySource.MANUAL,
+        )
+        if users is not None:
+            products = products.filter(user__in=users)
+        return products.select_related('user', 'category').order_by('pk')
+
+    def assign_category(
+        self,
+        *,
+        user: User,
+        product_ids: Iterable[int],
+        category: ProductCategory,
+        source: ProductCategorySource,
+    ) -> int:
+        """Overwrite the category and its source on the given rows.
+
+        Args:
+            user: Owner of the rows.
+            product_ids: Product primary keys to update.
+            category: Category to assign.
+            source: Category source to assign.
+
+        Returns:
+            Number of product rows updated.
+        """
+        updated = Product.objects.filter(
+            user=user,
+            pk__in=list(product_ids),
+        ).update(
+            category=category,
+            category_source=source.value,
+        )
+        # update() skips signals, so reset the statistics cache by hand
+        transaction.on_commit(
+            lambda: invalidate_user_circle_statistics_cache(user.pk),
+        )
+        return updated
 
     def reclassify_by_normalized_name(
         self,

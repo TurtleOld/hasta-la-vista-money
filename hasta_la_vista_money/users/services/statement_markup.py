@@ -58,6 +58,7 @@ from hasta_la_vista_money.users.services.bank_statement import (
 )
 from hasta_la_vista_money.users.services.bank_statement_reconciliation import (
     BankStatementReconciliationService,
+    row_uses_calendar_date,
 )
 
 AUTO_LINK: Final = 'auto'
@@ -688,7 +689,23 @@ class StatementMarkupService:
         ):
             raise StatementMarkupConflictError('expired')
         previous_code = row.exclusion_code
-        row.decision = BankStatementRow.Decision.AWAITING_MARKUP
+        # A row returns to the queue it left: a legacy skip has no audit and
+        # stays a markup row, while a reconciliation exclusion recorded the
+        # pending decision it came from.
+        previous_queue = (
+            BankStatementDecisionAudit.objects.filter(
+                row=row,
+                decision=BankStatementRow.Decision.SKIPPED,
+            )
+            .order_by('-pk')
+            .values_list('previous_decision', flat=True)
+            .first()
+        )
+        row.decision = (
+            BankStatementRow.Decision.PENDING
+            if previous_queue == BankStatementRow.Decision.PENDING
+            else BankStatementRow.Decision.AWAITING_MARKUP
+        )
         row.exclusion_code = ''
         row.decided_at = None
         row.save(update_fields=['decision', 'exclusion_code', 'decided_at'])
@@ -902,7 +919,7 @@ class StatementMarkupService:
             type=row.transaction_type,
             amount=row.amount,
         )
-        if row.match_calendar_date:
+        if row_uses_calendar_date(row):
             existing = existing.filter(
                 date__date=timezone.localtime(row.transaction_date).date(),
             )

@@ -1,6 +1,7 @@
 """External fallback for receipt product categorization."""
 
 import json
+from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
@@ -19,6 +20,7 @@ from hasta_la_vista_money.receipts.product_category_constants import (
 from hasta_la_vista_money.receipts.protocols.services import (
     ReceiptCategoryModelTransportProtocol,
 )
+from hasta_la_vista_money.users.models import User
 
 
 class ExternalCategoryResponseError(ValueError):
@@ -30,6 +32,14 @@ class ExternalCategoryAction(StrEnum):
 
     EXISTING = 'existing'
     NEW = 'new'
+
+
+@dataclass(frozen=True)
+class ExternalCategoryDecision:
+    """A validated category choice requested from the external model."""
+
+    action: ExternalCategoryAction
+    category_name: str
 
 
 class ExternalProductCategoryService:
@@ -57,31 +67,127 @@ class ExternalProductCategoryService:
 
     def categorize_product(self, product: Product) -> bool:
         """Choose an existing category for a product left uncategorized."""
-        if self._transport is None:
+        decision = self.decide(
+            user=product.user,
+            product_name=product.product_name,
+        )
+        if decision is None:
             return False
-        categories = list(
-            self._product_category_repository.list_for_user(product.user),
+        category = self.resolve_category(
+            user=product.user,
+            decision=decision,
+            create_missing=True,
         )
-        action, category_name = self._request_decision(
-            product=product,
-            category_names=[category.name for category in categories],
-        )
-        category = self._resolve_category(
-            product=product,
-            action=action,
-            category_name=category_name,
-        )
+        if category is None:
+            raise ExternalCategoryResponseError(
+                'External model decision could not be resolved',
+            )
         product.category = category
         product.category_source = ProductCategorySource.EXTERNAL_MODEL
         product.save(update_fields=['category', 'category_source'])
         return True
 
+    def decide(
+        self,
+        *,
+        user: User,
+        product_name: str,
+    ) -> ExternalCategoryDecision | None:
+        """Ask the external model to choose a category without applying it.
+
+        Args:
+            user: Owner whose category directory is offered to the model.
+            product_name: Product name to categorize.
+
+        Returns:
+            The validated decision, or ``None`` when no transport is
+            configured.
+        """
+        if self._transport is None:
+            return None
+        categories = list(
+            self._product_category_repository.list_for_user(user),
+        )
+        return self._request_decision(
+            product_name=product_name,
+            category_names=[category.name for category in categories],
+        )
+
+    def resolve_category(
+        self,
+        *,
+        user: User,
+        decision: ExternalCategoryDecision,
+        create_missing: bool,
+    ) -> ProductCategory | None:
+        """Resolve a validated decision against the owner directory.
+
+        Args:
+            user: Owner of the category directory.
+            decision: Validated decision returned by :meth:`decide`.
+            create_missing: Create the requested category when no similar
+                one exists. When ``False`` an unknown new category is not
+                created and ``None`` is returned instead.
+
+        Returns:
+            The target category, or ``None`` for a not-yet-created one.
+
+        Raises:
+            ExternalCategoryResponseError: If the decision names the default
+                category or a category outside the owner directory.
+        """
+        if normalize_product_category_name(decision.category_name) == (
+            normalize_product_category_name(
+                constants.DEFAULT_PRODUCT_CATEGORY,
+            )
+        ):
+            raise ExternalCategoryResponseError(
+                'External model selected the default category',
+            )
+        if decision.action is ExternalCategoryAction.NEW:
+            return self._resolve_new_category(
+                user=user,
+                category_name=decision.category_name,
+                create_missing=create_missing,
+            )
+        category = self._product_category_repository.get_by_name(
+            user=user,
+            name=decision.category_name,
+        )
+        if category is None:
+            raise ExternalCategoryResponseError(
+                'External model selected a category outside the directory',
+            )
+        return category
+
+    def _resolve_new_category(
+        self,
+        *,
+        user: User,
+        category_name: str,
+        create_missing: bool,
+    ) -> ProductCategory | None:
+        """Reuse a similar category or create the requested one."""
+        category = self._product_category_repository.find_similar_by_name(
+            user=user,
+            name=category_name,
+            minimum_similarity=(
+                settings.RECEIPT_CATEGORY_NEW_CATEGORY_SIMILARITY_THRESHOLD
+            ),
+        )
+        if category is not None or not create_missing:
+            return category
+        return self._product_category_repository.get_or_create_category(
+            user=user,
+            name=category_name,
+        )
+
     def _request_decision(
         self,
         *,
-        product: Product,
+        product_name: str,
         category_names: list[str],
-    ) -> tuple['ExternalCategoryAction', str]:
+    ) -> ExternalCategoryDecision:
         """Request and validate one structured category decision."""
         if self._transport is None:
             raise RuntimeError('External category transport is disabled')
@@ -100,7 +206,7 @@ class ExternalProductCategoryService:
                         'role': 'user',
                         'content': json.dumps(
                             {
-                                'product_name': product.product_name,
+                                'product_name': product_name,
                                 'categories': category_names,
                             },
                             ensure_ascii=False,
@@ -117,53 +223,10 @@ class ExternalProductCategoryService:
             ) from error
         return self._parse_response(response)
 
-    def _resolve_category(
-        self,
-        *,
-        product: Product,
-        action: 'ExternalCategoryAction',
-        category_name: str,
-    ) -> ProductCategory:
-        """Resolve a validated decision against the owner directory."""
-        if normalize_product_category_name(category_name) == (
-            normalize_product_category_name(
-                constants.DEFAULT_PRODUCT_CATEGORY,
-            )
-        ):
-            raise ExternalCategoryResponseError(
-                'External model selected the default category',
-            )
-        if action is ExternalCategoryAction.NEW:
-            category = self._product_category_repository.find_similar_by_name(
-                user=product.user,
-                name=category_name,
-                minimum_similarity=(
-                    settings.RECEIPT_CATEGORY_NEW_CATEGORY_SIMILARITY_THRESHOLD
-                ),
-            )
-            if category is None:
-                category = (
-                    self._product_category_repository.get_or_create_category(
-                        user=product.user,
-                        name=category_name,
-                    )
-                )
-        else:
-            category = self._product_category_repository.get_by_name(
-                user=product.user,
-                name=category_name,
-            )
-        if category is None:
-            raise ExternalCategoryResponseError(
-                'External model selected a category outside the directory',
-            )
-
-        return category
-
     @staticmethod
     def _parse_response(
         response: dict[str, Any],
-    ) -> tuple['ExternalCategoryAction', str]:
+    ) -> ExternalCategoryDecision:
         try:
             content = response['choices'][0]['message']['content']
             decision = json.loads(content)
@@ -190,4 +253,7 @@ class ExternalProductCategoryService:
             raise ExternalCategoryResponseError('Category must be non-empty')
         if len(category) > constants.TWO_HUNDRED_FIFTY:
             raise ExternalCategoryResponseError('Category is too long')
-        return parsed_action, category.strip()
+        return ExternalCategoryDecision(
+            action=parsed_action,
+            category_name=category.strip(),
+        )

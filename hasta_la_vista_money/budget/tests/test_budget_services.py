@@ -12,7 +12,9 @@ from hasta_la_vista_money.budget.services.budget import (
     BudgetDataError,
     get_categories,
 )
-from hasta_la_vista_money.finance_account.models import Account
+from hasta_la_vista_money.deposits.commands import FundDepositCommand
+from hasta_la_vista_money.deposits.models import DepositTerm
+from hasta_la_vista_money.finance_account.models import Account, Bank
 from hasta_la_vista_money.transactions.models import (
     Category,
     Transaction,
@@ -174,6 +176,56 @@ class BudgetServicesTestCase(TestCase):
         self.assertIn('total_fact_expense', data)
         self.assertIn('total_plan_expense', data)
         self.assertEqual(len(data['months']), len(self.months))
+
+    def test_deposit_principal_transfers_do_not_change_budget_facts(
+        self,
+    ) -> None:
+        bank, _ = Bank.objects.get_or_create(
+            code='SBERBANK',
+            defaults={'name': 'Сбербанк', 'is_system': True},
+        )
+        source = Account.objects.create(
+            user=self.user,
+            name_account='Savings',
+            currency='RUB',
+            balance=Decimal('1000.00'),
+        )
+        before = self.budget_service.aggregate_expense_table(
+            user=self.user,
+            months=self.months,
+            expense_categories=self.expense_categories,
+            currency='RUB',
+        )
+
+        self.container.deposits.deposit_service().create_funded_term_deposit(
+            FundDepositCommand(
+                user=self.user,
+                name='Вклад',
+                bank=bank,
+                currency='RUB',
+                amount=Decimal('400.00'),
+                source_account_id=source.pk,
+                opened_on=self.months[0],
+                matures_on=date(2026, 12, 31),
+                annual_rate=Decimal('12.00'),
+                rate_kind=DepositTerm.RateKind.FIXED,
+            ),
+        )
+
+        after = self.budget_service.aggregate_expense_table(
+            user=self.user,
+            months=self.months,
+            expense_categories=self.expense_categories,
+            currency='RUB',
+        )
+        self.assertEqual(
+            after['total_fact_expense'],
+            before['total_fact_expense'],
+        )
+        self.assertEqual(
+            after['total_plan_expense'],
+            before['total_plan_expense'],
+        )
 
     def test_aggregate_expense_table_includes_child_categories(self) -> None:
         Transaction.objects.create(

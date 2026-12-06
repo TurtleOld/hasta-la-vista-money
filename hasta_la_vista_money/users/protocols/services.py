@@ -191,6 +191,7 @@ class BankStatementReconciliationServiceProtocol(Protocol):
         decision: str,
         user_id: int,
         candidate_id: int | None = None,
+        exclusion_code: str = '',
     ) -> BankStatementRow: ...
 
     def bulk_decide(
@@ -222,6 +223,26 @@ class BankStatementReconciliationServiceProtocol(Protocol):
         self,
         row: BankStatementRow,
     ) -> QuerySet[Transaction]: ...
+
+    def refresh_candidates(
+        self,
+        rows: Sequence[BankStatementRow],
+    ) -> dict[
+        int,
+        bank_statement_reconciliation.RowCandidates,
+    ]: ...
+
+    def manual_link_movements(
+        self,
+        row: BankStatementRow,
+    ) -> QuerySet[Transaction]: ...
+
+    def link_recorded_movement(
+        self,
+        row_id: int,
+        transaction_id: int,
+        user_id: int,
+    ) -> BankStatementRow: ...
 
     def refresh_outcome_counts(self, upload: BankStatementUpload) -> None: ...
 

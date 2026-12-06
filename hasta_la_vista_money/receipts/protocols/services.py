@@ -4,7 +4,7 @@ This module defines Protocol interfaces for receipt-related services,
 enabling dependency injection and type checking.
 """
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 from django.db.models import QuerySet
@@ -37,6 +37,12 @@ from hasta_la_vista_money.receipts.services.receipt_creator import (
 from hasta_la_vista_money.users.models import User
 
 if TYPE_CHECKING:
+    from hasta_la_vista_money.receipts.services.external_category import (
+        ExternalCategoryDecision,
+    )
+    from hasta_la_vista_money.receipts.services.product_reclassification import (  # noqa: E501
+        ReclassificationReport,
+    )
     from hasta_la_vista_money.receipts.services.receipt_processing_service import (  # noqa: E501
         QrEnqueueResult,
     )
@@ -69,6 +75,42 @@ class ExternalProductCategoryServiceProtocol(Protocol):
 
     def categorize_product(self, product: Product) -> bool:
         """Try to replace the default category for one product."""
+        ...
+
+    def decide(
+        self,
+        *,
+        user: User,
+        product_name: str,
+    ) -> 'ExternalCategoryDecision | None':
+        """Ask the model to choose a category without applying it."""
+        ...
+
+    def resolve_category(
+        self,
+        *,
+        user: User,
+        decision: 'ExternalCategoryDecision',
+        create_missing: bool,
+    ) -> ProductCategory | None:
+        """Resolve a decision against the owner directory."""
+        ...
+
+
+@runtime_checkable
+class ProductReclassificationServiceProtocol(Protocol):
+    """Contract for re-running categorization on already saved rows."""
+
+    def reclassify(
+        self,
+        *,
+        users: Iterable[User] | None = None,
+        source_category_names: Sequence[str] = (),
+        include_uncategorized: bool = True,
+        apply: bool = False,
+        save_mapping: bool = False,
+    ) -> 'ReclassificationReport':
+        """Run the categorization chain over the selected product rows."""
         ...
 
 

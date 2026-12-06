@@ -84,7 +84,7 @@
             </form>
         {% endif %}
 
-        {% for row in page_obj %}
+        {% for item in rows %}{% with row=item.row %}
             <section class="composer-card recon-card">
                 <div class="composer-hd recon-card-hd">
                     <div class="recon-card-title-group">
@@ -136,7 +136,7 @@
                     <div class="recon-col">
                         <h2 class="recon-col-title">{% translate 'Учтённые операции' %}</h2>
                         <div class="recon-candidates">
-                            {% for candidate in row.candidates.all %}
+                            {% for candidate in item.candidates %}
                                 <label class="recon-candidate">
                                     <input form="linked-{{ row.pk }}" type="radio" name="candidate" value="{{ candidate.pk }}" {% if forloop.first and forloop.last %}checked{% endif %} required>
                                     <div class="recon-candidate-body">
@@ -159,19 +159,30 @@
                             {% empty %}
                                 <p class="recon-empty">{% translate 'Подходящих учтённых операций нет.' %}</p>
                             {% endfor %}
+                            {% for conflict in item.conflicts %}
+                                <p class="recon-note">
+                                    {% translate 'Уже связана с другой строкой выписки:' %} {{ conflict.description }} · {{ conflict.date|date:'d.m.Y H:i' }} · {{ conflict.amount|floatformat:2 }} {{ upload.account.currency }}
+                                </p>
+                            {% endfor %}
                         </div>
                     </div>
                 </div>
 
                 {% if row.decision == 'pending' %}
                     <div class="recon-card-ft">
-                        <form id="linked-{{ row.pk }}" method="post" action="{% url 'finance_account:bank_statement_reconciliation_decide' upload.pk row.pk %}">
-                            {% csrf_token %}
-                            <input type="hidden" name="decision" value="linked">
-                            <button class="finances-button finances-button-primary" type="submit">
+                        {% if item.candidates %}
+                            <form id="linked-{{ row.pk }}" method="post" action="{% url 'finance_account:bank_statement_reconciliation_decide' upload.pk row.pk %}">
+                                {% csrf_token %}
+                                <input type="hidden" name="decision" value="linked">
+                                <button class="finances-button finances-button-primary" type="submit">
+                                    {% translate 'Уже учтена' %}
+                                </button>
+                            </form>
+                        {% else %}
+                            <button class="finances-button finances-button-primary" id="already-recorded-{{ row.pk }}" type="button" disabled>
                                 {% translate 'Уже учтена' %}
                             </button>
-                        </form>
+                        {% endif %}
                         <form method="post" action="{% url 'finance_account:bank_statement_reconciliation_decide' upload.pk row.pk %}">
                             {% csrf_token %}
                             <input type="hidden" name="decision" value="new">
@@ -179,7 +190,26 @@
                                 {% translate 'Новая операция' %}
                             </button>
                         </form>
+                        <button type="button" hx-get="{% url 'finance_account:bank_statement_reconciliation_manual_link' upload.pk row.pk %}" hx-target="#manual-link-modal" hx-history="false" class="finances-button finances-button-secondary">
+                            {% translate 'Найти операцию вручную' %}
+                        </button>
+                        <form method="post" action="{% url 'finance_account:bank_statement_reconciliation_decide' upload.pk row.pk %}">
+                            {% csrf_token %}
+                            <input type="hidden" name="decision" value="skipped">
+                            <select name="exclusion" class="markup-select" required aria-label="{% translate 'Исключить с причиной…' %}">
+                                <option value="" disabled selected>{% translate 'Исключить с причиной…' %}</option>
+                                {% for value, label in exclusion_codes %}
+                                    <option value="{{ value }}">{{ label }}</option>
+                                {% endfor %}
+                            </select>
+                            <button class="finances-button finances-button-secondary" type="submit">
+                                {% translate 'Исключить' %}
+                            </button>
+                        </form>
                     </div>
+                    {% if not item.candidates %}
+                        <p class="recon-note">{% translate 'Подходящего движения в учёте нет: найдите его вручную или исключите строку с причиной.' %}</p>
+                    {% endif %}
                 {% elif row.decision == 'linked' %}
                     <div class="recon-card-ft">
                         <form method="post" action="{% url 'finance_account:bank_statement_reconciliation_revise' upload.pk row.pk %}">
@@ -193,11 +223,13 @@
                     </div>
                 {% endif %}
             </section>
-        {% empty %}
+        {% endwith %}{% empty %}
             <section class="composer-card">
                 <p class="finances-empty">{% translate 'Нет строк для сверки.' %}</p>
             </section>
         {% endfor %}
+
+        <div id="manual-link-modal"></div>
 
         {% include 'finance_account/partials/_statement_exclusions.html' %}
 
