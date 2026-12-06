@@ -10,6 +10,7 @@ from django.utils.translation import gettext_lazy as _
 from django.utils.translation import pgettext_lazy
 
 from hasta_la_vista_money import constants
+from hasta_la_vista_money.core.decimal_fields import DecimalField
 from hasta_la_vista_money.deposits.models import (
     DepositCapitalizationEvent,
     DepositInterestForecast,
@@ -115,7 +116,7 @@ class CreateDepositForm(forms.Form):
         'early_closure_withdrawn_amount',
     )
 
-    early_closure_annual_rate = forms.DecimalField(
+    early_closure_annual_rate = DecimalField(
         required=False,
         min_value=0,
         max_digits=6,
@@ -137,7 +138,7 @@ class CreateDepositForm(forms.Form):
             'не поддерживается»',
         ),
     )
-    early_closure_withdrawn_amount = forms.DecimalField(
+    early_closure_withdrawn_amount = DecimalField(
         required=False,
         min_value=0,
         max_digits=constants.TWENTY,
@@ -153,7 +154,7 @@ class CreateDepositForm(forms.Form):
         label=_('Разрешено частичное снятие'),
         help_text=_('Отметьте, если по договору можно снимать часть денег.'),
     )
-    minimum_withdrawal_amount = forms.DecimalField(
+    minimum_withdrawal_amount = DecimalField(
         required=False,
         min_value=constants.MIN_MONEY_AMOUNT,
         max_digits=constants.TWENTY,
@@ -161,7 +162,7 @@ class CreateDepositForm(forms.Form):
         label=_('Минимальная сумма снятия'),
         help_text=_('Наименьшая сумма одного снятия по договору.'),
     )
-    maximum_withdrawal_amount = forms.DecimalField(
+    maximum_withdrawal_amount = DecimalField(
         required=False,
         min_value=constants.MIN_MONEY_AMOUNT,
         max_digits=constants.TWENTY,
@@ -178,7 +179,7 @@ class CreateDepositForm(forms.Form):
             'Последняя дата, когда банк разрешает частичное снятие.',
         ),
     )
-    minimum_balance = forms.DecimalField(
+    minimum_balance = DecimalField(
         required=False,
         min_value=0,
         max_digits=constants.TWENTY,
@@ -194,7 +195,7 @@ class CreateDepositForm(forms.Form):
         label=_('Разрешено пополнение'),
         help_text=_('Отметьте, если вклад можно пополнять.'),
     )
-    minimum_top_up_amount = forms.DecimalField(
+    minimum_top_up_amount = DecimalField(
         required=False,
         min_value=constants.MIN_MONEY_AMOUNT,
         max_digits=constants.TWENTY,
@@ -202,7 +203,7 @@ class CreateDepositForm(forms.Form):
         label=_('Минимальная сумма пополнения'),
         help_text=_('Наименьшая сумма одного пополнения по договору.'),
     )
-    maximum_top_up_amount = forms.DecimalField(
+    maximum_top_up_amount = DecimalField(
         required=False,
         min_value=constants.MIN_MONEY_AMOUNT,
         max_digits=constants.TWENTY,
@@ -217,7 +218,7 @@ class CreateDepositForm(forms.Form):
         label=_('Крайний срок пополнения'),
         help_text=_('Последняя дата, когда вклад можно пополнить.'),
     )
-    maximum_balance = forms.DecimalField(
+    maximum_balance = DecimalField(
         required=False,
         min_value=constants.MIN_MONEY_AMOUNT,
         max_digits=constants.TWENTY,
@@ -347,7 +348,7 @@ class CreateDepositForm(forms.Form):
         label=_('Валюта'),
         help_text=_('Валюта вклада по договору.'),
     )
-    balance = forms.DecimalField(
+    balance = DecimalField(
         min_value=0,
         max_digits=constants.TWENTY,
         decimal_places=constants.TWO,
@@ -382,7 +383,7 @@ class CreateDepositForm(forms.Form):
         label=_('Дата окончания'),
         help_text=_('Дата, когда банк вернёт вклад.'),
     )
-    annual_rate = forms.DecimalField(
+    annual_rate = DecimalField(
         min_value=constants.MIN_ANNUAL_RATE,
         max_digits=6,
         decimal_places=2,
@@ -799,7 +800,7 @@ class TopUpDepositForm(forms.Form):
         label=pgettext_lazy('deposits', 'Счёт списания'),
         help_text=_('С какого вашего счёта уйдут деньги.'),
     )
-    amount = forms.DecimalField(
+    amount = DecimalField(
         min_value=constants.MIN_MONEY_AMOUNT,
         max_digits=constants.TWENTY,
         decimal_places=constants.TWO,
@@ -923,7 +924,7 @@ class CapitalizeInterestForm(AdvancedInterestFieldsMixin, forms.Form):
         label=_('Собственный счёт для выплаты'),
         help_text=_('Нужен только при выплате на другой ваш счёт.'),
     )
-    gross = forms.DecimalField(
+    gross = DecimalField(
         min_value=constants.MIN_MONEY_AMOUNT,
         max_digits=constants.TWENTY,
         decimal_places=constants.TWO,
@@ -933,7 +934,7 @@ class CapitalizeInterestForm(AdvancedInterestFieldsMixin, forms.Form):
             'банк налог не удерживает — укажите всю сумму.',
         ),
     )
-    withholding = forms.DecimalField(
+    withholding = DecimalField(
         required=False,
         min_value=Decimal(0),
         max_digits=constants.TWENTY,
@@ -1140,7 +1141,7 @@ class CloseMaturedDepositForm(AdvancedInterestFieldsMixin, forms.Form):
         ),
         widget=ForecastSelect,
     )
-    principal = forms.DecimalField(
+    principal = DecimalField(
         min_value=Decimal(),
         max_digits=constants.TWENTY,
         decimal_places=constants.TWO,
@@ -1150,7 +1151,7 @@ class CloseMaturedDepositForm(AdvancedInterestFieldsMixin, forms.Form):
             'с остатком вклада.',
         ),
     )
-    gross = forms.DecimalField(
+    gross = DecimalField(
         min_value=Decimal(),
         max_digits=constants.TWENTY,
         decimal_places=constants.TWO,
@@ -1160,7 +1161,7 @@ class CloseMaturedDepositForm(AdvancedInterestFieldsMixin, forms.Form):
             'банк налог не удерживает — укажите всю сумму.',
         ),
     )
-    withholding = forms.DecimalField(
+    withholding = DecimalField(
         required=False,
         min_value=Decimal(),
         max_digits=constants.TWENTY,
@@ -1334,7 +1335,7 @@ class ForecastEarlyClosureForm(forms.Form):
 
 
 class CloseDepositEarlyForm(CloseMaturedDepositForm):
-    prior_interest_adjustment = forms.DecimalField(
+    prior_interest_adjustment = DecimalField(
         max_digits=constants.TWENTY,
         decimal_places=constants.TWO,
         initial=Decimal(),
@@ -1412,7 +1413,7 @@ class CloseDepositEarlyForm(CloseMaturedDepositForm):
 
 
 class CorrectForecastAmountForm(forms.Form):
-    amount = forms.DecimalField(
+    amount = DecimalField(
         min_value=Decimal(),
         max_digits=constants.TWENTY,
         decimal_places=constants.TWO,
@@ -1495,7 +1496,7 @@ class AddFloatingRatePeriodForm(forms.Form):
         widget=_deposit_date_widget(),
         label=_('Дата начала действия ставки'),
     )
-    annual_rate = forms.DecimalField(
+    annual_rate = DecimalField(
         min_value=constants.MIN_ANNUAL_RATE,
         max_digits=6,
         decimal_places=2,
@@ -1525,7 +1526,7 @@ class WithdrawDepositForm(forms.Form):
         label=_('Счёт зачисления'),
         help_text=_('На какой ваш счёт банк переведёт деньги.'),
     )
-    amount = forms.DecimalField(
+    amount = DecimalField(
         min_value=Decimal('0.01'),
         max_digits=constants.TWENTY,
         decimal_places=constants.TWO,

@@ -2,7 +2,7 @@ from decimal import Decimal
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from django.contrib.messages import get_messages
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase
 from django.urls import reverse_lazy
 from django.utils import timezone
 
@@ -174,9 +174,14 @@ class TestLoan(TestCase):
         self.client.force_login(self.user)
         url = reverse_lazy('loan:create')
         data = self._get_loan_form_data()
-        data['date'] = ''
+        data['loan_amount'] = '0x100'
         response = self.client.post(url, data)
         self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+        form = response.context['loan_form']
+        self.assertEqual(form['loan_amount'].value(), '0x100')
+        self.assertTrue(form['loan_amount'].errors)
+        self.assertContains(response, 'value="0x100"')
+        self.assertContains(response, form['loan_amount'].errors[0])
 
     def test_loan_model_str(self) -> None:
         """Test Loan model string representation."""
@@ -1139,3 +1144,43 @@ class TestLoanCalculationIntegration(TestCase):
         self.assertFalse(
             PaymentSchedule.objects.filter(loan=self.loan1).exists(),
         )
+
+
+class LoanFormLimitsTest(SimpleTestCase):
+    def test_decimal_widgets_expose_model_limits(self) -> None:
+        form = LoanForm()
+        amount_attrs = form.fields['loan_amount'].widget.attrs
+        self.assertEqual(amount_attrs['data-max-digits'], 20)
+        self.assertEqual(amount_attrs['data-decimal-places'], 2)
+
+        rate_attrs = form.fields['annual_interest_rate'].widget.attrs
+        self.assertEqual(rate_attrs['data-max-digits'], 6)
+        self.assertEqual(rate_attrs['data-decimal-places'], 2)
+        self.assertEqual(rate_attrs['data-min'], Decimal('0.01'))
+        self.assertEqual(rate_attrs['data-max'], Decimal('999.99'))
+
+    def test_form_rejects_values_beyond_decimal_places(self) -> None:
+        form = LoanForm(
+            data={
+                'type_loan': 'Annuity',
+                'date': constants.TEST_DATE_STRING,
+                'loan_amount': '1,234',
+                'annual_interest_rate': constants.TEST_INTEREST_RATE_LOW,
+                'period_loan': constants.TEST_PERIOD_LONG,
+            },
+        )
+        self.assertFalse(form.is_valid())
+        self.assertIn('loan_amount', form.errors)
+
+    def test_form_rejects_rate_above_model_maximum(self) -> None:
+        form = LoanForm(
+            data={
+                'type_loan': 'Annuity',
+                'date': constants.TEST_DATE_STRING,
+                'loan_amount': constants.TEST_LOAN_AMOUNT_MEDIUM,
+                'annual_interest_rate': '1000',
+                'period_loan': constants.TEST_PERIOD_LONG,
+            },
+        )
+        self.assertFalse(form.is_valid())
+        self.assertIn('annual_interest_rate', form.errors)

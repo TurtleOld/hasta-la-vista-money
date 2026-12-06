@@ -10,7 +10,6 @@ from django.forms import (
     CharField,
     DateTimeField,
     DateTimeInput,
-    DecimalField,
     HiddenInput,
     ModelChoiceField,
     ModelForm,
@@ -21,6 +20,7 @@ from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
 from hasta_la_vista_money import constants
+from hasta_la_vista_money.core.decimal_fields import DecimalField
 from hasta_la_vista_money.custom_mixin import (
     CategoryChoicesConfigurerMixin,
     CategoryChoicesMixin,

@@ -20,6 +20,12 @@ from typing import Any, Final
 
 from django.utils.translation import gettext_lazy as _
 
+GROUPED_DECIMAL_PATTERN: Final = (
+    r'[+-]?[0-9]{1,3}(?:[ \xa0\u202f][0-9]{3})+(?:[.,][0-9]*)?'
+)
+DECIMAL_INPUT_PATTERN: Final = r'[+-]?(?:[0-9]+(?:[.,][0-9]*)?|[.,][0-9]+)'
+DECIMAL_GROUPING_TRANSLATION: Final = str.maketrans('', '', ' \xa0\u202f')
+
 # ============================================================================
 # Receipt JSON Parsing Constants
 # ============================================================================
@@ -522,7 +528,6 @@ DAYS_FOR_NEXT_MONTH_CALC: Final = 32
 # ============================================================================
 # Constants for form fields and input validation
 
-QUANTITY_STEP: Final = 0.01
 MAX_DIGITS_DECIMAL_FIELD: Final = 10
 FORMSET_EXTRA_DEFAULT: Final = 1
 
