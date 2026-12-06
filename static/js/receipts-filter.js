@@ -206,7 +206,7 @@
             '#receipts-filter-form input[name="receipt_date_0"], ' +
             '#receipts-filter-form input[name="receipt_date_1"], ' +
             '#receipts-filter-form input[name="search"], ' +
-            '#receipts-filter-form input[type="number"], ' +
+            '#receipts-filter-form input[inputmode="decimal"], ' +
             '#receipts-filter-form select'
         );
         filterInputs.forEach(function(input) {
@@ -468,8 +468,8 @@
         );
         if (searchInput && searchInput.value) count++;
 
-        const numberInputs = document.querySelectorAll('#receipts-filter-form input[type="number"]');
-        numberInputs.forEach(inp => { if (inp.value) count++; });
+        const amountInputs = document.querySelectorAll('#receipts-filter-form input[inputmode="decimal"]');
+        amountInputs.forEach(inp => { if (inp.value) count++; });
 
         const selects = document.querySelectorAll('#receipts-filter-form select');
         selects.forEach(sel => { if (sel.value) count++; });

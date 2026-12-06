@@ -1,3 +1,5 @@
+import { parseDecimalInput } from './decimal-input.js';
+
 document.addEventListener('DOMContentLoaded', function() {
     onClickRemoveObject();
 
@@ -287,8 +289,8 @@ document.addEventListener('DOMContentLoaded', function() {
             let quantityInput = formInput.querySelector('.quantity');
             let amountInput = formInput.querySelector('.amount');
             if (priceInput && quantityInput && amountInput) {
-                let price = parseFloat(priceInput.value.replace(',', '.')) || 0;
-                let quantity = parseFloat(quantityInput.value.replace(',', '.')) || 0;
+                let price = parseDecimalInput(priceInput.value) || 0;
+                let quantity = parseDecimalInput(quantityInput.value) || 0;
                 let amount = price * quantity;
                 amountInput.value = amount.toFixed(2);
             }
@@ -308,7 +310,7 @@ document.addEventListener('DOMContentLoaded', function() {
         let total_sum = 0;
 
         amountInputs.forEach(amountInput => {
-            total_sum += parseFloat(amountInput.value.replace(',', '.')) || 0;
+            total_sum += parseDecimalInput(amountInput.value) || 0;
         });
 
         if (totalSumInput) {

@@ -1,5 +1,8 @@
+import json
 from datetime import date
+from decimal import Decimal
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.test import Client, TestCase
@@ -255,6 +258,107 @@ class BudgetViewsTest(TestCase):
         self.assertEqual(response.status_code, constants.SUCCESS_CODE)
         self.assertIn('success', response.json())
         self.assertIn('amount', response.json())
+
+    def test_budget_amount_forms_accept_localized_values(self) -> None:
+        category = Category.objects.create(
+            user=self.user,
+            name='Food',
+            type=TransactionType.EXPENSE,
+        )
+        for language in ('ru-RU', 'en'):
+            self.client.cookies[settings.LANGUAGE_COOKIE_NAME] = language
+            for value, expected in (
+                ('80343.58', Decimal('80343.58')),
+                ('80343,59', Decimal('80343.59')),
+                ('80\u202f343,60', Decimal('80343.60')),
+            ):
+                with self.subTest(language=language, value=value):
+                    for endpoint, field in (
+                        ('save_planning', 'amount'),
+                        ('save_limit', 'amount_limit'),
+                    ):
+                        response = self.client.post(
+                            reverse(f'budget:{endpoint}'),
+                            {
+                                'category_id': category.pk,
+                                'month': self.date.isoformat(),
+                                'type': 'expense',
+                                field: value,
+                            },
+                            HTTP_HX_REQUEST='true',
+                        )
+                        self.assertEqual(response.status_code, 200)
+                        self.assertContains(response, 'inputmode="decimal"')
+                        self.assertContains(
+                            response,
+                            'data-budget-amount-error',
+                        )
+                    self.assertEqual(
+                        Planning.objects.get(category=category).amount,
+                        expected,
+                    )
+                    self.assertEqual(
+                        Budget.objects.get(category=category).amount_limit,
+                        expected,
+                    )
+
+    def test_invalid_budget_amount_displays_field_error_without_saving(
+        self,
+    ) -> None:
+        category = Category.objects.create(
+            user=self.user,
+            name='Food',
+            type=TransactionType.EXPENSE,
+        )
+        plan = Planning.objects.create(
+            user=self.user,
+            category=category,
+            date=self.date,
+            planning_type=TransactionType.EXPENSE,
+            amount=Decimal('15.10'),
+        )
+        limit = Budget.objects.create(
+            user=self.user,
+            category=category,
+            period=self.date,
+            amount_limit=Decimal('20.20'),
+        )
+        for field, endpoint in (
+            ('amount', 'save_planning'),
+            ('amount_limit', 'save_limit'),
+        ):
+            for language, invalid_message in (
+                ('ru-RU', 'Введите число.'),
+                ('en', 'Enter a number.'),
+            ):
+                self.client.cookies[settings.LANGUAGE_COOKIE_NAME] = language
+                for value in ('abc', '1,234', '10000000000', '-1,00'):
+                    with self.subTest(field=field, value=value):
+                        response = self.client.post(
+                            reverse(f'budget:{endpoint}'),
+                            {
+                                'category_id': category.pk,
+                                'month': self.date.isoformat(),
+                                'type': 'expense',
+                                field: value,
+                            },
+                            HTTP_HX_REQUEST='true',
+                        )
+                        self.assertEqual(response.status_code, 400)
+                        message = response.json()[field][0]
+                        self.assertTrue(message)
+                        if value == 'abc':
+                            self.assertEqual(message, invalid_message)
+                        self.assertEqual(
+                            json.loads(response['HX-Trigger'])[
+                                'budget:amount-error'
+                            ],
+                            {'field': field, 'message': message},
+                        )
+                        plan.refresh_from_db()
+                        limit.refresh_from_db()
+                        self.assertEqual(plan.amount, Decimal('15.10'))
+                        self.assertEqual(limit.amount_limit, Decimal('20.20'))
 
     def test_save_planning_family_scope_uses_category_owner(self) -> None:
         member = User.objects.create_user(

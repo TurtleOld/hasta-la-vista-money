@@ -175,7 +175,7 @@ class LoanCreateView(
 
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
         context = super().get_context_data(**kwargs)
-        context['loan_form'] = self.form_class
+        context['loan_form'] = context['form']
         return context
 
     def get_form_kwargs(self) -> dict[str, Any]:

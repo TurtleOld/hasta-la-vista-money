@@ -66,7 +66,6 @@
                 {% endif %}
             </div>
 
-            {# one form: every action button submits the «Пропустить» marks #}
             <form id="markup-form" method="post" action="{% url 'finance_account:bank_statement_markup_decide' upload.pk %}">
                 {% csrf_token %}
                 {% for item in rows %}{% with row=item.row %}

@@ -7,6 +7,8 @@ and payment forms.
 from datetime import date, datetime, time
 from typing import Any, ClassVar
 
+from django.core.validators import MaxValueValidator, MinValueValidator
+from django.db import models
 from django.db.models import QuerySet
 from django.forms import (
     ChoiceField,
@@ -14,7 +16,6 @@ from django.forms import (
     DateInput,
     DateTimeField,
     DateTimeInput,
-    DecimalField,
     IntegerField,
     ModelChoiceField,
     ModelForm,
@@ -24,9 +25,24 @@ from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
 from hasta_la_vista_money import constants
+from hasta_la_vista_money.core.decimal_fields import DecimalField, DecimalInput
 from hasta_la_vista_money.finance_account.models import Account
 from hasta_la_vista_money.loan.models import Loan, PaymentMakeLoan
 from hasta_la_vista_money.users.models import User
+
+
+def _decimal_input_attrs(model_field: Any) -> dict[str, Any]:
+    """Mirror model field limits as data attributes for the JS preview."""
+    attrs: dict[str, Any] = {}
+    if isinstance(model_field, models.DecimalField):
+        attrs['data-max-digits'] = model_field.max_digits
+        attrs['data-decimal-places'] = model_field.decimal_places
+    for validator in model_field.validators:
+        if isinstance(validator, MinValueValidator):
+            attrs['data-min'] = validator.limit_value
+        elif isinstance(validator, MaxValueValidator):
+            attrs['data-max'] = validator.limit_value
+    return attrs
 
 
 class LoanForm(ModelForm[Loan]):
@@ -95,11 +111,19 @@ class LoanForm(ModelForm[Loan]):
         self.fields['type_loan'].widget.attrs.update(
             {'class': select_classes},
         )
-        self.fields['loan_amount'].widget = NumberInput(
-            attrs={'class': input_classes, 'step': '0.01'},
+        self.fields['loan_amount'].widget = DecimalInput(
+            attrs={
+                'class': input_classes,
+                **_decimal_input_attrs(Loan._meta.get_field('loan_amount')),
+            },
         )
-        self.fields['annual_interest_rate'].widget = NumberInput(
-            attrs={'class': input_classes, 'step': '0.01'},
+        self.fields['annual_interest_rate'].widget = DecimalInput(
+            attrs={
+                'class': input_classes,
+                **_decimal_input_attrs(
+                    Loan._meta.get_field('annual_interest_rate'),
+                ),
+            },
         )
         self.fields['period_loan'].widget = NumberInput(
             attrs={'class': input_classes, 'step': '1'},
@@ -185,8 +209,8 @@ class PaymentMakeLoanForm(ModelForm[PaymentMakeLoan]):
 
         self.fields['account'].widget.attrs.update({'class': select_classes})
         self.fields['loan'].widget.attrs.update({'class': select_classes})
-        self.fields['amount'].widget = NumberInput(
-            attrs={'class': input_classes, 'step': '0.01'},
+        self.fields['amount'].widget = DecimalInput(
+            attrs={'class': input_classes},
         )
 
     def get_account_queryset(self) -> QuerySet[Account]:

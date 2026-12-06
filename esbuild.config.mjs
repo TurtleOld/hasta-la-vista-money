@@ -13,6 +13,7 @@ const options = {
     'pages/receipt-update': 'static/js/pages/receipt-update.js',
     'pages/receipt-qr-scan': 'static/js/pages/receipt-qr-scan.js',
     'pages/receipt-qr-worker': 'static/js/pages/receipt-qr-worker.js',
+    'pages/loan-create': 'static/js/add_loan_modern.js',
     'pages/loan': 'static/js/pages/loan.js',
     'pages/profile': 'static/js/pages/profile.js',
     'pages/bank-statement-reconciliation':

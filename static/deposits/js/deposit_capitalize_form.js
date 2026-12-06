@@ -75,16 +75,26 @@
     }
   }
 
+  // Classic script: js/decimal-input.js is an ES module, so the shared rule is
+  // mirrored here with the same separators and a two-decimal limit.
+  var GROUPED_DECIMAL_PATTERN =
+    /^[+-]?[0-9]{1,3}(?:[ \u00a0\u202f][0-9]{3})+(?:[.,][0-9]{0,2})?$/;
+  var DECIMAL_INPUT_PATTERN =
+    /^[+-]?(?:[0-9]+(?:[.,][0-9]{0,2})?|[.,][0-9]+)$/;
+
   function parseKopecks(input, emptyAsZero) {
     if (!input) return null;
-    var raw = String(input.value).trim().replace(',', '.');
+    var raw = input.value.trim();
     if (raw === '') {
       var badInput = input.validity && input.validity.badInput;
       return emptyAsZero && !badInput ? 0n : null;
     }
-    if (!/^\d+(\.\d{0,2})?$/.test(raw)) return null;
-    var parts = raw.split('.');
-    var whole = parts[0];
+    if (GROUPED_DECIMAL_PATTERN.test(raw)) {
+      raw = raw.replace(/[ \u00a0\u202f]/g, '');
+    }
+    if (!DECIMAL_INPUT_PATTERN.test(raw)) return null;
+    var parts = raw.replace(',', '.').split('.');
+    var whole = parts[0] || '0';
     var frac = (parts[1] || '').padEnd(2, '0');
     return BigInt(whole) * 100n + BigInt(frac);
   }

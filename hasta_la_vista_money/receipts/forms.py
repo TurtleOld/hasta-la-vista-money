@@ -15,13 +15,11 @@ from django.forms import (
     ClearableFileInput,
     DateTimeField,
     DateTimeInput,
-    DecimalField,
     FileField,
     Form,
     HiddenInput,
     ModelChoiceField,
     ModelForm,
-    NumberInput,
     Select,
     TextInput,
     formset_factory,
@@ -40,6 +38,7 @@ else:
     User = get_user_model()
 
 from hasta_la_vista_money import constants
+from hasta_la_vista_money.core.decimal_fields import DecimalField, DecimalInput
 from hasta_la_vista_money.finance_account.models import Account
 from hasta_la_vista_money.receipts.models import (
     OPERATION_TYPES,
@@ -102,6 +101,10 @@ _READONLY_CLASSES = (
 )
 
 
+class DecimalFilter(django_filters.NumberFilter):
+    field_class = DecimalField
+
+
 class ReceiptFilter(django_filters.FilterSet):
     name_seller = django_filters.ModelChoiceFilter(
         queryset=Seller.objects.all(),
@@ -124,19 +127,19 @@ class ReceiptFilter(django_filters.FilterSet):
         label='',
         widget=Select(attrs={'class': f'{_SELECT_CLASSES} mb-4'}),
     )
-    total_sum_min = django_filters.NumberFilter(
+    total_sum_min = DecimalFilter(
         field_name='total_sum',
         lookup_expr='gte',
         label='',
-        widget=NumberInput(
+        widget=DecimalInput(
             attrs={'class': _INPUT_CLASSES, 'placeholder': _('Сумма от')},
         ),
     )
-    total_sum_max = django_filters.NumberFilter(
+    total_sum_max = DecimalFilter(
         field_name='total_sum',
         lookup_expr='lte',
         label='',
-        widget=NumberInput(
+        widget=DecimalInput(
             attrs={'class': _INPUT_CLASSES, 'placeholder': _('Сумма до')},
         ),
     )
@@ -344,16 +347,13 @@ class ProductForm(ModelForm[Product]):
     price = DecimalField(
         label=_('Цена продукта'),
         help_text=_('Укажите цену продукта'),
-        widget=NumberInput(attrs={'class': 'price'}),
+        widget=DecimalInput(attrs={'class': 'price'}),
     )
     quantity = DecimalField(
         label=_('Количество продукта'),
         help_text=_('Укажите количество продукта'),
-        widget=NumberInput(
-            attrs={
-                'class': 'quantity',
-                'step': str(constants.QUANTITY_STEP),
-            },
+        widget=DecimalInput(
+            attrs={'class': 'quantity'},
         ),
         max_digits=constants.MAX_DIGITS_DECIMAL_FIELD,
         decimal_places=constants.DECIMAL_PLACES_PRECISION,
@@ -363,7 +363,7 @@ class ProductForm(ModelForm[Product]):
         help_text=_(
             'Высчитывается автоматически на основании цены и количества',
         ),
-        widget=NumberInput(attrs={'class': 'amount', 'readonly': True}),
+        widget=DecimalInput(attrs={'class': 'amount', 'readonly': True}),
     )
     category = ModelChoiceField(
         queryset=ProductCategory.objects.none(),
@@ -494,7 +494,7 @@ class ReceiptForm(ModelForm[Receipt]):
         help_text=_(
             'Высчитывается автоматически на основании итоговых сумм продуктов',
         ),
-        widget=NumberInput(
+        widget=DecimalInput(
             attrs={'class': 'total-sum', 'readonly': True},
         ),
     )
