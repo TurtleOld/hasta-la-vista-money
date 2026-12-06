@@ -120,7 +120,7 @@ class BalanceHistoryServiceTests(TestCase):
             Decimal('1000.00'),
         )
 
-    def test_undoes_later_deposit_withdrawal_via_registered_source(
+    def test_undoes_later_deposit_withdrawal_via_linked_transfer(
         self,
     ) -> None:
         """Integration test: the DI-wired deposit movement source is
@@ -140,7 +140,7 @@ class BalanceHistoryServiceTests(TestCase):
             name='Test deposit',
             bank=bank,
         )
-        DepositPrincipalEvent.objects.create(
+        withdrawal = DepositPrincipalEvent.objects.create(
             deposit=deposit,
             type=DepositPrincipalEvent.Type.WITHDRAWAL,
             amount=Decimal('400.00'),
@@ -153,6 +153,7 @@ class BalanceHistoryServiceTests(TestCase):
             to_account=self.account,
             amount=Decimal('400.00'),
             exchange_date=self.moment + timedelta(days=1),
+            deposit_principal_event=withdrawal,
         )
         service = (
             ApplicationContainer().finance_account.balance_history_service()
@@ -161,4 +162,50 @@ class BalanceHistoryServiceTests(TestCase):
         self.assertEqual(
             service.balance_at(self.account, self.moment),
             Decimal('600.00'),
+        )
+
+    def test_deposit_funding_is_undone_once_without_double_counting(
+        self,
+    ) -> None:
+        bank, _ = Bank.objects.get_or_create(
+            code='SBERBANK',
+            defaults={'name': 'Сбербанк', 'is_system': True},
+        )
+        deposit_account = Account.objects.create_deposit(
+            user=self.user,
+            name_account='Deposit',
+            currency='RUB',
+            balance=Decimal('400.00'),
+        )
+        deposit = Deposit.objects.create(
+            account=deposit_account,
+            name='Test deposit',
+            bank=bank,
+        )
+        funding = DepositPrincipalEvent.objects.create(
+            deposit=deposit,
+            type=DepositPrincipalEvent.Type.FUNDING,
+            amount=Decimal('400.00'),
+            effective_on=self.moment.date() + timedelta(days=1),
+            source_account=self.account,
+        )
+        TransferMoneyLog.objects.create(
+            user=self.user,
+            from_account=self.account,
+            to_account=deposit_account,
+            amount=Decimal('400.00'),
+            exchange_date=self.moment + timedelta(days=1),
+            deposit_principal_event=funding,
+        )
+        service = (
+            ApplicationContainer().finance_account.balance_history_service()
+        )
+
+        self.assertEqual(
+            service.balance_at(self.account, self.moment),
+            Decimal('1400.00'),
+        )
+        self.assertEqual(
+            service.balance_at(deposit_account, self.moment),
+            Decimal('0.00'),
         )

@@ -377,14 +377,30 @@ class BankStatementReconciliationView(
             self.object,
             self.request.GET.get('outcome'),
         )
-        rows = service.reconciliation_rows(self.object, outcome)
-        context['page_obj'] = Paginator(
-            rows,
+        page = Paginator(
+            service.reconciliation_rows(self.object, outcome),
             STATEMENT_RECONCILIATION_PAGE_SIZE,
         ).get_page(
             self.request.GET.get('page'),
         )
+        rows = list(page)
+        # The stored snapshot was written at import time: rebuild it here so
+        # a movement recorded later is never hidden by a stale page.
+        snapshot = service.refresh_candidates(rows)
+        context['page_obj'] = page
+        context['rows'] = [
+            {
+                'row': row,
+                'candidates': snapshot[row.pk].candidates,
+                'conflicts': snapshot[row.pk].conflicts,
+            }
+            for row in rows
+        ]
         context['outcome'] = outcome
+        context['exclusion_codes'] = BankStatementRow.ExclusionCode.choices
+        context['manual_link_window_days'] = (
+            constants.STATEMENT_MANUAL_LINK_WINDOW_DAYS
+        )
         context['overlap_warning'] = _import_service(
             self.request,
         ).has_overlapping_period(self.object)
@@ -700,7 +716,7 @@ class BankStatementMarkupUndoExclusionView(LoginRequiredMixin, View):
             account__user=user,
         )
         try:
-            _markup_service(request).undo_exclusion(
+            row = _markup_service(request).undo_exclusion(
                 row_id,
                 user.pk,
                 upload_id,
@@ -715,9 +731,18 @@ class BankStatementMarkupUndoExclusionView(LoginRequiredMixin, View):
                 request,
                 _('Строка уже вернулась в обработку или срок истёк.'),
             )
-        return redirect(
-            reverse('finance_account:bank_statement_markup', args=[upload_id]),
+            return redirect(
+                reverse(
+                    'finance_account:bank_statement_markup',
+                    args=[upload_id],
+                ),
+            )
+        destination = (
+            'finance_account:bank_statement_markup'
+            if row.decision == BankStatementRow.Decision.AWAITING_MARKUP
+            else 'finance_account:bank_statement_reconciliation'
         )
+        return redirect(reverse(destination, args=[upload_id]))
 
 
 class BankStatementMarkupCategoryView(LoginRequiredMixin, View):
@@ -832,6 +857,7 @@ class BankStatementReconciliationDecisionView(LoginRequiredMixin, View):
                 request.POST.get('decision', ''),
                 cast('User', request.user).pk,
                 self._candidate_id(request),
+                request.POST.get('exclusion', ''),
             )
         except InvalidReconciliationDecisionError as error:
             if str(error) != 'candidate':
@@ -873,6 +899,86 @@ class BankStatementReconciliationDecisionView(LoginRequiredMixin, View):
             {'candidates': list(candidates.values_list('pk', flat=True))},
             status=409,
         )
+
+
+class BankStatementReconciliationManualLinkView(LoginRequiredMixin, View):
+    """Link a statement row to a movement the owner picks by hand."""
+
+    modal_template = 'finance_account/partials/statement_manual_link_modal.html'
+
+    def get(
+        self,
+        request: HttpRequest,
+        upload_id: int,
+        row_id: int,
+    ) -> HttpResponse:
+        row = self._row(request, upload_id, row_id)
+        if 'close' in request.GET:
+            return HttpResponse()
+        return render(request, self.modal_template, self._context(request, row))
+
+    def post(
+        self,
+        request: HttpRequest,
+        upload_id: int,
+        row_id: int,
+    ) -> HttpResponse:
+        row = self._row(request, upload_id, row_id)
+        value = request.POST.get('transaction', '')
+        if not value.isdigit():
+            return HttpResponse(status=400)
+        user = cast('User', request.user)
+        try:
+            _reconciliation_service(request).link_recorded_movement(
+                row.pk,
+                int(value),
+                user.pk,
+            )
+        except ReconciliationExpiredError:
+            messages.error(request, _('Срок сверки выписки истёк.'))
+        except (
+            ReconciliationDecisionConflictError,
+            StaleStatementCandidateError,
+        ):
+            messages.error(request, _('Выбранная операция больше не подходит.'))
+        else:
+            messages.success(
+                request,
+                _('Строка выписки связана с выбранной операцией.'),
+            )
+        return redirect(
+            reverse(
+                'finance_account:bank_statement_reconciliation',
+                args=[upload_id],
+            ),
+        )
+
+    @staticmethod
+    def _row(
+        request: HttpRequest,
+        upload_id: int,
+        row_id: int,
+    ) -> BankStatementRow:
+        return get_object_or_404(
+            BankStatementRow,
+            pk=row_id,
+            upload_id=upload_id,
+            upload__user=request.user,
+            upload__account__user=request.user,
+        )
+
+    def _context(
+        self,
+        request: HttpRequest,
+        row: BankStatementRow,
+    ) -> dict[str, Any]:
+        return {
+            'row': row,
+            'movements': _reconciliation_service(
+                request,
+            ).manual_link_movements(row),
+            'window_days': constants.STATEMENT_MANUAL_LINK_WINDOW_DAYS,
+        }
 
 
 class BankStatementReconciliationBulkView(LoginRequiredMixin, View):

@@ -11,3 +11,11 @@ msgid_plural "%(n)s строк ждут разметки"
 msgstr[0] "%(n)s строка ждёт разметки"
 msgstr[1] "%(n)s строки ждут разметки"
 msgstr[2] "%(n)s строк ждут разметки"
+
+#: hasta_la_vista_money/finance_account/templates/finance_account/_account_cards_block.html
+#, python-format
+msgid "Архив счетов (%(counter)s)"
+msgid_plural "Архив счетов (%(counter)s)"
+msgstr[0] "Архив счетов (%(counter)s)"
+msgstr[1] "Архив счетов (%(counter)s)"
+msgstr[2] "Архив счетов (%(counter)s)"

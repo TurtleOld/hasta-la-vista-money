@@ -640,87 +640,95 @@ msgid "Счётом вклада можно управлять только че
 msgstr "Manage this account from the linked deposit."
 
 #: hasta_la_vista_money/constants.py:238
+msgid ""
+"Счёт закрытого вклада нельзя вернуть из архива вручную. Аннулируйте закрытие "
+"вклада."
+msgstr ""
+"A closed deposit's account cannot be restored by hand. Void the deposit "
+"closure."
+
+#: hasta_la_vista_money/constants.py:242
 msgid "Счёт отправлен в архив."
 msgstr "Account archived."
 
-#: hasta_la_vista_money/constants.py:239
+#: hasta_la_vista_money/constants.py:243
 msgid "Счёт возвращён из архива."
 msgstr "Account restored from the archive."
 
-#: hasta_la_vista_money/constants.py:241
+#: hasta_la_vista_money/constants.py:245
 msgid "Нельзя выбирать одинаковые счета для перевода."
 msgstr "Cannot select the same accounts for transfer."
 
-#: hasta_la_vista_money/constants.py:243
+#: hasta_la_vista_money/constants.py:247
 msgid "Средства успешно переведены"
 msgstr "Funds transferred successfully"
 
-#: hasta_la_vista_money/constants.py:244
+#: hasta_la_vista_money/constants.py:248
 msgid "Недостаточно средств"
 msgstr "Insufficient funds"
 
-#: hasta_la_vista_money/constants.py:246
+#: hasta_la_vista_money/constants.py:250
 msgid "Введите заметку не более 250 символов. Поле необязательное!"
 msgstr "Enter a note no more than 250 characters. Field is optional!"
 
-#: hasta_la_vista_money/constants.py:254
+#: hasta_la_vista_money/constants.py:258
 msgid "Категория добавлена!"
 msgstr "Category added!"
 
-#: hasta_la_vista_money/constants.py:255
+#: hasta_la_vista_money/constants.py:259
 msgid "Операция расхода успешно добавлена!"
 msgstr "Expense transaction added successfully!"
 
-#: hasta_la_vista_money/constants.py:256
+#: hasta_la_vista_money/constants.py:260
 msgid "Операция дохода успешно добавлена!"
 msgstr "Income transaction added successfully!"
 
-#: hasta_la_vista_money/constants.py:263
+#: hasta_la_vista_money/constants.py:267
 msgid "Кредит успешно добавлен"
 msgstr "Loan added successfully"
 
-#: hasta_la_vista_money/constants.py:264
+#: hasta_la_vista_money/constants.py:268
 msgid "Кредит успешно удалён"
 msgstr "Loan deleted successfully"
 
-#: hasta_la_vista_money/constants.py:266
+#: hasta_la_vista_money/constants.py:270
 msgid "Кредит не может быть удалён: его счёт используется в операциях."
 msgstr ""
 "The loan cannot be deleted because its account has recorded transactions."
 
-#: hasta_la_vista_money/constants.py:268
+#: hasta_la_vista_money/constants.py:272
 msgid "Платеж успешно внесён"
 msgstr "Payment made successfully"
 
-#: hasta_la_vista_money/constants.py:269
+#: hasta_la_vista_money/constants.py:273
 msgid "Платёж успешно удалён"
 msgstr "Payment deleted"
 
-#: hasta_la_vista_money/constants.py:271
+#: hasta_la_vista_money/constants.py:275
 msgid "Кредит нельзя удалить: сначала удалите проведённые платежи."
 msgstr "Delete the posted payments before deleting the loan."
 
-#: hasta_la_vista_money/constants.py:287
+#: hasta_la_vista_money/constants.py:291
 msgid "Профиль успешно обновлён!"
 msgstr "Profile updated successfully!"
 
-#: hasta_la_vista_money/constants.py:289
+#: hasta_la_vista_money/constants.py:293
 msgid "Новый пароль успешно установлен!"
 msgstr "New password set successfully!"
 
-#: hasta_la_vista_money/constants.py:297
+#: hasta_la_vista_money/constants.py:301
 msgid "Новый продавец успешно добавлен!"
 msgstr "Merchant added."
 
-#: hasta_la_vista_money/constants.py:301
+#: hasta_la_vista_money/constants.py:305
 msgid "Данные продавца успешно обновлены!"
 msgstr "Merchant details updated."
 
-#: hasta_la_vista_money/constants.py:308
+#: hasta_la_vista_money/constants.py:312
 msgid "Неверный формат файла или пустые данные"
 msgstr "Invalid file format or empty data"
 
-#: hasta_la_vista_money/constants.py:315
+#: hasta_la_vista_money/constants.py:319
 msgid ""
 "На кредитную карту нельзя внести доход. Погашение проводите переводом со "
 "своего счёта, возврат покупки — чеком-возвратом."
@@ -728,7 +736,7 @@ msgstr ""
 "Income cannot be credited to a credit card. Record repayments as transfers "
 "from your own account and purchase refunds as refund receipts."
 
-#: hasta_la_vista_money/constants.py:319
+#: hasta_la_vista_money/constants.py:323
 msgid ""
 "Сначала перенесите доходы на другой счёт или удалите их — на кредитной карте "
 "доходов быть не может."
@@ -736,79 +744,79 @@ msgstr ""
 "Move the income transactions to another account or delete them first. Credit "
 "card accounts cannot hold income transactions."
 
-#: hasta_la_vista_money/constants.py:338
+#: hasta_la_vista_money/constants.py:342
 msgid "Кредитный счёт"
 msgstr "Credit account"
 
-#: hasta_la_vista_money/constants.py:339
+#: hasta_la_vista_money/constants.py:343
 msgid "Дебетовый счёт"
 msgstr "Debit account"
 
-#: hasta_la_vista_money/constants.py:340
+#: hasta_la_vista_money/constants.py:344
 #: hasta_la_vista_money/users/services/summary_statistics_service.py:596
 #: hasta_la_vista_money/users/services/summary_statistics_service.py:609
 #: hasta_la_vista_money/users/templates/users/statistics.html:788
 msgid "Кредитная карта"
 msgstr "Credit card"
 
-#: hasta_la_vista_money/constants.py:341
+#: hasta_la_vista_money/constants.py:345
 msgid "Дебетовая карта"
 msgstr "Debit card"
 
-#: hasta_la_vista_money/constants.py:342
+#: hasta_la_vista_money/constants.py:346
 msgid "Наличные"
 msgstr "Cash"
 
-#: hasta_la_vista_money/constants.py:343
+#: hasta_la_vista_money/constants.py:347
 #: hasta_la_vista_money/deposits/models.py:1010
 msgid "Вклад"
 msgstr "Deposit"
 
-#: hasta_la_vista_money/constants.py:618
+#: hasta_la_vista_money/constants.py:622
 msgid "Январь"
 msgstr "January"
 
-#: hasta_la_vista_money/constants.py:619
+#: hasta_la_vista_money/constants.py:623
 msgid "Февраль"
 msgstr "February"
 
-#: hasta_la_vista_money/constants.py:620
+#: hasta_la_vista_money/constants.py:624
 msgid "Март"
 msgstr "March"
 
-#: hasta_la_vista_money/constants.py:621
+#: hasta_la_vista_money/constants.py:625
 msgid "Апрель"
 msgstr "April"
 
-#: hasta_la_vista_money/constants.py:622
+#: hasta_la_vista_money/constants.py:626
 msgid "Май"
 msgstr "May"
 
-#: hasta_la_vista_money/constants.py:623
+#: hasta_la_vista_money/constants.py:627
 msgid "Июнь"
 msgstr "June"
 
-#: hasta_la_vista_money/constants.py:624
+#: hasta_la_vista_money/constants.py:628
 msgid "Июль"
 msgstr "July"
 
-#: hasta_la_vista_money/constants.py:625
+#: hasta_la_vista_money/constants.py:629
 msgid "Август"
 msgstr "August"
 
-#: hasta_la_vista_money/constants.py:626
+#: hasta_la_vista_money/constants.py:630
 msgid "Сентябрь"
 msgstr "September"
 
-#: hasta_la_vista_money/constants.py:627
+#: hasta_la_vista_money/constants.py:631
 msgid "Октябрь"
 msgstr "October"
 
-#: hasta_la_vista_money/constants.py:628
+#: hasta_la_vista_money/constants.py:632
 msgid "Ноябрь"
 msgstr "November"
 
-#: hasta_la_vista_money/constants.py:629
+#: hasta_la_vista_money/constants.py:633
 msgid "Декабрь"
 msgstr "December"
 
@@ -3764,6 +3772,21 @@ msgstr "Archive"
 msgid "Удалить"
 msgstr "Delete"
 
+#: hasta_la_vista_money/finance_account/templates/finance_account/_account_cards_block.html:12
+msgid "Активных счетов нет"
+msgstr "No active accounts"
+
+#: hasta_la_vista_money/finance_account/templates/finance_account/_account_cards_block.html:13
+msgid "Все счета находятся в архиве"
+msgstr "All accounts are archived"
+
+#: hasta_la_vista_money/finance_account/templates/finance_account/_account_cards_block.html:25
+#, python-format
+msgid "Архив счетов (%(counter)s)"
+msgid_plural "Архив счетов (%(counter)s)"
+msgstr[0] "Account archive (%(counter)s)"
+msgstr[1] "Account archive (%(counter)s)"
+
 #: hasta_la_vista_money/finance_account/templates/finance_account/_account_cards_block.html:92
 msgid "Счета ещё не созданы!"
 msgstr "No accounts yet"
@@ -3820,6 +3843,10 @@ msgstr "Group:"
 #: hasta_la_vista_money/users/templates/users/dashboard.html:52
 msgid "Мои"
 msgstr "My"
+
+#: hasta_la_vista_money/finance_account/templates/finance_account/_account_row.html:78
+msgid "Карточка вклада"
+msgstr "Deposit card"
 
 #: hasta_la_vista_money/finance_account/templates/finance_account/_balance_change.html:8
 msgid "за 7 дней"
@@ -10057,3 +10084,72 @@ msgstr "Profile details and the groups you belong to"
 #: hasta_la_vista_money/templates/partials/_site_tour_texts.html:98
 msgid "Безопасность, семейный доступ, управление данными и переключатель тура по сайту"
 msgstr "Security, family access, data management and the site tour switch"
+
+#: hasta_la_vista_money/deposits/services.py:86
+msgid "Финансирование вклада."
+msgstr "Deposit funding."
+
+#: hasta_la_vista_money/deposits/services.py:87
+msgid "Пополнение тела вклада."
+msgstr "Deposit principal top-up."
+
+#: hasta_la_vista_money/deposits/services.py:90
+msgid "Возврат тела вклада при закрытии."
+msgstr "Deposit principal returned on closure."
+
+#: hasta_la_vista_money/finance_account/models.py:517
+msgid "Событие тела вклада"
+msgstr "Deposit principal event"
+
+#: hasta_la_vista_money/finance_account/services/transfer_service.py:202
+msgid "Нельзя удалить перевод: это перемещение тела вклада. Используйте сервис вкладов."
+msgstr "The transfer cannot be deleted: it records a deposit principal movement. Use the deposit service."
+
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:951
+msgid "Срок сверки выписки истёк."
+msgstr "The statement reconciliation deadline has passed."
+
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:956
+msgid "Выбранная операция больше не подходит."
+msgstr "The chosen transaction no longer fits."
+
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:960
+msgid "Строка выписки связана с выбранной операцией."
+msgstr "The statement row is linked to the chosen transaction."
+
+#: hasta_la_vista_money/finance_account/templates/finance_account/partials/statement_manual_link_modal.html:5
+msgid "Привязать к учтённой операции"
+msgstr "Link to a recorded transaction"
+
+#: hasta_la_vista_money/finance_account/templates/finance_account/partials/statement_manual_link_modal.html:6
+#, python-format
+msgid "Операции этого счёта за ±%(days)s дней. Привязка не меняет деньги: она подтверждает, что движение уже учтено."
+msgstr "Transactions of this account within ±%(days)s days. Linking moves no money: it confirms the movement is already recorded."
+
+#: hasta_la_vista_money/finance_account/templates/finance_account/partials/statement_manual_link_modal.html:11
+msgid "Выберите операцию…"
+msgstr "Choose a transaction…"
+
+#: hasta_la_vista_money/finance_account/templates/finance_account/partials/statement_manual_link_modal.html:18
+msgid "За расширенный период операций этого направления нет."
+msgstr "No transactions of this direction in the extended period."
+
+#: hasta_la_vista_money/finance_account/templates/finance_account/partials/statement_manual_link_modal.html:25
+msgid "Привязать"
+msgstr "Link"
+
+#: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_reconciliation.html:172
+msgid "Уже связана с другой строкой выписки:"
+msgstr "Already linked to another statement row:"
+
+#: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_reconciliation.html:202
+msgid "Найти операцию вручную"
+msgstr "Find a transaction manually"
+
+#: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_reconciliation.html:214
+msgid "Исключить"
+msgstr "Exclude"
+
+#: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_reconciliation.html:219
+msgid "Подходящего движения в учёте нет: найдите его вручную или исключите строку с причиной."
+msgstr "No matching recorded movement: find it manually or exclude the row with a reason."

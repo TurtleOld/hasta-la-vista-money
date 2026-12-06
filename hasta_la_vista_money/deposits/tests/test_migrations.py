@@ -1,5 +1,5 @@
 import importlib
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import TYPE_CHECKING, cast
 
@@ -7,22 +7,32 @@ from django.apps import apps
 from django.db import IntegrityError, connection, transaction
 from django.db.migrations.executor import MigrationExecutor
 from django.test import TestCase, TransactionTestCase
+from django.utils import timezone
 
 from config.containers import ApplicationContainer
 from hasta_la_vista_money.deposits.commands import (
     CapitalizeInterestCommand,
+    CloseMaturedDepositCommand,
     CreateDepositCommand,
     ForecastTerms,
+    FundDepositCommand,
     ReverseDepositEventCommand,
+    TopUpDepositCommand,
+    WithdrawDepositCommand,
 )
 from hasta_la_vista_money.deposits.models import (
     Deposit,
     DepositCapitalizationEvent,
     DepositInterestForecast,
+    DepositPrincipalEvent,
     DepositRatePeriod,
     DepositTerm,
 )
-from hasta_la_vista_money.finance_account.models import Account, Bank
+from hasta_la_vista_money.finance_account.models import (
+    Account,
+    Bank,
+    TransferMoneyLog,
+)
 from hasta_la_vista_money.users.factories import UserFactory
 
 if TYPE_CHECKING:
@@ -371,3 +381,211 @@ class ConfirmedPaidDayBoundsMigrationTests(TestCase):
         forecast.refresh_from_db()
         self.assertEqual(forecast.paid_starts_on, date(2026, 11, 11))
         self.assertEqual(forecast.paid_ends_on, date(2026, 11, 30))
+
+
+PRINCIPAL_TRANSFER_MIGRATION_MODULE = (
+    'hasta_la_vista_money.deposits.migrations.'
+    '0025_backfill_deposit_principal_transfers'
+)
+
+
+class PrincipalTransferBackfillMigrationTests(TestCase):
+    """The backfill links every confirmed principal move to a transfer."""
+
+    def setUp(self) -> None:
+        self.user = cast('User', UserFactory())
+        self.service = ApplicationContainer().deposits.deposit_service()
+        self.account = Account.objects.create(
+            user=self.user,
+            name_account='Основной счёт',
+            type_account='Debit',
+            bank=_sberbank(),
+            currency='RUB',
+            balance=Decimal('1000.00'),
+        )
+        self.destination = Account.objects.create(
+            user=self.user,
+            name_account='Счёт возврата',
+            currency='RUB',
+            balance=Decimal('0.00'),
+        )
+
+    def _backfill(self) -> None:
+        migration = importlib.import_module(
+            PRINCIPAL_TRANSFER_MIGRATION_MODULE,
+        )
+        migration.backfill_principal_transfers(apps, None)
+
+    def _funded_deposit(self) -> Deposit:
+        return self.service.create_funded_term_deposit(
+            FundDepositCommand(
+                user=self.user,
+                name='Вклад с историей',
+                bank=_sberbank(),
+                currency='RUB',
+                amount=Decimal('400.00'),
+                source_account_id=self.account.pk,
+                opened_on=date(2026, 3, 1),
+                matures_on=date(2026, 9, 1),
+                annual_rate=Decimal('12.00'),
+                rate_kind=DepositTerm.RateKind.FIXED,
+            ),
+        )
+
+    def test_backfill_recreates_missing_principal_transfers(self) -> None:
+        deposit = self._funded_deposit()
+        term = deposit.current_term
+        term.top_up_allowed = True
+        term.withdrawal_allowed = True
+        term.save(update_fields=['top_up_allowed', 'withdrawal_allowed'])
+        self.service.top_up_deposit_principal(
+            TopUpDepositCommand(
+                user=self.user,
+                deposit_id=deposit.pk,
+                source_account_id=self.account.pk,
+                amount=Decimal('100.00'),
+                effective_on=date(2026, 4, 1),
+            ),
+        )
+        self.service.withdraw_deposit_principal(
+            WithdrawDepositCommand(
+                user=self.user,
+                deposit_id=deposit.pk,
+                destination_account_id=self.destination.pk,
+                amount=Decimal('50.00'),
+                effective_on=date(2026, 5, 1),
+                exception_reason='Экстренная выплата по решению клиента.',
+            ),
+        )
+        TransferMoneyLog.objects.all().delete()
+
+        self._backfill()
+
+        logs = {
+            log.deposit_principal_event_id: log
+            for log in TransferMoneyLog.objects.all()
+        }
+        events = DepositPrincipalEvent.objects.filter(deposit=deposit)
+        self.assertEqual(len(logs), 3)
+        self.assertEqual(set(logs), {event.pk for event in events})
+        funding_log = logs[
+            events.get(type=DepositPrincipalEvent.Type.FUNDING).pk
+        ]
+        self.assertEqual(funding_log.from_account_id, self.account.pk)
+        self.assertEqual(funding_log.to_account_id, deposit.account_id)
+        self.assertEqual(funding_log.amount, Decimal('400.00'))
+        top_up_log = logs[events.get(type=DepositPrincipalEvent.Type.TOP_UP).pk]
+        self.assertEqual(top_up_log.from_account_id, self.account.pk)
+        self.assertEqual(top_up_log.to_account_id, deposit.account_id)
+        withdrawal_log = logs[
+            events.get(type=DepositPrincipalEvent.Type.WITHDRAWAL).pk
+        ]
+        self.assertEqual(withdrawal_log.from_account_id, deposit.account_id)
+        self.assertEqual(withdrawal_log.to_account_id, self.destination.pk)
+
+        self._backfill()
+        self.assertEqual(TransferMoneyLog.objects.count(), 3)
+
+    def test_backfill_links_existing_unlinked_transfer(self) -> None:
+        deposit = self._funded_deposit()
+        funding_event = DepositPrincipalEvent.objects.get(
+            deposit=deposit,
+            type=DepositPrincipalEvent.Type.FUNDING,
+        )
+        TransferMoneyLog.objects.all().update(deposit_principal_event=None)
+
+        self._backfill()
+
+        log = TransferMoneyLog.objects.get()
+        self.assertEqual(log.deposit_principal_event_id, funding_event.pk)
+
+    def test_backfill_records_principal_of_planned_closure(self) -> None:
+        deposit = self.service.create_term_deposit(
+            CreateDepositCommand(
+                user=self.user,
+                name='Вклад к закрытию',
+                bank=_sberbank(),
+                currency='RUB',
+                balance=Decimal('100000.00'),
+                opened_on=timezone.localdate() - timedelta(days=365),
+                matures_on=timezone.localdate(),
+                annual_rate=Decimal('12.00'),
+                rate_kind=DepositTerm.RateKind.FIXED,
+            ),
+        )
+        result = self.service.close_matured_deposit(
+            CloseMaturedDepositCommand(
+                user=self.user,
+                deposit_id=deposit.pk,
+                destination=(
+                    DepositCapitalizationEvent.Destination.INTERNAL_ACCOUNT
+                ),
+                destination_account_id=self.destination.pk,
+                principal=Decimal('100000.00'),
+                gross=Decimal('12000.00'),
+                withholding=Decimal('1560.00'),
+                net=Decimal('10440.00'),
+                posting_on=timezone.localdate(),
+                value_on=timezone.localdate(),
+            ),
+        )
+        TransferMoneyLog.objects.all().delete()
+
+        self._backfill()
+
+        log = TransferMoneyLog.objects.get()
+        self.assertEqual(
+            log.deposit_principal_event_id,
+            result.principal_event.pk,
+        )
+        self.assertEqual(log.amount, Decimal('100000.00'))
+        self.assertEqual(log.from_account_id, deposit.account_id)
+        self.assertEqual(log.to_account_id, self.destination.pk)
+
+    def test_backfill_returns_reversed_principal_to_its_source(self) -> None:
+        deposit = self._funded_deposit()
+        funding_event = DepositPrincipalEvent.objects.get(
+            deposit=deposit,
+            type=DepositPrincipalEvent.Type.FUNDING,
+        )
+        reversal = self.service.reverse_deposit_event(
+            ReverseDepositEventCommand(
+                user=self.user,
+                deposit_id=deposit.pk,
+                event_kind='principal',
+                event_id=funding_event.pk,
+                reason='Открытие проведено ошибочно.',
+                reversed_on=date(2026, 3, 2),
+            ),
+        )
+        TransferMoneyLog.objects.all().delete()
+
+        self._backfill()
+
+        self.assertEqual(TransferMoneyLog.objects.count(), 2)
+        reversal_log = TransferMoneyLog.objects.get(
+            deposit_principal_event_id=reversal.pk,
+        )
+        self.assertEqual(reversal_log.from_account_id, deposit.account_id)
+        self.assertEqual(reversal_log.to_account_id, self.account.pk)
+
+    def test_backfill_skips_movements_without_a_second_own_account(
+        self,
+    ) -> None:
+        self.service.create_term_deposit(
+            CreateDepositCommand(
+                user=self.user,
+                name='Уже существующий вклад',
+                bank=_sberbank(),
+                currency='RUB',
+                balance=Decimal('5000.00'),
+                opened_on=date(2026, 1, 1),
+                matures_on=date(2026, 12, 31),
+                annual_rate=Decimal('10.00'),
+                rate_kind=DepositTerm.RateKind.FIXED,
+            ),
+        )
+
+        self._backfill()
+
+        self.assertFalse(TransferMoneyLog.objects.exists())

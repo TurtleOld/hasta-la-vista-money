@@ -89,3 +89,31 @@ def find_mirroring_transfers(
 def local_row_date(transaction_date: datetime) -> date:
     """Return the local calendar date of a statement row timestamp."""
     return timezone.localtime(transaction_date).date()
+
+
+def transfer_mirrors_row(
+    *,
+    transfer: TransferMoneyLog,
+    account_id: int,
+    user_id: int,
+    transaction_type: str,
+    amount: Decimal,
+    row_date: date,
+) -> bool:
+    """Apply ``mirroring_transfer_q`` to one already loaded transfer.
+
+    A page matches many rows against the same transfers, so the rule also
+    runs in Python instead of one query per row.
+    """
+    on_row_side = (
+        transfer.from_account_id == account_id
+        if transaction_type == TransactionType.EXPENSE
+        else transfer.to_account_id == account_id
+    )
+    return bool(
+        on_row_side
+        and transfer.user_id == user_id
+        and transfer.amount == amount
+        and abs(local_row_date(transfer.exchange_date) - row_date)
+        <= TRANSFER_DATE_WINDOW,
+    )

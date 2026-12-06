@@ -1,9 +1,10 @@
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
-from datetime import datetime
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
-from typing import Any
+from typing import Any, TypeVar
 
-from django.db import DatabaseError, transaction
+from django.db import DatabaseError, IntegrityError, transaction
 from django.db.models import (
     BooleanField,
     Count,
@@ -13,6 +14,7 @@ from django.db.models import (
 )
 from django.db.models.functions import Now
 from django.utils import timezone
+from django.utils.translation import gettext_lazy as _
 
 from hasta_la_vista_money import constants
 from hasta_la_vista_money.finance_account.models import (
@@ -40,8 +42,10 @@ from hasta_la_vista_money.users.protocols.services import (
     StatementBalanceVerificationServiceProtocol,
 )
 from hasta_la_vista_money.users.repositories.transfer_matching import (
+    TRANSFER_DATE_WINDOW,
     find_mirroring_transfers,
     local_row_date,
+    transfer_mirrors_row,
 )
 from hasta_la_vista_money.users.services.statement_completion import (
     is_statement_complete,
@@ -76,6 +80,23 @@ class _RevisionRetryError(Exception):
 _AVAILABLE_UPLOAD = Q(expires_at__gt=Now(), retention_cleaned_at__isnull=True)
 
 
+def row_uses_calendar_date(row: BankStatementRow) -> bool:
+    """Return whether the row compares by calendar day, not by an instant.
+
+    A statement without a bank time keeps midnight, so a movement the owner
+    recorded later that day must still match. Rows imported before the
+    parser marked such statements carry ``match_calendar_date`` false but
+    keep the same midnight timestamp, so both cases follow one rule.
+    """
+    if row.match_calendar_date:
+        return True
+    transaction_date = row.transaction_date
+    return (
+        transaction_date is not None
+        and timezone.localtime(transaction_date).time() == time.min
+    )
+
+
 def ensure_upload_available(
     row_id: int,
     upload: BankStatementUpload,
@@ -99,6 +120,26 @@ _OUTCOMES = frozenset(
         BankStatementRow.Decision.NOT_A_PAYMENT,
     },
 )
+
+
+@dataclass(frozen=True)
+class CandidateConflict:
+    """Represent a current match that already closes another statement row."""
+
+    description: str
+    date: datetime
+    amount: Decimal
+
+
+@dataclass(frozen=True)
+class RowCandidates:
+    """Candidates offered for one row and the matches taken by another."""
+
+    candidates: list[BankStatementCandidate]
+    conflicts: list[CandidateConflict]
+
+
+_Movement = TypeVar('_Movement', Transaction, TransferMoneyLog)
 
 
 @dataclass(frozen=True)
@@ -197,11 +238,10 @@ class BankStatementReconciliationService:
         else:
             # Exclusions and legacy skips are caveats of their own section.
             rows = rows.exclude(decision=BankStatementRow.Decision.SKIPPED)
-        return rows.prefetch_related(
-            'candidates__transaction__category',
-            'candidates__transfer__from_account',
-            'candidates__transfer__to_account',
-        ).order_by('transaction_date', 'pk')
+        return rows.select_related('upload__account').order_by(
+            'transaction_date',
+            'pk',
+        )
 
     def decide(
         self,
@@ -209,12 +249,19 @@ class BankStatementReconciliationService:
         decision: str,
         user_id: int,
         candidate_id: int | None = None,
+        exclusion_code: str = '',
     ) -> BankStatementRow:
         """Apply one owner decision to one row, as its own audit operation."""
         with audit_operation(
             kind=AuditOperationKind.STATEMENT_IMPORT_RESOLUTION,
         ):
-            return self._decide(row_id, decision, user_id, candidate_id)
+            return self._decide(
+                row_id,
+                decision,
+                user_id,
+                candidate_id,
+                exclusion_code=exclusion_code,
+            )
 
     @transaction.atomic
     def _decide(
@@ -224,6 +271,7 @@ class BankStatementReconciliationService:
         user_id: int,
         candidate_id: int | None = None,
         *,
+        exclusion_code: str = '',
         require_unique: bool = False,
         finalize: bool = True,
     ) -> BankStatementRow:
@@ -263,27 +311,24 @@ class BankStatementReconciliationService:
                     raise ReconciliationDecisionConflictError(candidate_id)
             return row
         ensure_upload_available(row_id, row.upload)
+        self._apply_decision(
+            row,
+            user_id,
+            decision,
+            candidate_id,
+            movement,
+            require_unique=require_unique,
+            exclusion_code=exclusion_code,
+        )
 
-        if decision == BankStatementRow.Decision.LINKED:
-            self._apply_linked_decision(
-                row,
-                user_id,
-                candidate_id,
-                movement,
-                require_unique=require_unique,
-            )
-        elif decision == BankStatementRow.Decision.NEW:
-            row.transaction = self._create_transaction(row)
-            row.transfer = None
-        else:
-            raise InvalidReconciliationDecisionError(decision)
-
+        row.exclusion_code = exclusion_code
         row.decision = decision
         row.decided_at = timezone.now()
         row.save(
             update_fields=[
                 'transaction',
                 'transfer',
+                'exclusion_code',
                 'decision',
                 'decided_at',
             ],
@@ -293,6 +338,7 @@ class BankStatementReconciliationService:
             actor_id=user_id,
             decision=decision,
             previous_decision=BankStatementRow.Decision.PENDING,
+            exclusion_code=row.exclusion_code,
             transaction=row.transaction,
             transfer=row.transfer,
         )
@@ -301,6 +347,38 @@ class BankStatementReconciliationService:
             if self._balance_verification_service is not None:
                 self._balance_verification_service.verify_completed(upload)
         return row
+
+    def _apply_decision(
+        self,
+        row: BankStatementRow,
+        user_id: int,
+        decision: str,
+        candidate_id: int | None,
+        movement: Transaction | TransferMoneyLog | None,
+        *,
+        require_unique: bool,
+        exclusion_code: str,
+    ) -> None:
+        """Turn one owner decision into the row's movement and state."""
+        if decision == BankStatementRow.Decision.LINKED:
+            self._apply_linked_decision(
+                row,
+                user_id,
+                candidate_id,
+                movement,
+                require_unique=require_unique,
+            )
+            return
+        if decision == BankStatementRow.Decision.SKIPPED:
+            if exclusion_code not in BankStatementRow.ExclusionCode.values:
+                raise InvalidReconciliationDecisionError('exclusion_code')
+            row.transaction = None
+            row.transfer = None
+            return
+        if decision != BankStatementRow.Decision.NEW:
+            raise InvalidReconciliationDecisionError(decision)
+        row.transaction = self._create_transaction(row)
+        row.transfer = None
 
     def _apply_linked_decision(
         self,
@@ -829,7 +907,7 @@ class BankStatementReconciliationService:
             return False
         transaction_type, amount, transaction_date = bounds
         date_matches = candidate.date == transaction_date
-        if row.match_calendar_date:
+        if row_uses_calendar_date(row):
             date_matches = (
                 timezone.localtime(candidate.date).date()
                 == timezone.localtime(transaction_date).date()
@@ -878,7 +956,7 @@ class BankStatementReconciliationService:
             type=transaction_type,
             amount=amount,
         )
-        if row.match_calendar_date:
+        if row_uses_calendar_date(row):
             return candidates.filter(
                 date__date=local_row_date(transaction_date),
             ).order_by('date', 'pk')
@@ -886,6 +964,496 @@ class BankStatementReconciliationService:
             'date',
             'pk',
         )
+
+    def refresh_candidates(
+        self,
+        rows: Sequence[BankStatementRow],
+    ) -> dict[int, RowCandidates]:
+        """Rebuild the candidate snapshot of every pending row on a page.
+
+        The snapshot is written once, when the statement is imported, so a
+        movement recorded afterwards never reached the page and a stale
+        match stayed offerable. Re-reading the ledger on open keeps the page
+        honest with a fixed number of queries per page instead of per row.
+        A match that already closes another row is not offered but
+        reported: it is the reason a row can look empty.
+        """
+        if not rows:
+            return {}
+        pending = [row for row in rows if self._needs_refresh(row)]
+        conflicts: dict[int, list[CandidateConflict]] = {}
+        if pending:
+            free, conflicts = self._match_movements(pending)
+            self._replace_candidates(pending, free)
+        stored = self._stored_candidates(rows)
+        return {
+            row.pk: RowCandidates(
+                candidates=stored.get(row.pk, []),
+                conflicts=conflicts.get(row.pk, []),
+            )
+            for row in rows
+        }
+
+    def _needs_refresh(self, row: BankStatementRow) -> bool:
+        return (
+            row.decision == BankStatementRow.Decision.PENDING
+            and self._movement_bounds(row) is not None
+        )
+
+    @transaction.atomic
+    def _replace_candidates(
+        self,
+        rows: Sequence[BankStatementRow],
+        free: dict[int, list[Transaction | TransferMoneyLog]],
+    ) -> None:
+        """Synchronize the stored candidates of one page in one write.
+
+        Two requests may rebuild the same page at once, so the insert
+        ignores the candidates the other one already wrote instead of
+        failing the page with an integrity error.
+        """
+        stored = self._stored_candidates(rows)
+        stale: list[int] = []
+        missing: list[BankStatementCandidate] = []
+        for row in rows:
+            row_stale, row_missing = self._candidate_diff(
+                row,
+                stored.get(row.pk, []),
+                free[row.pk],
+            )
+            stale.extend(row_stale)
+            missing.extend(row_missing)
+        if stale:
+            BankStatementCandidate.objects.filter(pk__in=stale).delete()
+        if missing:
+            BankStatementCandidate.objects.bulk_create(
+                missing,
+                ignore_conflicts=True,
+            )
+
+    def _candidate_diff(
+        self,
+        row: BankStatementRow,
+        stored: list[BankStatementCandidate],
+        movements: Sequence[Transaction | TransferMoneyLog],
+    ) -> tuple[list[int], list[BankStatementCandidate]]:
+        """Return the stored candidates to drop and the movements to add."""
+        kept = {self._candidate_key(item) for item in stored}
+        wanted = {self._movement_key(movement) for movement in movements}
+        stale = [
+            item.pk
+            for item in stored
+            if self._candidate_key(item) not in wanted
+        ]
+        missing = [
+            BankStatementCandidate(
+                row=row,
+                description=self._movement_description(movement)[
+                    : constants.TWO_HUNDRED_FIFTY
+                ],
+                rank=len(stored) + position,
+                transaction=(
+                    movement if isinstance(movement, Transaction) else None
+                ),
+                transfer=(
+                    movement if isinstance(movement, TransferMoneyLog) else None
+                ),
+            )
+            for position, movement in enumerate(movements)
+            if self._movement_key(movement) not in kept
+        ]
+        return stale, missing
+
+    @staticmethod
+    def _movement_key(
+        movement: Transaction | TransferMoneyLog,
+    ) -> tuple[str, int]:
+        return (
+            ('transfer', movement.pk)
+            if isinstance(movement, TransferMoneyLog)
+            else ('transaction', movement.pk)
+        )
+
+    @staticmethod
+    def _candidate_key(
+        candidate: BankStatementCandidate,
+    ) -> tuple[str, int | None]:
+        if candidate.transaction_id is not None:
+            return 'transaction', candidate.transaction_id
+        return 'transfer', candidate.transfer_id
+
+    @staticmethod
+    def _stored_candidates(
+        rows: Sequence[BankStatementRow],
+    ) -> dict[int, list[BankStatementCandidate]]:
+        """Return the stored candidates of the page in one query."""
+        stored: dict[int, list[BankStatementCandidate]] = {}
+        for candidate in (
+            BankStatementCandidate.objects.filter(row__in=rows)
+            .select_related(
+                'transaction__category',
+                'transfer__from_account',
+                'transfer__to_account',
+            )
+            .order_by('row__pk', 'rank', 'pk')
+        ):
+            stored.setdefault(candidate.row_id, []).append(candidate)
+        return stored
+
+    def _match_movements(
+        self,
+        rows: Sequence[BankStatementRow],
+    ) -> tuple[
+        dict[int, list[Transaction | TransferMoneyLog]],
+        dict[int, list[CandidateConflict]],
+    ]:
+        """Match the page's rows against the ledger, querying per kind."""
+        account = rows[0].upload.account
+        transactions = self._matching_transactions(rows, account)
+        transfers = self._matching_transfers(rows, account)
+        taken_transactions = self._taken_transactions(transactions)
+        taken_transfers = self._taken_transfers(account, transfers)
+        free_transactions, transaction_conflicts = self._split_matches(
+            rows,
+            transactions,
+            taken_transactions,
+            self._conflict,
+        )
+        free_transfers, transfer_conflicts = self._split_matches(
+            rows,
+            transfers,
+            taken_transfers,
+            self._conflict,
+        )
+        free: dict[int, list[Transaction | TransferMoneyLog]] = {}
+        conflicts: dict[int, list[CandidateConflict]] = {}
+        for row in rows:
+            free[row.pk] = [
+                *free_transactions[row.pk],
+                *free_transfers[row.pk],
+            ]
+            conflicts[row.pk] = [
+                *transaction_conflicts[row.pk],
+                *transfer_conflicts[row.pk],
+            ]
+        return free, conflicts
+
+    def _matching_transactions(
+        self,
+        rows: Sequence[BankStatementRow],
+        account: Account,
+    ) -> dict[int, list[Transaction]]:
+        """Return the page's transaction matches from one query."""
+        bounds = self._row_bounds(rows)
+        days = [local_row_date(bound[2]) for bound in bounds.values()]
+        matches: dict[int, list[Transaction]] = {row.pk: [] for row in rows}
+        by_day: dict[tuple[str, Decimal, date], list[Transaction]] = {}
+        by_moment: dict[tuple[str, Decimal, datetime], list[Transaction]] = {}
+        found = (
+            Transaction.objects.without_adjustments()
+            .filter(
+                account=account,
+                user_id=rows[0].upload.user_id,
+                type__in={bound[0] for bound in bounds.values()},
+                date__date__gte=min(days),
+                date__date__lte=max(days),
+            )
+            .select_related('category')
+            .order_by('date', 'pk')
+        )
+        for movement in found:
+            by_day.setdefault(
+                (
+                    movement.type,
+                    movement.amount,
+                    local_row_date(movement.date),
+                ),
+                [],
+            ).append(movement)
+            by_moment.setdefault(
+                (movement.type, movement.amount, movement.date),
+                [],
+            ).append(movement)
+        for row in rows:
+            transaction_type, amount, transaction_date = bounds[row.pk]
+            if row_uses_calendar_date(row):
+                matches[row.pk] = list(
+                    by_day.get(
+                        (
+                            transaction_type,
+                            amount,
+                            local_row_date(transaction_date),
+                        ),
+                        [],
+                    ),
+                )
+            else:
+                matches[row.pk] = list(
+                    by_moment.get(
+                        (transaction_type, amount, transaction_date),
+                        [],
+                    ),
+                )
+        return matches
+
+    def _matching_transfers(
+        self,
+        rows: Sequence[BankStatementRow],
+        account: Account,
+    ) -> dict[int, list[TransferMoneyLog]]:
+        """Return the page's mirroring transfer matches from one query."""
+        bounds = self._row_bounds(rows)
+        days = [local_row_date(bound[2]) for bound in bounds.values()]
+        matches: dict[int, list[TransferMoneyLog]] = {
+            row.pk: [] for row in rows
+        }
+        found = (
+            TransferMoneyLog.objects.filter(
+                Q(from_account_id=account.pk) | Q(to_account_id=account.pk),
+                user_id=rows[0].upload.user_id,
+                amount__in={bound[1] for bound in bounds.values()},
+                exchange_date__date__gte=min(days) - TRANSFER_DATE_WINDOW,
+                exchange_date__date__lte=max(days) + TRANSFER_DATE_WINDOW,
+            )
+            .select_related('from_account', 'to_account')
+            .order_by('exchange_date', 'pk')
+        )
+        for transfer in found:
+            for row in rows:
+                transaction_type, amount, transaction_date = bounds[row.pk]
+                if transfer_mirrors_row(
+                    transfer=transfer,
+                    account_id=account.pk,
+                    user_id=rows[0].upload.user_id,
+                    transaction_type=transaction_type,
+                    amount=amount,
+                    row_date=local_row_date(transaction_date),
+                ):
+                    matches[row.pk].append(transfer)
+        return matches
+
+    @staticmethod
+    def _row_bounds(
+        rows: Sequence[BankStatementRow],
+    ) -> dict[int, tuple[str, Decimal, datetime]]:
+        """Return the movement bounds of rows already known to carry them."""
+        bounds: dict[int, tuple[str, Decimal, datetime]] = {}
+        for row in rows:
+            found = BankStatementReconciliationService._movement_bounds(row)
+            if found is not None:
+                bounds[row.pk] = found
+        return bounds
+
+    @staticmethod
+    def _taken_transactions(
+        matches: dict[int, list[Transaction]],
+    ) -> dict[int, int]:
+        """Map every matched transaction to the row that already closes it."""
+        taken = {
+            movement.pk for found in matches.values() for movement in found
+        }
+        if not taken:
+            return {}
+        return dict(
+            BankStatementRow.objects.filter(
+                transaction_id__in=taken,
+            ).values_list('transaction_id', 'id'),
+        )
+
+    @staticmethod
+    def _taken_transfers(
+        account: Account,
+        matches: dict[int, list[TransferMoneyLog]],
+    ) -> dict[int, int]:
+        """Map the transfers another row already claims on this end."""
+        taken = {
+            movement.pk for found in matches.values() for movement in found
+        }
+        if not taken:
+            return {}
+        return dict(
+            BankStatementRow.objects.filter(
+                upload__account=account,
+                transfer_id__in=taken,
+            ).values_list('transfer_id', 'id'),
+        )
+
+    @staticmethod
+    def _split_matches(
+        rows: Sequence[BankStatementRow],
+        matches: dict[int, list[_Movement]],
+        taken: dict[int, int],
+        conflict_of: Callable[[_Movement], CandidateConflict],
+    ) -> tuple[
+        dict[int, list[_Movement]],
+        dict[int, list[CandidateConflict]],
+    ]:
+        """Split each row's matches into free movements and taken matches."""
+        free: dict[int, list[_Movement]] = {row.pk: [] for row in rows}
+        conflicts: dict[int, list[CandidateConflict]] = {
+            row.pk: [] for row in rows
+        }
+        for row in rows:
+            for movement in matches[row.pk]:
+                owner = taken.get(movement.pk)
+                if owner is not None and owner != row.pk:
+                    conflicts[row.pk].append(conflict_of(movement))
+                else:
+                    free[row.pk].append(movement)
+        return free, conflicts
+
+    @classmethod
+    def _conflict(
+        cls,
+        movement: Transaction | TransferMoneyLog,
+    ) -> CandidateConflict:
+        return CandidateConflict(
+            description=cls._movement_description(movement),
+            date=(
+                movement.exchange_date
+                if isinstance(movement, TransferMoneyLog)
+                else movement.date
+            ),
+            amount=movement.amount,
+        )
+
+    @staticmethod
+    def _movement_description(
+        movement: Transaction | TransferMoneyLog,
+    ) -> str:
+        if isinstance(movement, TransferMoneyLog):
+            from_account = movement.from_account
+            to_account = movement.to_account
+            return str(
+                _('Перевод: {source} → {target}')
+                .format(
+                    source=(
+                        from_account.name_account
+                        if from_account is not None
+                        else ''
+                    ),
+                    target=(
+                        to_account.name_account
+                        if to_account is not None
+                        else ''
+                    ),
+                )
+                .strip(' →'),
+            )
+        return movement.description or str(movement.category.name)
+
+    def manual_link_movements(
+        self,
+        row: BankStatementRow,
+    ) -> QuerySet[Transaction]:
+        """Transactions of the row's account around its bank date.
+
+        The owner may have recorded the movement days away from the bank
+        date, so the manual search widens the one-day automatic window.
+        """
+        bounds = self._movement_bounds(row)
+        if bounds is None:
+            return Transaction.objects.none()
+        transaction_type, _amount, transaction_date = bounds
+        day = local_row_date(transaction_date)
+        window = timedelta(
+            days=constants.STATEMENT_MANUAL_LINK_WINDOW_DAYS,
+        )
+        taken = BankStatementRow.objects.filter(
+            transaction__isnull=False,
+        ).exclude(pk=row.pk)
+        return (
+            Transaction.objects.without_adjustments()
+            .filter(
+                account=row.upload.account,
+                user=row.upload.user,
+                type=transaction_type,
+                date__date__gte=day - window,
+                date__date__lte=day + window,
+            )
+            .exclude(
+                pk__in=taken.values_list('transaction_id', flat=True),
+            )
+            .select_related('category')
+            .order_by('-date', '-pk')
+        )
+
+    def link_recorded_movement(
+        self,
+        row_id: int,
+        transaction_id: int,
+        user_id: int,
+    ) -> BankStatementRow:
+        """Link a row to the movement the owner picked by hand."""
+        with audit_operation(
+            kind=AuditOperationKind.STATEMENT_IMPORT_RESOLUTION,
+        ):
+            return self._link_recorded_movement(
+                row_id,
+                transaction_id,
+                user_id,
+            )
+
+    @transaction.atomic
+    def _link_recorded_movement(
+        self,
+        row_id: int,
+        transaction_id: int,
+        user_id: int,
+    ) -> BankStatementRow:
+        # The movement is locked before the statement, the order every
+        # statement path takes: deleting a movement also takes it first.
+        movement = (
+            Transaction.objects.select_for_update(of=('self',))
+            .filter(pk=transaction_id, user_id=user_id)
+            .first()
+        )
+        if movement is None:
+            raise StaleStatementCandidateError(transaction_id)
+        upload = self._lock_upload(row_id, user_id)
+        row = (
+            BankStatementRow.objects.select_for_update(of=('self',))
+            .select_related('upload__account')
+            .get(
+                pk=row_id,
+                upload=upload,
+            )
+        )
+        row.upload = upload
+        if row.decision == BankStatementRow.Decision.LINKED:
+            if row.transaction_id == movement.pk:
+                return row
+            raise ReconciliationDecisionConflictError(row.decision)
+        if row.decision != BankStatementRow.Decision.PENDING:
+            raise ReconciliationDecisionConflictError(row.decision)
+        ensure_upload_available(row_id, row.upload)
+        if not self.manual_link_movements(row).filter(pk=movement.pk).exists():
+            raise StaleStatementCandidateError(transaction_id)
+        self._link_movement(row, movement)
+        row.decision = BankStatementRow.Decision.LINKED
+        row.decided_at = timezone.now()
+        try:
+            row.save(
+                update_fields=[
+                    'transaction',
+                    'transfer',
+                    'decision',
+                    'decided_at',
+                ],
+            )
+        except IntegrityError:
+            raise ReconciliationDecisionConflictError('transaction') from None
+        BankStatementDecisionAudit.objects.create(
+            row=row,
+            actor_id=user_id,
+            decision=row.decision,
+            previous_decision=BankStatementRow.Decision.PENDING,
+            transaction=row.transaction,
+        )
+        self.refresh_outcome_counts(upload)
+        if self._balance_verification_service is not None:
+            self._balance_verification_service.verify_completed(upload)
+        return row
 
     def _create_transaction(self, row: BankStatementRow) -> Transaction:
         transaction_type = row.transaction_type
@@ -977,7 +1545,7 @@ class BankStatementReconciliationService:
         )
         if row.transaction_id is not None:
             existing = existing.exclude(pk=row.transaction_id)
-        if row.match_calendar_date:
+        if row_uses_calendar_date(row):
             existing = existing.filter(
                 date__date=timezone.localtime(row.transaction_date).date(),
             )

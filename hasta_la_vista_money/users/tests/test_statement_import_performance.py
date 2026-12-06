@@ -12,8 +12,13 @@ from django.test import TestCase, TransactionTestCase
 from django.test.utils import CaptureQueriesContext
 
 from config.containers import ApplicationContainer
+from hasta_la_vista_money.deposits.models import (
+    Deposit,
+    DepositPrincipalEvent,
+)
 from hasta_la_vista_money.finance_account.models import (
     Account,
+    Bank,
     TransferMoneyLog,
 )
 from hasta_la_vista_money.finance_account.services.balance_service import (
@@ -635,3 +640,77 @@ class LegacyBackfillOrderTest(TransactionTestCase):
         second.refresh_from_db()
         self.assertTrue(first.source_fingerprint)
         self.assertTrue(second.source_fingerprint)
+
+
+class DepositPrincipalMirrorCandidateTest(TestCase):
+    """A statement row mirrors the deposit move it records (ADR-0012)."""
+
+    fixtures: ClassVar[list[str]] = ['users.yaml']  # type: ignore[misc]
+
+    def setUp(self) -> None:
+        self.user = User.objects.get(pk=1)
+        self.wallet = Account.objects.create(
+            user=self.user,
+            name_account='Дебет',
+            balance=Decimal('1000.00'),
+            currency='RUB',
+        )
+        bank, _ = Bank.objects.get_or_create(
+            code='SBERBANK',
+            defaults={'name': 'Сбербанк', 'is_system': True},
+        )
+        self.deposit_account = Account.objects.create_deposit(
+            user=self.user,
+            name_account='Вклад',
+            bank=bank,
+            currency='RUB',
+            balance=Decimal('0.00'),
+        )
+        deposit = Deposit.objects.create(
+            account=self.deposit_account,
+            name='Вклад',
+            bank=bank,
+        )
+        funding = DepositPrincipalEvent.objects.create(
+            deposit=deposit,
+            type=DepositPrincipalEvent.Type.FUNDING,
+            amount=Decimal('400.00'),
+            effective_on=WHEN.date(),
+            source_account=self.wallet,
+        )
+        TransferMoneyLog.objects.create(
+            user=self.user,
+            from_account=self.wallet,
+            to_account=self.deposit_account,
+            amount=Decimal('400.00'),
+            exchange_date=WHEN,
+            deposit_principal_event=funding,
+        )
+
+    def test_expense_row_on_source_account_offers_the_deposit_transfer(
+        self,
+    ) -> None:
+        transfers = find_mirroring_transfers(
+            account=self.wallet,
+            user=self.user,
+            transaction_type=TransactionType.EXPENSE,
+            amount=Decimal('400.00'),
+            row_date=WHEN.date(),
+        )
+
+        self.assertEqual(len(transfers), 1)
+        self.assertEqual(transfers[0].to_account, self.deposit_account)
+
+    def test_income_row_on_deposit_account_offers_the_deposit_transfer(
+        self,
+    ) -> None:
+        transfers = find_mirroring_transfers(
+            account=self.deposit_account,
+            user=self.user,
+            transaction_type=TransactionType.INCOME,
+            amount=Decimal('400.00'),
+            row_date=WHEN.date(),
+        )
+
+        self.assertEqual(len(transfers), 1)
+        self.assertEqual(transfers[0].from_account, self.wallet)

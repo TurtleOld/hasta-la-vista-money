@@ -118,8 +118,18 @@ class AccountPageContextService:
         Returns:
             Dictionary with all context data for the page.
         """
+        account_list = list(accounts)
         context: dict[str, Any] = {
-            'accounts': accounts,
+            'accounts': [
+                account
+                for account in account_list
+                if account.archived_at is None
+            ],
+            'archived_accounts': [
+                account
+                for account in account_list
+                if account.archived_at is not None
+            ],
             'user_groups': member_groups(user),
         }
 

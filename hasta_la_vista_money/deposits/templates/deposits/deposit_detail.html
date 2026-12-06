@@ -225,9 +225,9 @@
                                             <label class="accounts-plain-label" for="forecast-amount-{{ line.pk }}">{% if forecast_amount_form and forecast_amount_forecast_id == line.pk %}{{ forecast_amount_form.amount.label }}{% else %}{% translate 'Сумма, если банк рассчитал иначе' %}{% endif %}</label>
                                             <div class="accounts-cmp-input">
                                                 {% if forecast_amount_form and forecast_amount_forecast_id == line.pk %}
-                                                <input type="number" step="0.01" min="0" required name="amount" id="forecast-amount-{{ line.pk }}" value="{{ forecast_amount_form.amount.value|default_if_none:'' }}">
+                                                <input type="text" inputmode="decimal" required name="amount" id="forecast-amount-{{ line.pk }}" value="{{ forecast_amount_form.amount.value|default_if_none:'' }}">
                                                 {% else %}
-                                                <input type="number" step="0.01" min="0" required name="amount" id="forecast-amount-{{ line.pk }}" value="{{ line.amount|unlocalize }}">
+                                                <input type="text" inputmode="decimal" required name="amount" id="forecast-amount-{{ line.pk }}" value="{{ line.amount|unlocalize }}">
                                                 {% endif %}
                                             </div>
                                             <button type="submit" class="accounts-form-button accounts-form-button-secondary">{% translate 'Сохранить сумму' %}</button>
