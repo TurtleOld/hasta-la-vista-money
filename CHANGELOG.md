@@ -1,5 +1,24 @@
 # История изменений
 
+## [2.28.0](https://github.com/TurtleOld/hasta-la-vista-money/compare/v2.27.1...v2.28.0) (2026-12-06)
+
+
+### ✨ Новые возможности
+
+* **deposits:** record transfer logs for all internal principal movements ([#1276](https://github.com/TurtleOld/hasta-la-vista-money/issues/1276)) ([8549720](https://github.com/TurtleOld/hasta-la-vista-money/commit/854972089fe1e856828bb6bec010eb780daf4c3e))
+* **finance_account:** make quick-amount chips additive with reset button ([#1283](https://github.com/TurtleOld/hasta-la-vista-money/issues/1283)) ([b7d38ef](https://github.com/TurtleOld/hasta-la-vista-money/commit/b7d38ef8e80887d80840a43184fbf4cc3790fe44))
+* **finance_account:** move archived accounts and closed deposits to collapsible archive block ([#1278](https://github.com/TurtleOld/hasta-la-vista-money/issues/1278)) ([26986d0](https://github.com/TurtleOld/hasta-la-vista-money/commit/26986d07994879289fe1535ddc1b1fcc01870130))
+* **forms:** format thousands separator in decimal inputs ([#1280](https://github.com/TurtleOld/hasta-la-vista-money/issues/1280)) ([e9f9675](https://github.com/TurtleOld/hasta-la-vista-money/commit/e9f96757250c5f8f137d5199eb8ba38eb13653ab))
+* **forms:** normalize decimal separators and spaces in amount inputs ([#1274](https://github.com/TurtleOld/hasta-la-vista-money/issues/1274)) ([cff0667](https://github.com/TurtleOld/hasta-la-vista-money/commit/cff066765db3c7dbe4afb009b718231cf8d02541))
+* **receipts:** add reclassify_receipt_products management command ([#1279](https://github.com/TurtleOld/hasta-la-vista-money/issues/1279)) ([4f8f0b9](https://github.com/TurtleOld/hasta-la-vista-money/commit/4f8f0b91418b23292f15450d91405349dc71a103))
+
+
+### 🐛 Исправления
+
+* **bank_statements:** extract balance currency/period and add context to reconciliation links ([#1281](https://github.com/TurtleOld/hasta-la-vista-money/issues/1281)) ([3fd5d8e](https://github.com/TurtleOld/hasta-la-vista-money/commit/3fd5d8eab0d3ef19637c91a97964f24a31fa933e))
+* **bank_statements:** refresh reconciliation candidates dynamically and add manual link flow ([#1277](https://github.com/TurtleOld/hasta-la-vista-money/issues/1277)) ([5144875](https://github.com/TurtleOld/hasta-la-vista-money/commit/51448759f1c572dd366e047045f950860bc0fafd))
+* **templates:** remove all Django template comments and add guard test ([#1273](https://github.com/TurtleOld/hasta-la-vista-money/issues/1273)) ([e602584](https://github.com/TurtleOld/hasta-la-vista-money/commit/e602584f7182a17657c3f6170f91e50ee5ad51d1))
+
 ## [2.27.1](https://github.com/TurtleOld/hasta-la-vista-money/compare/v2.27.0...v2.27.1) (2026-12-05)
 
 
