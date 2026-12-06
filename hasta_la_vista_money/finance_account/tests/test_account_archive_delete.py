@@ -1,17 +1,22 @@
 """Archiving and deleting an account share one rule for web and API."""
 
+from datetime import date
 from decimal import Decimal
-from typing import cast
+from typing import Any, cast
 from unittest import mock
 
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import connection
+from django.http import HttpResponse
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APIClient
 
 from config.containers import ApplicationContainer
 from hasta_la_vista_money import constants
+from hasta_la_vista_money.deposits.models import Deposit, DepositTerm
 from hasta_la_vista_money.finance_account.factories import (
     AccountFactory,
     TransferMoneyLogFactory,
@@ -48,6 +53,35 @@ class AccountArchiveDeleteBase(TestCase):
     def _reload(self, account: Account) -> Account:
         account.refresh_from_db()
         return account
+
+    def _closed_deposit(self, name: str = 'Закрытый вклад') -> Deposit:
+        return self._deposit(name, closed=True)
+
+    def _open_deposit(self, name: str = 'Открытый вклад') -> Deposit:
+        return self._deposit(name, closed=False)
+
+    def _deposit(self, name: str, *, closed: bool) -> Deposit:
+        account = Account.objects.create_deposit(
+            user=self.user,
+            name_account=name,
+            balance=Decimal('0.00') if closed else Decimal('1000.00'),
+            currency='RUB',
+            bank=self.account.bank,
+            archived_at=timezone.now() if closed else None,
+        )
+        deposit = Deposit.objects.create(
+            account=account,
+            name=name,
+            bank=self.account.bank,
+        )
+        DepositTerm.objects.create(
+            deposit=deposit,
+            opened_on=date(2025, 1, 1),
+            matures_on=date(2025, 12, 31),
+            is_current=True,
+            closed_on=date(2025, 12, 31) if closed else None,
+        )
+        return deposit
 
     def _add_transaction(self, account: Account) -> None:
         Transaction.objects.create(
@@ -136,6 +170,26 @@ class ArchiveAccountTests(AccountArchiveDeleteBase):
                 account_id=foreign.pk,
             )
 
+    def test_closed_deposit_account_is_not_restored_by_hand(self) -> None:
+        deposit = self._closed_deposit()
+
+        with self.assertRaises(ValidationError) as caught:
+            self.service.unarchive_account(
+                user=self.user,
+                account_id=deposit.account_id,
+            )
+
+        self.assertEqual(
+            caught.exception.messages,
+            [str(constants.ACCOUNT_CLOSED_DEPOSIT_UNARCHIVE_MESSAGE)],
+        )
+        self.assertIsNotNone(self._reload(deposit.account).archived_at)
+        self.assertTrue(Deposit.objects.filter(pk=deposit.pk).exists())
+        self.assertEqual(
+            deposit.current_term.closed_on,
+            date(2025, 12, 31),
+        )
+
     def test_audit_names_account_archiving(self) -> None:
         self.client.post(self._archive_url(self.account))
 
@@ -152,6 +206,130 @@ class ArchiveAccountTests(AccountArchiveDeleteBase):
             page_size=10,
         )
         self.assertEqual(page.operations[0].title, 'Архивация счёта')
+
+
+class ArchivedAccountsBlockTests(AccountArchiveDeleteBase):
+    """Archived accounts leave the active list for a collapsed block."""
+
+    def _list(self) -> HttpResponse:
+        return cast(
+            'HttpResponse',
+            self.client.get(reverse('finance_account:list')),
+        )
+
+    def _archive(self, account: Account) -> None:
+        self.client.post(
+            reverse('finance_account:archive', args=[account.pk]),
+        )
+
+    def _account_names(self, response: HttpResponse, key: str) -> list[str]:
+        context = cast('Any', response).context
+        return [account.name_account for account in context[key]]
+
+    def test_archived_account_leaves_active_list(self) -> None:
+        self._archive(self.account)
+
+        response = self._list()
+
+        self.assertNotIn(
+            self.account.name_account,
+            self._account_names(response, 'accounts'),
+        )
+        self.assertEqual(
+            self._account_names(response, 'archived_accounts'),
+            [self.account.name_account],
+        )
+        self.assertContains(response, 'Архив счетов (1)')
+
+    def test_active_list_is_unchanged_without_archived_accounts(self) -> None:
+        response = self._list()
+
+        self.assertEqual(
+            self._account_names(response, 'accounts'),
+            [self.account.name_account],
+        )
+        self.assertNotContains(response, 'Архив счетов')
+
+    def test_closed_deposit_account_hides_unarchive_and_links_to_card(
+        self,
+    ) -> None:
+        deposit = self._closed_deposit()
+
+        response = self._list()
+
+        self.assertContains(response, 'Архив счетов (1)')
+        self.assertContains(response, deposit.name)
+        self.assertContains(response, deposit.get_absolute_url())
+        self.assertNotContains(
+            response,
+            reverse(
+                'finance_account:unarchive',
+                args=[deposit.account_id],
+            ),
+        )
+
+    def test_archived_regular_account_keeps_unarchive_action(self) -> None:
+        self._archive(self.account)
+
+        response = self._list()
+
+        self.assertContains(
+            response,
+            reverse('finance_account:unarchive', args=[self.account.pk]),
+        )
+
+    def test_web_unarchive_of_closed_deposit_account_is_refused(self) -> None:
+        deposit = self._closed_deposit()
+
+        response = self.client.post(
+            reverse(
+                'finance_account:unarchive',
+                args=[deposit.account_id],
+            ),
+            follow=True,
+        )
+
+        self.assertContains(
+            response,
+            str(constants.ACCOUNT_CLOSED_DEPOSIT_UNARCHIVE_MESSAGE),
+        )
+        self.assertIsNotNone(self._reload(deposit.account).archived_at)
+
+    def test_deposit_accounts_do_not_add_queries_per_row(self) -> None:
+        self._closed_deposit('Закрытый вклад')
+        self._open_deposit('Открытый вклад')
+        with CaptureQueriesContext(connection) as baseline:
+            self._list()
+
+        for index in range(3):
+            self._closed_deposit(f'Закрытый вклад {index}')
+            self._open_deposit(f'Открытый вклад {index}')
+
+        with self.assertNumQueries(len(baseline.captured_queries)):
+            self._list()
+
+    def test_empty_state_when_only_archived_accounts_remain(self) -> None:
+        self._archive(self.account)
+
+        response = self._list()
+
+        self.assertContains(response, 'Активных счетов нет')
+        self.assertContains(response, 'Архив счетов (1)')
+        self.assertNotContains(response, 'Счета ещё не созданы!')
+
+    def test_unarchived_account_returns_to_the_active_list(self) -> None:
+        self._archive(self.account)
+        self.client.post(
+            reverse('finance_account:unarchive', args=[self.account.pk]),
+        )
+
+        response = self._list()
+
+        self.assertIn(
+            self.account.name_account,
+            self._account_names(response, 'accounts'),
+        )
+        self.assertNotContains(response, 'Архив счетов')
 
 
 class DeleteAccountTests(AccountArchiveDeleteBase):

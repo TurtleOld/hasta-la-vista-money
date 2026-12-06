@@ -718,6 +718,64 @@
   color: var(--acc-muted);
 }
 
+/* ── Archived accounts ──────────────────────────────────────────── */
+.accounts-archive {
+  border-top: 1px dashed var(--acc-border);
+  padding-top: 0.5rem;
+}
+
+.accounts-archive > summary {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.25rem;
+  border-radius: 0.5rem;
+  cursor: pointer;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--acc-muted);
+  list-style: none;
+  transition: color 0.15s;
+}
+
+.accounts-archive > summary::-webkit-details-marker {
+  display: none;
+}
+
+.accounts-archive > summary:hover {
+  color: var(--acc-text);
+}
+
+.accounts-archive > summary:focus-visible {
+  outline: 2px solid var(--acc-accent);
+  outline-offset: 2px;
+}
+
+.accounts-archive-chevron {
+  flex-shrink: 0;
+  transition: transform 0.15s;
+}
+
+.accounts-archive[open] .accounts-archive-chevron {
+  transform: rotate(90deg);
+}
+
+.accounts-archive-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-top: 0.25rem;
+}
+
+.accounts-row-link {
+  color: var(--acc-accent);
+  text-decoration: none;
+}
+
+.accounts-row-link:hover {
+  text-decoration: underline;
+}
+
 /* ── Sidebar ────────────────────────────────────────────────────── */
 .accounts-sidebar {
   display: flex;

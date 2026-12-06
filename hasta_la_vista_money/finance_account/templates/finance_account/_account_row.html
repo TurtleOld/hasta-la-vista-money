@@ -1,0 +1,88 @@
+{% load i18n %}
+{% load comma %}
+
+<article class="accounts-row{% if account.user != request.user %} accounts-row-foreign{% endif %}" data-swipe-row>
+    <div class="accounts-row-actions" data-swipe-actions aria-hidden="true">
+        {% if not account.is_deposit %}
+        <a href="{% url 'finance_account:transfer_money' %}?from_account={{ account.id }}"
+           class="accounts-row-action transfer swipe-action-btn is-accent"
+           aria-label="{% translate 'Перевод' %}"
+           title="{% translate 'Перевод' %}">
+            {% include 'partials/_swipe_icons.html' with icon='transfer' %}
+        </a>
+        <a href="{{ account.get_absolute_url }}"
+           class="accounts-row-action edit change-object-button swipe-action-btn is-neutral"
+           aria-label="{% translate 'Изменить' %}"
+           title="{% translate 'Изменить' %}">
+            {% include 'partials/_swipe_icons.html' with icon='edit' %}
+        </a>
+        {% if account.user == request.user and not account.is_archived %}
+        <a href="{% url 'finance_account:adjust_balance' account.id %}"
+           class="accounts-row-action swipe-action-btn is-neutral"
+           aria-label="{% translate 'Корректировка остатка' %}"
+           title="{% translate 'Корректировка остатка' %}">
+            {% include 'partials/_swipe_icons.html' with icon='check' %}
+        </a>
+        {% endif %}
+        {% if account.user == request.user %}
+        <form method="post" action="{% if account.is_archived %}{% url 'finance_account:unarchive' account.id %}{% else %}{% url 'finance_account:archive' account.id %}{% endif %}" class="accounts-row-delete-form">
+            {% csrf_token %}
+            <button type="submit"
+                    class="accounts-row-action swipe-action-btn is-neutral"
+                    aria-label="{% if account.is_archived %}{% translate 'Вернуть из архива' %}{% else %}{% translate 'В архив' %}{% endif %}"
+                    title="{% if account.is_archived %}{% translate 'Вернуть из архива' %}{% else %}{% translate 'В архив' %}{% endif %}">
+                {% include 'partials/_swipe_icons.html' with icon=account.is_archived|yesno:'retry,archive' %}
+            </button>
+        </form>
+        {% endif %}
+        <form method="post" action="{% url 'finance_account:delete_account' account.id %}" class="accounts-row-delete-form">
+            {% csrf_token %}
+            <button type="submit" name="delete_account_button"
+                    class="accounts-row-action delete remove-object-button swipe-action-btn is-danger"
+                    data-nonce="{{ request.csp_nonce }}"
+                    aria-label="{% translate 'Удалить' %}"
+                    title="{% translate 'Удалить' %}">
+                {% include 'partials/_swipe_icons.html' with icon='delete' %}
+            </button>
+        </form>
+        {% else %}
+        <a href="{{ account.deposit.get_absolute_url }}"
+           class="accounts-row-action edit swipe-action-btn is-accent"
+           aria-label="{% translate 'Открыть вклад' %}"
+           title="{% translate 'Открыть вклад' %}">
+            {% include 'partials/_swipe_icons.html' with icon='edit' %}
+        </a>
+        {% endif %}
+    </div>
+
+    <div class="accounts-row-hint" aria-hidden="true"><i></i><i></i><i></i></div>
+
+    <div class="accounts-row-content" data-swipe-content>
+        <div class="accounts-row-mark">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M7 15h3"/></svg>
+        </div>
+        <div class="accounts-min0">
+            <div class="accounts-row-name">
+                <span class="truncate">{{ account.name_account }}</span>
+                {% if account.user != request.user %}
+                    <span class="accounts-row-badge" title="{% translate 'Владелец' %}: {{ account.user.username }}">
+                        <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg"><circle cx="12" cy="8" r="4"/><path d="M4 20a8 8 0 0116 0"/></svg>
+                        {{ account.user.username }}
+                    </span>
+                {% endif %}
+            </div>
+            <div class="accounts-row-kind">
+                <span>{{ account.get_type_account_display }}</span>
+                {% if account.is_deposit and account.is_archived %}
+                    <span class="sep"></span>
+                    <a href="{{ account.deposit.get_absolute_url }}" class="accounts-row-link">{% translate 'Карточка вклада' %}</a>
+                {% endif %}
+            </div>
+        </div>
+        <div class="accounts-row-right">
+            <div class="accounts-row-amt">
+                <span class="hide-target">{{ account.balance|comma }}<span class="cur">{{ account.currency }}</span></span>
+            </div>
+        </div>
+    </div>
+</article>
