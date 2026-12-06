@@ -16,6 +16,7 @@ const options = {
     'pages/loan-create': 'static/js/add_loan_modern.js',
     'pages/loan': 'static/js/pages/loan.js',
     'pages/profile': 'static/js/pages/profile.js',
+    'pages/finances-create': 'static/js/pages/finances-create.js',
     'pages/bank-statement-reconciliation':
       'static/js/pages/bank-statement-reconciliation.js',
     'pages/auditlog': 'static/js/pages/auditlog.js',
