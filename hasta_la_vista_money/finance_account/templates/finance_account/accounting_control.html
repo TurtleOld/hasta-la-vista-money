@@ -188,16 +188,28 @@
                         <p class="statement-help">{% translate 'За выбранный период строк выписок нет.' %}</p>
                     {% endif %}
                     {% if can_write %}
-                        {% for item in control.uploads %}
-                            {% if item.data_available %}
+                        {% for item in control.problem_uploads %}
+                            <div class="control-row">
+                                <div>
+                                    <p class="finances-row-title">{{ item.period_label }}</p>
+                                    <p class="statement-help">{{ item.upload.get_status_display }}{% if item.open_rows %} · {% translate 'Открытых строк' %}: {{ item.open_rows }}{% endif %}{% if item.legacy_skips %} · {% translate 'Легаси-пропуски' %}: {{ item.legacy_skips }}{% endif %}</p>
+                                    {% if item.reupload_label %}<p class="statement-help">{{ item.reupload_label }}</p>{% endif %}
+                                </div>
                                 <div class="control-links">
-                                    {% if item.awaiting_markup %}
-                                        <a class="finances-button finances-button-primary" href="{% url 'finance_account:bank_statement_markup' item.upload.pk %}">{% blocktranslate with count=item.awaiting_markup %}Разметить ({{ count }}){% endblocktranslate %}</a>
-                                    {% else %}
-                                        <a class="finances-button finances-button-secondary" href="{% url 'finance_account:bank_statement_reconciliation' item.upload.pk %}">{% translate 'Открыть сверку' %}</a>
+                                    {% if item.data_available %}
+                                        {% if item.awaiting_markup %}
+                                            <a class="finances-button finances-button-primary" href="{% url 'finance_account:bank_statement_markup' item.upload.pk %}">{% blocktranslate with count=item.awaiting_markup %}Разметить ({{ count }}){% endblocktranslate %}</a>
+                                        {% else %}
+                                            <a class="finances-button finances-button-secondary" href="{% url 'finance_account:bank_statement_reconciliation' item.upload.pk %}">{% translate 'Открыть сверку' %}</a>
+                                        {% endif %}
+                                    {% endif %}
+                                    {% if item.needs_reupload %}
+                                        <a class="finances-button finances-button-secondary" href="{% url 'finance_account:bank_statement_upload' %}">{% translate 'Загрузить выписку' %}</a>
                                     {% endif %}
                                 </div>
-                            {% endif %}
+                            </div>
+                        {% empty %}
+                            <p class="statement-help">{% translate 'Открытых строк и выписок с неполными данными нет.' %}</p>
                         {% endfor %}
                     {% else %}
                         <p class="statement-help">{% translate 'Решения по строкам принимает только владелец счёта.' %}</p>

@@ -8113,8 +8113,12 @@ class TestOzonBankStatement(TestCase):
             Decimal('31431.03'),
         )
         self.assertEqual(sum(amounts), Decimal('-93.20'))
-        self.assertIsNone(result.closing_balance)
-        self.assertIsNone(result.period_start)
+        self.assertEqual(result.closing_balance, Decimal('50.50'))
+        self.assertEqual(result.closing_balance_currency, 'RUB')
+        self.assertEqual(result.closing_balance_date, date(2026, 10, 28))
+        self.assertEqual(result.closing_balance_semantics, 'closing_day')
+        self.assertEqual(result.period_start, date(2026, 10, 17))
+        self.assertEqual(result.period_end, date(2026, 10, 28))
 
         by_category: dict[str | None, list[Decimal]] = {}
         for item in transactions:
@@ -10629,7 +10633,16 @@ class TestBankStatementImportReliability(TestCase):
             upload.status,
             BankStatementUpload.Status.AWAITING_CONFIRMATION,
         )
-        self.assertIsNone(upload.statement_closing_balance)
+        self.assertEqual(
+            upload.statement_closing_balance,
+            Decimal('50.50'),
+        )
+        self.assertEqual(upload.balance_currency, 'RUB')
+        self.assertEqual(
+            upload.balance_type,
+            BankStatementUpload.BalanceType.CLOSING_DAY,
+        )
+        self.assertEqual(upload.balance_bank_date, date(2026, 10, 28))
         classifier.classify.assert_not_called()
 
     def _generic_upload(

@@ -14,6 +14,7 @@ Constants are organized by domain for better maintainability:
 - Configuration values
 """
 
+import re
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any, Final
@@ -591,6 +592,7 @@ HTML5_DATETIME_LOCAL_INPUT_FORMATS: Final[tuple[str, ...]] = (
     '%Y-%m-%dT%H:%M',
     '%Y-%m-%dT%H:%M:%S',
 )
+STATEMENT_DATE_FORMAT: Final = '%d.%m.%Y'
 
 # Default IANA timezone for new/existing users and the application itself.
 DEFAULT_TIMEZONE_NAME: Final = 'Europe/Moscow'
@@ -696,3 +698,44 @@ RECEIPT_PROCESSING_UPLOAD_DIR: Final = 'receipt_processing_logs'
 
 CSV_FORMULA_PREFIXES: Final = ('=', '+', '-', '@', '\t', '\r')
 PDF_SIGNATURE: Final = b'%PDF-'
+
+# ============================================================================
+# Bank Statement Metadata
+# ============================================================================
+# Currency, period and closing balance a statement prints about itself.
+
+CBR_ACCOUNT_DIGITS: Final = 20
+# The CBR currency code follows the five-digit balance account number.
+CBR_CURRENCY_ACCOUNT_SLICE: Final = slice(5, 8)
+CBR_CURRENCY_CODES: Final[dict[str, str]] = {
+    '810': 'RUB',
+    '840': 'USD',
+    '978': 'EUR',
+}
+STATEMENT_CURRENCY_LABEL: Final[re.Pattern[str]] = re.compile(
+    r'валюта\s*(?::\s*|\n\s*)',
+    re.IGNORECASE,
+)
+# How far after the label its value may be printed in a two-column header.
+STATEMENT_CURRENCY_WINDOW: Final = 400
+STATEMENT_CURRENCY_NAMES: Final[tuple[tuple[str, str], ...]] = (
+    ('российский рубль', 'RUB'),
+    ('рубль', 'RUB'),
+    ('rub', 'RUB'),
+    ('rur', 'RUB'),
+    ('доллар сша', 'USD'),
+    ('доллар', 'USD'),
+    ('usd', 'USD'),
+    ('евро', 'EUR'),
+    ('eur', 'EUR'),
+)
+OZON_PERIOD_PATTERN: Final[re.Pattern[str]] = re.compile(
+    r'Период выписки:\s*(\d{2}\.\d{2}\.\d{4})'
+    r'\s*[–—-]\s*(\d{2}\.\d{2}\.\d{4})',
+)
+OZON_ACCOUNT_PATTERN: Final[re.Pattern[str]] = re.compile(
+    r'Номер лицевого сч[её]та:[\s\S]{0,40}?(\d{20})',
+)
+OZON_CLOSING_PATTERN: Final[re.Pattern[str]] = re.compile(
+    r'Исходящий остаток:\s*([+-]?\s*\d[\d\s\xa0]*[.,]\d{2})',
+)

@@ -4352,6 +4352,18 @@ msgstr "Categorize (%(count)s)"
 msgid "Открыть сверку"
 msgstr "Open reconciliation"
 
+#: hasta_la_vista_money/finance_account/templates/finance_account/accounting_control.html:195
+msgid "Открытых строк"
+msgstr "Open rows"
+
+#: hasta_la_vista_money/finance_account/templates/finance_account/accounting_control.html:195
+msgid "Легаси-пропуски"
+msgstr "Legacy skips"
+
+#: hasta_la_vista_money/finance_account/templates/finance_account/accounting_control.html:212
+msgid "Открытых строк и выписок с неполными данными нет."
+msgstr "There are no open rows and no statements with incomplete data."
+
 #: hasta_la_vista_money/finance_account/templates/finance_account/accounting_control.html:203
 msgid "Решения по строкам принимает только владелец счёта."
 msgstr "Only the account owner can resolve statement rows."
@@ -8764,6 +8776,46 @@ msgstr "Family invitation"
 #: hasta_la_vista_money/users/models.py:732
 msgid "Семейные приглашения"
 msgstr "Family invitations"
+
+#: hasta_la_vista_money/users/services/accounting_control.py:74
+#, python-format
+msgid "Период выписки: %(start)s — %(end)s"
+msgstr "Statement period: %(start)s — %(end)s"
+
+#: hasta_la_vista_money/users/services/accounting_control.py:88
+#, python-format
+msgid "Загружена %(date)s, период выписки не указан"
+msgstr "Uploaded %(date)s, statement period not specified"
+
+#: hasta_la_vista_money/users/services/accounting_control.py:128
+msgid ""
+"Банковские данные выписки очищены или срок их хранения истёк: загрузите "
+"файл повторно."
+msgstr ""
+"The statement's bank data was cleared or its retention period expired: "
+"upload the file again."
+
+#: hasta_la_vista_money/users/services/accounting_control.py:136
+msgid "период выписки"
+msgstr "statement period"
+
+#: hasta_la_vista_money/users/services/accounting_control.py:139
+msgid "валюта остатка"
+msgstr "balance currency"
+
+#: hasta_la_vista_money/users/services/accounting_control.py:141
+msgid "тип остатка"
+msgstr "balance type"
+
+#: hasta_la_vista_money/users/services/accounting_control.py:143
+msgid "остаток по выписке"
+msgstr "statement balance"
+
+#: hasta_la_vista_money/users/services/accounting_control.py:148
+#, python-format
+msgid "Не извлечено из файла: %(missing)s. Загрузите выписку повторно."
+msgstr ""
+"Not read from the file: %(missing)s. Upload the statement again."
 
 #: hasta_la_vista_money/users/services/accounting_control.py:228
 msgid ""
