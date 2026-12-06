@@ -2753,41 +2753,45 @@ class ConcurrentStatementActionsTest(TransactionTestCase):
         barrier = Barrier(2, timeout=5)
         errors: list[Exception | None] = [None, None]
 
+        def parse_statement() -> StatementParseResult:
+            return StatementParseResult(
+                transactions=[
+                    {
+                        'date': WHEN,
+                        'amount': Decimal('-100.00'),
+                        'description': 'Продукты',
+                        'source_ref': 'shared-ref',
+                        'row_position': 0,
+                    },
+                ],
+                bank=SYNTHETIC_BANK,
+            )
+
         def run(index: int) -> None:
             service = (
                 ApplicationContainer().users.bank_statement_import_service()
             )
             try:
                 barrier.wait(timeout=3)
-                with patch(
-                    'hasta_la_vista_money.users.services.'
-                    'bank_statement_import.BankStatementParser',
-                ) as parser:
-                    parser.return_value.parse.return_value = (
-                        StatementParseResult(
-                            transactions=[
-                                {
-                                    'date': WHEN,
-                                    'amount': Decimal('-100.00'),
-                                    'description': 'Продукты',
-                                    'source_ref': 'shared-ref',
-                                    'row_position': 0,
-                                },
-                            ],
-                            bank=SYNTHETIC_BANK,
-                        )
-                    )
-                    service.import_statement(uploads[index])
+                service.import_statement(uploads[index])
             except Exception as exc:
                 errors[index] = exc
             finally:
                 connections.close_all()
 
-        threads = [Thread(target=run, args=(index,)) for index in range(2)]
-        for thread in threads:
-            thread.start()
-        for thread in threads:
-            thread.join(timeout=10)
+        # patch() swaps a module attribute, so it is installed once for both
+        # threads: two concurrent patches restore each other's mock and send
+        # one of the imports to the real parser or to an unconfigured mock.
+        with patch(
+            'hasta_la_vista_money.users.services.'
+            'bank_statement_import.BankStatementParser',
+        ) as parser:
+            parser.return_value.parse.side_effect = parse_statement
+            threads = [Thread(target=run, args=(index,)) for index in range(2)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(timeout=10)
 
         for error in errors:
             if error is not None:
