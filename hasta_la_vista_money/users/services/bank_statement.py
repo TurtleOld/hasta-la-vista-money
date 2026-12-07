@@ -47,6 +47,81 @@ if TYPE_CHECKING:
 logger = structlog.get_logger(__name__)
 
 
+class ClosingBalanceParse(StrEnum):
+    """What a parser made of the statement closing balance."""
+
+    UNKNOWN = 'unknown'
+    EXTRACTED = 'extracted'
+    ABSENT = 'absent'
+    UNRECOGNISED = 'unrecognised'
+
+
+# A closing balance is printed under one of these phrases. A balance
+# dated to the end of the period counts only when nothing marks it as
+# the opening one, and any other balance word leaves the question open
+# instead of blaming the parser.
+CLOSING_BALANCE_MARKERS = re.compile(
+    r'исходящий остаток|остаток на конец|конечный остаток|баланс на конец'
+    r'|closing balance',
+    re.IGNORECASE,
+)
+DATED_BALANCE = re.compile(
+    r'остаток на (\d{2})\.(\d{2})\.(\d{4})',
+    re.IGNORECASE,
+)
+OPENING_BALANCE = re.compile(r'начальн|входящ', re.IGNORECASE)
+BALANCE_MENTIONS = re.compile(r'остаток|баланс|сальдо|balance', re.IGNORECASE)
+
+
+def closing_balance_parse_state(
+    full_text: str,
+    closing_balance: Decimal | None,
+    period_end: date_type | None = None,
+) -> str:
+    """Return what the parser could read of the closing balance.
+
+    Args:
+        full_text: Text the parser read from the document.
+        closing_balance: Amount the parser extracted, if any.
+        period_end: Confirmed end of the statement period, if known.
+
+    Returns:
+        ``extracted`` for a read amount, ``unrecognised`` for a printed
+        closing balance without a readable amount, ``absent`` for a
+        document without a single balance word, and ``unknown`` for an
+        unread document or a balance word that does not tell whether a
+        closing balance is meant.
+    """
+    if closing_balance is not None:
+        return ClosingBalanceParse.EXTRACTED
+    if not full_text.strip():
+        return ClosingBalanceParse.UNKNOWN
+    if CLOSING_BALANCE_MARKERS.search(full_text):
+        return ClosingBalanceParse.UNRECOGNISED
+    if _prints_closing_balance_at_period_end(full_text, period_end):
+        return ClosingBalanceParse.UNRECOGNISED
+    if BALANCE_MENTIONS.search(full_text):
+        return ClosingBalanceParse.UNKNOWN
+    return ClosingBalanceParse.ABSENT
+
+
+def _prints_closing_balance_at_period_end(
+    full_text: str,
+    period_end: date_type | None,
+) -> bool:
+    """Return whether a line dates a non-opening balance at the end."""
+    if period_end is None:
+        return False
+    closing_day = f'{period_end:%d.%m.%Y}'
+    for match in DATED_BALANCE.finditer(full_text):
+        if f'{match.group(1)}.{match.group(2)}.{match.group(3)}' != closing_day:
+            continue
+        line_start = full_text.rfind('\n', 0, match.start()) + 1
+        if not OPENING_BALANCE.search(full_text, line_start, match.start()):
+            return True
+    return False
+
+
 @dataclass
 class StatementParseResult:
     """Результат разбора банковской выписки.
@@ -61,6 +136,8 @@ class StatementParseResult:
         closing_balance_currency: Валюта остатка из выписки, если известна.
         closing_balance_semantics: Подтверждённая банковская семантика
             остатка (``exact_moment`` или ``closing_day``).
+        closing_balance_parse: Что дал разбор остатка: ``extracted``,
+            ``absent``, ``unrecognised`` или ``unknown``.
         account_number: Номер счёта из шапки выписки, если есть.
         period_start: Начало периода выписки, если известно.
         period_end: Конец периода выписки, если он явно напечатан.
@@ -75,6 +152,7 @@ class StatementParseResult:
     closing_balance_moment: datetime | None = None
     closing_balance_currency: str | None = None
     closing_balance_semantics: str | None = None
+    closing_balance_parse: str = ClosingBalanceParse.UNKNOWN
     account_number: str | None = None
     period_start: date_type | None = None
     period_end: date_type | None = None
@@ -314,6 +392,10 @@ ROSDORBANK_SAME_LINE_TOLERANCE = 2.0
 
 class BankStatementParseError(Exception):
     """Exception raised when parsing bank statement fails."""
+
+
+class StatementFormatError(BankStatementParseError):
+    """The parser could not read the document format."""
 
 
 def _dedup_transactions(
@@ -663,6 +745,8 @@ class _GenericBankParser(BaseBankStatementParser):
             logger.info('bank_statement_parse_started', parser='generic')
             try:
                 full_text = extract_text(str(self.pdf_path))
+            except OSError:
+                raise
             except Exception:
                 full_text = ''
             self.full_text = full_text
@@ -690,10 +774,7 @@ class _GenericBankParser(BaseBankStatementParser):
                     )
                     transactions.extend(parsed)
 
-            if self.bank_code == 'raiffeisen':
-                for trans in transactions:
-                    if trans.get('amount') == Decimal(0):
-                        trans.setdefault('parse_issue', 'zero_amount')
+            self._mark_zero_amount_rows(transactions)
 
             transactions = [
                 trans
@@ -718,6 +799,8 @@ class _GenericBankParser(BaseBankStatementParser):
             )
         except BankStatementParseError:
             raise
+        except OSError:
+            raise
         except Exception as e:
             logger.exception('bank_statement_parse_failed')
             error_msg = gettext('Не удалось обработать PDF файл: %(error)s') % {
@@ -729,9 +812,24 @@ class _GenericBankParser(BaseBankStatementParser):
                 transactions=transactions,
                 closing_balance=closing_balance,
                 closing_balance_currency=_currency_from_text(full_text),
+                closing_balance_parse=closing_balance_parse_state(
+                    full_text,
+                    closing_balance,
+                ),
                 bank=self.bank_code,
                 format_version=self.format_version,
             )
+
+    def _mark_zero_amount_rows(
+        self,
+        transactions: list[dict[str, Any]],
+    ) -> None:
+        """Keep zero-amount fragments visible for the Raiffeisen mapping."""
+        if self.bank_code != 'raiffeisen':
+            return
+        for trans in transactions:
+            if trans.get('amount') == Decimal(0):
+                trans.setdefault('parse_issue', 'zero_amount')
 
     def _is_transaction_table(self, df: pd.DataFrame) -> bool:
         for _idx, row in df.iterrows():
@@ -987,6 +1085,11 @@ class _RaiffeisenBankParser(_GenericBankParser):
         closing_date, closing_balance = self._extract_closing(full_text)
         result.closing_balance_date = closing_date
         result.closing_balance = closing_balance
+        result.closing_balance_parse = closing_balance_parse_state(
+            full_text,
+            closing_balance,
+            result.period_end,
+        )
         if closing_date is not None and closing_balance is not None:
             result.closing_balance_semantics = 'closing_day'
         return result
@@ -1636,6 +1739,8 @@ class _SberbankParser(BaseBankStatementParser):
             logger.info('bank_statement_parse_started', parser='sberbank')
             try:
                 full_text = extract_text(str(self.pdf_path))
+            except OSError:
+                raise
             except Exception:
                 full_text = ''
             tables = self._read_tables()
@@ -1676,6 +1781,8 @@ class _SberbankParser(BaseBankStatementParser):
             )
         except BankStatementParseError:
             raise
+        except OSError:
+            raise
         except Exception as e:
             logger.exception('bank_statement_parse_failed')
             error_msg = gettext('Не удалось обработать PDF файл: %(error)s') % {
@@ -1684,20 +1791,27 @@ class _SberbankParser(BaseBankStatementParser):
             raise BankStatementParseError(error_msg) from e
         else:
             period_match = SBERBANK_PERIOD_PATTERN.search(full_text)
+            period_start = (
+                _parse_ru_date(period_match.group(1))
+                if period_match is not None
+                else None
+            )
+            period_end = (
+                _parse_ru_date(period_match.group(2))
+                if period_match is not None
+                else None
+            )
             return StatementParseResult(
                 transactions=transactions,
                 closing_balance=closing_balance,
                 closing_balance_currency=_currency_from_text(full_text),
-                period_start=(
-                    _parse_ru_date(period_match.group(1))
-                    if period_match is not None
-                    else None
+                closing_balance_parse=closing_balance_parse_state(
+                    full_text,
+                    closing_balance,
+                    period_end,
                 ),
-                period_end=(
-                    _parse_ru_date(period_match.group(2))
-                    if period_match is not None
-                    else None
-                ),
+                period_start=period_start,
+                period_end=period_end,
                 bank=self.bank_code,
                 format_version=self.format_version,
             )
@@ -2171,6 +2285,8 @@ class _OzonBankParser(BaseBankStatementParser):
             )
         except BankStatementParseError:
             raise
+        except OSError:
+            raise
         except Exception as e:
             logger.exception('bank_statement_parse_failed', parser='ozon')
             error_msg = gettext('Не удалось обработать PDF Ozon: %(error)s') % {
@@ -2188,6 +2304,11 @@ class _OzonBankParser(BaseBankStatementParser):
                 closing_balance=closing_balance,
                 closing_balance_date=closing_date,
                 closing_balance_currency=_currency_from_text(metadata_text),
+                closing_balance_parse=closing_balance_parse_state(
+                    metadata_text,
+                    closing_balance,
+                    period_end,
+                ),
                 closing_balance_semantics=(
                     'closing_day'
                     if closing_balance is not None and closing_date is not None
@@ -2543,6 +2664,8 @@ class _RosDorBankParser(BaseBankStatementParser):
             )
         except BankStatementParseError:
             raise
+        except OSError:
+            raise
         except Exception as e:
             logger.exception('bank_statement_parse_failed', parser='rosdorbank')
             error_msg = gettext(
@@ -2595,20 +2718,25 @@ class _RosDorBankParser(BaseBankStatementParser):
         table_lines, closing_balance = self._split_totals(lines, columns)
         rows = self._group_rows(table_lines, columns)
         account_number = header.group(1)
+        period_end = self._parse_day(header.group(3))
+        lines_text = '\n'.join(line.text for line in lines)
         return StatementParseResult(
             transactions=[self._build_transaction(row) for row in rows],
             closing_balance=closing_balance,
-            closing_balance_date=self._parse_day(header.group(3)),
+            closing_balance_date=period_end,
+            closing_balance_parse=closing_balance_parse_state(
+                lines_text,
+                closing_balance,
+                period_end,
+            ),
             closing_balance_currency=(
                 _currency_from_account_number(account_number)
-                or _currency_from_text(
-                    '\n'.join(line.text for line in lines),
-                )
+                or _currency_from_text(lines_text)
             ),
             closing_balance_semantics='closing_day',
             account_number=account_number,
             period_start=self._parse_day(header.group(2)),
-            period_end=self._parse_day(header.group(3)),
+            period_end=period_end,
             requires_markup=True,
             bank=self.bank_code,
             format_version=self.format_version,
@@ -2918,8 +3046,14 @@ class BankStatementParser:
 
         Returns:
             ``StatementParseResult`` с операциями и конечным остатком.
+
+        Raises:
+            StatementFormatError: Формат документа не разобран.
         """
-        return self._delegate.parse()
+        try:
+            return self._delegate.parse()
+        except BankStatementParseError as error:
+            raise StatementFormatError(str(error)) from error
 
     def __getattr__(self, name: str) -> Any:
         """Proxy attribute access to the delegate parser."""

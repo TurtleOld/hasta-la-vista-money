@@ -183,7 +183,13 @@
                             {% if control.rows.expired %}
                                 <div><span>{% translate 'Срок решения истёк' %}</span><strong>{{ control.rows.expired }}</strong></div>
                             {% endif %}
+                            {% if control.rows.unproven_claims %}
+                                <div><span>{% translate 'Уже учтено без операции в учёте' %}</span><strong>{{ control.rows.unproven_claims }}</strong></div>
+                            {% endif %}
                         </div>
+                        {% if control.rows.unproven_claims %}
+                            <p class="statement-help">{% translate '«Уже учтено» без операции в учёте — утверждение владельца, а не подтверждённая запись: полнота по этим строкам не доказана.' %}</p>
+                        {% endif %}
                     {% else %}
                         <p class="statement-help">{% translate 'За выбранный период строк выписок нет.' %}</p>
                     {% endif %}
@@ -209,7 +215,7 @@
                                 </div>
                             </div>
                         {% empty %}
-                            <p class="statement-help">{% translate 'Открытых строк и выписок с неполными данными нет.' %}</p>
+                            <p class="statement-help">{% translate 'Открытых строк выписок нет.' %}</p>
                         {% endfor %}
                     {% else %}
                         <p class="statement-help">{% translate 'Решения по строкам принимает только владелец счёта.' %}</p>
@@ -237,6 +243,7 @@
                             <div>
                                 <p class="finances-row-title">{{ check.label }} · {{ check.type_label }}</p>
                                 {% if check.detail %}<p class="statement-help">{{ check.detail }}</p>{% endif %}
+                                {% if check.data_note %}<p class="statement-help">{{ check.data_note }}</p>{% endif %}
                                 {% if check.has_amounts %}
                                     <p class="statement-help">
                                         {% translate 'Остаток по выписке' %}: {{ check.bank_balance|floatformat:2 }} {{ check.currency }}

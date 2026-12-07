@@ -84,49 +84,31 @@ def _period_label(upload: BankStatementUpload) -> str:
 
 
 def _reupload_label(
-    upload: BankStatementUpload,
     *,
     data_available: bool,
 ) -> str:
-    """Return the hint to re-upload a statement with missing metadata.
+    """Return the hint to upload the file again for cleaned bank data.
 
-    An upload keeps the metadata its parser extracted at the time. A new
-    upload reads the period, currency and balance from the file itself;
-    none of them is invented from the transaction dates or the account
-    currency, so a missing value is a reason to re-upload the file.
+    Only data this upload no longer keeps is a reason for a new file. A
+    period, a closing balance or its currency that the document does not
+    print cannot be changed by uploading the same file again: the period
+    stays an informational label and the balance measurement names what
+    is missing.
 
     Args:
-        upload: Statement upload shown in the control entry.
         data_available: Whether the PDF and its bank data are still kept.
 
     Returns:
-        User-facing re-upload hint, or an empty string when the upload
-        already has its period, currency and balance type.
+        User-facing re-upload hint, or an empty string while the bank data
+        is still kept.
     """
-    if not data_available:
-        return str(
-            _(
-                'Банковские данные выписки очищены или срок их хранения '
-                'истёк: загрузите файл повторно.',
-            ),
-        )
-    missing: list[str] = []
-    if (
-        upload.statement_period_from is None
-        or upload.statement_period_to is None
-    ):
-        missing.append(str(_('период выписки')))
-    if not upload.balance_currency:
-        missing.append(str(_('валюта остатка')))
-    if upload.balance_type == BankStatementUpload.BalanceType.UNKNOWN:
-        missing.append(str(_('тип остатка')))
-    if upload.statement_closing_balance is None:
-        missing.append(str(_('остаток по выписке')))
-    if not missing:
+    if data_available:
         return ''
     return str(
-        _('Не извлечено из файла: %(missing)s. Загрузите выписку повторно.')
-        % {'missing': ', '.join(missing)},
+        _(
+            'Банковские данные выписки очищены или срок их хранения '
+            'истёк: загрузите файл повторно.',
+        ),
     )
 
 
@@ -162,6 +144,7 @@ class RowResolution:
     duplicates: int
     legacy_skips: int
     expired: int
+    unproven_claims: int
 
 
 @dataclass(frozen=True)
@@ -273,6 +256,14 @@ class AccountingControlService:
                 'pk',
                 filter=Q(decision=BankStatementRow.Decision.EXPIRED),
             ),
+            unproven_claims=Count(
+                'pk',
+                filter=Q(
+                    decision=BankStatementRow.Decision.ALREADY_RECORDED,
+                )
+                & Q(transaction__isnull=True)
+                & Q(transfer__isnull=True),
+            ),
         )
         exclusions = tuple(
             rows.filter(
@@ -305,6 +296,7 @@ class AccountingControlService:
                 duplicates=int(row_counts['duplicates'] or 0),
                 legacy_skips=int(row_counts['legacy_skips'] or 0),
                 expired=int(row_counts['expired'] or 0),
+                unproven_claims=int(row_counts['unproven_claims'] or 0),
             ),
             exclusions=exclusions,
             coverage=self._coverage_service.summary(
@@ -522,10 +514,7 @@ class AccountingControlService:
             upload.pk,
             _UploadRowCounts(awaiting_markup=0, open_rows=0, legacy_skips=0),
         )
-        reupload_label = _reupload_label(
-            upload,
-            data_available=data_available,
-        )
+        reupload_label = _reupload_label(data_available=data_available)
         has_markup_rows = bool(getattr(upload, 'has_markup_rows', False))
         requires_legacy_review = (
             upload.legacy_review_state

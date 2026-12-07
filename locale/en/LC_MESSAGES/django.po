@@ -4338,6 +4338,18 @@ msgstr "Review required (unresolved legacy rows)"
 msgid "Срок решения истёк"
 msgstr "Resolution deadline passed"
 
+#: hasta_la_vista_money/finance_account/templates/finance_account/accounting_control.html:187
+msgid "Уже учтено без операции в учёте"
+msgstr "Recorded without a ledger operation"
+
+#: hasta_la_vista_money/finance_account/templates/finance_account/accounting_control.html:191
+msgid ""
+"«Уже учтено» без операции в учёте — утверждение владельца, а не "
+"подтверждённая запись: полнота по этим строкам не доказана."
+msgstr ""
+"“Already recorded” without a ledger operation is the owner's claim, not a "
+"confirmed record: completeness for these rows is not proven."
+
 #: hasta_la_vista_money/finance_account/templates/finance_account/accounting_control.html:188
 msgid "За выбранный период строк выписок нет."
 msgstr "There are no statement rows for the selected period."
@@ -4360,9 +4372,9 @@ msgstr "Open rows"
 msgid "Легаси-пропуски"
 msgstr "Legacy skips"
 
-#: hasta_la_vista_money/finance_account/templates/finance_account/accounting_control.html:212
-msgid "Открытых строк и выписок с неполными данными нет."
-msgstr "There are no open rows and no statements with incomplete data."
+#: hasta_la_vista_money/finance_account/templates/finance_account/accounting_control.html:218
+msgid "Открытых строк выписок нет."
+msgstr "There are no open statement rows."
 
 #: hasta_la_vista_money/finance_account/templates/finance_account/accounting_control.html:203
 msgid "Решения по строкам принимает только владелец счёта."
@@ -8786,12 +8798,12 @@ msgstr "Family invitations"
 msgid "Период выписки: %(start)s — %(end)s"
 msgstr "Statement period: %(start)s — %(end)s"
 
-#: hasta_la_vista_money/users/services/accounting_control.py:88
+#: hasta_la_vista_money/users/services/accounting_control.py:77
 #, python-format
 msgid "Загружена %(date)s, период выписки не указан"
 msgstr "Uploaded %(date)s, statement period not specified"
 
-#: hasta_la_vista_money/users/services/accounting_control.py:128
+#: hasta_la_vista_money/users/services/accounting_control.py:111
 msgid ""
 "Банковские данные выписки очищены или срок их хранения истёк: загрузите "
 "файл повторно."
@@ -8799,27 +8811,57 @@ msgstr ""
 "The statement's bank data was cleared or its retention period expired: "
 "upload the file again."
 
-#: hasta_la_vista_money/users/services/accounting_control.py:136
-msgid "период выписки"
-msgstr "statement period"
-
-#: hasta_la_vista_money/users/services/accounting_control.py:139
-msgid "валюта остатка"
-msgstr "balance currency"
-
-#: hasta_la_vista_money/users/services/accounting_control.py:141
-msgid "тип остатка"
-msgstr "balance type"
-
-#: hasta_la_vista_money/users/services/accounting_control.py:143
+#: hasta_la_vista_money/users/services/statement_balance_verification.py:525
 msgid "остаток по выписке"
 msgstr "statement balance"
 
-#: hasta_la_vista_money/users/services/accounting_control.py:148
-#, python-format
-msgid "Не извлечено из файла: %(missing)s. Загрузите выписку повторно."
+#: hasta_la_vista_money/users/services/statement_balance_verification.py:527
+msgid "валюта остатка"
+msgstr "balance currency"
+
+#: hasta_la_vista_money/users/services/statement_balance_verification.py:529
+msgid "тип остатка"
+msgstr "balance type"
+
+#: hasta_la_vista_money/users/services/statement_balance_verification.py:531
+msgid "момент остатка"
+msgstr "balance moment"
+
+#: hasta_la_vista_money/users/services/statement_balance_verification.py:512
+msgid ""
+"Разбор не распознал остаток в выписке: остаток не проверен. Нужна другая "
+"выписка или обновление парсера."
 msgstr ""
-"Not read from the file: %(missing)s. Upload the statement again."
+"The parser did not recognise the statement balance: the balance is not "
+"verified. A different statement or a parser update is needed."
+
+#: hasta_la_vista_money/users/services/statement_balance_verification.py:519
+msgid ""
+"Остаток не проверен: разбор выписки не подтвердил реквизиты остатка."
+msgstr ""
+"The balance is not verified: the parse did not confirm the statement "
+"balance fields."
+
+#: hasta_la_vista_money/users/services/statement_balance_verification.py:533
+#, python-format
+msgid "В выписке нет: %(missing)s. Остаток не проверен."
+msgstr "Missing from the statement: %(missing)s. The balance is not verified."
+
+#: hasta_la_vista_money/users/models.py:184
+msgid "Результат разбора остатка неизвестен"
+msgstr "Balance parse outcome unknown"
+
+#: hasta_la_vista_money/users/models.py:185
+msgid "Остаток извлечён"
+msgstr "Balance extracted"
+
+#: hasta_la_vista_money/users/models.py:186
+msgid "Остатка нет в выписке"
+msgstr "The statement keeps no balance"
+
+#: hasta_la_vista_money/users/models.py:187
+msgid "Формат остатка не распознан"
+msgstr "Balance format not recognised"
 
 #: hasta_la_vista_money/users/services/accounting_control.py:228
 msgid ""

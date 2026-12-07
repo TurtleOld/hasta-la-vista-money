@@ -11,7 +11,7 @@ audit entry; they never change money or make the balances equal.
 from dataclasses import dataclass
 from datetime import datetime, time
 from decimal import Decimal
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
@@ -52,6 +52,14 @@ _CONFIRMED_SEMANTICS = {
     BankStatementUpload.BalanceType.CLOSING_DAY,
 }
 
+_FINISHED_STATUSES: Final = frozenset(
+    {
+        BankStatementUpload.Status.AWAITING_CONFIRMATION,
+        BankStatementUpload.Status.COMPLETED,
+        BankStatementUpload.Status.COMPLETED_WITH_UNRESOLVED,
+    },
+)
+
 
 @dataclass(frozen=True)
 class BalanceVerificationState:
@@ -78,6 +86,7 @@ class BalanceVerificationState:
     explained_by: 'User | None'
     explained_at: datetime | None
     blocks_final_reconciliation: bool
+    data_note: str = ''
 
 
 class StatementBalanceVerificationService:
@@ -471,6 +480,60 @@ class StatementBalanceVerificationService:
             'balance_explained_by',
         ).get(pk=upload.pk)
 
+    @classmethod
+    def _data_note(cls, upload: BankStatementUpload) -> str:
+        """Explain an unverified balance by what the parse said about it.
+
+        The note follows the stored parse outcome instead of guessing from
+        the stored fields: a statement that never mentions a balance keeps
+        none, a statement that prints one without a readable amount is a
+        parser gap another statement or a parser update can close, and an
+        upload whose outcome is unknown stays neutral. An unfinished parse
+        has nothing to report yet.
+        """
+        if upload.retention_cleaned_at is not None:
+            return ''
+        if (
+            upload.statement_closing_balance is not None
+            and upload.balance_currency
+            and upload.balance_type in _CONFIRMED_SEMANTICS
+            and cls._comparison_moment(upload) is not None
+        ):
+            return ''
+        if (
+            upload.status not in _FINISHED_STATUSES
+            and upload.status != BankStatementUpload.Status.FAILED
+        ):
+            return ''
+        parse_state = upload.closing_balance_parse
+        if parse_state == BankStatementUpload.BalanceParse.UNRECOGNISED:
+            return str(
+                _(
+                    'Разбор не распознал остаток в выписке: остаток не '
+                    'проверен. Нужна другая выписка или обновление парсера.',
+                ),
+            )
+        if parse_state != BankStatementUpload.BalanceParse.ABSENT:
+            return str(
+                _(
+                    'Остаток не проверен: разбор выписки не подтвердил '
+                    'реквизиты остатка.',
+                ),
+            )
+        missing: list[str] = []
+        if upload.statement_closing_balance is None:
+            missing.append(str(_('остаток по выписке')))
+        if not upload.balance_currency:
+            missing.append(str(_('валюта остатка')))
+        if upload.balance_type not in _CONFIRMED_SEMANTICS:
+            missing.append(str(_('тип остатка')))
+        elif cls._comparison_moment(upload) is None:
+            missing.append(str(_('момент остатка')))
+        return str(
+            _('В выписке нет: %(missing)s. Остаток не проверен.')
+            % {'missing': ', '.join(missing)},
+        )
+
     @staticmethod
     def _detail_parts(upload: BankStatementUpload) -> list[str]:
         """Return confirmed moment/currency/date details for display."""
@@ -591,4 +654,5 @@ class StatementBalanceVerificationService:
             explained_by=upload.balance_explained_by,
             explained_at=upload.balance_explained_at,
             blocks_final_reconciliation=blocks,
+            data_note=self._data_note(upload),
         )

@@ -4152,6 +4152,7 @@ class LegacyCompatibilityMigrationTest(TransactionTestCase):
             'users',
             '0033_bankstatementupload_retention_pending_pdf_paths',
         ),
+        ('users', '0037_statement_closing_balance_parse'),
     ]
 
     def tearDown(self) -> None:

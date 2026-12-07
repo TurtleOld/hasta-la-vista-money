@@ -5037,6 +5037,44 @@ class TestBankStatementProcessIntegration(TestCase):
             ),
         )
 
+    def test_a_printed_balance_the_parser_misses_reaches_the_control_page(
+        self,
+    ) -> None:
+        """The real import stores the diagnosis the page then shows."""
+        self.client.force_login(self.user)
+        pdf = (
+            Path(__file__).parent / 'fixtures' / 'sberbank_statement.pdf'
+        ).read_bytes()
+        upload = BankStatementUpload.objects.create(
+            user=self.user,
+            account=self.account,
+            pdf_file=SimpleUploadedFile(
+                'sberbank_statement.pdf',
+                pdf,
+                content_type='application/pdf',
+            ),
+        )
+
+        process_bank_statement_task.apply(args=[upload.pk])
+
+        upload.refresh_from_db()
+        self.assertIsNone(upload.statement_closing_balance)
+        self.assertEqual(
+            upload.closing_balance_parse,
+            BankStatementUpload.BalanceParse.UNRECOGNISED,
+        )
+        response = self.client.get(
+            reverse('finance_account:accounting_control'),
+            {
+                'account': str(self.account.pk),
+                'period_start': '2026-07-01',
+                'period_end': '2026-11-30',
+            },
+        )
+
+        self.assertContains(response, 'Нужна другая выписка')
+        self.assertNotContains(response, 'В выписке нет')
+
     @patch('hasta_la_vista_money.users.services.bank_statement.camelot')
     def test_process_bank_statement_creates_transactions(
         self,
