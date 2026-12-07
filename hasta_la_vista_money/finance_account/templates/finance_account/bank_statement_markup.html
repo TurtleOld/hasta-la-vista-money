@@ -59,10 +59,7 @@
                     <button type="submit" form="markup-form" formaction="{% url 'finance_account:bank_statement_markup_post_remembered' upload.pk %}" class="finances-button finances-button-secondary">{% translate 'Провести все с подставленной категорией' %} ({{ remembered_count }})</button>
                 {% endif %}
                 {% if duplicate_count %}
-                    <form id="close-duplicates-form" method="post" action="{% url 'finance_account:bank_statement_markup_close_duplicates' upload.pk %}">
-                        {% csrf_token %}
-                        <button type="submit" class="finances-button finances-button-secondary">{% translate 'Отметить как учтённые' %} ({{ duplicate_count }})</button>
-                    </form>
+                    <button type="submit" form="markup-form" formaction="{% url 'finance_account:bank_statement_markup_close_duplicates' upload.pk %}" class="finances-button finances-button-secondary">{% translate 'Отметить как учтённые' %}</button>
                 {% endif %}
             </div>
 
@@ -158,6 +155,27 @@
     <script nonce="{{ request.csp_nonce }}">
         document.getElementById('select-all-rows').addEventListener('change', function (event) {
             document.querySelectorAll('.bulk-row').forEach(function (box) { box.checked = event.target.checked; });
+        });
+        var markupForm = document.getElementById('markup-form');
+        markupForm.addEventListener('change', function (event) {
+            var box = event.target;
+            var match = /^(already|defer|exclude)-(\d+)$/.exec(box.name || '');
+            if (!match) return;
+            var suffix = '-' + match[2];
+            var already = markupForm.querySelector('[name="already' + suffix + '"]');
+            var deferred = markupForm.querySelector('[name="defer' + suffix + '"]');
+            var reason = markupForm.querySelector('[name="exclude' + suffix + '"]');
+            if (!already || !deferred || !reason) return;
+            if (match[1] === 'defer') {
+                if (!box.checked) return;
+                already.checked = false;
+                reason.value = '';
+                return;
+            }
+            if (match[1] === 'already' ? !box.checked : box.value === '') return;
+            deferred.checked = false;
+            if (match[1] === 'already') reason.value = '';
+            else already.checked = false;
         });
     </script>
 </div>
