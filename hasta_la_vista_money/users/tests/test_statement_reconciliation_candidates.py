@@ -1,5 +1,6 @@
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
+from typing import Final
 from unittest.mock import patch
 
 from django.db import connection
@@ -28,6 +29,9 @@ from hasta_la_vista_money.users.services.bank_statement_reconciliation import (
 
 DAY = date(2026, 11, 11)
 EXCLUSION_CODE = BankStatementRow.ExclusionCode.CONSCIOUS_ACCOUNTING_OMISSION
+NO_MATCHING_MOVEMENTS: Final = (
+    'За расширенный период операций этого направления с той же суммой нет.'
+)
 
 
 class StatementCandidateFixture(TestCase):
@@ -362,7 +366,6 @@ class StatementManualLinkTest(StatementCandidateFixture):
         row = self._row()
         inside = self._movement(
             moment=self._midnight() - timedelta(days=3),
-            amount='90.00',
         )
         self._movement(moment=self._midnight() + timedelta(days=8))
         self._movement(
@@ -384,11 +387,19 @@ class StatementManualLinkTest(StatementCandidateFixture):
             1,
         )
 
+    def test_movement_of_another_amount_is_not_offered(self) -> None:
+        row = self._row()
+        self._movement(moment=self._midnight(), amount='6000.00')
+
+        response = self.client.get(self._manual_link_url(row))
+
+        self.assertEqual(response.context['movements'].count(), 0)
+        self.assertContains(response, NO_MATCHING_MOVEMENTS)
+
     def test_owner_links_a_movement_the_search_found(self) -> None:
         row = self._row()
         movement = self._movement(
             moment=self._midnight() + timedelta(days=2),
-            amount='6000.00',
         )
 
         response = self.client.post(
@@ -422,6 +433,21 @@ class StatementManualLinkTest(StatementCandidateFixture):
         row.refresh_from_db()
         self.assertEqual(row.decision, BankStatementRow.Decision.PENDING)
 
+    def test_service_rejects_a_movement_of_another_amount(self) -> None:
+        row = self._row()
+        movement = self._movement(moment=self._midnight(), amount='6000.00')
+
+        with self.assertRaises(StaleStatementCandidateError):
+            self.service.link_recorded_movement(
+                row.pk,
+                movement.pk,
+                self.user.pk,
+            )
+
+        row.refresh_from_db()
+        self.assertEqual(row.decision, BankStatementRow.Decision.PENDING)
+        self.assertIsNone(row.transaction)
+
     def test_rejected_link_keeps_the_row_unresolved(self) -> None:
         row = self._row()
         movement = self._movement(
@@ -447,7 +473,7 @@ class StatementManualLinkTest(StatementCandidateFixture):
         self.assertEqual(response.context['movements'].count(), 0)
         self.assertContains(
             response,
-            'За расширенный период операций этого направления нет.',
+            NO_MATCHING_MOVEMENTS,
         )
 
     def test_movement_of_another_row_is_not_offered(self) -> None:

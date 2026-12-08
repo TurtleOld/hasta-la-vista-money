@@ -60,7 +60,6 @@ from hasta_la_vista_money.users.repositories.transfer_matching import (
 from hasta_la_vista_money.users.services.bank_statement import (
     BankStatementParseError,
     BankStatementParser,
-    RosDorBankRowKind,
     StatementParseResult,
 )
 from hasta_la_vista_money.users.services.category_classifier import (
@@ -2200,7 +2199,6 @@ class BankStatementImportService:
                 ).update(source_ref_strength='weak')
             new_rows: dict[int, dict[str, Any]] = {}
             duplicates: list[tuple[dict[str, Any], int, ExactObservation]] = []
-            repeated_positions: set[int] = set()
             replay = restore_existing and upload.statement_rows.exists()
             for idx, trans in enumerate(transactions):
                 source_position = trans.get('row_position')
@@ -2254,29 +2252,7 @@ class BankStatementImportService:
                     if exact is not None and not exact.conflict:
                         duplicates.append((trans, position, exact))
                         continue
-                    if self._has_unresolved_observation(
-                        upload=upload,
-                        bank=bank,
-                        source_ref=trans.get('source_ref'),
-                        type_value=(
-                            TransactionType.INCOME
-                            if trans['amount'] > 0
-                            else TransactionType.EXPENSE
-                        ),
-                        amount=abs(trans['amount']),
-                        trans_date=trans['date'],
-                    ):
-                        # Keep the separate unresolved trace for every
-                        # bank, but never auto-pair a repeat observation
-                        # with a new cancel from another upload.
-                        repeated_positions.add(position)
                 new_rows[position] = trans
-            # A cancel of a debit from an earlier upload is an income to
-            # mark up.
-            cancelled = _mutual_cancel_positions(
-                new_rows,
-                excluded_positions=repeated_positions,
-            )
             rows = []
             for position, trans in new_rows.items():
                 amount = trans.get('amount')
@@ -2328,11 +2304,10 @@ class BankStatementImportService:
                         counterparty_account=(
                             trans.get('counterparty_account') or ''
                         ),
-                        decision=(
-                            BankStatementRow.Decision.MUTUAL_CANCEL
-                            if position in cancelled
-                            else BankStatementRow.Decision.AWAITING_MARKUP
-                        ),
+                        # A RosDorBank cancel row carries no reference
+                        # to the operation it cancels, so no pair is
+                        # proven and both rows stay for the user.
+                        decision=BankStatementRow.Decision.AWAITING_MARKUP,
                     ),
                 )
             # A rerun of the same upload hits the per-upload row
@@ -2924,36 +2899,3 @@ def _fingerprint_fields(
         'source_fingerprint_key_version': fingerprint.key_version,
         'source_fingerprint_format_version': fingerprint.format_version,
     }
-
-
-def _mutual_cancel_positions(
-    rows: dict[int, dict[str, Any]],
-    *,
-    excluded_positions: set[int] | None = None,
-) -> set[int]:
-    """Pair each cancel with a debit of the same device owner and amount.
-
-    A position listed in ``excluded_positions`` is a repeat observation of
-    an earlier upload, so automatic cancellation must leave both sides for
-    the user instead of closing them silently.
-    """
-    skipped = excluded_positions or set()
-    debits: dict[tuple[str, Decimal], list[int]] = {}
-    for idx, trans in rows.items():
-        if idx in skipped:
-            continue
-        if trans.get('kind') == RosDorBankRowKind.CARD and trans['amount'] < 0:
-            debits.setdefault(
-                (trans['description'], -trans['amount']),
-                [],
-            ).append(idx)
-    positions: set[int] = set()
-    for idx, trans in rows.items():
-        if idx in skipped:
-            continue
-        if trans.get('kind') != RosDorBankRowKind.CANCEL:
-            continue
-        matches = debits.get((trans['description'], trans['amount']))
-        if matches:
-            positions |= {matches.pop(0), idx}
-    return positions

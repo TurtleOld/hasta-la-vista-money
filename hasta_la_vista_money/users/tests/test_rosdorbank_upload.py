@@ -69,7 +69,7 @@ class RosDorBankUploadTest(TestCase):
             upload=upload,
             decision=BankStatementRow.Decision.AWAITING_MARKUP,
         )
-        self.assertEqual(rows.count(), 8)
+        self.assertEqual(rows.count(), 10)
         card = rows.get(source_ref='101-01.03.2026')
         self.assertEqual(
             (
@@ -90,14 +90,21 @@ class RosDorBankUploadTest(TestCase):
             ),
         )
 
-    def test_mutual_cancel_pair_is_marked_not_posted(self) -> None:
+    def test_cancel_pair_awaits_markup(self) -> None:
         upload = self._upload()
 
+        self.assertFalse(
+            BankStatementRow.objects.filter(
+                upload=upload,
+                decision=BankStatementRow.Decision.MUTUAL_CANCEL,
+            ).exists(),
+        )
         self.assertEqual(
             set(
                 BankStatementRow.objects.filter(
                     upload=upload,
-                    decision=BankStatementRow.Decision.MUTUAL_CANCEL,
+                    source_ref__in=('102-01.03.2026', '103-01.03.2026'),
+                    decision=BankStatementRow.Decision.AWAITING_MARKUP,
                 ).values_list('source_ref', flat=True),
             ),
             {'102-01.03.2026', '103-01.03.2026'},
@@ -200,7 +207,7 @@ class RosDorBankUploadTest(TestCase):
         rows = upload.statement_rows.all()
         self.assertEqual(
             rows.filter(decision=BankStatementRow.Decision.EXPIRED).count(),
-            8,
+            10,
         )
         self.assertFalse(
             rows.exclude(merchant_key='', counterparty_account='').exists(),
