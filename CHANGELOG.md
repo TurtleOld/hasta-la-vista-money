@@ -1,5 +1,15 @@
 # История изменений
 
+## [2.28.1](https://github.com/TurtleOld/hasta-la-vista-money/compare/v2.28.0...v2.28.1) (2026-12-08)
+
+
+### 🐛 Исправления
+
+* **finance_account:** keep deferred statement duplicates open ([#1288](https://github.com/TurtleOld/hasta-la-vista-money/issues/1288)) ([d3fe5f3](https://github.com/TurtleOld/hasta-la-vista-money/commit/d3fe5f3b1590d1a06fa4fb63697502563755c00a))
+* **finance_account:** require exact amount for manual statement links ([#1286](https://github.com/TurtleOld/hasta-la-vista-money/issues/1286)) ([788c94a](https://github.com/TurtleOld/hasta-la-vista-money/commit/788c94aae73d3f2777e19d9b0ca87f1d7837a798))
+* **users:** clarify accounting control caveats and balance checks ([#1289](https://github.com/TurtleOld/hasta-la-vista-money/issues/1289)) ([e2f1750](https://github.com/TurtleOld/hasta-la-vista-money/commit/e2f1750700b34780969a15227141d91ee5b96fcf))
+* **users:** require manual markup for rosdorbank cancellations ([#1287](https://github.com/TurtleOld/hasta-la-vista-money/issues/1287)) ([31438f5](https://github.com/TurtleOld/hasta-la-vista-money/commit/31438f51f473c1f291caed434339796f814b8369))
+
 ## [2.28.0](https://github.com/TurtleOld/hasta-la-vista-money/compare/v2.27.1...v2.28.0) (2026-12-06)
 
 
