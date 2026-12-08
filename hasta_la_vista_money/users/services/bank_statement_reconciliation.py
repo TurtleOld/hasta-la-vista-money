@@ -1350,11 +1350,13 @@ class BankStatementReconciliationService:
 
         The owner may have recorded the movement days away from the bank
         date, so the manual search widens the one-day automatic window.
+        The amount must match: linking another sum closes the row without
+        the ledger holding the money the bank moved.
         """
         bounds = self._movement_bounds(row)
         if bounds is None:
             return Transaction.objects.none()
-        transaction_type, _amount, transaction_date = bounds
+        transaction_type, amount, transaction_date = bounds
         day = local_row_date(transaction_date)
         window = timedelta(
             days=constants.STATEMENT_MANUAL_LINK_WINDOW_DAYS,
@@ -1368,6 +1370,7 @@ class BankStatementReconciliationService:
                 account=row.upload.account,
                 user=row.upload.user,
                 type=transaction_type,
+                amount=amount,
                 date__date__gte=day - window,
                 date__date__lte=day + window,
             )
