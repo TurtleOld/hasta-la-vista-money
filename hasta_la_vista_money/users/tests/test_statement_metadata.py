@@ -11,13 +11,16 @@ from unittest.mock import patch
 
 from django.test import SimpleTestCase
 
+from hasta_la_vista_money.users.models import BankStatementUpload
 from hasta_la_vista_money.users.services.bank_statement import (
+    ClosingBalanceParse,
     _currency_from_account_number,
     _currency_from_text,
     _OzonBankParser,
     _RaiffeisenBankParser,
     _RosDorBankParser,
     _SberbankParser,
+    closing_balance_parse_state,
 )
 
 FIXTURES = Path(__file__).parent / 'fixtures'
@@ -79,6 +82,85 @@ class RaiffeisenMetadataTest(SimpleTestCase):
         self.assertEqual(result.closing_balance_currency, 'RUB')
         self.assertEqual(result.closing_balance, Decimal('0.00'))
         self.assertEqual(result.closing_balance_semantics, 'closing_day')
+
+
+class ClosingBalanceParseStateTest(SimpleTestCase):
+    def test_a_printed_balance_the_parser_misses_is_a_parser_gap(self) -> None:
+        result = _SberbankParser(FIXTURES / 'sberbank_statement.pdf').parse()
+
+        self.assertIsNone(result.closing_balance)
+        self.assertEqual(
+            result.closing_balance_parse,
+            BankStatementUpload.BalanceParse.UNRECOGNISED,
+        )
+
+    def test_a_read_balance_is_reported_as_extracted(self) -> None:
+        result = _OzonBankParser(FIXTURES / 'ozon_statement.pdf').parse()
+
+        self.assertEqual(
+            result.closing_balance_parse,
+            BankStatementUpload.BalanceParse.EXTRACTED,
+        )
+
+    def test_a_statement_without_the_word_balance_reports_absence(self) -> None:
+        state = closing_balance_parse_state(
+            'Операции:\n10.03.2026 Покупка 100.00',
+            None,
+        )
+
+        self.assertEqual(state, ClosingBalanceParse.ABSENT)
+
+    def test_unreadable_text_reports_an_unknown_outcome(self) -> None:
+        self.assertEqual(
+            closing_balance_parse_state('', None),
+            ClosingBalanceParse.UNKNOWN,
+        )
+
+    def test_a_balance_word_that_names_no_closing_balance_stays_unknown(
+        self,
+    ) -> None:
+        state = closing_balance_parse_state(
+            'Входящий остаток 100,00\nМагазин «Новый Баланс»',
+            None,
+        )
+
+        self.assertEqual(state, ClosingBalanceParse.UNKNOWN)
+
+    def test_an_unread_closing_balance_is_a_parser_gap(self) -> None:
+        state = closing_balance_parse_state(
+            'Остаток на 01.07.2026',
+            None,
+            date(2026, 7, 1),
+        )
+
+        self.assertEqual(state, ClosingBalanceParse.UNRECOGNISED)
+
+    def test_an_opening_balance_is_not_a_parser_gap(self) -> None:
+        state = closing_balance_parse_state(
+            'Начальный остаток на 01.03.2026 100,00',
+            None,
+            date(2026, 3, 1),
+        )
+
+        self.assertEqual(state, ClosingBalanceParse.UNKNOWN)
+
+    def test_an_opening_balance_on_the_previous_line_is_no_guard(self) -> None:
+        state = closing_balance_parse_state(
+            'Начальный остаток 0,00\nОстаток на 31.03.2026 100,00',
+            None,
+            date(2026, 3, 31),
+        )
+
+        self.assertEqual(state, ClosingBalanceParse.UNRECOGNISED)
+
+    def test_a_balance_column_header_is_not_a_parser_gap(self) -> None:
+        state = closing_balance_parse_state(
+            'СУММА В РУБЛЯХ\nОСТАТОК СРЕДСТВ\nСумма в валюте операции',
+            None,
+            date(2026, 3, 31),
+        )
+
+        self.assertEqual(state, ClosingBalanceParse.UNKNOWN)
 
 
 class OzonMetadataTest(SimpleTestCase):

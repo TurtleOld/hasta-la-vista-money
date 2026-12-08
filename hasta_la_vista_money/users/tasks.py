@@ -13,6 +13,7 @@ from hasta_la_vista_money import constants
 from hasta_la_vista_money.users.models import BankStatementUpload
 from hasta_la_vista_money.users.services.bank_statement import (
     BankStatementParseError,
+    StatementFormatError,
 )
 from hasta_la_vista_money.users.services.bank_statement_import import (
     StatementImportResult,
@@ -47,6 +48,7 @@ def _store_statement_balance(
     """
     upload.statement_closing_balance = result.closing_balance
     upload.balance_currency = result.closing_balance_currency or ''
+    upload.closing_balance_parse = result.closing_balance_parse
     upload.balance_moment = result.closing_balance_moment
     upload.balance_bank_date = result.closing_balance_date
     semantics = result.closing_balance_semantics
@@ -144,6 +146,7 @@ def _finalize_upload(
                 'error_message',
                 'statement_closing_balance',
                 'balance_currency',
+                'closing_balance_parse',
                 'balance_moment',
                 'balance_bank_date',
                 'balance_type',
@@ -270,6 +273,11 @@ def process_bank_statement_task(
             upload_id,
             run_id,
             f'{_("Ошибка парсинга")}: {e!s}',
+            closing_balance_parse=(
+                BankStatementUpload.BalanceParse.UNRECOGNISED
+                if isinstance(e, StatementFormatError)
+                else ''
+            ),
         )
         raise
 
@@ -306,6 +314,8 @@ def _mark_upload_failed(
     upload_id: int,
     run_id: str,
     message: str,
+    *,
+    closing_balance_parse: str = '',
 ) -> None:
     """Перевести загрузку в FAILED, пока этот запуск ею владеет."""
     try:
@@ -316,14 +326,16 @@ def _mark_upload_failed(
             upload.status = BankStatementUpload.Status.FAILED
             upload.failed_count = 1
             upload.error_message = message
-            upload.save(
-                update_fields=[
-                    'status',
-                    'failed_count',
-                    'error_message',
-                    'updated_at',
-                ],
-            )
+            update_fields = [
+                'status',
+                'failed_count',
+                'error_message',
+                'updated_at',
+            ]
+            if closing_balance_parse:
+                upload.closing_balance_parse = closing_balance_parse
+                update_fields.append('closing_balance_parse')
+            upload.save(update_fields=update_fields)
     except BankStatementUpload.DoesNotExist:
         return
 

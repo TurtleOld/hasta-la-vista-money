@@ -253,6 +253,8 @@ class StatementImportResult:
         closing_balance_moment: Точный момент остатка, если банк его даёт.
         closing_balance_currency: Подтверждённая валюта остатка.
         closing_balance_semantics: Подтверждённая семантика остатка.
+        closing_balance_parse: Что дал разбор остатка: ``extracted``,
+            ``absent``, ``unrecognised`` или ``unknown``.
         stopped: Прогон остановлен, потому что очистка удалила данные,
             истёк срок хранения или загрузку уже ведёт другой прогон.
     """
@@ -266,6 +268,7 @@ class StatementImportResult:
     closing_balance_moment: datetime | None = None
     closing_balance_currency: str | None = None
     closing_balance_semantics: str | None = None
+    closing_balance_parse: str = 'unknown'
     stopped: bool = False
 
 
@@ -466,6 +469,9 @@ class BankStatementImportService:
             locked.expired_count = 0
             locked.failed_count = 0
             locked.statement_closing_balance = None
+            locked.closing_balance_parse = (
+                BankStatementUpload.BalanceParse.UNKNOWN
+            )
             locked.account_balance_after = None
             locked.balance_discrepancy = None
             locked.error_message = ''
@@ -490,6 +496,7 @@ class BankStatementImportService:
                 'expired_count',
                 'failed_count',
                 'statement_closing_balance',
+                'closing_balance_parse',
                 'account_balance_after',
                 'balance_discrepancy',
                 'error_message',
@@ -648,6 +655,7 @@ class BankStatementImportService:
                 closing_balance_moment=parse_result.closing_balance_moment,
                 closing_balance_currency=parse_result.closing_balance_currency,
                 closing_balance_semantics=parse_result.closing_balance_semantics,
+                closing_balance_parse=parse_result.closing_balance_parse,
             )
 
         existing_categories = list(
@@ -684,6 +692,7 @@ class BankStatementImportService:
             closing_balance_moment=parse_result.closing_balance_moment,
             closing_balance_currency=parse_result.closing_balance_currency,
             closing_balance_semantics=parse_result.closing_balance_semantics,
+            closing_balance_parse=parse_result.closing_balance_parse,
         )
 
     def _stopped_result(self) -> StatementImportResult:

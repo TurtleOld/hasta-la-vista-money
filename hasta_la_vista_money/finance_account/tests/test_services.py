@@ -7,6 +7,7 @@ from unittest import mock
 
 from django.contrib.auth.models import Group
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from django.utils import timezone
 
@@ -29,6 +30,7 @@ from hasta_la_vista_money.finance_account.models import (
 from hasta_la_vista_money.finance_account.services.balance_service import (
     BalanceService,
 )
+from hasta_la_vista_money.receipts.models import Receipt, Seller
 from hasta_la_vista_money.system.models import AuditLog
 from hasta_la_vista_money.transactions.models import (
     Category,
@@ -43,11 +45,16 @@ from hasta_la_vista_money.users.models import (
 )
 from hasta_la_vista_money.users.services.accounting_control import (
     AccountingControlService,
+    _period_label,
     _reupload_label,
+)
+from hasta_la_vista_money.users.services.bank_statement import (
+    BankStatementParseError,
 )
 from hasta_la_vista_money.users.services.statement_balance_verification import (
     BalanceVerificationState,
 )
+from hasta_la_vista_money.users.tasks import process_bank_statement_task
 
 if TYPE_CHECKING:
     from hasta_la_vista_money.users.models import User as UserType
@@ -318,6 +325,7 @@ class TestAccountServices(TestCase):
         account: Account | None = None,
         statement_period_from: date | None = None,
         statement_period_to: date | None = None,
+        status: str = BankStatementUpload.Status.PENDING,
     ) -> BankStatementUpload:
         return BankStatementUpload.objects.create(
             user=self.user1,
@@ -326,6 +334,7 @@ class TestAccountServices(TestCase):
             total_transactions=total_transactions,
             statement_period_from=statement_period_from,
             statement_period_to=statement_period_to,
+            status=status,
         )
 
     def _row(
@@ -355,6 +364,25 @@ class TestAccountServices(TestCase):
             decision=decision,
             exclusion_code=exclusion_code,
             kind=kind,
+        )
+
+    def _receipt(self) -> Receipt:
+        return Receipt.objects.create(
+            user=self.user1,
+            account=self.account1,
+            seller=Seller.objects.create(
+                user=self.user1,
+                name_seller='Пятёрочка',
+            ),
+            operation_type=constants.RECEIPT_OPERATION_PURCHASE,
+            total_sum=Decimal('100.00'),
+            receipt_date=datetime(
+                2026,
+                3,
+                10,
+                15,
+                tzinfo=timezone.get_current_timezone(),
+            ),
         )
 
     def test_balance_summary_takes_amounts_from_the_blocking_check(
@@ -454,8 +482,9 @@ class TestAccountServices(TestCase):
         problem = {item.upload.pk: item for item in summary.problem_uploads}
         self.assertEqual(
             set(problem),
-            {unresolved.pk, legacy.pk, resolved.pk},
+            {unresolved.pk, legacy.pk},
         )
+        self.assertNotIn(resolved.pk, problem)
         self.assertEqual(problem[unresolved.pk].open_rows, 2)
         self.assertEqual(problem[unresolved.pk].awaiting_markup, 1)
         self.assertEqual(problem[unresolved.pk].legacy_skips, 0)
@@ -471,12 +500,11 @@ class TestAccountServices(TestCase):
             problem[legacy.pk].period_label,
         )
 
-    def test_resolved_statement_without_metadata_asks_for_reupload(
-        self,
-    ) -> None:
+    def test_unknown_balance_outcome_keeps_a_neutral_note(self) -> None:
         service = self.container.users.accounting_control_service()
         upload = self._upload(
             total_transactions=1,
+            status=BankStatementUpload.Status.COMPLETED,
             statement_period_from=date(2026, 3, 1),
             statement_period_to=date(2026, 3, 31),
         )
@@ -488,49 +516,292 @@ class TestAccountServices(TestCase):
             date(2026, 3, 31),
         )
 
-        control = {item.upload.pk: item for item in summary.problem_uploads}
-        self.assertEqual(set(control), {upload.pk})
-        self.assertTrue(control[upload.pk].needs_reupload)
-        self.assertIn(
-            'валюта остатка',
-            control[upload.pk].reupload_label,
-        )
-        self.assertIn(
-            'тип остатка',
-            control[upload.pk].reupload_label,
+        self.assertEqual(summary.problem_uploads, ())
+        self.assertEqual(_reupload_label(data_available=True), '')
+        self.assertEqual(
+            summary.balance_checks[0].data_note,
+            'Остаток не проверен: разбор выписки не подтвердил реквизиты '
+            'остатка.',
         )
 
-    def test_reupload_label_names_the_missing_period_without_a_balance(
+    def test_statement_without_a_balance_word_names_what_is_absent(
         self,
     ) -> None:
-        upload = self._upload(total_transactions=1)
-
-        label = _reupload_label(upload, data_available=True)
-
-        self.assertNotEqual(label, '')
-        self.assertIn('период выписки', label)
-        self.assertIn('Загрузите выписку повторно', label)
-
-    def test_reupload_label_is_empty_for_confirmed_metadata(self) -> None:
+        service = self.container.users.accounting_control_service()
         upload = self._upload(
             total_transactions=1,
+            status=BankStatementUpload.Status.COMPLETED,
             statement_period_from=date(2026, 3, 1),
             statement_period_to=date(2026, 3, 31),
         )
-        upload.statement_closing_balance = Decimal('100.00')
-        upload.balance_currency = 'RUB'
-        upload.balance_type = BankStatementUpload.BalanceType.CLOSING_DAY
+        BankStatementUpload.objects.filter(pk=upload.pk).update(
+            closing_balance_parse=BankStatementUpload.BalanceParse.ABSENT,
+        )
 
-        self.assertEqual(_reupload_label(upload, data_available=True), '')
+        summary = service.build(
+            self.account1,
+            date(2026, 3, 1),
+            date(2026, 3, 31),
+        )
+
+        note = summary.balance_checks[0].data_note
+        self.assertIn('валюта остатка', note)
+        self.assertIn('Остаток не проверен', note)
+        self.assertNotIn('парсер', note)
+        self.assertNotIn('Загрузите', note)
+
+    def test_unrecognised_balance_asks_for_an_updated_parser(
+        self,
+    ) -> None:
+        service = self.container.users.accounting_control_service()
+        upload = self._upload(
+            total_transactions=1,
+            status=BankStatementUpload.Status.COMPLETED,
+            statement_period_from=date(2026, 3, 1),
+            statement_period_to=date(2026, 3, 31),
+        )
+        BankStatementUpload.objects.filter(pk=upload.pk).update(
+            closing_balance_parse=BankStatementUpload.BalanceParse.UNRECOGNISED,
+        )
+
+        summary = service.build(
+            self.account1,
+            date(2026, 3, 1),
+            date(2026, 3, 31),
+        )
+
+        note = summary.balance_checks[0].data_note
+        self.assertIn('обновление парсера', note)
+        self.assertIn('другая выписка', note)
+        self.assertNotIn('В выписке нет', note)
+
+    def test_failed_import_keeps_a_neutral_balance_note(self) -> None:
+        """A failed run is not turned into an unsupported format."""
+        upload = self._upload(
+            statement_period_from=date(2026, 3, 1),
+            statement_period_to=date(2026, 3, 31),
+        )
+        with mock.patch(
+            'hasta_la_vista_money.users.services.bank_statement_import.'
+            'BankStatementImportService.import_statement',
+            side_effect=ValueError('database is unavailable'),
+        ):
+            process_bank_statement_task.apply(args=[upload.pk])
+
+        upload.refresh_from_db()
+        self.assertEqual(upload.status, BankStatementUpload.Status.FAILED)
+        self.assertIn('Непредвиденная ошибка', upload.error_message)
+        summary = self.container.users.accounting_control_service().build(
+            self.account1,
+            date(2026, 3, 1),
+            date(2026, 3, 31),
+        )
+
+        note = summary.balance_checks[0].data_note
+        self.assertNotIn('парсер', note)
+        self.assertIn('Остаток не проверен', note)
+
+    def test_parse_failure_asks_for_an_updated_parser(self) -> None:
+        """A document the parser cannot read is a format problem."""
+        upload = self._upload(
+            statement_period_from=date(2026, 3, 1),
+            statement_period_to=date(2026, 3, 31),
+        )
+        upload.pdf_file = SimpleUploadedFile(
+            'statement.pdf',
+            b'%PDF-1.4 mock pdf',
+            content_type='application/pdf',
+        )
+        upload.save(update_fields=['pdf_file'])
+        broken = mock.Mock()
+        broken.parse.side_effect = BankStatementParseError('broken file')
+        with mock.patch(
+            'hasta_la_vista_money.users.services.bank_statement._create_parser',
+            return_value=broken,
+        ):
+            process_bank_statement_task.apply(args=[upload.pk])
+
+        upload.refresh_from_db()
+        self.assertEqual(upload.status, BankStatementUpload.Status.FAILED)
+        self.assertEqual(
+            upload.closing_balance_parse,
+            BankStatementUpload.BalanceParse.UNRECOGNISED,
+        )
+        summary = self.container.users.accounting_control_service().build(
+            self.account1,
+            date(2026, 3, 1),
+            date(2026, 3, 31),
+        )
+
+        self.assertIn('обновление парсера', summary.balance_checks[0].data_note)
+
+    def test_a_read_failure_keeps_the_neutral_balance_note(self) -> None:
+        """A file the process cannot read is no format diagnosis."""
+        upload = self._upload(
+            statement_period_from=date(2026, 3, 1),
+            statement_period_to=date(2026, 3, 31),
+        )
+        upload.pdf_file = SimpleUploadedFile(
+            'statement.pdf',
+            b'%PDF-1.4 mock pdf',
+            content_type='application/pdf',
+        )
+        upload.save(update_fields=['pdf_file'])
+        with mock.patch(
+            'hasta_la_vista_money.users.services.bank_statement.camelot',
+        ) as camelot_mock:
+            camelot_mock.read_pdf.side_effect = PermissionError('denied')
+            process_bank_statement_task.apply(args=[upload.pk])
+
+        upload.refresh_from_db()
+        self.assertEqual(upload.status, BankStatementUpload.Status.FAILED)
+        self.assertNotEqual(
+            upload.closing_balance_parse,
+            BankStatementUpload.BalanceParse.UNRECOGNISED,
+        )
+        summary = self.container.users.accounting_control_service().build(
+            self.account1,
+            date(2026, 3, 1),
+            date(2026, 3, 31),
+        )
+
+        note = summary.balance_checks[0].data_note
+        self.assertIn('Остаток не проверен', note)
+        self.assertNotIn('парсер', note)
+
+    def test_replay_resets_the_balance_parse_outcome(self) -> None:
+        """A repeated run never shows the previous run's diagnosis."""
+        upload = self._upload(
+            total_transactions=1,
+            status=BankStatementUpload.Status.COMPLETED,
+            statement_period_from=date(2026, 3, 1),
+            statement_period_to=date(2026, 3, 31),
+        )
+        BankStatementUpload.objects.filter(pk=upload.pk).update(
+            closing_balance_parse=BankStatementUpload.BalanceParse.UNRECOGNISED,
+        )
+        service = self.container.users.bank_statement_import_service()
+
+        self.assertTrue(
+            service.prepare_known_replay(
+                upload,
+                SimpleUploadedFile(
+                    'replay.pdf',
+                    b'%PDF-1.4 replay',
+                    content_type='application/pdf',
+                ),
+            ),
+        )
+
+        upload.refresh_from_db()
+        self.assertEqual(
+            upload.closing_balance_parse,
+            BankStatementUpload.BalanceParse.UNKNOWN,
+        )
+
+    def test_cleared_statement_data_is_not_reported_as_absent(self) -> None:
+        service = self.container.users.accounting_control_service()
+        upload = self._upload(
+            total_transactions=1,
+            status=BankStatementUpload.Status.COMPLETED,
+            statement_period_from=date(2026, 3, 1),
+            statement_period_to=date(2026, 3, 31),
+        )
+        BankStatementUpload.objects.filter(pk=upload.pk).update(
+            retention_cleaned_at=timezone.now(),
+        )
+
+        summary = service.build(
+            self.account1,
+            date(2026, 3, 1),
+            date(2026, 3, 31),
+        )
+
+        self.assertEqual(summary.balance_checks[0].data_note, '')
+        control = {item.upload.pk: item for item in summary.problem_uploads}
+        self.assertIn('очищены', control[upload.pk].reupload_label)
+
+    def test_already_recorded_row_without_a_record_is_a_caveat(
+        self,
+    ) -> None:
+        service = self.container.users.accounting_control_service()
+        upload = self._upload(
+            total_transactions=2,
+            statement_period_from=date(2026, 3, 1),
+            statement_period_to=date(2026, 3, 31),
+        )
+        self._row(
+            upload,
+            1,
+            decision=BankStatementRow.Decision.ALREADY_RECORDED,
+        )
+        receipt_row = self._row(
+            upload,
+            2,
+            decision=BankStatementRow.Decision.ALREADY_RECORDED,
+        )
+        BankStatementRow.objects.filter(pk=receipt_row.pk).update(
+            receipt=self._receipt(),
+        )
+
+        summary = service.build(
+            self.account1,
+            date(2026, 3, 1),
+            date(2026, 3, 31),
+        )
+
+        self.assertEqual(summary.rows.unproven_claims, 2)
+        self.assertEqual(summary.rows.resolved, 2)
+
+    def test_row_linked_to_a_record_is_not_a_caveat(self) -> None:
+        service = self.container.users.accounting_control_service()
+        upload = self._upload(
+            total_transactions=2,
+            statement_period_from=date(2026, 3, 1),
+            statement_period_to=date(2026, 3, 31),
+        )
+        row = self._row(upload, 1, decision=BankStatementRow.Decision.LINKED)
+        if row.transaction_date is None:
+            self.fail('statement row has no date')
+        movement = Transaction.objects.create(
+            user=self.user1,
+            account=self.account1,
+            category=Category.objects.create(
+                user=self.user1,
+                name='Прочее',
+                type=TransactionType.EXPENSE,
+            ),
+            type=TransactionType.EXPENSE,
+            amount=Decimal('100.00'),
+            date=row.transaction_date,
+        )
+        BankStatementRow.objects.filter(pk=row.pk).update(
+            transaction=movement,
+        )
+
+        summary = service.build(
+            self.account1,
+            date(2026, 3, 1),
+            date(2026, 3, 31),
+        )
+
+        self.assertEqual(summary.rows.unproven_claims, 0)
+        self.assertEqual(summary.rows.resolved, 1)
 
     def test_reupload_label_asks_for_a_new_file_when_data_is_cleaned(
         self,
     ) -> None:
-        upload = self._upload(total_transactions=1)
-
-        label = _reupload_label(upload, data_available=False)
+        label = _reupload_label(data_available=False)
 
         self.assertIn('очищены', label)
+
+    def test_missing_period_is_informational_without_a_reupload_advice(
+        self,
+    ) -> None:
+        upload = self._upload(total_transactions=1)
+
+        self.assertEqual(_reupload_label(data_available=True), '')
+        self.assertIn('период выписки не указан', _period_label(upload))
 
     def test_explicit_statement_period_records_coverage(self) -> None:
         upload = self._upload(total_transactions=1)

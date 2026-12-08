@@ -180,6 +180,12 @@ class BankStatementUpload(Model):
         EXACT_MOMENT = 'exact_moment', _('Остаток на точный момент')
         CLOSING_DAY = 'closing_day', _('Исходящий остаток на конец дня')
 
+    class BalanceParse(TextChoices):
+        UNKNOWN = 'unknown', _('Результат разбора остатка неизвестен')
+        EXTRACTED = 'extracted', _('Остаток извлечён')
+        ABSENT = 'absent', _('Остатка нет в выписке')
+        UNRECOGNISED = 'unrecognised', _('Формат остатка не распознан')
+
     class BalanceReason(TextChoices):
         MISSING_BALANCE = 'missing_balance', _('Остаток не указан')
         MISSING_MOMENT = 'missing_moment', _('Момент остатка не указан')
@@ -308,6 +314,11 @@ class BankStatementUpload(Model):
         verbose_name=_('Дата остатка по выписке'),
     )
     balance_currency = CharField(max_length=3, blank=True, default='')
+    closing_balance_parse = CharField(
+        max_length=20,
+        choices=BalanceParse.choices,
+        default=BalanceParse.UNKNOWN,
+    )
     balance_result = CharField(
         max_length=20,
         choices=BalanceResult.choices,

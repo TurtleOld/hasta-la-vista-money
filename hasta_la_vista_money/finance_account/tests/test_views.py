@@ -1198,6 +1198,16 @@ class TestFinancesView(TestCase):
             pdf_file='bank_statements/control-reviewed.pdf',
             status=BankStatementUpload.Status.COMPLETED,
         )
+        BankStatementRow.objects.create(
+            upload=reviewed,
+            transaction_type=BankStatementRow.TransactionType.EXPENSE,
+            transaction_date=timezone.now(),
+            amount=Decimal('20.00'),
+            description='Обед',
+            source_ref='control-reviewed',
+            source_row_position=1,
+            decision=BankStatementRow.Decision.PENDING,
+        )
 
         response = self.client.get(
             self._control_url(
@@ -1291,7 +1301,7 @@ class TestFinancesView(TestCase):
         self.assertContains(response, 'Открытых строк: 1')
         self.assertContains(response, 'Легаси-пропуски: 1')
 
-    def test_accounting_control_offers_reupload_for_missing_metadata(
+    def test_accounting_control_marks_missing_statement_data(
         self,
     ) -> None:
         self.client.force_login(self.user)
@@ -1300,6 +1310,7 @@ class TestFinancesView(TestCase):
             account=self.account,
             pdf_file='bank_statements/control-missing-metadata.pdf',
             status=BankStatementUpload.Status.COMPLETED,
+            total_transactions=1,
             statement_period_from=date(2026, 3, 1),
             statement_period_to=date(2026, 3, 31),
         )
@@ -1313,11 +1324,49 @@ class TestFinancesView(TestCase):
         )
 
         self.assertContains(response, '01.03.2026 — 31.03.2026')
-        self.assertContains(response, 'валюта остатка')
-        self.assertContains(
-            response,
-            reverse('finance_account:bank_statement_upload'),
+        self.assertContains(response, 'Остаток не проверен')
+        self.assertNotContains(response, 'В выписке нет')
+        self.assertNotContains(response, 'Загрузите выписку повторно')
+        self.assertContains(response, 'Открытых строк выписок нет.')
+        self.assertNotContains(response, 'выписок с неполными данными')
+
+    def test_accounting_control_flags_recorded_rows_without_a_link(
+        self,
+    ) -> None:
+        self.client.force_login(self.user)
+        upload = BankStatementUpload.objects.create(
+            user=self.user,
+            account=self.account,
+            pdf_file='bank_statements/control-unlinked.pdf',
+            status=BankStatementUpload.Status.COMPLETED,
+            total_transactions=1,
         )
+        BankStatementRow.objects.create(
+            upload=upload,
+            transaction_type=BankStatementRow.TransactionType.EXPENSE,
+            transaction_date=datetime(
+                2026,
+                3,
+                10,
+                tzinfo=timezone.get_current_timezone(),
+            ),
+            amount=Decimal('10.00'),
+            description='Кофе',
+            source_ref='control-unlinked',
+            source_row_position=1,
+            decision=BankStatementRow.Decision.ALREADY_RECORDED,
+        )
+
+        response = self.client.get(
+            self._control_url(
+                self.account,
+                start=date(2026, 3, 1),
+                end=date(2026, 3, 31),
+            ),
+        )
+
+        self.assertContains(response, 'Уже учтено без операции в учёте')
+        self.assertContains(response, 'полнота по этим строкам не доказана')
 
     def test_accounting_control_family_viewer_reads_but_cannot_write(
         self,
