@@ -3,7 +3,7 @@
     <form method="post" action="{% url 'finance_account:bank_statement_reconciliation_manual_link' row.upload_id row.pk %}" class="markup-modal">
         {% csrf_token %}
         <h3 class="markup-modal-title">{% translate 'Привязать к учтённой операции' %}</h3>
-        <p class="markup-hint">{% blocktranslate with days=window_days %}Операции этого счёта за ±{{ days }} дней. Привязка не меняет деньги: она подтверждает, что движение уже учтено.{% endblocktranslate %}</p>
+        <p class="markup-hint">{% blocktranslate with days=window_days %}Операции этого счёта с той же суммой за ±{{ days }} дней. Привязка не меняет деньги: она подтверждает, что движение уже учтено.{% endblocktranslate %}</p>
         {% if movements %}
             <div class="markup-modal-field">
                 <label for="manual-link-{{ row.pk }}">{% translate 'Операция' %}</label>
@@ -15,7 +15,7 @@
                 </select>
             </div>
         {% else %}
-            <p class="recon-empty">{% translate 'За расширенный период операций этого направления нет.' %}</p>
+            <p class="recon-empty">{% translate 'За расширенный период операций этого направления с той же суммой нет.' %}</p>
         {% endif %}
         <div class="markup-modal-actions">
             <button type="button" hx-get="{% url 'finance_account:bank_statement_reconciliation_manual_link' row.upload_id row.pk %}?close=1" hx-target="#manual-link-modal" class="finances-button finances-button-secondary">{% translate 'Отмена' %}</button>
