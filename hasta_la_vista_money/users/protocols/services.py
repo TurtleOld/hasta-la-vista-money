@@ -139,7 +139,12 @@ class StatementMarkupServiceProtocol(Protocol):
         decisions: dict[int, tuple[str, int | str | None]],
     ) -> tuple[int, int]: ...
 
-    def close_duplicates(self, upload_id: int, user_id: int) -> int: ...
+    def close_duplicates(
+        self,
+        upload_id: int,
+        user_id: int,
+        deferred_ids: set[int] | None = None,
+    ) -> int: ...
 
     def confirmed_exclusions(
         self,

@@ -476,10 +476,15 @@ class StatementMarkupService:
                     self._finalize(upload)
         return posted, len(remembered) - posted
 
-    def close_duplicates(self, upload_id: int, user_id: int) -> int:
+    def close_duplicates(
+        self,
+        upload_id: int,
+        user_id: int,
+        deferred_ids: set[int] | None = None,
+    ) -> int:
         """Close rows whose movement is already recorded, without money.
 
-        Returns the closed row count.
+        Rows the user deferred stay open. Returns the closed row count.
         """
         upload = BankStatementUpload.objects.get(pk=upload_id, user_id=user_id)
         closed = 0
@@ -487,10 +492,12 @@ class StatementMarkupService:
             audit_operation(kind=AuditOperationKind.STATEMENT_MARKUP),
             transaction.atomic(),
         ):
-            links = self._lock_links(
-                upload,
-                self.probable_duplicates(upload),
-            )
+            candidates = {
+                row_id: link
+                for row_id, link in self.probable_duplicates(upload).items()
+                if row_id not in (deferred_ids or set())
+            }
+            links = self._lock_links(upload, candidates)
             try:
                 for row_id, found in links.items():
                     try:

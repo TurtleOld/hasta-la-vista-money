@@ -2322,7 +2322,7 @@ class StatementAlreadyRecordedTest(StatementMarkupFixture):
 
         first.refresh_from_db()
         second.refresh_from_db()
-        self.assertContains(page, 'Отметить как учтённые (1)')
+        self.assertContains(page, 'Отметить как учтённые')
         self.assertEqual(
             (first.decision, first.receipt),
             (BankStatementRow.Decision.ALREADY_RECORDED, receipt),
@@ -2373,6 +2373,164 @@ class StatementAlreadyRecordedTest(StatementMarkupFixture):
         self.assertEqual(self.account.balance, Decimal('1000.00'))
         self.assertEqual(Transaction.objects.count(), 1)
 
+    def test_decide_keeps_a_deferred_row_unresolved(self) -> None:
+        self.client.force_login(self.user)
+        row = self._row(1)
+        excluded = self._row(2, amount='250.00')
+        self._manual_movement()
+
+        self.client.post(
+            reverse(
+                'finance_account:bank_statement_markup_decide',
+                args=[self.upload.pk],
+            ),
+            {
+                'row': [row.pk, excluded.pk],
+                f'already-{row.pk}': 'auto',
+                f'defer-{row.pk}': 'on',
+                f'exclude-{excluded.pk}': EXCLUSION_CODE,
+            },
+        )
+
+        row.refresh_from_db()
+        excluded.refresh_from_db()
+        self.account.refresh_from_db()
+        self.assertEqual(
+            row.decision,
+            BankStatementRow.Decision.AWAITING_MARKUP,
+        )
+        self.assertIsNone(row.transaction_id)
+        self.assertEqual(
+            excluded.decision,
+            BankStatementRow.Decision.SKIPPED,
+        )
+        self.assertEqual(excluded.exclusion_code, EXCLUSION_CODE)
+        self.assertEqual(self.account.balance, Decimal('1000.00'))
+
+    def test_bulk_view_keeps_a_deferred_row_unresolved(self) -> None:
+        self.client.force_login(self.user)
+        row = self._row(1)
+        self._manual_movement()
+        category = self._category('Продукты')
+
+        self.client.post(
+            reverse(
+                'finance_account:bank_statement_markup_bulk',
+                args=[self.upload.pk],
+            ),
+            {
+                'row': row.pk,
+                'rows': row.pk,
+                'category': category.pk,
+                f'already-{row.pk}': 'auto',
+                f'defer-{row.pk}': 'on',
+            },
+        )
+
+        row.refresh_from_db()
+        self.account.refresh_from_db()
+        self.assertEqual(
+            row.decision,
+            BankStatementRow.Decision.AWAITING_MARKUP,
+        )
+        self.assertIsNone(row.transaction_id)
+        self.assertEqual(self.account.balance, Decimal('1000.00'))
+        self.assertEqual(Transaction.objects.count(), 1)
+
+    def test_decide_with_only_a_deferred_row_asks_for_no_category(
+        self,
+    ) -> None:
+        self.client.force_login(self.user)
+        row = self._row(1)
+
+        response = self.client.post(
+            reverse(
+                'finance_account:bank_statement_markup_decide',
+                args=[self.upload.pk],
+            ),
+            {'row': row.pk, f'defer-{row.pk}': 'on'},
+            follow=True,
+        )
+
+        row.refresh_from_db()
+        self.assertEqual(
+            row.decision,
+            BankStatementRow.Decision.AWAITING_MARKUP,
+        )
+        self.assertNotContains(response, 'Выберите категорию')
+
+    def test_empty_submit_still_asks_for_a_category(self) -> None:
+        self.client.force_login(self.user)
+        row = self._row(1)
+
+        response = self.client.post(
+            reverse(
+                'finance_account:bank_statement_markup_decide',
+                args=[self.upload.pk],
+            ),
+            {'row': row.pk},
+            follow=True,
+        )
+
+        self.assertContains(response, 'Выберите категорию')
+
+    def test_mass_button_skips_a_deferred_duplicate(self) -> None:
+        self.client.force_login(self.user)
+        deferred = self._row(1)
+        closed = self._row(2, amount='250.00')
+        self._manual_movement()
+        self._manual_movement('250.00')
+
+        response = self.client.post(
+            reverse(
+                'finance_account:bank_statement_markup_close_duplicates',
+                args=[self.upload.pk],
+            ),
+            {
+                'row': [deferred.pk, closed.pk],
+                f'defer-{deferred.pk}': 'on',
+            },
+            follow=True,
+        )
+
+        deferred.refresh_from_db()
+        closed.refresh_from_db()
+        self.account.refresh_from_db()
+        self.assertEqual(
+            deferred.decision,
+            BankStatementRow.Decision.AWAITING_MARKUP,
+        )
+        self.assertIsNone(deferred.transaction_id)
+        self.assertEqual(closed.decision, BankStatementRow.Decision.LINKED)
+        self.assertEqual(self.account.balance, Decimal('1000.00'))
+        self.assertContains(response, 'Отмечено уже учтённых строк: 1')
+
+    def test_mass_button_does_not_lock_a_deferred_duplicate(self) -> None:
+        self.client.force_login(self.user)
+        deferred = self._row(1)
+        closed = self._row(2, amount='250.00')
+        self._manual_movement()
+        self._manual_movement('250.00')
+
+        with mock.patch.object(
+            type(self.service),
+            '_lock_links',
+            return_value={},
+        ) as lock_links:
+            self.client.post(
+                reverse(
+                    'finance_account:bank_statement_markup_close_duplicates',
+                    args=[self.upload.pk],
+                ),
+                {
+                    'row': [deferred.pk, closed.pk],
+                    f'defer-{deferred.pk}': 'on',
+                },
+            )
+
+        links = lock_links.call_args.args[1]
+        self.assertEqual(set(links), {closed.pk})
+
     def test_bulk_view_leaves_an_already_recorded_row_unposted(self) -> None:
         self.client.force_login(self.user)
         recorded = self._row(1)
@@ -2410,8 +2568,16 @@ class StatementAlreadyRecordedTest(StatementMarkupFixture):
 
         response = self.client.get(self._markup_url())
 
-        self.assertContains(response, 'Отметить как учтённые (1)')
-        self.assertContains(response, 'id="close-duplicates-form"')
+        close_url = reverse(
+            'finance_account:bank_statement_markup_close_duplicates',
+            args=[self.upload.pk],
+        )
+        self.assertContains(response, 'Отметить как учтённые</button>')
+        self.assertNotContains(response, 'Отметить как учтённые (')
+        self.assertContains(
+            response,
+            f'form="markup-form" formaction="{close_url}"',
+        )
 
     def test_header_hides_the_mass_button_without_duplicates(self) -> None:
         self.client.force_login(self.user)
@@ -2456,7 +2622,7 @@ class StatementAlreadyRecordedTest(StatementMarkupFixture):
         first.refresh_from_db()
         second.refresh_from_db()
         self.account.refresh_from_db()
-        self.assertContains(page, 'Отметить как учтённые (1)')
+        self.assertContains(page, 'Отметить как учтённые')
         self.assertEqual(
             (first.decision, first.transaction),
             (BankStatementRow.Decision.LINKED, movement),

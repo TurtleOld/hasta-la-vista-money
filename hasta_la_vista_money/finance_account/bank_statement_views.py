@@ -514,10 +514,17 @@ def _deferred_rows(request: HttpRequest) -> set[int]:
 def _markup_decisions(
     request: HttpRequest,
 ) -> dict[int, tuple[str, int | str | None]]:
-    """Read the per-row decisions of the markup page."""
+    """Read the per-row decisions of the markup page.
+
+    «Отложить» wins over the other marks: the page ticks «Уже учтена» by
+    itself for a found duplicate, so an explicit defer keeps the row
+    unresolved instead of closing it.
+    """
     decisions: dict[int, tuple[str, int | str | None]] = {}
     for value in request.POST.getlist('row'):
         if not value.isdigit():
+            continue
+        if request.POST.get(f'defer-{value}'):
             continue
         exclusion = request.POST.get(f'exclude-{value}', '')
         if exclusion:
@@ -526,8 +533,6 @@ def _markup_decisions(
         already = request.POST.get(f'already-{value}')
         if already:
             decisions[int(value)] = ('linked', already)
-            continue
-        if request.POST.get(f'defer-{value}'):
             continue
         account = request.POST.get(f'account-{value}', '')
         category = request.POST.get(f'category-{value}', '')
@@ -572,12 +577,13 @@ class BankStatementMarkupDecisionView(LoginRequiredMixin, View):
             account__user=user,
         )
         decisions = _markup_decisions(request)
-        if not decisions:
+        deferred = _deferred_rows(request)
+        if not decisions and not deferred:
             messages.error(
                 request,
                 _('Выберите категорию хотя бы для одной строки.'),
             )
-        else:
+        elif decisions:
             decided, failed = _markup_service(request).decide_many(
                 upload_id,
                 user.pk,
@@ -689,7 +695,11 @@ class BankStatementMarkupCloseDuplicatesView(LoginRequiredMixin, View):
             user=user,
             account__user=user,
         )
-        closed = _markup_service(request).close_duplicates(upload_id, user.pk)
+        closed = _markup_service(request).close_duplicates(
+            upload_id,
+            user.pk,
+            _deferred_rows(request),
+        )
         messages.success(
             request,
             _('Отмечено уже учтённых строк: %(count)s') % {'count': closed},
