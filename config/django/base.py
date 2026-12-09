@@ -60,6 +60,7 @@ LOCAL_APPS = [
     'hasta_la_vista_money',
     'hasta_la_vista_money.api',
     'hasta_la_vista_money.authentication',
+    'hasta_la_vista_money.core',
     'hasta_la_vista_money.deposits',
     'hasta_la_vista_money.finance_account',
     'hasta_la_vista_money.budget',
@@ -687,6 +688,22 @@ if IS_TESTING and not STATEMENT_FINGERPRINT_KEYS:
         'test': 'test-only-statement-fingerprint-key',
     }
     STATEMENT_FINGERPRINT_ACTIVE_KEY = 'test'
+PRODUCTION_CALENDAR_BASE_URL: str = config(
+    'PRODUCTION_CALENDAR_BASE_URL',
+    default='https://calendar.kuzyak.in',
+)
+if IS_TESTING:
+    PRODUCTION_CALENDAR_BASE_URL = ''
+PRODUCTION_CALENDAR_TIMEOUT_SECONDS: float = config(
+    'PRODUCTION_CALENDAR_TIMEOUT_SECONDS',
+    default=5.0,
+    cast=float,
+)
+PRODUCTION_CALENDAR_NETWORK_BUDGET_SECONDS: float = config(
+    'PRODUCTION_CALENDAR_NETWORK_BUDGET_SECONDS',
+    default=5.0,
+    cast=float,
+)
 FNS_PASSWORD: str = config('FNS_PASSWORD', default='')
 FNS_TIMEOUT_SECONDS: float = config(
     'FNS_TIMEOUT_SECONDS',

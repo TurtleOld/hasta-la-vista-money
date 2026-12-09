@@ -739,3 +739,20 @@ OZON_ACCOUNT_PATTERN: Final[re.Pattern[str]] = re.compile(
 OZON_CLOSING_PATTERN: Final[re.Pattern[str]] = re.compile(
     r'Исходящий остаток:\s*([+-]?\s*\d[\d\s\xa0]*[.,]\d{2})',
 )
+
+# ============================================================================
+# Russian Production Calendar
+# ============================================================================
+# Limits of the calendar.kuzyak.in client.
+
+# A calendar answer is a few kilobytes; a larger body is refused unread.
+PRODUCTION_CALENDAR_MAX_PAYLOAD_BYTES: Final = 1 << 20
+# Bounded name-resolution pool: stuck lookups must not pile up threads.
+PRODUCTION_CALENDAR_DNS_WORKERS: Final = 2
+# Saturday and Sunday as Python weekday numbers.
+WEEKEND_DAYS: Final[frozenset[int]] = frozenset({5, 6})
+PRODUCTION_CALENDAR_ROLL_SEARCH_MARGIN_DAYS: Final = 10
+PRODUCTION_CALENDAR_PREPARATION_ATTEMPTS: Final = 2
+DEPOSIT_PRINCIPAL_REVERSAL_TRANSFER_NOTE: Final = _(
+    'Аннулирование события тела вклада.',
+)

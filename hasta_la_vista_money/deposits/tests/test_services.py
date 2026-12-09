@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import patch
 
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError, connections, transaction
+from django.db import IntegrityError, connection, connections, transaction
 from django.db.models.deletion import ProtectedError
 from django.test import TestCase, TransactionTestCase
 from django.utils import timezone
@@ -51,10 +51,16 @@ from hasta_la_vista_money.deposits.models import (
     DepositRenewalEvent,
     DepositTerm,
 )
+from hasta_la_vista_money.deposits.repositories import DepositRepository
+from hasta_la_vista_money.deposits.services import DepositService
 from hasta_la_vista_money.finance_account.models import (
     Account,
     Bank,
     TransferMoneyLog,
+)
+from hasta_la_vista_money.finance_account.repositories import (
+    AccountRepository,
+    TransferMoneyLogRepository,
 )
 from hasta_la_vista_money.finance_account.services.balance_service import (
     BalanceService,
@@ -7211,3 +7217,729 @@ class SkipForecastAndAccrualStartServiceTests(TestCase):
         self.assertEqual(len(remaining), 1)
         self.assertEqual(remaining[0].period_starts_on, date(2026, 10, 31))
         self.assertEqual(remaining[0].period_ends_on, date(2027, 1, 29))
+
+
+class _RecordingCalendar:
+    """Calendar stub recording the warm-up that a service performs."""
+
+    def __init__(self, events: list[str]) -> None:
+        self.events = events
+        self.spans: list[tuple[date, date]] = []
+        self.atomic_flags: list[bool] = []
+
+    def is_working_day(self, day: date) -> bool:
+        return day.weekday() not in {5, 6}
+
+    def is_complete_on(self, day: date) -> bool:
+        return True
+
+    def prepare(self, first_day: date, last_day: date) -> None:
+        self.events.append('calendar-prepared')
+        self.spans.append((first_day, last_day))
+        self.atomic_flags.append(connection.in_atomic_block)
+
+
+class DepositCalendarPreparationTests(TestCase):
+    def test_calendar_is_prepared_before_accounts_are_locked(self) -> None:
+        user = cast('User', UserFactory())
+        source_account = Account.objects.create(
+            user=user,
+            name_account='Основной счёт',
+            type_account='Debit',
+            currency='RUB',
+            balance=Decimal('1000.00'),
+        )
+        events: list[str] = []
+        calendar = _RecordingCalendar(events)
+        service = DepositService(
+            deposit_repository=DepositRepository(),
+            account_repository=AccountRepository(),
+            transfer_money_log_repository=TransferMoneyLogRepository(),
+            calendar=calendar,
+        )
+        apply_deltas = BalanceService.apply_account_deltas
+
+        def recording_apply(
+            balance_service: BalanceService,
+            deltas: dict[int, Decimal],
+            *,
+            check_funds: bool = True,
+        ) -> dict[int, Account]:
+            events.append('accounts-locked')
+            return apply_deltas(
+                balance_service,
+                deltas,
+                check_funds=check_funds,
+            )
+
+        with patch.object(
+            BalanceService,
+            'apply_account_deltas',
+            recording_apply,
+        ):
+            service.create_funded_term_deposit(
+                FundDepositCommand(
+                    user=user,
+                    name='Вклад с прогревом календаря',
+                    bank=_sberbank(),
+                    currency='RUB',
+                    amount=Decimal('400.00'),
+                    source_account_id=source_account.pk,
+                    opened_on=date(2026, 3, 1),
+                    matures_on=date(2026, 9, 1),
+                    annual_rate=Decimal('12.00'),
+                    rate_kind=DepositTerm.RateKind.FIXED,
+                    forecast_terms=ForecastTerms(
+                        business_day_convention=(
+                            DepositTerm.BusinessDayConvention.FOLLOWING
+                        ),
+                    ),
+                ),
+            )
+
+        self.assertIn('calendar-prepared', events)
+        self.assertLess(
+            events.index('calendar-prepared'),
+            events.index('accounts-locked'),
+        )
+        self.assertEqual(
+            calendar.spans[0],
+            (date(2026, 9, 1), date(2026, 9, 11)),
+        )
+
+    def test_calendar_is_not_loaded_without_a_business_day_rule(self) -> None:
+        user = cast('User', UserFactory())
+        source_account = Account.objects.create(
+            user=user,
+            name_account='Основной счёт',
+            type_account='Debit',
+            currency='RUB',
+            balance=Decimal('1000.00'),
+        )
+        calendar = _RecordingCalendar([])
+        service = DepositService(
+            deposit_repository=DepositRepository(),
+            account_repository=AccountRepository(),
+            transfer_money_log_repository=TransferMoneyLogRepository(),
+            calendar=calendar,
+        )
+
+        service.create_funded_term_deposit(
+            FundDepositCommand(
+                user=user,
+                name='Вклад без переноса дат',
+                bank=_sberbank(),
+                currency='RUB',
+                amount=Decimal('400.00'),
+                source_account_id=source_account.pk,
+                opened_on=date(2026, 3, 1),
+                matures_on=date(2026, 9, 1),
+                annual_rate=Decimal('12.00'),
+                rate_kind=DepositTerm.RateKind.FIXED,
+            ),
+        )
+
+        self.assertEqual(calendar.spans, [])
+
+    def test_maturity_payout_past_the_accrual_limit_warms_its_year(
+        self,
+    ) -> None:
+        user = cast('User', UserFactory())
+        source_account = Account.objects.create(
+            user=user,
+            name_account='Основной счёт',
+            type_account='Debit',
+            currency='RUB',
+            balance=Decimal('1000.00'),
+        )
+        calendar = _RecordingCalendar([])
+        service = DepositService(
+            deposit_repository=DepositRepository(),
+            account_repository=AccountRepository(),
+            transfer_money_log_repository=TransferMoneyLogRepository(),
+            calendar=calendar,
+        )
+
+        service.create_funded_term_deposit(
+            FundDepositCommand(
+                user=user,
+                name='Вклад на два века с выплатой в конце',
+                bank=_sberbank(),
+                currency='RUB',
+                amount=Decimal('400.00'),
+                source_account_id=source_account.pk,
+                opened_on=date(2000, 1, 1),
+                matures_on=date(2200, 1, 1),
+                annual_rate=Decimal('12.00'),
+                rate_kind=DepositTerm.RateKind.FIXED,
+                forecast_terms=ForecastTerms(
+                    business_day_convention=(
+                        DepositTerm.BusinessDayConvention.FOLLOWING
+                    ),
+                ),
+            ),
+        )
+
+        self.assertEqual(
+            calendar.spans,
+            [(date(2200, 1, 1), date(2200, 1, 11))],
+        )
+
+    def test_span_beyond_the_accrual_limit_is_not_warmed(self) -> None:
+        user = cast('User', UserFactory())
+        source_account = Account.objects.create(
+            user=user,
+            name_account='Основной счёт',
+            type_account='Debit',
+            currency='RUB',
+            balance=Decimal('1000.00'),
+        )
+        calendar = _RecordingCalendar([])
+        service = DepositService(
+            deposit_repository=DepositRepository(),
+            account_repository=AccountRepository(),
+            transfer_money_log_repository=TransferMoneyLogRepository(),
+            calendar=calendar,
+        )
+
+        with self.assertRaises(ValidationError):
+            service.create_funded_term_deposit(
+                FundDepositCommand(
+                    user=user,
+                    name='Вклад на два века',
+                    bank=_sberbank(),
+                    currency='RUB',
+                    amount=Decimal('400.00'),
+                    source_account_id=source_account.pk,
+                    opened_on=date(2000, 1, 1),
+                    matures_on=date(2200, 1, 1),
+                    annual_rate=Decimal('12.00'),
+                    rate_kind=DepositTerm.RateKind.FIXED,
+                    forecast_terms=ForecastTerms(
+                        payout_schedule_kind=(
+                            DepositTerm.PayoutScheduleKind.MONTHLY
+                        ),
+                        business_day_convention=(
+                            DepositTerm.BusinessDayConvention.FOLLOWING
+                        ),
+                    ),
+                ),
+            )
+
+        self.assertEqual(calendar.spans, [])
+
+    def test_roll_search_never_overflows_at_the_calendar_edges(self) -> None:
+        calendar = _RecordingCalendar([])
+        service = DepositService(
+            deposit_repository=DepositRepository(),
+            account_repository=AccountRepository(),
+            transfer_money_log_repository=TransferMoneyLogRepository(),
+            calendar=calendar,
+        )
+
+        service._prepare_calendar_dates(
+            date(9999, 1, 1),
+            date(9999, 12, 31),
+            DepositTerm.BusinessDayConvention.FOLLOWING,
+            DepositTerm.PayoutScheduleKind.MATURITY,
+        )
+        service._prepare_calendar_dates(
+            date.min,
+            date(1, 1, 5),
+            DepositTerm.BusinessDayConvention.PRECEDING,
+            DepositTerm.PayoutScheduleKind.MATURITY,
+        )
+
+        self.assertEqual(
+            calendar.spans[0],
+            (date(9999, 12, 31), date.max),
+        )
+        self.assertEqual(
+            calendar.spans[1],
+            (date.min, date(1, 1, 5)),
+        )
+
+    def test_calendar_preparation_covers_the_neighbouring_year(self) -> None:
+        user = cast('User', UserFactory())
+        source_account = Account.objects.create(
+            user=user,
+            name_account='Основной счёт',
+            type_account='Debit',
+            currency='RUB',
+            balance=Decimal('1000.00'),
+        )
+        calendar = _RecordingCalendar([])
+        service = DepositService(
+            deposit_repository=DepositRepository(),
+            account_repository=AccountRepository(),
+            transfer_money_log_repository=TransferMoneyLogRepository(),
+            calendar=calendar,
+        )
+
+        service.create_funded_term_deposit(
+            FundDepositCommand(
+                user=user,
+                name='Вклад с переносом через Новый год',
+                bank=_sberbank(),
+                currency='RUB',
+                amount=Decimal('400.00'),
+                source_account_id=source_account.pk,
+                opened_on=date(2026, 1, 5),
+                matures_on=date(2026, 3, 5),
+                annual_rate=Decimal('12.00'),
+                rate_kind=DepositTerm.RateKind.FIXED,
+                forecast_terms=ForecastTerms(
+                    payout_schedule_kind=(
+                        DepositTerm.PayoutScheduleKind.MONTHLY
+                    ),
+                    business_day_convention=(
+                        DepositTerm.BusinessDayConvention.PRECEDING
+                    ),
+                ),
+            ),
+        )
+
+        self.assertEqual(calendar.spans[0][0], date(2025, 12, 26))
+        self.assertEqual(calendar.spans[0][0].year, 2025)
+
+
+class DepositCalendarTransactionTests(TransactionTestCase):
+    def test_calendar_is_prepared_before_the_transaction_opens(self) -> None:
+        user = cast('User', UserFactory())
+        source_account = Account.objects.create(
+            user=user,
+            name_account='Основной счёт',
+            type_account='Debit',
+            currency='RUB',
+            balance=Decimal('1000.00'),
+        )
+        events: list[str] = []
+        calendar = _RecordingCalendar(events)
+        service = DepositService(
+            deposit_repository=DepositRepository(),
+            account_repository=AccountRepository(),
+            transfer_money_log_repository=TransferMoneyLogRepository(),
+            calendar=calendar,
+        )
+
+        service.create_funded_term_deposit(
+            FundDepositCommand(
+                user=user,
+                name='Вклад с прогревом до транзакции',
+                bank=_sberbank(),
+                currency='RUB',
+                amount=Decimal('400.00'),
+                source_account_id=source_account.pk,
+                opened_on=date(2026, 3, 1),
+                matures_on=date(2026, 9, 1),
+                annual_rate=Decimal('12.00'),
+                rate_kind=DepositTerm.RateKind.FIXED,
+                forecast_terms=ForecastTerms(
+                    business_day_convention=(
+                        DepositTerm.BusinessDayConvention.FOLLOWING
+                    ),
+                ),
+            ),
+        )
+
+        self.assertTrue(events)
+        self.assertFalse(calendar.atomic_flags[0])
+
+
+class DepositCalendarTermChangeTests(TestCase):
+    def test_retries_once_when_the_current_term_changed_after_warm_up(
+        self,
+    ) -> None:
+        user = cast('User', UserFactory())
+        source_account = Account.objects.create(
+            user=user,
+            name_account='Основной счёт',
+            type_account='Debit',
+            currency='RUB',
+            balance=Decimal('1000.00'),
+        )
+        created = ApplicationContainer().deposits.deposit_service()
+        deposit = created.create_term_deposit(
+            CreateDepositCommand(
+                user=user,
+                name='Пополняемый вклад',
+                bank=_sberbank(),
+                currency='RUB',
+                balance=Decimal('500.00'),
+                opened_on=date(2026, 1, 1),
+                matures_on=date(2026, 12, 31),
+                annual_rate=Decimal('12.00'),
+                rate_kind=DepositTerm.RateKind.FIXED,
+            ),
+        )
+        term = deposit.current_term
+        term.top_up_allowed = True
+        term.business_day_convention = (
+            DepositTerm.BusinessDayConvention.FOLLOWING
+        )
+        term.save()
+        stale_term = DepositTerm(
+            opened_on=date(2020, 1, 1),
+            matures_on=date(2020, 6, 1),
+            business_day_convention=(
+                DepositTerm.BusinessDayConvention.FOLLOWING
+            ),
+        )
+        calendar = _RecordingCalendar([])
+        service = DepositService(
+            deposit_repository=DepositRepository(),
+            account_repository=AccountRepository(),
+            transfer_money_log_repository=TransferMoneyLogRepository(),
+            calendar=calendar,
+        )
+
+        with patch.object(
+            DepositRepository,
+            'get_current_term_for_preparation',
+            side_effect=[stale_term, term],
+        ):
+            event = service.top_up_deposit_principal(
+                TopUpDepositCommand(
+                    user=user,
+                    deposit_id=deposit.pk,
+                    source_account_id=source_account.pk,
+                    amount=Decimal('250.00'),
+                    effective_on=date(2026, 6, 30),
+                ),
+            )
+
+        self.assertEqual(len(calendar.spans), 2)
+        self.assertEqual(calendar.spans[0][0].year, 2020)
+        self.assertEqual(calendar.spans[1][0].year, 2026)
+        self.assertEqual(event.deposit_id, deposit.pk)
+
+
+class DepositCalendarWeekendOnlySwitchTests(TestCase):
+    def test_retries_when_the_term_switches_to_a_business_day_rule(
+        self,
+    ) -> None:
+        user = cast('User', UserFactory())
+        source_account = Account.objects.create(
+            user=user,
+            name_account='Основной счёт',
+            type_account='Debit',
+            currency='RUB',
+            balance=Decimal('1000.00'),
+        )
+        created = ApplicationContainer().deposits.deposit_service()
+        deposit = created.create_term_deposit(
+            CreateDepositCommand(
+                user=user,
+                name='Пополняемый вклад',
+                bank=_sberbank(),
+                currency='RUB',
+                balance=Decimal('500.00'),
+                opened_on=date(2026, 1, 1),
+                matures_on=date(2026, 12, 31),
+                annual_rate=Decimal('12.00'),
+                rate_kind=DepositTerm.RateKind.FIXED,
+            ),
+        )
+        term = deposit.current_term
+        term.top_up_allowed = True
+        term.business_day_convention = (
+            DepositTerm.BusinessDayConvention.FOLLOWING
+        )
+        term.save()
+        stale_term = DepositTerm(
+            opened_on=date(2026, 1, 1),
+            matures_on=date(2026, 12, 31),
+            business_day_convention=(DepositTerm.BusinessDayConvention.NONE),
+        )
+        calendar = _RecordingCalendar([])
+        service = DepositService(
+            deposit_repository=DepositRepository(),
+            account_repository=AccountRepository(),
+            transfer_money_log_repository=TransferMoneyLogRepository(),
+            calendar=calendar,
+        )
+
+        with patch.object(
+            DepositRepository,
+            'get_current_term_for_preparation',
+            side_effect=[stale_term, term],
+        ):
+            event = service.top_up_deposit_principal(
+                TopUpDepositCommand(
+                    user=user,
+                    deposit_id=deposit.pk,
+                    source_account_id=source_account.pk,
+                    amount=Decimal('250.00'),
+                    effective_on=date(2026, 6, 30),
+                ),
+            )
+
+        self.assertEqual(
+            calendar.spans,
+            [(date(2026, 12, 31), date(2027, 1, 10))],
+        )
+        self.assertEqual(event.deposit_id, deposit.pk)
+
+
+class DepositCalendarScheduleTests(TransactionTestCase):
+    def test_correction_warms_by_the_new_schedule_outside_the_transaction(
+        self,
+    ) -> None:
+        user = cast('User', UserFactory())
+        created = ApplicationContainer().deposits.deposit_service()
+        deposit = created.create_term_deposit(
+            CreateDepositCommand(
+                user=user,
+                name='Вклад с выплатой в конце',
+                bank=_sberbank(),
+                currency='RUB',
+                balance=Decimal('500.00'),
+                opened_on=date(2026, 1, 1),
+                matures_on=date(2026, 12, 31),
+                annual_rate=Decimal('12.00'),
+                rate_kind=DepositTerm.RateKind.FIXED,
+                forecast_terms=ForecastTerms(
+                    business_day_convention=(
+                        DepositTerm.BusinessDayConvention.FOLLOWING
+                    ),
+                ),
+            ),
+        )
+        calendar = _RecordingCalendar([])
+        service = DepositService(
+            deposit_repository=DepositRepository(),
+            account_repository=AccountRepository(),
+            transfer_money_log_repository=TransferMoneyLogRepository(),
+            calendar=calendar,
+        )
+
+        service.correct_payout_schedule(
+            CorrectPayoutScheduleCommand(
+                user=user,
+                term_id=deposit.current_term.pk,
+                payout_schedule_kind=DepositTerm.PayoutScheduleKind.MONTHLY,
+                interest_payout_destination=(
+                    DepositTerm.PayoutDestination.CAPITALIZATION
+                ),
+            ),
+        )
+
+        self.assertEqual(
+            calendar.spans,
+            [(date(2026, 1, 1), date(2027, 1, 10))],
+        )
+        self.assertFalse(calendar.atomic_flags[0])
+
+
+class DepositCalendarCustomScheduleTests(TestCase):
+    def test_custom_schedule_past_the_accrual_limit_warms_its_years(
+        self,
+    ) -> None:
+        user = cast('User', UserFactory())
+        source_account = Account.objects.create(
+            user=user,
+            name_account='Основной счёт',
+            type_account='Debit',
+            currency='RUB',
+            balance=Decimal('1000.00'),
+        )
+        calendar = _RecordingCalendar([])
+        service = DepositService(
+            deposit_repository=DepositRepository(),
+            account_repository=AccountRepository(),
+            transfer_money_log_repository=TransferMoneyLogRepository(),
+            calendar=calendar,
+        )
+
+        service.create_funded_term_deposit(
+            FundDepositCommand(
+                user=user,
+                name='Вклад на два века с ручными выплатами',
+                bank=_sberbank(),
+                currency='RUB',
+                amount=Decimal('400.00'),
+                source_account_id=source_account.pk,
+                opened_on=date(2000, 1, 1),
+                matures_on=date(2200, 1, 1),
+                annual_rate=Decimal('12.00'),
+                rate_kind=DepositTerm.RateKind.FIXED,
+                forecast_terms=ForecastTerms(
+                    payout_schedule_kind=(
+                        DepositTerm.PayoutScheduleKind.CUSTOM
+                    ),
+                    custom_payout_dates=[date(2150, 6, 1)],
+                    business_day_convention=(
+                        DepositTerm.BusinessDayConvention.FOLLOWING
+                    ),
+                ),
+            ),
+        )
+
+        self.assertEqual(
+            calendar.spans,
+            [
+                (date(2150, 6, 1), date(2150, 6, 11)),
+                (date(2200, 1, 1), date(2200, 1, 11)),
+            ],
+        )
+
+
+class DepositCalendarConfirmedPayoutTests(TestCase):
+    def test_maturity_term_also_warms_the_confirmed_payout_year(self) -> None:
+        user = cast('User', UserFactory())
+        created = ApplicationContainer().deposits.deposit_service()
+        deposit = created.create_term_deposit(
+            CreateDepositCommand(
+                user=user,
+                name='Вклад с подтверждённой выплатой',
+                bank=_sberbank(),
+                currency='RUB',
+                balance=Decimal('500.00'),
+                opened_on=date(2024, 1, 1),
+                matures_on=date(2026, 12, 31),
+                annual_rate=Decimal('12.00'),
+                rate_kind=DepositTerm.RateKind.FIXED,
+                forecast_terms=ForecastTerms(
+                    business_day_convention=(
+                        DepositTerm.BusinessDayConvention.FOLLOWING
+                    ),
+                ),
+            ),
+        )
+        term = deposit.current_term
+        DepositInterestForecast.objects.create(
+            term=term,
+            payout_on=date(2025, 1, 31),
+            amount=Decimal('100.00'),
+            period_starts_on=date(2025, 1, 1),
+            period_ends_on=date(2025, 1, 31),
+            paid_starts_on=date(2025, 1, 1),
+            paid_ends_on=date(2025, 1, 31),
+            confirmed=True,
+        )
+        calendar = _RecordingCalendar([])
+        service = DepositService(
+            deposit_repository=DepositRepository(),
+            account_repository=AccountRepository(),
+            transfer_money_log_repository=TransferMoneyLogRepository(),
+            calendar=calendar,
+        )
+
+        service.recalculate_forecast(
+            RecalculateInterestForecastCommand(
+                user=user,
+                term_id=term.pk,
+            ),
+        )
+
+        prepared_years = {
+            day.year
+            for first_day, last_day in calendar.spans
+            for day in (first_day, last_day)
+        }
+        self.assertIn(2024, prepared_years)
+        self.assertIn(2025, prepared_years)
+        self.assertIn(2026, prepared_years)
+
+
+class DepositCalendarAccrualStartTests(TestCase):
+    def test_accrual_start_after_a_century_is_warmed(self) -> None:
+        user = cast('User', UserFactory())
+        source_account = Account.objects.create(
+            user=user,
+            name_account='Основной счёт',
+            type_account='Debit',
+            currency='RUB',
+            balance=Decimal('1000.00'),
+        )
+        calendar = _RecordingCalendar([])
+        service = DepositService(
+            deposit_repository=DepositRepository(),
+            account_repository=AccountRepository(),
+            transfer_money_log_repository=TransferMoneyLogRepository(),
+            calendar=calendar,
+        )
+
+        service.create_funded_term_deposit(
+            FundDepositCommand(
+                user=user,
+                name='Вклад с начислением через сто лет',
+                bank=_sberbank(),
+                currency='RUB',
+                amount=Decimal('400.00'),
+                source_account_id=source_account.pk,
+                opened_on=date(1925, 1, 1),
+                matures_on=date(2026, 6, 1),
+                annual_rate=Decimal('12.00'),
+                rate_kind=DepositTerm.RateKind.FIXED,
+                forecast_terms=ForecastTerms(
+                    payout_schedule_kind=(
+                        DepositTerm.PayoutScheduleKind.MONTHLY_FIRST_DAY
+                    ),
+                    interest_accrual_starts_on=date(2025, 1, 1),
+                    business_day_convention=(
+                        DepositTerm.BusinessDayConvention.FOLLOWING
+                    ),
+                ),
+            ),
+        )
+
+        self.assertEqual(
+            calendar.spans,
+            [(date(2025, 1, 1), date(2026, 6, 11))],
+        )
+
+
+class DepositCalendarCorrectionAccrualStartTests(TransactionTestCase):
+    def test_correction_warms_the_year_of_the_new_accrual_start(self) -> None:
+        user = cast('User', UserFactory())
+        created = ApplicationContainer().deposits.deposit_service()
+        deposit = created.create_term_deposit(
+            CreateDepositCommand(
+                user=user,
+                name='Вклад с началом начисления в феврале',
+                bank=_sberbank(),
+                currency='RUB',
+                balance=Decimal('500.00'),
+                opened_on=date(2024, 1, 1),
+                matures_on=date(2028, 6, 1),
+                annual_rate=Decimal('12.00'),
+                rate_kind=DepositTerm.RateKind.FIXED,
+                forecast_terms=ForecastTerms(
+                    payout_schedule_kind=(
+                        DepositTerm.PayoutScheduleKind.MONTHLY_FIRST_DAY
+                    ),
+                    interest_accrual_starts_on=date(2025, 2, 1),
+                    business_day_convention=(
+                        DepositTerm.BusinessDayConvention.PRECEDING
+                    ),
+                ),
+            ),
+        )
+        calendar = _RecordingCalendar([])
+        service = DepositService(
+            deposit_repository=DepositRepository(),
+            account_repository=AccountRepository(),
+            transfer_money_log_repository=TransferMoneyLogRepository(),
+            calendar=calendar,
+        )
+
+        service.correct_payout_schedule(
+            CorrectPayoutScheduleCommand(
+                user=user,
+                term_id=deposit.current_term.pk,
+                payout_schedule_kind=(
+                    DepositTerm.PayoutScheduleKind.MONTHLY_FIRST_DAY
+                ),
+                interest_payout_destination=(
+                    DepositTerm.PayoutDestination.CAPITALIZATION
+                ),
+                interest_accrual_starts_on=date(2024, 12, 15),
+            ),
+        )
+
+        self.assertEqual(
+            calendar.spans,
+            [(date(2024, 12, 5), date(2028, 6, 1))],
+        )
+        self.assertFalse(calendar.atomic_flags[0])

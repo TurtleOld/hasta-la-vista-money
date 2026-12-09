@@ -238,6 +238,95 @@ class DepositRepository:
             .get(pk=term_id)
         )
 
+    def get_term_for_preparation(
+        self,
+        term_id: int,
+        user: User,
+    ) -> DepositTerm | None:
+        """Read a term's forecast dates without locking anything.
+
+        Write paths warm the calendar with these dates before they enter
+        the transaction that locks the deposit and its accounts.
+        """
+        return (
+            DepositTerm.objects.filter(
+                pk=term_id,
+                deposit__account__user=user,
+            )
+            .only(
+                'opened_on',
+                'matures_on',
+                'business_day_convention',
+                'payout_schedule_kind',
+                'interest_accrual_starts_on',
+            )
+            .first()
+        )
+
+    def get_custom_payout_dates_for_preparation(
+        self,
+        term_id: int,
+    ) -> list['date']:
+        """Read a term's custom payout dates without locking anything."""
+        return list(
+            DepositPayoutScheduleDate.objects.filter(term_id=term_id)
+            .order_by('payout_on')
+            .values_list('payout_on', flat=True),
+        )
+
+    def get_paid_periods_for_preparation(
+        self,
+        term_id: int,
+    ) -> list[tuple['date', 'date']]:
+        """Read the paid intervals of confirmed payouts without locking.
+
+        The forecast subtracts these intervals and rolls the end of every
+        remaining one, so each of those ends is a date the calendar needs.
+        """
+        rows = DepositInterestForecast.objects.filter(
+            term_id=term_id,
+            confirmed=True,
+        ).values_list(
+            'paid_starts_on',
+            'paid_ends_on',
+            'period_starts_on',
+            'period_ends_on',
+        )
+        return [
+            (
+                paid_starts_on or period_starts_on,
+                paid_ends_on or period_ends_on,
+            )
+            for (
+                paid_starts_on,
+                paid_ends_on,
+                period_starts_on,
+                period_ends_on,
+            ) in rows
+        ]
+
+    def get_current_term_for_preparation(
+        self,
+        deposit_id: int,
+        user: User,
+    ) -> DepositTerm | None:
+        """Read a deposit's current term without locking anything."""
+        return (
+            DepositTerm.objects.filter(
+                deposit_id=deposit_id,
+                deposit__account__user=user,
+                is_current=True,
+            )
+            .only(
+                'opened_on',
+                'matures_on',
+                'business_day_convention',
+                'payout_schedule_kind',
+                'interest_accrual_starts_on',
+            )
+            .first()
+        )
+
     def get_overlapping_terms(
         self,
         deposit_id: int,

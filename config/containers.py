@@ -2,6 +2,14 @@ from dependency_injector import containers, providers
 
 from core.protocols.services import AccountServiceProtocol
 from hasta_la_vista_money.budget.containers import BudgetContainer
+from hasta_la_vista_money.core.holidays_calendar import HolidaysCalendarClient
+from hasta_la_vista_money.core.production_calendar import RfProductionCalendar
+from hasta_la_vista_money.core.protocols.production_calendar import (
+    ProductionCalendar,
+)
+from hasta_la_vista_money.core.repositories import (
+    ProductionCalendarRepository,
+)
 from hasta_la_vista_money.deposits.containers import DepositContainer
 from hasta_la_vista_money.finance_account.containers import (
     FinanceAccountContainer,
@@ -17,6 +25,18 @@ class CoreContainer(containers.DeclarativeContainer):
 
     account_service: providers.Dependency[AccountServiceProtocol] = (
         providers.Dependency()
+    )
+
+    production_calendar_repository = providers.Singleton(
+        ProductionCalendarRepository,
+    )
+    holidays_calendar_client = providers.Singleton(HolidaysCalendarClient)
+    production_calendar: providers.Factory[ProductionCalendar] = (
+        providers.Factory(
+            RfProductionCalendar,
+            repository=production_calendar_repository,
+            client=holidays_calendar_client,
+        )
     )
 
 
@@ -56,6 +76,7 @@ class ApplicationContainer(containers.DeclarativeContainer):
 
     deposits = providers.Container(
         DepositContainer,
+        core=core,
         finance_account=finance_account,
     )
 
