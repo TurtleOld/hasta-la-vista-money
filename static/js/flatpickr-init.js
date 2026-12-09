@@ -19,13 +19,27 @@ function flatpickrInputs(root) {
   return inputs;
 }
 
+/* A modal dialog renders in the browser top layer, above anything the
+   document itself draws, so a calendar appended to the body would sit
+   underneath it and never receive a click. Appending it to the dialog
+   instead does not help either: flatpickr then measures against the
+   document and adds the page scroll, while the dialog is fixed, so on a
+   scrolled page the calendar lands far below the field. Its own static mode
+   is the one that fits: the field is wrapped in a relatively positioned
+   wrapper inside the dialog, and the calendar opens right under it. */
+function flatpickrStatic(element) {
+  return element.closest('dialog') !== null;
+}
+
 function buildFlatpickrOptions(element) {
   const mode = element.dataset.flatpickrMode ?? 'date';
+  const dialogStatic = flatpickrStatic(element);
 
   if (mode === 'datetime') {
     const now = new Date();
     return {
       locale: pageLocale(),
+      static: dialogStatic,
       enableTime: true,
       time_24hr: true,
       dateFormat: 'Y-m-d\\TH:i',
@@ -51,6 +65,7 @@ function buildFlatpickrOptions(element) {
 
     return {
       locale: pageLocale(),
+      static: dialogStatic,
       mode: 'range',
       dateFormat: 'Y-m-d',
       altInput: true,
@@ -74,6 +89,7 @@ function buildFlatpickrOptions(element) {
 
   return {
     locale: pageLocale(),
+    static: dialogStatic,
     dateFormat: 'Y-m-d',
     altInput: true,
     altFormat: 'd.m.Y',

@@ -76,6 +76,12 @@ RECURRING_LABEL: Final = 'recurring.RecurringOperation'
 # absent from MODEL_LABELS and AUDIT_FIELDS below.
 STATEMENT_IMPORT_LABEL: Final = 'system.StatementImportSummary'
 
+# Another virtual model: one such entry carries a manual link or unlink of
+# a planned operation to a movement. The planned operation itself is not
+# audited — it is materialised on read, so writing an entry per row would
+# fill the history with what the user did not do.
+PLANNED_LINK_LABEL: Final = 'recurring.PlannedOperationLink'
+
 # Singular, human-facing model names for the field-disclosure header
 # ("Счёт «Наличные» · Обновление"). Distinct from the plural filter labels
 # in AuditLogView, which name a whole model, not one entry.

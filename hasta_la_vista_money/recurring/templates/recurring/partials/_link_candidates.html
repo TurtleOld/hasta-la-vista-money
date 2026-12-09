@@ -1,0 +1,37 @@
+{% load i18n %}
+<div id="recurring-link-candidates" class="recurring-field">
+    {% if form.candidates.movements %}
+        <label class="recurring-label" for="{{ form.transaction.id_for_label }}">{{ form.transaction.label }}</label>
+        {{ form.transaction }}
+        {{ form.transaction.errors }}
+        <p class="recurring-hint">
+            {% blocktranslate with page=page %}Страница {{ page }}. Если нужной операции не видно — уточните поиск или откройте следующую страницу.{% endblocktranslate %}
+        </p>
+        <div class="recurring-page-actions">
+            {% if page > 1 %}
+                <button type="button"
+                        class="finances-button finances-button-secondary"
+                        hx-get="{% url 'recurring:planned_link_candidates' planned.pk %}?q={{ search|urlencode }}&amp;page={{ page|add:-1 }}"
+                        hx-target="#recurring-link-candidates"
+                        hx-swap="outerHTML"
+                        hx-history="false">
+                    {% include 'partials/_icon.html' with icon='chevron-left' class='mr-1' %}
+                    {% translate 'Назад' %}
+                </button>
+            {% endif %}
+            {% if has_more %}
+                <button type="button"
+                        class="finances-button finances-button-secondary"
+                        hx-get="{% url 'recurring:planned_link_candidates' planned.pk %}?q={{ search|urlencode }}&amp;page={{ page|add:1 }}"
+                        hx-target="#recurring-link-candidates"
+                        hx-swap="outerHTML"
+                        hx-history="false">
+                    {% include 'partials/_icon.html' with icon='chevron-down' class='mr-1' %}
+                    {% translate 'Показать ещё' %}
+                </button>
+            {% endif %}
+        </div>
+    {% else %}
+        <p class="recurring-hint">{% translate 'Подходящих операций того же типа и в той же валюте нет.' %}</p>
+    {% endif %}
+</div>

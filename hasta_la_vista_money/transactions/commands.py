@@ -19,6 +19,9 @@ class CreateTransactionCommand:
     amount: Decimal
     transaction_date: date
     type_value: str
+    # Optional free text the caller already knows, such as the name of the
+    # recurring operation a planned date is confirmed from.
+    description: str = ''
 
 
 @dataclass(frozen=True, kw_only=True)

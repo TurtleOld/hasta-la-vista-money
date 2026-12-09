@@ -1,0 +1,38 @@
+{% load i18n %}
+<dialog class="recurring-modal" data-recurring-dialog hx-history="false" aria-labelledby="recurring-link-title">
+    <form method="post" action="{% url 'recurring:planned_link' planned.pk %}" class="recurring-modal-body">
+        {% csrf_token %}
+        <h3 class="recurring-modal-title" id="recurring-link-title">{% translate 'Связывание с операцией' %}</h3>
+        <p class="recurring-hint">
+            {% blocktranslate with name=planned.recurring.name date=planned.due_date|date:'d.m.Y' %}«{{ name }}» на {{ date }}. Связывание не меняет деньги: выбранная операция уже учтена.{% endblocktranslate %}
+        </p>
+
+        <div class="recurring-field">
+            <label class="recurring-label" for="recurring-candidate-search">{% translate 'Поиск по описанию, категории, счёту, сумме или дате' %}</label>
+            <input type="search"
+                   id="recurring-candidate-search"
+                   name="q"
+                   value="{{ search }}"
+                   class="recurring-input"
+                   autocomplete="off"
+                   hx-get="{% url 'recurring:planned_link_candidates' planned.pk %}?page=1"
+                   hx-trigger="input changed delay:300ms, search"
+                   hx-target="#recurring-link-candidates"
+                   hx-swap="outerHTML"
+                   hx-include="this"
+                   hx-history="false">
+        </div>
+
+        {% include 'recurring/partials/_link_candidates.html' %}
+
+        <div class="recurring-modal-actions">
+            <button type="button" data-recurring-dialog-close class="finances-button finances-button-secondary">{% translate 'Отмена' %}</button>
+            {% if form.candidates.movements %}
+                <button type="submit" class="finances-button finances-button-primary">
+                    {% include 'partials/_icon.html' with icon='network' class='mr-1' %}
+                    {% translate 'Связать' %}
+                </button>
+            {% endif %}
+        </div>
+    </form>
+</dialog>

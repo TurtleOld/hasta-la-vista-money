@@ -135,6 +135,8 @@ class AuditOperationKindTests(TestCase):
             'statement_markup',
             'statement_retention',
             'recurring_operation',
+            'recurring_link',
+            'recurring_unlink',
         }
         self.assertEqual(
             {value for value, _ in AuditOperationKind.choices},

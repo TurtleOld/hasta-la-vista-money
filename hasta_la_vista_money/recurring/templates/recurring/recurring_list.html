@@ -1,6 +1,7 @@
 {% extends 'base.html' %}
 {% load i18n %}
 {% load static %}
+{% load word_hash %}
 
 {% block title %}{% translate 'Регулярные операции' %}{% endblock %}
 
@@ -73,6 +74,58 @@
                                     {% endif %}
                                 </div>
                                 <div class="finances-row-amount">{{ row.amount|floatformat:2 }} {{ row.recurring.account.currency }}</div>
+                                {% if row.recurring.account.archived_at %}
+                                    <p class="recurring-warning recurring-row-wide">{% translate 'Счёт в архиве: проведение запрещено до смены счёта.' %}</p>
+                                {% endif %}
+                                {% if row.recurring.user_id == user.pk %}
+                                    <div class="recurring-row-actions recurring-row-wide">
+                                        {% if row.status == 'expected' %}
+                                            <button type="button"
+                                                    data-recurring-dialog-open
+                                                    hx-get="{% url 'recurring:planned_confirm' row.pk %}"
+                                                    hx-target="#planned-modal"
+                                                    hx-swap="innerHTML"
+                                                    hx-history="false"
+                                                    class="finances-button finances-button-primary">
+                                                {% include 'partials/_icon.html' with icon='check' class='mr-1' %}
+                                                {% translate 'Подтвердить' %}
+                                            </button>
+                                            <button type="button"
+                                                    data-recurring-dialog-open
+                                                    hx-get="{% url 'recurring:planned_link' row.pk %}"
+                                                    hx-target="#planned-modal"
+                                                    hx-swap="innerHTML"
+                                                    hx-history="false"
+                                                    class="finances-button finances-button-secondary">
+                                                {% include 'partials/_icon.html' with icon='network' class='mr-1' %}
+                                                {% translate 'Связать с операцией' %}
+                                            </button>
+                                            <form method="post" action="{% url 'recurring:planned_skip' row.pk %}">
+                                                {% csrf_token %}
+                                                <button type="submit" class="finances-button finances-button-secondary">
+                                                    {% include 'partials/_icon.html' with icon='x' class='mr-1' %}
+                                                    {% translate 'Пропустить' %}
+                                                </button>
+                                            </form>
+                                        {% elif row.status == 'fulfilled' %}
+                                            <form method="post" action="{% url 'recurring:planned_unlink' row.pk %}">
+                                                {% csrf_token %}
+                                                <button type="submit" class="finances-button finances-button-secondary">
+                                                    {% include 'partials/_icon.html' with icon='x-circle' class='mr-1' %}
+                                                    {% translate 'Отвязать' %}
+                                                </button>
+                                            </form>
+                                        {% elif row.status == 'skipped' %}
+                                            <form method="post" action="{% url 'recurring:planned_restore' row.pk %}">
+                                                {% csrf_token %}
+                                                <button type="submit" class="finances-button finances-button-secondary">
+                                                    {% include 'partials/_icon.html' with icon='arrow-left' class='mr-1' %}
+                                                    {% translate 'Вернуть в ожидаемые' %}
+                                                </button>
+                                            </form>
+                                        {% endif %}
+                                    </div>
+                                {% endif %}
                             </article>
                         {% endfor %}
                     </div>
@@ -113,5 +166,10 @@
             </aside>
         </div>
     </div>
+    <div id="planned-modal"></div>
 </main>
+{% endblock %}
+
+{% block extra_js %}
+    <script nonce="{{ request.csp_nonce }}" src="{% static 'js/dist/pages/recurring.js' %}?v={% word_hash %}"></script>
 {% endblock %}
