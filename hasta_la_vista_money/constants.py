@@ -751,3 +751,8 @@ PRODUCTION_CALENDAR_MAX_PAYLOAD_BYTES: Final = 1 << 20
 PRODUCTION_CALENDAR_DNS_WORKERS: Final = 2
 # Saturday and Sunday as Python weekday numbers.
 WEEKEND_DAYS: Final[frozenset[int]] = frozenset({5, 6})
+PRODUCTION_CALENDAR_ROLL_SEARCH_MARGIN_DAYS: Final = 10
+PRODUCTION_CALENDAR_PREPARATION_ATTEMPTS: Final = 2
+DEPOSIT_PRINCIPAL_REVERSAL_TRANSFER_NOTE: Final = _(
+    'Аннулирование события тела вклада.',
+)

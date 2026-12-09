@@ -98,11 +98,6 @@ _PRINCIPAL_TRANSFER_NOTES: Final[dict[str, Promise]] = {
         'Возврат тела вклада при закрытии.',
     ),
 }
-_PRINCIPAL_REVERSAL_TRANSFER_NOTE: Final[Promise] = _(
-    'Аннулирование события тела вклада.',
-)
-_ROLL_SEARCH_MARGIN_DAYS: Final[int] = 10
-_CALENDAR_PREPARATION_ATTEMPTS: Final[int] = 2
 
 _Result = TypeVar('_Result')
 
@@ -131,8 +126,20 @@ def _roll_search_bounds(
     year they actually reach.
     """
     if business_day_convention == DepositTerm.BusinessDayConvention.PRECEDING:
-        return _shift_day(first_day, -_ROLL_SEARCH_MARGIN_DAYS), last_day
-    return first_day, _shift_day(last_day, _ROLL_SEARCH_MARGIN_DAYS)
+        return (
+            _shift_day(
+                first_day,
+                -constants.PRODUCTION_CALENDAR_ROLL_SEARCH_MARGIN_DAYS,
+            ),
+            last_day,
+        )
+    return (
+        first_day,
+        _shift_day(
+            last_day,
+            constants.PRODUCTION_CALENDAR_ROLL_SEARCH_MARGIN_DAYS,
+        ),
+    )
 
 
 def _is_plannable_span(opened_on: date, matures_on: date) -> bool:
@@ -460,13 +467,18 @@ class DepositService:
         reads the new dates and warms the calendar again outside the
         transaction that failed.
         """
-        for attempt in range(_CALENDAR_PREPARATION_ATTEMPTS):
+        for attempt in range(
+            constants.PRODUCTION_CALENDAR_PREPARATION_ATTEMPTS,
+        ):
             self._prepared_years = frozenset()
             prepare()
             try:
                 return action()
             except _CalendarPreparationChangedError:
-                if attempt + 1 == _CALENDAR_PREPARATION_ATTEMPTS:
+                if (
+                    attempt + 1
+                    == constants.PRODUCTION_CALENDAR_PREPARATION_ATTEMPTS
+                ):
                     break
         message = _(
             'Срок вклада изменился во время операции. Повторите попытку.',
@@ -1868,7 +1880,7 @@ class DepositService:
                 tzinfo=UTC,
             ),
             notes=(
-                _PRINCIPAL_REVERSAL_TRANSFER_NOTE
+                constants.DEPOSIT_PRINCIPAL_REVERSAL_TRANSFER_NOTE
                 if event.reversal_of_id
                 else _PRINCIPAL_TRANSFER_NOTES[event.type]
             ),
