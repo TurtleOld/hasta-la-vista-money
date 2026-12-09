@@ -11,45 +11,19 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
 from enum import StrEnum
-from typing import Protocol
 
 from django.core.exceptions import ValidationError
 from django.utils.translation import gettext as _
 
+from hasta_la_vista_money.core.protocols.production_calendar import (
+    ProductionCalendar,
+)
 from hasta_la_vista_money.deposits.models import DepositTerm
 
 _ACCRUAL_PRECISION = Decimal('0.00000001')
 _DEFAULT_MONEY_PRECISION = Decimal('0.01')
 _DAYS_IN_YEAR = Decimal(365)
-_WEEKEND_DAYS = frozenset({5, 6})
 MAX_ACCRUAL_YEARS = 100
-
-
-class ProductionCalendar(Protocol):
-    """A source of truth for which calendar dates are working days.
-
-    is_complete tells callers whether this calendar accounts for every
-    non-working day a real banking calendar would (e.g. public holidays),
-    not only weekends. An incomplete calendar means a rolled date cannot be
-    guaranteed accurate, and callers must mark it tentative.
-    """
-
-    is_complete: bool
-
-    def is_working_day(self, day: date) -> bool: ...
-
-
-class WeekendOnlyCalendar:
-    """Treats Saturday and Sunday as non-working; ignores public holidays.
-
-    is_complete is always False: this calendar does not know about
-    Russian public holidays, so any date it rolls cannot be certified.
-    """
-
-    is_complete = False
-
-    def is_working_day(self, day: date) -> bool:
-        return day.weekday() not in _WEEKEND_DAYS
 
 
 @dataclass(frozen=True)
@@ -311,9 +285,10 @@ def roll_to_business_day(
 
     Returns:
         A (rolled_date, is_tentative) pair. is_tentative is True whenever
-        the date was actually moved and the calendar is not is_complete,
-        since an incomplete calendar cannot guarantee the rolled date is
-        truly a bank working day.
+        the date was actually moved and any visited date — the original,
+        every skipped one, and the rolled one — falls into a year whose
+        non-working days the calendar cannot certify. A roll that crosses
+        a New Year therefore stays tentative when either year is unknown.
     """
     if (
         convention == DepositTerm.BusinessDayConvention.NONE
@@ -322,10 +297,15 @@ def roll_to_business_day(
         return day, False
     following = DepositTerm.BusinessDayConvention.FOLLOWING
     step = timedelta(days=1 if convention == following else -1)
+    visited = [day]
     rolled = day
     while not calendar.is_working_day(rolled):
         rolled += step
-    return rolled, not calendar.is_complete
+        visited.append(rolled)
+    is_complete = all(
+        calendar.is_complete_on(visited_day) for visited_day in visited
+    )
+    return rolled, not is_complete
 
 
 def monthly_payout_dates(opened_on: date, matures_on: date) -> list[date]:

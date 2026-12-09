@@ -6,12 +6,12 @@ from typing import NamedTuple
 from django.core.exceptions import ValidationError
 from django.test import SimpleTestCase
 
+from hasta_la_vista_money.core.production_calendar import WeekendOnlyCalendar
 from hasta_la_vista_money.deposits.interest_forecast import (
     EarlyClosureForecast,
     EarlyClosureRecalculationScope,
     PrincipalChange,
     RateSegment,
-    WeekendOnlyCalendar,
     accrual_days,
     build_forecast,
     compute_accrued_interest,
@@ -336,6 +336,16 @@ class RoundToMoneyTests(SimpleTestCase):
         self.assertEqual(result, Decimal(100))
 
 
+class _CompleteYearsCalendar(WeekendOnlyCalendar):
+    """Weekend rules whose completeness is known only for chosen years."""
+
+    def __init__(self, complete_years: set[int]) -> None:
+        self.complete_years = complete_years
+
+    def is_complete_on(self, day: date) -> bool:
+        return day.year in self.complete_years
+
+
 class RollToBusinessDayTests(SimpleTestCase):
     def test_no_roll_convention_never_moves_the_date(self) -> None:
         saturday = date(2026, 1, 3)
@@ -379,13 +389,47 @@ class RollToBusinessDayTests(SimpleTestCase):
 
     def test_incomplete_calendar_marks_rolled_date_tentative(self) -> None:
         calendar = WeekendOnlyCalendar()
-        self.assertFalse(calendar.is_complete)
+        self.assertFalse(calendar.is_complete_on(date(2026, 1, 3)))
         _, is_tentative = roll_to_business_day(
             date(2026, 1, 3),
             DepositTerm.BusinessDayConvention.FOLLOWING,
             calendar,
         )
         self.assertTrue(is_tentative)
+
+    def test_new_year_roll_stays_tentative_when_the_original_year_is_unknown(
+        self,
+    ) -> None:
+        rolled, is_tentative = roll_to_business_day(
+            date(2028, 1, 1),
+            DepositTerm.BusinessDayConvention.PRECEDING,
+            _CompleteYearsCalendar({2027}),
+        )
+
+        self.assertEqual(rolled, date(2027, 12, 31))
+        self.assertTrue(is_tentative)
+
+    def test_new_year_roll_is_tentative_when_the_rolled_year_is_unknown(
+        self,
+    ) -> None:
+        rolled, is_tentative = roll_to_business_day(
+            date(2028, 1, 1),
+            DepositTerm.BusinessDayConvention.PRECEDING,
+            _CompleteYearsCalendar({2028}),
+        )
+
+        self.assertEqual(rolled, date(2027, 12, 31))
+        self.assertTrue(is_tentative)
+
+    def test_new_year_roll_is_certified_when_both_years_are_known(self) -> None:
+        rolled, is_tentative = roll_to_business_day(
+            date(2028, 1, 1),
+            DepositTerm.BusinessDayConvention.PRECEDING,
+            _CompleteYearsCalendar({2027, 2028}),
+        )
+
+        self.assertEqual(rolled, date(2027, 12, 31))
+        self.assertFalse(is_tentative)
 
 
 class MonthlyPayoutDatesTests(SimpleTestCase):

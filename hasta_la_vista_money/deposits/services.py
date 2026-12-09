@@ -1,8 +1,10 @@
 import contextlib
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
-from typing import Final
+from functools import partial
+from typing import Final, TypeVar
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
@@ -13,6 +15,10 @@ from django.utils.functional import Promise
 from django.utils.translation import gettext_lazy as _
 
 from hasta_la_vista_money import constants
+from hasta_la_vista_money.core.production_calendar import WeekendOnlyCalendar
+from hasta_la_vista_money.core.protocols.production_calendar import (
+    ProductionCalendar,
+)
 from hasta_la_vista_money.deposits.commands import (
     UNSET,
     AddFloatingRatePeriodCommand,
@@ -45,9 +51,7 @@ from hasta_la_vista_money.deposits.interest_forecast import (
     EarlyClosureRecalculationScope,
     ForecastLine,
     PrincipalChange,
-    ProductionCalendar,
     RateSegment,
-    WeekendOnlyCalendar,
     accrual_days,
     build_forecast,
     compute_accrued_interest,
@@ -97,6 +101,119 @@ _PRINCIPAL_TRANSFER_NOTES: Final[dict[str, Promise]] = {
 _PRINCIPAL_REVERSAL_TRANSFER_NOTE: Final[Promise] = _(
     'Аннулирование события тела вклада.',
 )
+_ROLL_SEARCH_MARGIN_DAYS: Final[int] = 10
+_CALENDAR_PREPARATION_ATTEMPTS: Final[int] = 2
+
+_Result = TypeVar('_Result')
+
+
+class _CalendarPreparationChangedError(Exception):
+    """The current term changed after the calendar was warmed."""
+
+
+def _shift_day(day: date, days: int) -> date:
+    """Move a date inside the representable range without overflowing."""
+    try:
+        return day + timedelta(days=days)
+    except OverflowError:
+        return date.max if days > 0 else date.min
+
+
+def _roll_search_bounds(
+    first_day: date,
+    last_day: date,
+    business_day_convention: str,
+) -> tuple[date, date]:
+    """Dates to load so a roll towards the convention cannot leave them.
+
+    Only the direction the convention rolls towards gets a margin, which
+    keeps a January PRECEDING term and a December FOLLOWING one inside the
+    year they actually reach.
+    """
+    if business_day_convention == DepositTerm.BusinessDayConvention.PRECEDING:
+        return _shift_day(first_day, -_ROLL_SEARCH_MARGIN_DAYS), last_day
+    return first_day, _shift_day(last_day, _ROLL_SEARCH_MARGIN_DAYS)
+
+
+def _is_plannable_span(opened_on: date, matures_on: date) -> bool:
+    """Whether a period of a periodic payout schedule can be planned.
+
+    Values the domain rejects are never warmed: the locked part of the
+    operation raises the validation error, and no cache is read for them.
+    """
+    if opened_on > matures_on:
+        return False
+    return matures_on.year <= opened_on.year + MAX_ACCRUAL_YEARS
+
+
+def _calendar_search_ranges(
+    opened_on: date,
+    matures_on: date,
+    business_day_convention: str,
+    payout_schedule_kind: str,
+    *,
+    accrual_starts_on: date | None,
+    custom_payout_dates: Sequence[date],
+    paid_roll_days: Sequence[date],
+) -> list[tuple[date, date]] | None:
+    """Date ranges the warm-up must load for a term's actual roll dates.
+
+    A maturity payout happens on `matures_on` alone, so a maturity term is
+    warm even when it is longer than the periodic accrual limit. A custom
+    schedule needs the years of its own payout dates, which the accrual
+    limit does not bound either. Every end of the accrual still unpaid
+    after a confirmed payout is rolled too, so each one is included.
+    """
+    accrual_start = accrual_starts_on or opened_on
+    if payout_schedule_kind == DepositTerm.PayoutScheduleKind.MATURITY:
+        ranges = [(matures_on, matures_on)]
+    elif payout_schedule_kind == DepositTerm.PayoutScheduleKind.CUSTOM:
+        if not custom_payout_dates:
+            return None
+        days = set(custom_payout_dates) | {matures_on}
+        ranges = [(day, day) for day in sorted(days)]
+    elif _is_plannable_span(accrual_start, matures_on):
+        ranges = [(accrual_start, matures_on)]
+    else:
+        return None
+    ranges.extend((day, day) for day in paid_roll_days)
+    return [
+        _roll_search_bounds(first_day, last_day, business_day_convention)
+        for first_day, last_day in ranges
+    ]
+
+
+def _corrected_accrual_start(
+    command: CorrectPayoutScheduleCommand,
+    term: DepositTerm,
+) -> date | None:
+    """Resolve the accrual start the correction leaves on the term.
+
+    The command separates an unset field from an explicit reset to the
+    opening date, and the warm-up must follow the value the forecast will
+    actually use.
+    """
+    requested = command.interest_accrual_starts_on
+    if requested is UNSET:
+        return term.interest_accrual_starts_on
+    if isinstance(requested, date):
+        return requested
+    return None
+
+
+def _paid_roll_days(
+    paid_periods: Sequence[tuple[date, date]],
+) -> list[date]:
+    """Ends of the accrual segments a confirmed payout leaves unpaid.
+
+    A paid interval splits the schedule line, and the forecast rolls the
+    day before the paid start as well as the paid end.
+    """
+    days: set[date] = set()
+    for starts_on, ends_on in paid_periods:
+        days.add(_shift_day(starts_on, -1))
+        days.add(ends_on)
+    return sorted(days)
 
 
 @dataclass(frozen=True)
@@ -150,9 +267,235 @@ class DepositService:
         self.transfer_money_log_repository = transfer_money_log_repository
         self.calendar: ProductionCalendar = calendar or WeekendOnlyCalendar()
         self.balance_service = BalanceService()
+        self._prepared_years: frozenset[int] = frozenset()
+
+    def _prepare_calendar(self, first_day: date, last_day: date) -> None:
+        """Load calendar years before the operation enters a transaction."""
+        self.calendar.prepare(first_day, last_day)
+        self._prepared_years |= frozenset(
+            range(first_day.year, last_day.year + 1),
+        )
+
+    def _prepare_calendar_dates(
+        self,
+        opened_on: date,
+        matures_on: date,
+        business_day_convention: str,
+        payout_schedule_kind: str,
+        *,
+        custom_payout_dates: Sequence[date] = (),
+        accrual_starts_on: date | None = None,
+    ) -> None:
+        if business_day_convention == DepositTerm.BusinessDayConvention.NONE:
+            return
+        ranges = _calendar_search_ranges(
+            opened_on,
+            matures_on,
+            business_day_convention,
+            payout_schedule_kind,
+            accrual_starts_on=accrual_starts_on,
+            custom_payout_dates=custom_payout_dates,
+            paid_roll_days=(),
+        )
+        if ranges is None:
+            return
+        for first_day, last_day in ranges:
+            self._prepare_calendar(first_day, last_day)
+
+    def _prepare_calendar_for_term(
+        self,
+        term: DepositTerm,
+        payout_schedule_kind: str | None = None,
+    ) -> None:
+        self._prepare_calendar_schedule(
+            term,
+            term.interest_accrual_starts_on,
+            payout_schedule_kind,
+        )
+
+    def _prepare_calendar_schedule(
+        self,
+        term: DepositTerm,
+        accrual_starts_on: date | None,
+        payout_schedule_kind: str | None = None,
+    ) -> None:
+        """Warm the calendar for a stored term's payouts.
+
+        A schedule correction passes the schedule and the accrual start it
+        is about to apply, so the warm-up follows the new payouts rather
+        than the old ones.
+        """
+        kind = (
+            term.payout_schedule_kind
+            if payout_schedule_kind is None
+            else payout_schedule_kind
+        )
+        if (
+            term.business_day_convention
+            == DepositTerm.BusinessDayConvention.NONE
+        ):
+            return
+        ranges = _calendar_search_ranges(
+            term.opened_on,
+            term.matures_on,
+            term.business_day_convention,
+            kind,
+            accrual_starts_on=accrual_starts_on,
+            custom_payout_dates=self._custom_payout_dates_for(term.pk, kind),
+            paid_roll_days=self._paid_roll_days_for(term.pk, kind),
+        )
+        if ranges is None:
+            return
+        for first_day, last_day in ranges:
+            self._prepare_calendar(first_day, last_day)
+
+    def _custom_payout_dates_for(
+        self,
+        term_id: int,
+        payout_schedule_kind: str,
+    ) -> list[date]:
+        if payout_schedule_kind != DepositTerm.PayoutScheduleKind.CUSTOM:
+            return []
+        dates = self.deposit_repository.get_custom_payout_dates_for_preparation(
+            term_id,
+        )
+        return list(dates)
+
+    def _paid_roll_days_for(
+        self,
+        term_id: int,
+        payout_schedule_kind: str,
+    ) -> list[date]:
+        if payout_schedule_kind not in {
+            DepositTerm.PayoutScheduleKind.MATURITY,
+            DepositTerm.PayoutScheduleKind.CUSTOM,
+        }:
+            return []
+        periods = self.deposit_repository.get_paid_periods_for_preparation(
+            term_id,
+        )
+        return _paid_roll_days(periods)
+
+    def _prepare_calendar_for_deposit(
+        self,
+        deposit_id: int,
+        user: User,
+    ) -> None:
+        term = self.deposit_repository.get_current_term_for_preparation(
+            deposit_id,
+            user,
+        )
+        if term is not None:
+            self._prepare_calendar_for_term(term)
+
+    def _prepare_calendar_for_term_id(self, term_id: int, user: User) -> None:
+        term = self.deposit_repository.get_term_for_preparation(
+            term_id,
+            user,
+        )
+        if term is not None:
+            self._prepare_calendar_for_term(term)
+
+    def _require_prepared_calendar(
+        self,
+        term: DepositTerm,
+        payout_schedule_kind: str | None = None,
+    ) -> None:
+        self._require_prepared_schedule(
+            term,
+            term.interest_accrual_starts_on,
+            payout_schedule_kind,
+        )
+
+    def _require_prepared_schedule(
+        self,
+        term: DepositTerm,
+        accrual_starts_on: date | None,
+        payout_schedule_kind: str | None = None,
+    ) -> None:
+        """Refuse to work under a lock with a calendar warmed for another term.
+
+        The current term can be replaced by a renewal between the unlocked
+        warm-up and the lock, and no fetch may happen under that lock. A
+        term that switched from weekend-only dates to a business-day rule
+        needs its years loaded, so an empty warm-up is not a free pass.
+        """
+        if (
+            term.business_day_convention
+            == DepositTerm.BusinessDayConvention.NONE
+        ):
+            return
+        kind = (
+            term.payout_schedule_kind
+            if payout_schedule_kind is None
+            else payout_schedule_kind
+        )
+        ranges = _calendar_search_ranges(
+            term.opened_on,
+            term.matures_on,
+            term.business_day_convention,
+            kind,
+            accrual_starts_on=accrual_starts_on,
+            custom_payout_dates=self._custom_payout_dates_for(term.pk, kind),
+            paid_roll_days=self._paid_roll_days_for(term.pk, kind),
+        )
+        if ranges is None:
+            return
+        needed = {
+            year
+            for first_day, last_day in ranges
+            for year in range(first_day.year, last_day.year + 1)
+        }
+        if needed - self._prepared_years:
+            raise _CalendarPreparationChangedError
+
+    def _run_prepared(
+        self,
+        prepare: Callable[[], None],
+        action: Callable[[], _Result],
+    ) -> _Result:
+        """Warm the calendar, then run the locked action.
+
+        A term that changed since the warm-up is retried once: the retry
+        reads the new dates and warms the calendar again outside the
+        transaction that failed.
+        """
+        for attempt in range(_CALENDAR_PREPARATION_ATTEMPTS):
+            self._prepared_years = frozenset()
+            prepare()
+            try:
+                return action()
+            except _CalendarPreparationChangedError:
+                if attempt + 1 == _CALENDAR_PREPARATION_ATTEMPTS:
+                    break
+        message = _(
+            'Срок вклада изменился во время операции. Повторите попытку.',
+        )
+        raise ValidationError(message)
+
+    def open_existing_term_deposit(
+        self,
+        command: OpenExistingDepositCommand,
+    ) -> Deposit:
+        return self._run_prepared(
+            partial(
+                self._prepare_calendar_dates,
+                command.opened_on,
+                command.matures_on,
+                command.forecast_terms.business_day_convention,
+                command.forecast_terms.payout_schedule_kind,
+                custom_payout_dates=(
+                    command.forecast_terms.custom_payout_dates
+                ),
+                accrual_starts_on=(
+                    command.forecast_terms.interest_accrual_starts_on
+                ),
+            ),
+            partial(self._open_existing_term_deposit_locked, command),
+        )
 
     @transaction.atomic
-    def open_existing_term_deposit(
+    def _open_existing_term_deposit_locked(
         self,
         command: OpenExistingDepositCommand,
     ) -> Deposit:
@@ -205,8 +548,29 @@ class DepositService:
         self._recalculate_forecast_for_term(deposit.current_term)
         return deposit
 
-    @transaction.atomic
     def create_funded_term_deposit(
+        self,
+        command: FundDepositCommand,
+    ) -> Deposit:
+        return self._run_prepared(
+            partial(
+                self._prepare_calendar_dates,
+                command.opened_on,
+                command.matures_on,
+                command.forecast_terms.business_day_convention,
+                command.forecast_terms.payout_schedule_kind,
+                custom_payout_dates=(
+                    command.forecast_terms.custom_payout_dates
+                ),
+                accrual_starts_on=(
+                    command.forecast_terms.interest_accrual_starts_on
+                ),
+            ),
+            partial(self._create_funded_term_deposit_locked, command),
+        )
+
+    @transaction.atomic
+    def _create_funded_term_deposit_locked(
         self,
         command: FundDepositCommand,
     ) -> Deposit:
@@ -280,8 +644,33 @@ class DepositService:
         self._recalculate_forecast_for_term(deposit.current_term)
         return deposit
 
-    @transaction.atomic
     def correct_payout_schedule(
+        self,
+        command: CorrectPayoutScheduleCommand,
+    ) -> CorrectPayoutScheduleResult:
+        return self._run_prepared(
+            partial(self._prepare_calendar_for_correction, command),
+            partial(self._correct_payout_schedule_locked, command),
+        )
+
+    def _prepare_calendar_for_correction(
+        self,
+        command: CorrectPayoutScheduleCommand,
+    ) -> None:
+        term = self.deposit_repository.get_term_for_preparation(
+            command.term_id,
+            command.user,
+        )
+        if term is None:
+            return
+        self._prepare_calendar_schedule(
+            term,
+            _corrected_accrual_start(command, term),
+            command.payout_schedule_kind,
+        )
+
+    @transaction.atomic
+    def _correct_payout_schedule_locked(
         self,
         command: CorrectPayoutScheduleCommand,
     ) -> CorrectPayoutScheduleResult:
@@ -317,6 +706,11 @@ class DepositService:
             raise ValidationError(
                 _('Срок не найден или недоступен.'),
             ) from error
+        self._require_prepared_schedule(
+            term,
+            _corrected_accrual_start(command, term),
+            command.payout_schedule_kind,
+        )
         if term.state != DepositTerm.State.ACTIVE:
             raise ValidationError(
                 _(
@@ -373,12 +767,7 @@ class DepositService:
             term.interest_accrual_starts_on = new_accrual_start
         forecast_recalculated = True
         try:
-            self.recalculate_forecast(
-                RecalculateInterestForecastCommand(
-                    user=command.user,
-                    term_id=term.pk,
-                ),
-            )
+            self._recalculate_forecast_for_term(term)
         except ValidationError:
             forecast_recalculated = False
         audit_parts = [
@@ -430,8 +819,29 @@ class DepositService:
             forecast_recalculated=forecast_recalculated,
         )
 
-    @transaction.atomic
     def create_term_deposit(self, command: CreateDepositCommand) -> Deposit:
+        return self._run_prepared(
+            partial(
+                self._prepare_calendar_dates,
+                command.opened_on,
+                command.matures_on,
+                command.forecast_terms.business_day_convention,
+                command.forecast_terms.payout_schedule_kind,
+                custom_payout_dates=(
+                    command.forecast_terms.custom_payout_dates
+                ),
+                accrual_starts_on=(
+                    command.forecast_terms.interest_accrual_starts_on
+                ),
+            ),
+            partial(self._create_term_deposit_locked, command),
+        )
+
+    @transaction.atomic
+    def _create_term_deposit_locked(
+        self,
+        command: CreateDepositCommand,
+    ) -> Deposit:
         self._validate_agreement(
             opened_on=command.opened_on,
             matures_on=command.matures_on,
@@ -709,8 +1119,29 @@ class DepositService:
                 payout_on=payout_on,
             )
 
-    @transaction.atomic
     def renew_matured_deposit(
+        self,
+        command: RenewDepositCommand,
+    ) -> DepositTerm:
+        return self._run_prepared(
+            partial(
+                self._prepare_calendar_dates,
+                command.opened_on,
+                command.matures_on,
+                command.forecast_terms.business_day_convention,
+                command.forecast_terms.payout_schedule_kind,
+                custom_payout_dates=(
+                    command.forecast_terms.custom_payout_dates
+                ),
+                accrual_starts_on=(
+                    command.forecast_terms.interest_accrual_starts_on
+                ),
+            ),
+            partial(self._renew_matured_deposit_locked, command),
+        )
+
+    @transaction.atomic
+    def _renew_matured_deposit_locked(
         self,
         command: RenewDepositCommand,
     ) -> DepositTerm:
@@ -824,8 +1255,21 @@ class DepositService:
                     _('Срок операции должен попадать в новый срок вклада.'),
                 )
 
-    @transaction.atomic
     def add_floating_rate_period(
+        self,
+        command: AddFloatingRatePeriodCommand,
+    ) -> DepositRatePeriod:
+        return self._run_prepared(
+            partial(
+                self._prepare_calendar_for_term_id,
+                command.term_id,
+                command.user,
+            ),
+            partial(self._add_floating_rate_period_locked, command),
+        )
+
+    @transaction.atomic
+    def _add_floating_rate_period_locked(
         self,
         command: AddFloatingRatePeriodCommand,
     ) -> DepositRatePeriod:
@@ -861,6 +1305,7 @@ class DepositService:
             raise ValidationError(
                 _('Срок не найден или недоступен.'),
             ) from error
+        self._require_prepared_calendar(term)
 
         if term.rate_kind != DepositTerm.RateKind.FLOATING:
             raise ValidationError(
@@ -981,8 +1426,23 @@ class DepositService:
     def get_user_deposit(self, deposit_id: int, user: User) -> Deposit:
         return self.deposit_repository.get_by_id_and_user(deposit_id, user)
 
-    @transaction.atomic
     def reverse_deposit_event(
+        self,
+        command: ReverseDepositEventCommand,
+    ) -> (
+        DepositPrincipalEvent | DepositCapitalizationEvent | DepositRenewalEvent
+    ):
+        return self._run_prepared(
+            partial(
+                self._prepare_calendar_for_deposit,
+                command.deposit_id,
+                command.user,
+            ),
+            partial(self._reverse_deposit_event_locked, command),
+        )
+
+    @transaction.atomic
+    def _reverse_deposit_event_locked(
         self,
         command: ReverseDepositEventCommand,
     ) -> (
@@ -1053,6 +1513,7 @@ class DepositService:
                 _('Событие вклада не найдено или недоступно.'),
             ) from error
         self._validate_reversal_deposit(event.deposit_id, command.deposit_id)
+        self._require_prepared_calendar(event.deposit.current_term)
         self._validate_reversal_source(event)
         self._validate_no_later_deposit_events(
             event.deposit_id,
@@ -1186,6 +1647,7 @@ class DepositService:
             ) from error
         deposit = event.deposit
         term = deposit.current_term
+        self._require_prepared_calendar(term)
         self.account_repository.unarchive(deposit.account_id)
         account_deltas = {deposit.account_id: event.amount}
         if event.destination_account_id is not None:
@@ -1267,6 +1729,7 @@ class DepositService:
                 _('Событие вклада не найдено или недоступно.'),
             ) from error
         self._validate_reversal_deposit(event.deposit_id, command.deposit_id)
+        self._require_prepared_calendar(event.deposit.current_term)
         self._validate_reversal_source(event)
         if event.is_final:
             raise ValidationError(
@@ -1451,8 +1914,21 @@ class DepositService:
         amount = -event.amount if is_outflow else event.amount
         return -amount if event.reversal_of_id else amount
 
-    @transaction.atomic
     def withdraw_deposit_principal(
+        self,
+        command: WithdrawDepositCommand,
+    ) -> DepositPrincipalEvent:
+        return self._run_prepared(
+            partial(
+                self._prepare_calendar_for_deposit,
+                command.deposit_id,
+                command.user,
+            ),
+            partial(self._withdraw_deposit_principal_locked, command),
+        )
+
+    @transaction.atomic
+    def _withdraw_deposit_principal_locked(
         self,
         command: WithdrawDepositCommand,
     ) -> DepositPrincipalEvent:
@@ -1465,6 +1941,7 @@ class DepositService:
             raise ValidationError(
                 _('Вклад не найден или недоступен.'),
             ) from error
+        self._require_prepared_calendar(deposit.current_term)
         destination = self.account_repository.get_by_id_and_user(
             command.destination_account_id,
             command.user,
@@ -1545,8 +2022,21 @@ class DepositService:
             )
         return event
 
-    @transaction.atomic
     def top_up_deposit_principal(
+        self,
+        command: TopUpDepositCommand,
+    ) -> DepositPrincipalEvent:
+        return self._run_prepared(
+            partial(
+                self._prepare_calendar_for_deposit,
+                command.deposit_id,
+                command.user,
+            ),
+            partial(self._top_up_deposit_principal_locked, command),
+        )
+
+    @transaction.atomic
+    def _top_up_deposit_principal_locked(
         self,
         command: TopUpDepositCommand,
     ) -> DepositPrincipalEvent:
@@ -1559,6 +2049,7 @@ class DepositService:
             raise ValidationError(
                 _('Вклад не найден или недоступен.'),
             ) from error
+        self._require_prepared_calendar(deposit.current_term)
         source = self.account_repository.get_by_id_and_user(
             command.source_account_id,
             command.user,
@@ -1645,8 +2136,21 @@ class DepositService:
     ) -> DepositCapitalizationEvent:
         return self.confirm_interest_payment(command)
 
-    @transaction.atomic
     def confirm_interest_payment(
+        self,
+        command: ConfirmInterestPaymentCommand,
+    ) -> DepositCapitalizationEvent:
+        return self._run_prepared(
+            partial(
+                self._prepare_calendar_for_deposit,
+                command.deposit_id,
+                command.user,
+            ),
+            partial(self._confirm_interest_payment_locked, command),
+        )
+
+    @transaction.atomic
+    def _confirm_interest_payment_locked(
         self,
         command: ConfirmInterestPaymentCommand,
     ) -> DepositCapitalizationEvent:
@@ -1659,6 +2163,7 @@ class DepositService:
             raise ValidationError(
                 _('Вклад не найден или недоступен.'),
             ) from error
+        self._require_prepared_calendar(deposit.current_term)
 
         if deposit.current_term.state == DepositTerm.State.CLOSED:
             raise ValidationError(_('Закрытый вклад недоступен для операций.'))
@@ -2445,8 +2950,21 @@ class DepositService:
                 _('Снятие нарушает неснижаемый остаток вклада.'),
             )
 
-    @transaction.atomic
     def recalculate_forecast(
+        self,
+        command: RecalculateInterestForecastCommand,
+    ) -> list[DepositInterestForecast]:
+        return self._run_prepared(
+            partial(
+                self._prepare_calendar_for_term_id,
+                command.term_id,
+                command.user,
+            ),
+            partial(self._recalculate_forecast_locked, command),
+        )
+
+    @transaction.atomic
+    def _recalculate_forecast_locked(
         self,
         command: RecalculateInterestForecastCommand,
     ) -> list[DepositInterestForecast]:
@@ -2476,6 +2994,7 @@ class DepositService:
             raise ValidationError(
                 _('Срок не найден или недоступен.'),
             ) from error
+        self._require_prepared_calendar(term)
         if term.state == DepositTerm.State.CLOSED:
             raise ValidationError(
                 _('Прогноз закрытого вклада нельзя изменить.'),
