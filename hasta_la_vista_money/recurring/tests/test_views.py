@@ -1,0 +1,520 @@
+"""The recurring screen as the browser sees it."""
+
+from datetime import date, timedelta
+from decimal import Decimal
+from typing import Any
+
+from django.contrib.auth.models import Group
+from django.test import TestCase
+from django.urls import reverse
+from django.utils import timezone
+
+from hasta_la_vista_money.core.models import ProductionCalendarYear
+from hasta_la_vista_money.finance_account.factories import AccountFactory
+from hasta_la_vista_money.recurring.models import (
+    PlannedOperation,
+    RecurringOperation,
+)
+from hasta_la_vista_money.system.models import AuditLog, AuditOperationKind
+from hasta_la_vista_money.transactions.models import (
+    Category,
+    TransactionType,
+)
+from hasta_la_vista_money.users.factories import UserFactory
+from hasta_la_vista_money.users.models import FamilyGroupMembership
+
+
+def form_opening_tag(content: str) -> str:
+    """The attributes of the first form on the page, as one string."""
+    start = content.index('<form')
+    return content[start : content.index('>', start)]
+
+
+def next_sunday(start: date) -> date:
+    """First Sunday on or after the given date."""
+    return start + timedelta(days=(6 - start.weekday()) % 7 or 7)
+
+
+def cache_weekend_calendar(*years: int) -> None:
+    """Store an empty production calendar so no year needs the network."""
+    for year in years:
+        ProductionCalendarYear.objects.update_or_create(
+            year=year,
+            defaults={'non_working_days': [], 'working_weekends': []},
+        )
+
+
+class RecurringViewTestCase(TestCase):
+    """A logged-in owner with one account and a category per type."""
+
+    def setUp(self) -> None:
+        today = timezone.localdate()
+        cache_weekend_calendar(today.year, today.year + 1, today.year + 2)
+        self.user = UserFactory.create()
+        self.account = AccountFactory.create(
+            user=self.user,
+            balance=Decimal('1000.00'),
+        )
+        self.expense_category = Category.objects.create(
+            user=self.user,
+            name='Связь',
+            type=TransactionType.EXPENSE,
+        )
+        self.income_category = Category.objects.create(
+            user=self.user,
+            name='Зарплата',
+            type=TransactionType.INCOME,
+        )
+        self.client.force_login(self.user)
+
+    def payload(self, **overrides: Any) -> dict[str, Any]:
+        data: dict[str, Any] = {
+            'name': 'Интернет',
+            'type': TransactionType.EXPENSE,
+            'amount': '600',
+            'account': str(self.account.pk),
+            'expense_category': str(self.expense_category.pk),
+            'income_category': '',
+            'comment': '',
+            'start_date': '2026-04-09',
+            'interval': '1',
+            'frequency_unit': 'months',
+            'roll_rule': 'none',
+            'stop_rule': 'never',
+            'stop_date': '',
+            'repeat_count': '',
+        }
+        data.update(overrides)
+        return data
+
+
+class ListViewTests(RecurringViewTestCase):
+    """The screen shows overdue dates, upcoming totals and the rules."""
+
+    def test_login_is_required(self) -> None:
+        self.client.logout()
+
+        response = self.client.get(reverse('recurring:list'))
+
+        self.assertEqual(response.status_code, 302)
+
+    def test_empty_screen_explains_itself(self) -> None:
+        response = self.client.get(reverse('recurring:list'))
+
+        self.assertContains(response, 'Регулярные операции')
+        self.assertContains(response, 'Плановых операций пока нет')
+
+    def test_created_schedule_appears_with_its_dates(self) -> None:
+        self.client.post(reverse('recurring:create'), self.payload())
+
+        response = self.client.get(reverse('recurring:list'))
+
+        self.assertContains(response, 'Интернет')
+        self.assertContains(response, 'Просроченные')
+        self.assertContains(response, 'Ближайшие 30 дней · Расходы')
+        self.assertContains(response, 'Ближайшие 30 дней · Доходы')
+        self.assertContains(response, 'Расписание')
+        self.assertContains(response, 'Каждый месяц')
+        self.assertContains(response, 'Бессрочно')
+
+    def test_planned_dates_are_generated_on_the_first_visit(self) -> None:
+        self.client.post(reverse('recurring:create'), self.payload())
+
+        self.client.get(reverse('recurring:list'))
+
+        self.assertTrue(
+            PlannedOperation.objects.filter(
+                recurring__user=self.user,
+            ).exists(),
+        )
+
+    def test_overdue_dates_are_shown_before_the_months(self) -> None:
+        self.client.post(reverse('recurring:create'), self.payload())
+
+        response = self.client.get(reverse('recurring:list'))
+        content = response.content.decode()
+
+        self.assertIn('recurring-group-overdue', content)
+        self.assertLess(
+            content.index('Просроченные'),
+            content.index('recurring-group-overdue'),
+        )
+
+    def test_finances_page_links_to_the_screen(self) -> None:
+        response = self.client.get(reverse('finances'))
+
+        self.assertContains(response, reverse('recurring:list'))
+        self.assertContains(response, 'Регулярные операции')
+
+
+class CreateViewTests(RecurringViewTestCase):
+    """The form stores a schedule and nothing else."""
+
+    def test_form_renders_all_rule_fields(self) -> None:
+        response = self.client.get(reverse('recurring:create'))
+
+        self.assertContains(response, 'Шаг повторения')
+        self.assertContains(response, 'Условие остановки')
+        self.assertContains(response, 'data-flatpickr')
+        self.assertContains(response, 'Ближайшие плановые даты')
+
+    def test_the_create_form_does_not_trigger_the_preview(self) -> None:
+        content = self.client.get(reverse('recurring:create')).content.decode()
+        form_tag = form_opening_tag(content)
+
+        self.assertNotIn('hx-get', form_tag)
+        self.assertNotIn('hx-trigger', form_tag)
+
+    def test_the_preview_trigger_carries_only_the_schedule(self) -> None:
+        content = self.client.get(reverse('recurring:create')).content.decode()
+        start = content.index('class="recurring-schedule-fields"')
+        container = content[start : content.index('>', start)]
+
+        self.assertIn('hx-get', container)
+        self.assertIn('hx-trigger="change"', container)
+        self.assertIn('hx-include=".recurring-schedule-fields"', container)
+        self.assertIn('hx-validate="false"', container)
+        self.assertIn('hx-history="false"', container)
+
+    def test_create_form_shows_the_local_date_and_mobile_attributes(
+        self,
+    ) -> None:
+        response = self.client.get(reverse('recurring:create'))
+
+        self.assertContains(response, timezone.localdate().isoformat())
+        self.assertContains(response, 'data-flatpickr-disable-mobile')
+        self.assertContains(response, 'Примерная сумма')
+
+    def test_create_stores_the_schedule(self) -> None:
+        response = self.client.post(
+            reverse('recurring:create'),
+            self.payload(),
+        )
+
+        self.assertEqual(response.status_code, 302)
+        operation = RecurringOperation.objects.get(user=self.user)
+        self.assertEqual(operation.name, 'Интернет')
+        self.assertEqual(operation.amount, Decimal('600.00'))
+        self.assertEqual(operation.category, self.expense_category)
+
+    def test_create_leaves_the_balance_alone(self) -> None:
+        self.client.post(reverse('recurring:create'), self.payload())
+        self.client.get(reverse('recurring:list'))
+
+        self.account.refresh_from_db()
+        self.assertEqual(self.account.balance, Decimal('1000.00'))
+
+    def test_create_rejects_a_category_of_the_other_type(self) -> None:
+        response = self.client.post(
+            reverse('recurring:create'),
+            self.payload(
+                type=TransactionType.EXPENSE,
+                expense_category=str(self.income_category.pk),
+            ),
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Выберите категорию операции')
+        self.assertFalse(RecurringOperation.objects.exists())
+
+    def test_create_accepts_a_category_of_the_same_type(self) -> None:
+        response = self.client.post(
+            reverse('recurring:create'),
+            self.payload(
+                type=TransactionType.INCOME,
+                expense_category='',
+                income_category=str(self.income_category.pk),
+            ),
+        )
+
+        self.assertEqual(response.status_code, 302)
+        operation = RecurringOperation.objects.get(user=self.user)
+        self.assertEqual(operation.type, TransactionType.INCOME)
+        self.assertEqual(operation.category, self.income_category)
+
+    def test_create_requires_a_category(self) -> None:
+        response = self.client.post(
+            reverse('recurring:create'),
+            self.payload(expense_category=''),
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Выберите категорию операции')
+        self.assertFalse(RecurringOperation.objects.exists())
+
+    def test_create_ignores_the_fields_of_an_inactive_stop_rule(self) -> None:
+        response = self.client.post(
+            reverse('recurring:create'),
+            self.payload(
+                stop_rule='never',
+                repeat_count='0',
+                stop_date='31.31.2026',
+            ),
+        )
+
+        self.assertEqual(response.status_code, 302)
+        operation = RecurringOperation.objects.get(user=self.user)
+        self.assertIsNone(operation.repeat_count)
+        self.assertIsNone(operation.stop_date)
+
+    def test_create_requires_a_stop_date_for_the_date_rule(self) -> None:
+        response = self.client.post(
+            reverse('recurring:create'),
+            self.payload(stop_rule='until_date', stop_date=''),
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Укажите дату остановки')
+        self.assertFalse(RecurringOperation.objects.exists())
+
+    def test_create_requires_a_count_for_the_repeat_rule(self) -> None:
+        response = self.client.post(
+            reverse('recurring:create'),
+            self.payload(stop_rule='after_count', repeat_count=''),
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Укажите число повторений')
+        self.assertFalse(RecurringOperation.objects.exists())
+
+    def test_create_rejects_a_negative_amount(self) -> None:
+        response = self.client.post(
+            reverse('recurring:create'),
+            self.payload(amount='-10'),
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(RecurringOperation.objects.exists())
+
+    def test_create_rejects_a_foreign_account(self) -> None:
+        other_account = AccountFactory.create(user=UserFactory.create())
+
+        response = self.client.post(
+            reverse('recurring:create'),
+            self.payload(account=str(other_account.pk)),
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(RecurringOperation.objects.exists())
+
+
+class AuditTests(RecurringViewTestCase):
+    """Creation is an operation of the user; generation is not."""
+
+    def test_creation_is_one_meaningful_audit_operation(self) -> None:
+        self.client.post(reverse('recurring:create'), self.payload())
+
+        entries = AuditLog.objects.filter(
+            kind=AuditOperationKind.RECURRING_OPERATION,
+        )
+        self.assertEqual(entries.count(), 1)
+        entry = entries.first()
+        if entry is None:
+            self.fail('запись аудита не создана')
+        self.assertEqual(entry.model_name, 'recurring.RecurringOperation')
+        self.assertEqual(entry.object_name, 'Интернет')
+
+    def test_audit_history_names_the_operation(self) -> None:
+        self.client.post(reverse('recurring:create'), self.payload())
+
+        response = self.client.get(reverse('system:auditlog'))
+
+        self.assertContains(response, 'Регулярная операция')
+        self.assertContains(response, 'Интернет')
+
+    def test_generation_of_planned_dates_writes_no_audit_entries(self) -> None:
+        self.client.post(reverse('recurring:create'), self.payload())
+        created = AuditLog.objects.count()
+
+        self.client.get(reverse('recurring:list'))
+
+        self.assertTrue(PlannedOperation.objects.exists())
+        self.assertEqual(AuditLog.objects.count(), created)
+        self.assertFalse(
+            AuditLog.objects.filter(
+                model_name='recurring.PlannedOperation',
+            ).exists(),
+        )
+
+
+class FamilyScopeTests(RecurringViewTestCase):
+    """Reading follows the family scope, writing stays with the owner."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.member = UserFactory.create()
+        group = Group.objects.create(name='Семья')
+        FamilyGroupMembership.objects.create(group=group, user=self.user)
+        FamilyGroupMembership.objects.create(group=group, user=self.member)
+        self.group = group
+        self.client.post(reverse('recurring:create'), self.payload())
+        self.client.force_login(self.member)
+
+    def test_member_reads_the_group_scope(self) -> None:
+        response = self.client.get(
+            reverse('recurring:list'),
+            {'group_id': str(self.group.pk)},
+        )
+
+        self.assertContains(response, 'Интернет')
+
+    def test_member_does_not_read_another_owner_by_default(self) -> None:
+        response = self.client.get(reverse('recurring:list'))
+
+        self.assertNotContains(response, 'Интернет')
+
+    def test_member_creates_only_own_schedules(self) -> None:
+        own_account = AccountFactory.create(user=self.member)
+        own_category = Category.objects.create(
+            user=self.member,
+            name='Связь',
+            type=TransactionType.EXPENSE,
+        )
+
+        response = self.client.post(
+            reverse('recurring:create'),
+            self.payload(
+                name='Свой интернет',
+                account=str(own_account.pk),
+                expense_category=str(own_category.pk),
+            ),
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(
+            RecurringOperation.objects.filter(
+                user=self.member,
+                name='Свой интернет',
+            ).exists(),
+        )
+        self.assertEqual(
+            RecurringOperation.objects.filter(user=self.user).count(),
+            1,
+        )
+
+
+class PreviewTests(RecurringViewTestCase):
+    """The preview runs through the shared production calendar."""
+
+    def test_preview_rolls_off_a_weekend_and_a_holiday(self) -> None:
+        today = timezone.localdate()
+        anchor = next_sunday(today + timedelta(days=7))
+        holiday = anchor - timedelta(days=2)
+        cache_weekend_calendar(today.year, today.year + 1, today.year + 2)
+        ProductionCalendarYear.objects.filter(year=holiday.year).update(
+            non_working_days=[holiday.isoformat()],
+        )
+
+        response = self.client.get(
+            reverse('recurring:preview'),
+            {
+                'start_date': anchor.isoformat(),
+                'interval': '1',
+                'frequency_unit': 'months',
+                'roll_rule': 'preceding',
+                'stop_rule': 'never',
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(
+            response,
+            (anchor - timedelta(days=3)).strftime('%d.%m.%Y'),
+        )
+        self.assertContains(response, 'перенос с')
+
+    def test_preview_without_a_date_asks_for_one(self) -> None:
+        response = self.client.get(reverse('recurring:preview'), {})
+
+        self.assertContains(response, 'Укажите дату и шаг повторения')
+
+    def test_preview_refuses_a_date_rule_without_a_date(self) -> None:
+        response = self.client.get(
+            reverse('recurring:preview'),
+            {
+                'start_date': timezone.localdate().isoformat(),
+                'interval': '1',
+                'frequency_unit': 'months',
+                'roll_rule': 'none',
+                'stop_rule': 'until_date',
+                'stop_date': '',
+            },
+        )
+
+        self.assertContains(response, 'Укажите дату остановки')
+        self.assertNotContains(response, 'плановые даты')
+
+    def test_preview_refuses_a_count_rule_without_a_count(self) -> None:
+        response = self.client.get(
+            reverse('recurring:preview'),
+            {
+                'start_date': timezone.localdate().isoformat(),
+                'interval': '1',
+                'frequency_unit': 'months',
+                'roll_rule': 'none',
+                'stop_rule': 'after_count',
+                'repeat_count': '',
+            },
+        )
+
+        self.assertContains(response, 'Укажите число повторений')
+
+    def test_preview_names_a_certified_calendar(self) -> None:
+        today = timezone.localdate()
+
+        response = self.client.get(
+            reverse('recurring:preview'),
+            {
+                'start_date': (today + timedelta(days=7)).isoformat(),
+                'interval': '1',
+                'frequency_unit': 'months',
+                'roll_rule': 'preceding',
+                'stop_rule': 'never',
+            },
+        )
+
+        self.assertContains(response, 'выходные и праздники учтены')
+        self.assertNotContains(response, 'Даты примерные')
+
+    def test_preview_without_a_roll_rule_shows_no_calendar_hint(self) -> None:
+        today = timezone.localdate()
+
+        response = self.client.get(
+            reverse('recurring:preview'),
+            {
+                'start_date': (today + timedelta(days=7)).isoformat(),
+                'interval': '1',
+                'frequency_unit': 'months',
+                'roll_rule': 'none',
+                'stop_rule': 'never',
+            },
+        )
+
+        self.assertNotContains(response, 'выходные и праздники учтены')
+        self.assertNotContains(response, 'Даты примерные')
+        self.assertContains(response, 'recurring-preview-date')
+
+    def test_preview_warns_about_an_uncertified_calendar(self) -> None:
+        today = timezone.localdate()
+        far_year = today.year + 5
+
+        response = self.client.get(
+            reverse('recurring:preview'),
+            {
+                'start_date': date(far_year, 6, 15).isoformat(),
+                'interval': '1',
+                'frequency_unit': 'years',
+                'roll_rule': 'preceding',
+                'stop_rule': 'never',
+            },
+        )
+
+        self.assertContains(response, 'Даты примерные')
+        self.assertContains(response, 'примерная дата')
+
+    def test_preview_requires_login(self) -> None:
+        self.client.logout()
+
+        response = self.client.get(reverse('recurring:preview'), {})
+
+        self.assertEqual(response.status_code, 302)

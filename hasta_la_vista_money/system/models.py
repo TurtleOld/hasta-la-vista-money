@@ -43,6 +43,7 @@ class AuditOperationKind(models.TextChoices):
         'statement_retention',
         _('Очистка банковских данных'),
     )
+    RECURRING_OPERATION = 'recurring_operation', _('Регулярная операция')
 
 
 class AuditLog(models.Model):

@@ -1,0 +1,36 @@
+{% load i18n %}
+
+{% if is_incomplete %}
+    <p class="finances-muted">{% translate 'Укажите дату и шаг повторения — здесь появятся ближайшие плановые даты.' %}</p>
+{% elif errors %}
+    <ul class="recurring-preview-errors" role="alert">
+        {% for error in errors %}
+            <li>{{ error }}</li>
+        {% endfor %}
+    </ul>
+{% elif dates %}
+    <ol class="recurring-preview-list">
+        {% for item in dates %}
+            <li class="recurring-preview-item">
+                <span class="recurring-preview-date">{{ item.due_date|date:'d.m.Y' }}</span>
+                {% if item.anchor_date != item.due_date %}
+                    <span class="recurring-badge">
+                        {% blocktranslate with anchor=item.anchor_date|date:'j E' due=item.due_date|date:'j E' %}перенос с {{ anchor }} → {{ due }}{% endblocktranslate %}
+                    </span>
+                {% endif %}
+                {% if item.is_tentative %}
+                    <span class="recurring-badge recurring-badge-muted">{% translate 'примерная дата' %}</span>
+                {% endif %}
+            </li>
+        {% endfor %}
+    </ol>
+    {% if uses_calendar %}
+        {% if is_certain %}
+            <p class="recurring-hint">{% translate 'Даты рассчитаны по производственному календарю России: выходные и праздники учтены.' %}</p>
+        {% else %}
+            <p class="recurring-hint">{% translate 'Даты примерные: официальный календарь на эти дни ещё не загружен, поэтому праздники в них не учтены.' %}</p>
+        {% endif %}
+    {% endif %}
+{% else %}
+    <p class="finances-muted">{% translate 'По этому правилу нет плановых дат.' %}</p>
+{% endif %}

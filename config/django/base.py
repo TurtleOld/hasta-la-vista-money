@@ -66,6 +66,7 @@ LOCAL_APPS = [
     'hasta_la_vista_money.budget',
     'hasta_la_vista_money.loan',
     'hasta_la_vista_money.receipts',
+    'hasta_la_vista_money.recurring',
     'hasta_la_vista_money.reports',
     'hasta_la_vista_money.system',
     'hasta_la_vista_money.transactions',

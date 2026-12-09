@@ -1,0 +1,237 @@
+"""Views of the recurring operations screen.
+
+The screen reads with the family reading scope and writes only its
+owner's own records: nothing here changes an account balance.
+"""
+
+from datetime import date
+from typing import TYPE_CHECKING, Any, Final, cast
+from urllib.parse import urlencode
+
+from django.contrib import messages
+from django.contrib.auth.mixins import LoginRequiredMixin
+from django.http import HttpRequest, HttpResponse
+from django.shortcuts import redirect, render
+from django.urls import reverse
+from django.utils import timezone
+from django.utils.translation import gettext_lazy as _
+from django.views import View
+from django.views.generic import FormView, TemplateView
+from django_stubs_ext import StrOrPromise
+
+from hasta_la_vista_money import constants
+from hasta_la_vista_money.recurring.forms import (
+    RecurringOperationForm,
+    SchedulePreviewForm,
+)
+from hasta_la_vista_money.recurring.models import (
+    FrequencyUnit,
+    PlannedOperationStatus,
+    RecurringOperationStatus,
+    RollRule,
+    StopRule,
+)
+from hasta_la_vista_money.recurring.protocols import (
+    RecurringOperationServiceProtocol,
+)
+from hasta_la_vista_money.system.models import AuditOperationKind
+from hasta_la_vista_money.system.services.audit_context import audit_operation
+from hasta_la_vista_money.users.services.groups import readable_users
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from hasta_la_vista_money.core.types import RequestWithContainer
+    from hasta_la_vista_money.recurring.schedule import Occurrence
+    from hasta_la_vista_money.users.models import User
+
+DEFAULT_STATUS_FILTER: Final = 'expected'
+STATUS_FILTERS: Final[dict[str, tuple[str, ...]]] = {
+    'expected': (PlannedOperationStatus.EXPECTED,),
+    'fulfilled': (PlannedOperationStatus.FULFILLED,),
+    'skipped': (PlannedOperationStatus.SKIPPED,),
+}
+STATUS_CHIP_LABELS: Final[dict[str, StrOrPromise]] = {
+    'expected': _('Ожидаемые'),
+    'fulfilled': _('Выполненные'),
+    'skipped': _('Пропущенные'),
+}
+DEFAULT_RULES_FILTER: Final = 'active'
+RULES_FILTERS: Final[dict[str, str | None]] = {
+    'all': None,
+    'active': RecurringOperationStatus.ACTIVE,
+    'paused': RecurringOperationStatus.PAUSED,
+}
+RULES_CHIP_LABELS: Final[dict[str, StrOrPromise]] = {
+    'all': _('Все'),
+    'active': _('Активные'),
+    'paused': _('На паузе'),
+}
+
+
+def _chips(
+    current: str,
+    labels: dict[str, StrOrPromise],
+    query: dict[str, str],
+    key: str,
+) -> list[dict[str, Any]]:
+    """Filter chips, each linking to the same screen with one value set."""
+    return [
+        {
+            'label': str(label),
+            'is_active': name == current,
+            'url': '?' + urlencode({**query, key: name}),
+        }
+        for name, label in labels.items()
+    ]
+
+
+def _service(request: HttpRequest) -> RecurringOperationServiceProtocol:
+    """Resolve the recurring service through the request container."""
+    request_with_container = cast('RequestWithContainer', request)
+    return cast(
+        'RecurringOperationServiceProtocol',
+        request_with_container.container.recurring.recurring_operation_service(),
+    )
+
+
+def _today() -> date:
+    return timezone.localdate()
+
+
+def _dates_are_certain(dates: 'Sequence[Occurrence]') -> bool:
+    """Whether the calendar certified every date it was asked about."""
+    return not any(item.is_tentative for item in dates)
+
+
+def _uses_calendar(roll_rule: str) -> bool:
+    """Whether the dates depend on the production calendar at all."""
+    return roll_rule != RollRule.NONE
+
+
+def _preview_defaults(today: date) -> dict[str, Any]:
+    """The schedule a rule gets before the user changes anything."""
+    return {
+        'start_date': today,
+        'interval': constants.ONE,
+        'frequency_unit': FrequencyUnit.MONTHS,
+        'roll_rule': RollRule.NONE,
+        'stop_rule': StopRule.NEVER,
+        'stop_date': None,
+        'repeat_count': None,
+    }
+
+
+class RecurringListView(LoginRequiredMixin, TemplateView):
+    """Overdue and upcoming planned dates next to the rules."""
+
+    template_name = 'recurring/recurring_list.html'
+
+    def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
+        context = super().get_context_data(**kwargs)
+        user = cast('User', self.request.user)
+        group_id = self.request.GET.get('group_id') or 'my'
+        status_filter = self.request.GET.get('status', DEFAULT_STATUS_FILTER)
+        if status_filter not in STATUS_FILTERS:
+            status_filter = DEFAULT_STATUS_FILTER
+        rules_filter = self.request.GET.get('rules', DEFAULT_RULES_FILTER)
+        if rules_filter not in RULES_FILTERS:
+            rules_filter = DEFAULT_RULES_FILTER
+        board = _service(self.request).build_board(
+            users=readable_users(user, group_id),
+            statuses=STATUS_FILTERS[status_filter],
+            rule_status=RULES_FILTERS[rules_filter],
+            today=_today(),
+        )
+        query = {'status': status_filter, 'rules': rules_filter}
+        if group_id != 'my':
+            query['group_id'] = group_id
+        context.update(
+            {
+                'board': board,
+                'status_chips': _chips(
+                    status_filter,
+                    STATUS_CHIP_LABELS,
+                    query,
+                    'status',
+                ),
+                'rule_chips': _chips(
+                    rules_filter,
+                    RULES_CHIP_LABELS,
+                    query,
+                    'rules',
+                ),
+            },
+        )
+        return context
+
+
+class RecurringCreateView(LoginRequiredMixin, FormView[RecurringOperationForm]):
+    """Create one recurring operation."""
+
+    template_name = 'recurring/recurring_create.html'
+    form_class = RecurringOperationForm
+
+    def get_form_kwargs(self) -> dict[str, Any]:
+        kwargs = super().get_form_kwargs()
+        kwargs['user'] = cast('User', self.request.user)
+        return kwargs
+
+    def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
+        context = super().get_context_data(**kwargs)
+        today = _today()
+        dates = (
+            _service(self.request).preview(_preview_defaults(today), today)
+            if self.request.method == 'GET'
+            else []
+        )
+        context.update(
+            {
+                'preview': dates,
+                'preview_certain': _dates_are_certain(dates),
+                'preview_uses_calendar': _uses_calendar(RollRule.NONE),
+            },
+        )
+        return context
+
+    def form_valid(self, form: RecurringOperationForm) -> HttpResponse:
+        user = cast('User', self.request.user)
+        with audit_operation(
+            kind=AuditOperationKind.RECURRING_OPERATION,
+        ):
+            _service(self.request).create(user, form.cleaned_data)
+        messages.success(
+            self.request,
+            _('Регулярная операция создана.'),
+        )
+        return redirect(reverse('recurring:list'))
+
+
+class RecurringSchedulePreviewView(LoginRequiredMixin, View):
+    """The next planned dates of a rule that is not saved yet."""
+
+    def get(self, request: HttpRequest) -> HttpResponse:
+        form = SchedulePreviewForm(request.GET)
+        if not form.is_valid():
+            return render(
+                request,
+                'recurring/partials/_schedule_preview.html',
+                {
+                    'is_incomplete': not request.GET.get('start_date'),
+                    'errors': [
+                        str(message)
+                        for messages in form.errors.values()
+                        for message in messages
+                    ],
+                },
+            )
+        dates = _service(request).preview(form.cleaned_data, _today())
+        return render(
+            request,
+            'recurring/partials/_schedule_preview.html',
+            {
+                'dates': dates,
+                'is_certain': _dates_are_certain(dates),
+                'uses_calendar': _uses_calendar(form.cleaned_data['roll_rule']),
+            },
+        )

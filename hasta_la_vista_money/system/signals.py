@@ -22,6 +22,7 @@ from hasta_la_vista_money.finance_account.models import (
     TransferMoneyLog,
 )
 from hasta_la_vista_money.receipts.models import Receipt
+from hasta_la_vista_money.recurring.models import RecurringOperation
 from hasta_la_vista_money.system.models import AuditLog
 from hasta_la_vista_money.system.services.audit_context import (
     current_operation_id,
@@ -32,7 +33,16 @@ from hasta_la_vista_money.users.models import User
 
 logger = structlog.get_logger(__name__)
 
-AUDITED_MODELS = (Account, Transaction, Receipt, TransferMoneyLog)
+# Only the schedule is audited. Its planned dates are materialised on
+# read, so recording them would fill the history with entries the user did
+# not perform; a fulfilled date reaches the history as its own transaction.
+AUDITED_MODELS = (
+    Account,
+    Transaction,
+    Receipt,
+    TransferMoneyLog,
+    RecurringOperation,
+)
 _ORIGINAL_STATE_ATTR = '_audit_original_state'
 
 #: Format of ``AuditLog.diff`` written by these signals. Entries stored
@@ -129,6 +139,8 @@ def _get_object_name(instance: models.Model) -> str:
         return instance.account.name_account if instance.account_id else '—'
     if isinstance(instance, Receipt):
         return instance.account.name_account if instance.account_id else '—'
+    if isinstance(instance, RecurringOperation):
+        return instance.name
     return str(instance.pk)
 
 

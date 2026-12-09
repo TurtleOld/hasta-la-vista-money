@@ -1,0 +1,117 @@
+{% extends 'base.html' %}
+{% load i18n %}
+{% load static %}
+
+{% block title %}{% translate 'Регулярные операции' %}{% endblock %}
+
+{% block extra_head %}
+    <link nonce="{{ request.csp_nonce }}" rel="stylesheet" href="{% static 'transactions/css/transactions.css' %}">
+    <link nonce="{{ request.csp_nonce }}" rel="stylesheet" href="{% static 'recurring/css/recurring.css' %}">
+{% endblock %}
+
+{% block content %}
+<main class="finances-app recurring-app">
+    <div class="finances-wrap">
+        <header class="finances-header">
+            <div>
+                <div class="finances-kicker">{% translate 'Финансы' %}</div>
+                <h1 class="finances-title">{% translate 'Регулярные операции' %}</h1>
+                <p class="finances-muted mt-3">
+                    {% blocktranslate with count=board.active_rules %}{{ count }} активных операций · планирование на 6 месяцев{% endblocktranslate %}
+                </p>
+            </div>
+            <div class="finances-actions">
+                <a href="{% url 'finances' %}" class="finances-button finances-button-secondary">
+                    {% include 'partials/_icon.html' with icon='arrow-left' class='mr-1' %}
+                    {% translate 'Назад к финансам' %}
+                </a>
+                <a href="{% url 'recurring:create' %}" class="finances-button finances-button-primary">
+                    {% include 'partials/_icon.html' with icon='plus' class='mr-1' %}
+                    {% translate 'Новая операция' %}
+                </a>
+            </div>
+        </header>
+
+        <section class="recurring-summary" aria-label="{% translate 'Сводка' %}">
+            {% include 'recurring/partials/_summary_card.html' with totals=board.overdue tone='overdue' %}
+            {% include 'recurring/partials/_summary_card.html' with totals=board.upcoming_expenses tone='expense' %}
+            {% include 'recurring/partials/_summary_card.html' with totals=board.upcoming_incomes tone='income' %}
+        </section>
+
+        <div class="finances-grid">
+            <section class="finances-panel recurring-planned">
+                <div class="recurring-panel-head">
+                    <h2>{% translate 'Плановые операции' %}</h2>
+                    <nav class="finances-pills recurring-chips" aria-label="{% translate 'Статус плановых операций' %}">
+                        {% for chip in status_chips %}
+                            <a href="{{ chip.url }}" class="finances-chip{% if chip.is_active %} is-active{% endif %}"{% if chip.is_active %} aria-current="true"{% endif %}>{{ chip.label }}</a>
+                        {% endfor %}
+                    </nav>
+                </div>
+
+                {% for group in board.groups %}
+                    <div class="recurring-group{% if group.is_overdue %} recurring-group-overdue{% endif %}">
+                        <div class="finances-day-head">
+                            <span>{{ group.label }}</span>
+                            <span class="finances-muted">{{ group.rows|length }}</span>
+                        </div>
+                        {% for row in group.rows %}
+                            <article class="recurring-row">
+                                <div class="finances-row-date">{{ row.due_date|date:'d.m.Y' }}</div>
+                                <div class="recurring-row-body">
+                                    <div class="finances-row-title">{{ row.recurring.name }}</div>
+                                    <div class="finances-row-sub">
+                                        {{ row.recurring.get_type_display }} · {{ row.recurring.category.name }} · {{ row.recurring.account.name_account }} · {{ row.recurring.get_status_display }}
+                                    </div>
+                                    {% if row.is_rolled %}
+                                        <span class="recurring-badge">
+                                            {% blocktranslate with anchor=row.anchor_date|date:'j E' due=row.due_date|date:'j E' %}перенос с {{ anchor }} → {{ due }}{% endblocktranslate %}
+                                        </span>
+                                    {% endif %}
+                                    {% if row.is_tentative %}
+                                        <span class="recurring-badge recurring-badge-muted">{% translate 'примерная дата' %}</span>
+                                    {% endif %}
+                                </div>
+                                <div class="finances-row-amount">{{ row.amount|floatformat:2 }} {{ row.recurring.account.currency }}</div>
+                            </article>
+                        {% endfor %}
+                    </div>
+                {% empty %}
+                    <p class="finances-empty">{% translate 'Плановых операций пока нет. Создайте регулярную операцию, и здесь появятся её даты.' %}</p>
+                {% endfor %}
+            </section>
+
+            <aside class="finances-side recurring-rules">
+                <section class="finances-side-card">
+                    <div class="recurring-panel-head">
+                        <h2>{% translate 'Расписание' %} · {{ board.visible_rules|length }}</h2>
+                    </div>
+                    <nav class="finances-pills recurring-chips" aria-label="{% translate 'Статус регулярных операций' %}">
+                        {% for chip in rule_chips %}
+                            <a href="{{ chip.url }}" class="finances-chip{% if chip.is_active %} is-active{% endif %}"{% if chip.is_active %} aria-current="true"{% endif %}>{{ chip.label }}</a>
+                        {% endfor %}
+                    </nav>
+                    <div class="recurring-rule-list">
+                        {% for rule in board.visible_rules %}
+                            <article class="recurring-rule">
+                                <div class="recurring-rule-head">
+                                    <span class="finances-row-title">{{ rule.name }}</span>
+                                    <span class="recurring-status">{{ rule.get_status_display }}</span>
+                                </div>
+                                <div class="finances-row-sub">{{ rule.frequency_label }} · {{ rule.amount|floatformat:2 }} {{ rule.account.currency }}</div>
+                                <div class="finances-row-sub">{{ rule.account.name_account }} · {{ rule.category.name }}</div>
+                                <div class="finances-row-sub">{{ rule.get_roll_rule_display }} · {{ rule.stop_label }}</div>
+                                {% if rule.comment %}
+                                    <p class="recurring-rule-note">{{ rule.comment }}</p>
+                                {% endif %}
+                            </article>
+                        {% empty %}
+                            <p class="finances-muted">{% translate 'Регулярных операций пока нет.' %}</p>
+                        {% endfor %}
+                    </div>
+                </section>
+            </aside>
+        </div>
+    </div>
+</main>
+{% endblock %}

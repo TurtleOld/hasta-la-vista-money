@@ -68,6 +68,7 @@ ACCOUNT_LABEL: Final = 'finance_account.Account'
 TRANSACTION_LABEL: Final = 'transactions.Transaction'
 RECEIPT_LABEL: Final = 'receipts.Receipt'
 TRANSFER_LABEL: Final = 'finance_account.TransferMoneyLog'
+RECURRING_LABEL: Final = 'recurring.RecurringOperation'
 
 # A virtual model: one such entry, not a per-field diff, carries a statement
 # import run's own facts (account, created/skipped counts, imported period).
@@ -84,6 +85,7 @@ MODEL_LABELS: Final[Mapping[str, str | Promise]] = MappingProxyType(
         TRANSACTION_LABEL: _('Транзакция'),
         RECEIPT_LABEL: _('Чек'),
         TRANSFER_LABEL: _('Перевод'),
+        RECURRING_LABEL: _('Регулярная операция'),
     },
 )
 
@@ -217,6 +219,59 @@ AUDIT_FIELDS: Final[Mapping[str, Mapping[str, AuditField]]] = MappingProxyType(
                 'notes': AuditField(_('Примечание'), Formatter.TEXT),
             },
         ),
+        RECURRING_LABEL: MappingProxyType(
+            {
+                'name': AuditField(
+                    _('Название'),
+                    Formatter.TEXT,
+                    participant=True,
+                ),
+                'type': AuditField(_('Тип операции'), Formatter.CHOICE),
+                'amount': AuditField(
+                    _('Сумма'),
+                    Formatter.MONEY,
+                    currency_from=CurrencySource.ACCOUNT,
+                ),
+                'account_id': AuditField(
+                    _('Счёт'),
+                    Formatter.FK,
+                    related=Related.ACCOUNT,
+                    participant=True,
+                ),
+                'category_id': AuditField(
+                    _('Категория'),
+                    Formatter.FK,
+                    related=Related.CATEGORY,
+                ),
+                'comment': AuditField(_('Комментарий'), Formatter.TEXT),
+                'start_date': AuditField(
+                    _('Дата первого исполнения'),
+                    Formatter.DATE,
+                ),
+                'interval': AuditField(_('Шаг повторения'), Formatter.TEXT),
+                'frequency_unit': AuditField(
+                    _('Единица повторения'),
+                    Formatter.CHOICE,
+                ),
+                'roll_rule': AuditField(
+                    _('Перенос с нерабочих дней'),
+                    Formatter.CHOICE,
+                ),
+                'stop_rule': AuditField(
+                    _('Условие остановки'),
+                    Formatter.CHOICE,
+                ),
+                'stop_date': AuditField(
+                    _('Дата остановки'),
+                    Formatter.DATE,
+                ),
+                'repeat_count': AuditField(
+                    _('Число повторений'),
+                    Formatter.TEXT,
+                ),
+                'status': AuditField(_('Статус'), Formatter.CHOICE),
+            },
+        ),
     },
 )
 
@@ -258,6 +313,14 @@ HIDDEN_AUDIT_FIELDS: Final[Mapping[str, frozenset[str]]] = MappingProxyType(
                 'manual',
                 'requires_attention',
                 'attention_reason',
+            },
+        ),
+        RECURRING_LABEL: frozenset(
+            {
+                'id',
+                'user_id',
+                'created_at',
+                'updated_at',
             },
         ),
         TRANSFER_LABEL: frozenset(

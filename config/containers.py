@@ -16,6 +16,7 @@ from hasta_la_vista_money.finance_account.containers import (
 )
 from hasta_la_vista_money.loan.containers import LoanContainer
 from hasta_la_vista_money.receipts.containers import ReceiptsContainer
+from hasta_la_vista_money.recurring.containers import RecurringContainer
 from hasta_la_vista_money.transactions.containers import TransactionContainer
 from hasta_la_vista_money.users.containers import UsersContainer
 
@@ -86,6 +87,8 @@ class ApplicationContainer(containers.DeclarativeContainer):
         BudgetContainer,
         transactions=transactions,
     )
+
+    recurring = providers.Container(RecurringContainer, core=core)
 
     loan = providers.Container(LoanContainer, core=core)
 

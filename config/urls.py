@@ -139,6 +139,13 @@ urlpatterns = [
         name='finances_create',
     ),
     path(
+        'finance/recurring/',
+        include(
+            'hasta_la_vista_money.recurring.urls',
+            namespace='recurring',
+        ),
+    ),
+    path(
         'receipts/',
         include(
             'hasta_la_vista_money.receipts.urls',

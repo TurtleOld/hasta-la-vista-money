@@ -1,0 +1,154 @@
+{% extends 'base.html' %}
+{% load i18n %}
+{% load static %}
+
+{% block title %}{% translate 'Новая регулярная операция' %}{% endblock %}
+
+{% block extra_head %}
+    <link nonce="{{ request.csp_nonce }}" rel="stylesheet" href="{% static 'transactions/css/transactions.css' %}">
+    <link nonce="{{ request.csp_nonce }}" rel="stylesheet" href="{% static 'recurring/css/recurring.css' %}">
+{% endblock %}
+
+{% block content %}
+<main class="finances-app recurring-app">
+    <div class="finances-wrap">
+        <header class="finances-header">
+            <div>
+                <div class="finances-kicker">{% translate 'Финансы' %}</div>
+                <h1 class="finances-title">{% translate 'Новая регулярная операция' %}</h1>
+                <p class="finances-muted mt-3">{% translate 'Расписание повторяющегося расхода или дохода. Остаток счёта оно не меняет.' %}</p>
+            </div>
+            <div class="finances-actions">
+                <a href="{% url 'recurring:list' %}" class="finances-button finances-button-secondary">
+                    {% include 'partials/_icon.html' with icon='arrow-left' class='mr-1' %}
+                    {% translate 'Назад к регулярным операциям' %}
+                </a>
+            </div>
+        </header>
+
+        <div class="finances-grid recurring-create">
+            <form method="post"
+                  action="{% url 'recurring:create' %}"
+                  class="finances-panel recurring-form">
+                {% csrf_token %}
+
+                {% if form.non_field_errors %}
+                    <div class="recurring-errors" role="alert">{{ form.non_field_errors }}</div>
+                {% endif %}
+
+                <div class="recurring-field">
+                    <span class="recurring-label">{{ form.type.label }}</span>
+                    <div class="recurring-choice-group">{{ form.type }}</div>
+                    {{ form.type.errors }}
+                </div>
+
+                <div class="recurring-field">
+                    <label class="recurring-label" for="{{ form.name.id_for_label }}">{{ form.name.label }}</label>
+                    {{ form.name }}
+                    {{ form.name.errors }}
+                </div>
+
+                <div class="recurring-row-2">
+                    <div class="recurring-field">
+                        <label class="recurring-label" for="{{ form.amount.id_for_label }}">{{ form.amount.label }}</label>
+                        {{ form.amount }}
+                        <p class="recurring-hint">{{ form.amount.help_text }}</p>
+                        {{ form.amount.errors }}
+                    </div>
+                    <div class="recurring-field">
+                        <label class="recurring-label" for="{{ form.account.id_for_label }}">{{ form.account.label }}</label>
+                        {{ form.account }}
+                        {{ form.account.errors }}
+                    </div>
+                </div>
+
+                <div class="recurring-field recurring-category-expense">
+                    <label class="recurring-label" for="{{ form.expense_category.id_for_label }}">{{ form.expense_category.label }}</label>
+                    {{ form.expense_category }}
+                    {{ form.expense_category.errors }}
+                </div>
+                <div class="recurring-field recurring-category-income">
+                    <label class="recurring-label" for="{{ form.income_category.id_for_label }}">{{ form.income_category.label }}</label>
+                    {{ form.income_category }}
+                    {{ form.income_category.errors }}
+                </div>
+
+                <div class="recurring-schedule-fields"
+                     hx-get="{% url 'recurring:preview' %}"
+                     hx-trigger="change"
+                     hx-target="#schedule-preview"
+                     hx-swap="innerHTML"
+                     hx-include=".recurring-schedule-fields"
+                     hx-validate="false"
+                     hx-history="false">
+                    <div class="recurring-field">
+                        <label class="recurring-label" for="{{ form.start_date.id_for_label }}">{{ form.start_date.label }}</label>
+                        {{ form.start_date }}
+                        {{ form.start_date.errors }}
+                    </div>
+
+                    <div class="recurring-field">
+                        <span class="recurring-label">{% translate 'Шаг повторения' %}</span>
+                        <div class="recurring-repeat-step">
+                            <span class="recurring-repeat-prefix">{% translate 'Каждые' %}</span>
+                            {{ form.interval }}
+                            {{ form.frequency_unit }}
+                        </div>
+                        {{ form.interval.errors }}
+                        {{ form.frequency_unit.errors }}
+                    </div>
+
+                    <div class="recurring-field">
+                        <span class="recurring-label">{{ form.roll_rule.label }}</span>
+                        <div class="recurring-choice-group recurring-choice-wide">{{ form.roll_rule }}</div>
+                        {{ form.roll_rule.errors }}
+                    </div>
+
+                    <div class="recurring-field">
+                        <span class="recurring-label">{{ form.stop_rule.label }}</span>
+                        <div class="recurring-choice-group">{{ form.stop_rule }}</div>
+                        {{ form.stop_rule.errors }}
+                    </div>
+
+                    <div class="recurring-field recurring-stop-date">
+                        <label class="recurring-label" for="{{ form.stop_date.id_for_label }}">{{ form.stop_date.label }}</label>
+                        {{ form.stop_date }}
+                        {{ form.stop_date.errors }}
+                    </div>
+
+                    <div class="recurring-field recurring-repeat-count">
+                        <label class="recurring-label" for="{{ form.repeat_count.id_for_label }}">{{ form.repeat_count.label }}</label>
+                        {{ form.repeat_count }}
+                        {{ form.repeat_count.errors }}
+                    </div>
+                </div>
+
+                <div class="recurring-field">
+                    <label class="recurring-label" for="{{ form.comment.id_for_label }}">{{ form.comment.label }}</label>
+                    {{ form.comment }}
+                    {{ form.comment.errors }}
+                </div>
+
+                <div class="recurring-form-actions">
+                    <a href="{% url 'recurring:list' %}" class="finances-button finances-button-secondary">{% translate 'Отмена' %}</a>
+                    <button type="submit" class="finances-button finances-button-primary">
+                        {% include 'partials/_icon.html' with icon='check' class='mr-1' %}
+                        {% translate 'Создать' %}
+                    </button>
+                </div>
+            </form>
+
+            <aside class="finances-side">
+                <section class="finances-side-card">
+                    <div class="recurring-panel-head">
+                        <h2>{% translate 'Ближайшие плановые даты' %}</h2>
+                    </div>
+                    <div id="schedule-preview" class="recurring-preview">
+                        {% include 'recurring/partials/_schedule_preview.html' with dates=preview is_incomplete=form.is_bound is_certain=preview_certain uses_calendar=preview_uses_calendar %}
+                    </div>
+                </section>
+            </aside>
+        </div>
+    </div>
+</main>
+{% endblock %}
