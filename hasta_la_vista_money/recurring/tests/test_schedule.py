@@ -422,7 +422,7 @@ class LimitsTests(SimpleTestCase):
                 interval=0,
             )
 
-    def test_after_filter_skips_stored_dates(self) -> None:
+    def test_skip_drops_stored_dates_one_by_one(self) -> None:
         occurrences = schedule.occurrences(
             start_date=date(2026, 1, 11),
             interval=1,
@@ -433,10 +433,55 @@ class LimitsTests(SimpleTestCase):
             repeat_count=None,
             until=date(2026, 5, 1),
             calendar=FixedCalendar(),
-            after=date(2026, 3, 11),
+            skip={date(2026, 1, 11), date(2026, 3, 11)},
         )
 
-        self.assertEqual(_anchors(occurrences), [date(2026, 4, 11)])
+        self.assertEqual(
+            _anchors(occurrences),
+            [date(2026, 2, 11), date(2026, 4, 11)],
+        )
+
+    def test_skip_does_not_hide_earlier_missing_dates(self) -> None:
+        occurrences = schedule.occurrences(
+            start_date=date(2026, 1, 11),
+            interval=1,
+            frequency_unit=FrequencyUnit.MONTHS,
+            roll_rule=RollRule.NONE,
+            stop_rule=StopRule.NEVER,
+            stop_date=None,
+            repeat_count=None,
+            until=date(2026, 5, 1),
+            calendar=FixedCalendar(),
+            skip={date(2026, 4, 11)},
+        )
+
+        self.assertEqual(
+            _anchors(occurrences),
+            [
+                date(2026, 1, 11),
+                date(2026, 2, 11),
+                date(2026, 3, 11),
+            ],
+        )
+
+    def test_not_before_drops_earlier_planned_dates(self) -> None:
+        occurrences = schedule.occurrences(
+            start_date=date(2026, 1, 11),
+            interval=1,
+            frequency_unit=FrequencyUnit.MONTHS,
+            roll_rule=RollRule.NONE,
+            stop_rule=StopRule.NEVER,
+            stop_date=None,
+            repeat_count=None,
+            until=date(2026, 5, 1),
+            calendar=FixedCalendar(),
+            not_before=date(2026, 3, 11),
+        )
+
+        self.assertEqual(
+            _anchors(occurrences),
+            [date(2026, 3, 11), date(2026, 4, 11)],
+        )
 
     def test_limit_caps_the_result(self) -> None:
         occurrences = schedule.occurrences(

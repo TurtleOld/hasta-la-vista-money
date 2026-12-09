@@ -161,6 +161,12 @@ class RecurringOperation(models.Model):
         default=RecurringOperationStatus.ACTIVE,
         verbose_name=_('Статус'),
     )
+    effective_from = models.DateField(
+        null=True,
+        blank=True,
+        verbose_name=_('Действует с'),
+        help_text=_('Дата, с которой действуют текущие условия расписания.'),
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -216,6 +222,11 @@ class PlannedOperation(models.Model):
     was skipped, which is what the screen shows as a roll badge.
     ``is_tentative`` marks a roll made against a calendar that cannot
     certify the year it landed in.
+
+    The account, the category and the currency are copied from the schedule
+    when the date is planned: an edited rule may move to another account,
+    category or currency, and the date that already arrived still has to
+    show the money it actually expected.
     """
 
     recurring = models.ForeignKey(
@@ -230,6 +241,26 @@ class PlannedOperation(models.Model):
         max_digits=constants.TWENTY,
         decimal_places=2,
         verbose_name=_('Плановая сумма'),
+    )
+    account = models.ForeignKey(
+        Account,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='planned_operations',
+        verbose_name=_('Счёт'),
+    )
+    category = models.ForeignKey(
+        Category,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='planned_operations',
+        verbose_name=_('Категория'),
+    )
+    currency = models.CharField(
+        max_length=constants.THREE,
+        verbose_name=_('Валюта'),
     )
     is_tentative = models.BooleanField(
         default=False,

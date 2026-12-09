@@ -321,6 +321,7 @@ HIDDEN_AUDIT_FIELDS: Final[Mapping[str, frozenset[str]]] = MappingProxyType(
                 'user_id',
                 'created_at',
                 'updated_at',
+                'effective_from',
             },
         ),
         TRANSFER_LABEL: frozenset(

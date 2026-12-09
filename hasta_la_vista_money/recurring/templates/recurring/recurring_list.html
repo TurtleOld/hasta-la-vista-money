@@ -61,7 +61,7 @@
                                 <div class="recurring-row-body">
                                     <div class="finances-row-title">{{ row.recurring.name }}</div>
                                     <div class="finances-row-sub">
-                                        {{ row.recurring.get_type_display }} · {{ row.recurring.category.name }} · {{ row.recurring.account.name_account }} · {{ row.recurring.get_status_display }}
+                                        {{ row.recurring.get_type_display }} · {% if row.category %}{{ row.category.name }}{% else %}{{ row.recurring.category.name }}{% endif %}{% if row.account %} · {{ row.account.name_account }}{% endif %} · {{ row.recurring.get_status_display }}
                                     </div>
                                     {% if row.is_rolled %}
                                         <span class="recurring-badge">
@@ -72,7 +72,7 @@
                                         <span class="recurring-badge recurring-badge-muted">{% translate 'примерная дата' %}</span>
                                     {% endif %}
                                 </div>
-                                <div class="finances-row-amount">{{ row.amount|floatformat:2 }} {{ row.recurring.account.currency }}</div>
+                                <div class="finances-row-amount">{{ row.amount|floatformat:2 }} {{ row.currency }}</div>
                             </article>
                         {% endfor %}
                     </div>
@@ -103,6 +103,30 @@
                                 <div class="finances-row-sub">{{ rule.get_roll_rule_display }} · {{ rule.stop_label }}</div>
                                 {% if rule.comment %}
                                     <p class="recurring-rule-note">{{ rule.comment }}</p>
+                                {% endif %}
+                                {% if rule.account.is_archived %}
+                                    <p class="recurring-warning" role="alert">{{ archived_account_message }}</p>
+                                {% endif %}
+                                {% if rule.user_id == user.pk %}
+                                    <div class="recurring-rule-actions">
+                                        {% if rule.status != 'completed' %}
+                                            <a href="{% url 'recurring:edit' rule.pk %}" class="recurring-action">{% translate 'Редактировать' %}</a>
+                                        {% endif %}
+                                        {% if rule.status == 'active' %}
+                                            <form method="post" action="{% url 'recurring:pause' rule.pk %}" class="recurring-action-form">
+                                                {% csrf_token %}
+                                                <button type="submit" class="recurring-action">{% translate 'Пауза' %}</button>
+                                            </form>
+                                        {% elif rule.status == 'paused' %}
+                                            <a href="{% url 'recurring:resume' rule.pk %}" class="recurring-action">{% translate 'Возобновить' %}</a>
+                                        {% endif %}
+                                        {% if rule.status != 'completed' %}
+                                            <form method="post" action="{% url 'recurring:complete' rule.pk %}" class="recurring-action-form">
+                                                {% csrf_token %}
+                                                <button type="submit" class="recurring-action">{% translate 'Завершить' %}</button>
+                                            </form>
+                                        {% endif %}
+                                    </div>
                                 {% endif %}
                             </article>
                         {% empty %}

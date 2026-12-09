@@ -406,6 +406,7 @@ TEN: Final = 10
 TWELVE: Final = 12
 TWENTY: Final = 20
 THIRTY: Final = 30
+THIRTY_ONE: Final = 31
 THIRTY_TWO: Final = 32
 FORTY: Final = 40
 FIFTY: Final = 50
@@ -753,6 +754,9 @@ PRODUCTION_CALENDAR_DNS_WORKERS: Final = 2
 WEEKEND_DAYS: Final[frozenset[int]] = frozenset({5, 6})
 PRODUCTION_CALENDAR_ROLL_SEARCH_MARGIN_DAYS: Final = 10
 PRODUCTION_CALENDAR_PREPARATION_ATTEMPTS: Final = 2
+# Whole years the recurring screen may load one by one when a roll rule
+# keeps asking for a year it was not prepared for.
+RECURRING_CALENDAR_EXTRA_YEAR_LIMIT: Final = 10
 
 # ============================================================================
 # Recurring operations
@@ -767,6 +771,42 @@ RECURRING_INTERVAL_MIN: Final = 1
 RECURRING_WEEK_DAYS: Final = 7
 RECURRING_CATEGORY_EXPENSE_FIELD: Final = 'expense_category'
 RECURRING_CATEGORY_INCOME_FIELD: Final = 'income_category'
+RECURRING_ARCHIVED_ACCOUNT_MESSAGE: Final = _(
+    'Счёт в архиве — выберите другой счёт',
+)
+RECURRING_PAUSE_NOT_ACTIVE_MESSAGE: Final = _(
+    'Поставить на паузу можно только активную регулярную операцию.',
+)
+RECURRING_RESUME_NOT_PAUSED_MESSAGE: Final = _(
+    'Возобновить можно только регулярную операцию на паузе.',
+)
+RECURRING_RESUME_AFTER_STOP_DATE_MESSAGE: Final = _(
+    'Дата следующего исполнения позже даты остановки расписания.',
+)
+RECURRING_RESUME_EXHAUSTED_MESSAGE: Final = _(
+    'Все повторения этой регулярной операции уже запланированы.',
+)
+RECURRING_COMPLETE_ALREADY_MESSAGE: Final = _(
+    'Эта регулярная операция уже завершена.',
+)
+RECURRING_EDIT_COMPLETED_MESSAGE: Final = _(
+    'Завершённую регулярную операцию нельзя изменить.',
+)
+RECURRING_SCHEDULE_CHANGED_MESSAGE: Final = _(
+    'Расписание изменилось во время операции. Повторите попытку.',
+)
+SUCCESS_MESSAGE_RECURRING_UPDATED: Final = _(
+    'Регулярная операция изменена.',
+)
+SUCCESS_MESSAGE_RECURRING_PAUSED: Final = _(
+    'Регулярная операция поставлена на паузу.',
+)
+SUCCESS_MESSAGE_RECURRING_RESUMED: Final = _(
+    'Регулярная операция возобновлена.',
+)
+SUCCESS_MESSAGE_RECURRING_COMPLETED: Final = _(
+    'Регулярная операция завершена.',
+)
 DEPOSIT_PRINCIPAL_REVERSAL_TRANSFER_NOTE: Final = _(
     'Аннулирование события тела вклада.',
 )
