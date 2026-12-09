@@ -17,8 +17,14 @@ from typing import TYPE_CHECKING, Any, Final, ParamSpec, TypeVar
 import httpx
 from django.conf import settings
 
-from hasta_la_vista_money.core.production_calendar import (
+from hasta_la_vista_money.constants import (
+    PRODUCTION_CALENDAR_DNS_WORKERS,
+    PRODUCTION_CALENDAR_MAX_PAYLOAD_BYTES,
+    SERVER_ERROR,
+    SUCCESS_CODE,
     WEEKEND_DAYS,
+)
+from hasta_la_vista_money.core.production_calendar import (
     ProductionCalendarDataError,
     ProductionCalendarError,
     ProductionCalendarUnavailableError,
@@ -30,11 +36,6 @@ if TYPE_CHECKING:
 
 _Params = ParamSpec('_Params')
 _ResultType = TypeVar('_ResultType')
-
-HTTP_OK: Final[int] = 200
-HTTP_SERVER_ERROR: Final[int] = 500
-MAX_PAYLOAD_BYTES: Final[int] = 1 << 20
-DNS_WORKERS: Final[int] = 2
 
 
 class _BoundedDnsExecutor(ThreadPoolExecutor):
@@ -77,7 +78,7 @@ class _BoundedDnsExecutor(ThreadPoolExecutor):
 
 
 _DNS_EXECUTOR: Final[_BoundedDnsExecutor] = _BoundedDnsExecutor(
-    max_workers=DNS_WORKERS,
+    max_workers=PRODUCTION_CALENDAR_DNS_WORKERS,
     thread_name_prefix='prod-cal-dns',
 )
 
@@ -231,7 +232,7 @@ class HolidaysCalendarClient:
             raise ProductionCalendarUnavailableError(
                 deadline_message,
             ) from error
-        if status != HTTP_OK:
+        if status != SUCCESS_CODE:
             raise _error_for_status(status, year)
         return year_calendar_from_payload(year, payload)
 
@@ -286,7 +287,7 @@ async def _exchange(
             http_client_factory(timeout=client_timeout) as client,
             client.stream('GET', url, timeout=request_timeout) as response,
         ):
-            if response.status_code != HTTP_OK:
+            if response.status_code != SUCCESS_CODE:
                 return response.status_code, None
             return response.status_code, await _read_payload(response, url)
     except (httpx.HTTPError, httpx.InvalidURL) as error:
@@ -296,7 +297,7 @@ async def _exchange(
 
 def _error_for_status(status: int, year: int) -> ProductionCalendarError:
     message = f'calendar API answered {status} for {year}'
-    if status >= HTTP_SERVER_ERROR:
+    if status >= SERVER_ERROR:
         return ProductionCalendarUnavailableError(message)
     return ProductionCalendarDataError(message)
 
@@ -307,7 +308,7 @@ async def _read_payload(response: httpx.Response, url: str) -> Any:
     size = 0
     async for chunk in response.aiter_bytes():
         size += len(chunk)
-        if size > MAX_PAYLOAD_BYTES:
+        if size > PRODUCTION_CALENDAR_MAX_PAYLOAD_BYTES:
             too_large = f'calendar response from {url} is too large'
             raise ProductionCalendarDataError(too_large)
         chunks.append(chunk)

@@ -688,9 +688,6 @@ if IS_TESTING and not STATEMENT_FINGERPRINT_KEYS:
         'test': 'test-only-statement-fingerprint-key',
     }
     STATEMENT_FINGERPRINT_ACTIVE_KEY = 'test'
-# Russian production calendar (calendar.kuzyak.in). Tests never reach the
-# network: the base URL is forced off regardless of the local environment,
-# and the client is exercised through an explicit URL and a local transport.
 PRODUCTION_CALENDAR_BASE_URL: str = config(
     'PRODUCTION_CALENDAR_BASE_URL',
     default='https://calendar.kuzyak.in',
@@ -702,7 +699,6 @@ PRODUCTION_CALENDAR_TIMEOUT_SECONDS: float = config(
     default=5.0,
     cast=float,
 )
-# Total network wait one calendar instance may spend on all its years.
 PRODUCTION_CALENDAR_NETWORK_BUDGET_SECONDS: float = config(
     'PRODUCTION_CALENDAR_NETWORK_BUDGET_SECONDS',
     default=5.0,

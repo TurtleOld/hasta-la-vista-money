@@ -10,10 +10,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from time import monotonic
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING
 
 import structlog
 from django.conf import settings
+
+from hasta_la_vista_money.constants import WEEKEND_DAYS
 
 if TYPE_CHECKING:
     from datetime import date
@@ -29,8 +31,6 @@ if TYPE_CHECKING:
     )
 
 logger = structlog.get_logger(__name__)
-
-WEEKEND_DAYS: Final[frozenset[int]] = frozenset({5, 6})
 
 
 class ProductionCalendarError(Exception):

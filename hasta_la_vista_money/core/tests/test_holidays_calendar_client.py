@@ -11,9 +11,9 @@ from typing import Any
 import httpx
 from django.test import SimpleTestCase
 
+from hasta_la_vista_money.constants import PRODUCTION_CALENDAR_DNS_WORKERS
 from hasta_la_vista_money.core.holidays_calendar import (
     _DNS_EXECUTOR,
-    DNS_WORKERS,
     HolidaysCalendarClient,
     _BoundedDnsExecutor,
 )
@@ -431,7 +431,7 @@ class HolidaysCalendarClientDnsPoolTests(SimpleTestCase):
             http_client_factory=factory,
         )
 
-        for _attempt in range(DNS_WORKERS):
+        for _attempt in range(PRODUCTION_CALENDAR_DNS_WORKERS):
             with self.assertRaises(ProductionCalendarUnavailableError):
                 client.fetch_year(2024)
 
@@ -446,7 +446,7 @@ class HolidaysCalendarClientDnsPoolTests(SimpleTestCase):
             for thread in threading.enumerate()
             if thread.name.startswith('prod-cal-dns')
         ]
-        self.assertLessEqual(len(dns_threads), DNS_WORKERS)
+        self.assertLessEqual(len(dns_threads), PRODUCTION_CALENDAR_DNS_WORKERS)
         work_queue = _DNS_EXECUTOR._work_queue
         self.assertEqual(work_queue.qsize(), 0)
 
