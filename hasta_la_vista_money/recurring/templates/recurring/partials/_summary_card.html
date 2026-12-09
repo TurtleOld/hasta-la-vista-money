@@ -1,0 +1,19 @@
+{% load i18n %}
+
+<section class="recurring-summary-card recurring-summary-{{ tone }}">
+    <div class="recurring-summary-label">
+        {% if tone == 'overdue' %}{% translate 'Просроченные' %}{% elif tone == 'expense' %}{% translate 'Ближайшие 30 дней · Расходы' %}{% else %}{% translate 'Ближайшие 30 дней · Доходы' %}{% endif %}
+    </div>
+    {% if totals %}
+        <ul class="recurring-summary-totals">
+            {% for total in totals %}
+                <li>
+                    <span class="recurring-summary-amount">{{ total.amount|floatformat:2 }}</span>
+                    <span class="finances-muted">{{ total.currency }}</span>
+                </li>
+            {% endfor %}
+        </ul>
+    {% else %}
+        <p class="recurring-summary-empty">{% translate 'Нет' %}</p>
+    {% endif %}
+</section>

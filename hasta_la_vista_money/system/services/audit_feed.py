@@ -28,6 +28,7 @@ from hasta_la_vista_money.system.audit_registry import (
     ACCOUNT_LABEL,
     AUDIT_FIELDS,
     RECEIPT_LABEL,
+    RECURRING_LABEL,
     STATEMENT_IMPORT_LABEL,
     TRANSACTION_LABEL,
     TRANSFER_LABEL,
@@ -100,6 +101,7 @@ _KIND_TITLES: Final[dict[str, Any]] = {
     AuditOperationKind.STATEMENT_RETENTION: _(
         'Очистка банковских данных',
     ),
+    AuditOperationKind.RECURRING_OPERATION: _('Регулярная операция'),
 }
 
 # ACCOUNT_EDIT has no money effect of its own, so unlike a receipt or a
@@ -143,6 +145,7 @@ _CAPTION_MODEL_FOR_KIND: Final[dict[AuditOperationKind, str]] = {
     AuditOperationKind.ACCOUNT_EDIT: ACCOUNT_LABEL,
     AuditOperationKind.ACCOUNT_DELETE: ACCOUNT_LABEL,
     AuditOperationKind.STATEMENT_IMPORT_RESOLUTION: TRANSACTION_LABEL,
+    AuditOperationKind.RECURRING_OPERATION: RECURRING_LABEL,
 }
 
 # The measure slot's money field, by kind — absent for a kind whose right
@@ -156,6 +159,7 @@ _CAPTION_MONEY_FIELD: Final[dict[AuditOperationKind, str]] = {
     AuditOperationKind.TRANSACTION_DELETE: 'amount',
     AuditOperationKind.RECEIPT_DELETE: 'total_sum',
     AuditOperationKind.STATEMENT_IMPORT_RESOLUTION: 'amount',
+    AuditOperationKind.RECURRING_OPERATION: 'amount',
 }
 
 # The one participant field whose current value is already captured, even
@@ -166,6 +170,7 @@ _OBJECT_NAME_FIELD: Final[dict[str, str]] = {
     ACCOUNT_LABEL: 'name_account',
     TRANSACTION_LABEL: 'account_id',
     RECEIPT_LABEL: 'account_id',
+    RECURRING_LABEL: 'name',
 }
 
 _CAPTION_FIELD_LIMIT: Final = 3

@@ -134,6 +134,7 @@ class AuditOperationKindTests(TestCase):
             'statement_import_resolution',
             'statement_markup',
             'statement_retention',
+            'recurring_operation',
         }
         self.assertEqual(
             {value for value, _ in AuditOperationKind.choices},

@@ -753,6 +753,20 @@ PRODUCTION_CALENDAR_DNS_WORKERS: Final = 2
 WEEKEND_DAYS: Final[frozenset[int]] = frozenset({5, 6})
 PRODUCTION_CALENDAR_ROLL_SEARCH_MARGIN_DAYS: Final = 10
 PRODUCTION_CALENDAR_PREPARATION_ATTEMPTS: Final = 2
+
+# ============================================================================
+# Recurring operations
+# ============================================================================
+# How far ahead planned occurrences are materialised, and what the screen
+# aggregates into its counters.
+
+RECURRING_HORIZON_MONTHS: Final = 6
+RECURRING_UPCOMING_DAYS: Final = 30
+RECURRING_PREVIEW_DATES_LIMIT: Final = 5
+RECURRING_INTERVAL_MIN: Final = 1
+RECURRING_WEEK_DAYS: Final = 7
+RECURRING_CATEGORY_EXPENSE_FIELD: Final = 'expense_category'
+RECURRING_CATEGORY_INCOME_FIELD: Final = 'income_category'
 DEPOSIT_PRINCIPAL_REVERSAL_TRANSFER_NOTE: Final = _(
     'Аннулирование события тела вклада.',
 )
