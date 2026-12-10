@@ -1,18 +1,4 @@
-"""Application-wide constants.
-
-This module defines all constants used throughout the application,
-including configuration values, field names, and user-facing messages.
-
-Constants are organized by domain for better maintainability:
-- Receipt parsing and operations
-- User messages and notifications
-- Account types and operations
-- HTTP status codes
-- Numeric constants
-- Date and time formats
-- Test constants
-- Configuration values
-"""
+"""Application-wide constants grouped by domain."""
 
 import re
 from datetime import UTC, datetime, timedelta
@@ -26,11 +12,6 @@ GROUPED_DECIMAL_PATTERN: Final = (
 )
 DECIMAL_INPUT_PATTERN: Final = r'[+-]?(?:[0-9]+(?:[.,][0-9]*)?|[.,][0-9]+)'
 DECIMAL_GROUPING_TRANSLATION: Final = str.maketrans('', '', ' \xa0\u202f')
-
-# ============================================================================
-# Receipt JSON Parsing Constants
-# ============================================================================
-# Constants used for parsing receipt JSON data from external sources
 
 NAME_SELLER: Final = 'user'
 RETAIL_PLACE_ADDRESS: Final = 'retailPlaceAddress'
@@ -50,20 +31,10 @@ NDS10: Final = 'nds10'
 NDS20: Final = 'nds18'
 ITEMS_PRODUCT: Final = 'items'
 
-# ============================================================================
-# Receipt Operation Types
-# ============================================================================
-# Types of receipt operations
-
 RECEIPT_OPERATION_PURCHASE: Final = 1
 RECEIPT_OPERATION_RETURN: Final = 2
 RECEIPT_OPERATION_SALE_WIN: Final = 3
 RECEIPT_OPERATION_SALE_WIN_RETURN: Final = 4
-
-# ============================================================================
-# Receipt Messages
-# ============================================================================
-# User-facing messages related to receipt operations
 
 RECEIPT_ALREADY_EXISTS: Final = _('Такой чек уже существует!')
 RECEIPT_BE_ADDED: Final = _('Чек успешно добавлен!')
@@ -91,10 +62,6 @@ ERROR_MODEL_UNAVAILABLE: Final = _(
     'Сервис распознавания чеков недоступен. '
     'Проверьте настройки RECEIPT_INFERENCE_URL.',
 )
-
-# ============================================================================
-# Receipt Category Names
-# ============================================================================
 
 RECEIPT_CATEGORY_NAME: Final = _('Покупки по чекам')
 BALANCE_ADJUSTMENT_CATEGORY_NAME: Final = 'Корректировка остатка'
@@ -208,22 +175,12 @@ STARTER_PRODUCT_CATEGORIES: Final = (
     'Прочее',
 )
 
-# ============================================================================
-# User Messages - Authentication
-# ============================================================================
-# Messages related to user authentication and authorization
-
 SUCCESS_MESSAGE_LOGIN: Final = _('Вы успешно авторизовались!')
 SUCCESS_MESSAGE_REGISTRATION: Final = _('Регистрация прошла успешно!')
 SUCCESS_MESSAGE_LOGOUT: Final = _(
     'Вы успешно вышли из своей учётной записи!',
 )
 USER_MUST_BE_AUTHENTICATED: Final = _('Пользователь должен быть авторизован')
-
-# ============================================================================
-# User Messages - Account Operations
-# ============================================================================
-# Messages related to financial account operations
 
 SUCCESS_MESSAGE_ADDED_ACCOUNT: Final = _('Счёт успешно создан!')
 SUCCESS_MESSAGE_CHANGED_ACCOUNT: Final = _('Счёт успешно изменён!')
@@ -257,19 +214,9 @@ ACCOUNT_FORM_NOTES: Final = _(
     'Введите заметку не более 250 символов. Поле необязательное!',
 )
 
-# ============================================================================
-# User Messages - Transaction Operations
-# ============================================================================
-# Messages related to financial transaction operations
-
 SUCCESS_CATEGORY_ADDED: Final = _('Категория добавлена!')
 SUCCESS_EXPENSE_ADDED: Final = _('Операция расхода успешно добавлена!')
 SUCCESS_INCOME_ADDED: Final = _('Операция дохода успешно добавлена!')
-
-# ============================================================================
-# User Messages - Loan Operations
-# ============================================================================
-# Messages related to loan operations
 
 SUCCESS_MESSAGE_LOAN_CREATE: Final = _('Кредит успешно добавлен')
 SUCCESS_MESSAGE_LOAN_DELETE: Final = _('Кредит успешно удалён')
@@ -282,31 +229,14 @@ UNSUCCESSFULLY_MESSAGE_LOAN_DELETE_POSTED: Final = _(
     'Кредит нельзя удалить: сначала удалите проведённые платежи.',
 )
 
-# ============================================================================
-# Family Groups
-# ============================================================================
-# Family groups
-
 FAMILY_INVITE_TTL: Final = timedelta(days=7)
 FAMILY_SCOPE: Final = 'family'
-# A value of the statistics member select that reads one group only:
-# ``member=group:<id>``. The direct ``group_id=<id>`` parameter stays
-# supported for links made before the select had the option.
 GROUP_SCOPE_PREFIX: Final = 'group:'
-
-# ============================================================================
-# User Messages - Profile Operations
-# ============================================================================
-# Messages related to user profile operations
 
 SUCCESS_MESSAGE_CHANGED_PROFILE: Final = _('Профиль успешно обновлён!')
 SUCCESS_MESSAGE_CHANGED_PASSWORD: Final = _(
     'Новый пароль успешно установлен!',
 )
-
-# ============================================================================
-# User Messages - Seller Operations
-# ============================================================================
 
 SUCCESS_MESSAGE_CREATE_SELLER: Final = _(
     'Новый продавец успешно добавлен!',
@@ -316,15 +246,7 @@ SUCCESS_MESSAGE_UPDATE_SELLER: Final = _(
     'Данные продавца успешно обновлены!',
 )
 
-# ============================================================================
-# User Messages - File Operations
-# ============================================================================
-
 INVALID_FILE_FORMAT: Final = _('Неверный формат файла или пустые данные')
-
-# ============================================================================
-# User Messages - Credit Card Income Ban
-# ============================================================================
 
 CREDIT_CARD_INCOME_BAN: Final = _(
     'На кредитную карту нельзя внести доход. Погашение проводите переводом '
@@ -334,11 +256,6 @@ CREDIT_CARD_HAS_INCOME_BAN: Final = _(
     'Сначала перенесите доходы на другой счёт или удалите их — на кредитной '
     'карте доходов быть не может.',
 )
-
-# ============================================================================
-# Account Types
-# ============================================================================
-# Types of financial accounts
 
 ACCOUNT_TYPE_CREDIT: Final = 'Credit'
 ACCOUNT_TYPE_CREDIT_CARD: Final = 'CreditCard'
@@ -368,7 +285,6 @@ MANUALLY_CREATABLE_ACCOUNT_TYPES: Final = (
     CREDIT_ACCOUNT_TYPES | LIQUID_ACCOUNT_TYPES
 )
 
-# Kinds selectable in the balance trend widget (finance_account page).
 BALANCE_TREND_KIND_DEBIT: Final = 'debit'
 BALANCE_TREND_KIND_CREDIT: Final = 'credit'
 BALANCE_TREND_KIND_DEPOSIT: Final = 'deposit'
@@ -378,27 +294,12 @@ BALANCE_TREND_KINDS: Final = (
     BALANCE_TREND_KIND_DEPOSIT,
 )
 
-# ============================================================================
-# HTTP Status Codes
-# ============================================================================
-# HTTP response status codes
-
 SUCCESS_CODE: Final = 200
 REDIRECTS: Final = 302
 NOT_FOUND: Final = 404
 SERVER_ERROR: Final = 500
 
-# ============================================================================
-# Dependency Injection
-# ============================================================================
-# Dependency injection provider paths
-
 ACCOUNT_SERVICE_PROVIDER: Final = 'ApplicationContainer.core.account_service'
-
-# ============================================================================
-# Numeric Constants - Basic Numbers
-# ============================================================================
-# Basic numeric constants used throughout the application
 
 ZERO: Final = 0
 ONE: Final = 1
@@ -425,11 +326,6 @@ TWO_HUNDRED: Final = 200
 TWO_HUNDRED_FIFTY: Final = 250
 THREE_HUNDRED_SIXTY_FIVE: Final = 365
 
-# ============================================================================
-# Numeric Constants - Month Numbers
-# ============================================================================
-# Month number constants (1-12)
-
 NUMBER_FIRST_MONTH_YEAR: Final = 1
 NUMBER_SECOND_MONTH_YEAR: Final = 2
 NUMBER_THIRD_MONTH_YEAR: Final = 3
@@ -443,21 +339,11 @@ NUMBER_TENTH_MONTH_YEAR: Final = 10
 NUMBER_ELEVENTH_MONTH_YEAR: Final = 11
 NUMBER_TWELFTH_MONTH_YEAR: Final = 12
 
-# ============================================================================
-# Numeric Constants - Time and Date
-# ============================================================================
-# Constants related to time calculations
-
 DAY_MINUS_HOUR: Final = 23
 MINUTE_MINUS_ONE: Final = 59
 SECOND_MINUS_ONE: Final = 59
 ONE_SECOND: Final = 1
 TODAY_MINUS_FIVE_YEARS: Final = 23
-
-# ============================================================================
-# Numeric Constants - Financial Calculations
-# ============================================================================
-# Constants used in financial calculations
 
 SAVINGS_THRESHOLD: Final = 0.2
 LOW_BALANCE_THRESHOLD: Final = 1000
@@ -465,11 +351,6 @@ PERCENT_TO_DECIMAL: Final = 100
 PERCENTAGE_MULTIPLIER: Final = 100
 MONTHS_IN_YEAR: Final = 12
 EXPENSE_MOVING_AVERAGE_WINDOW_MONTHS: Final = 3
-
-# ============================================================================
-# Credit Card Constants
-# ============================================================================
-# Constants specific to credit card calculations
 
 GRACE_PERIOD_MONTHS_SBERBANK: Final = 3
 GRACE_PERIOD_DAYS_RAIFFEISENBANK: Final = 110
@@ -479,25 +360,10 @@ MIN_PAYMENT_PERCENTAGE: Final = 0.03
 PAYMENT_DUE_DAYS: Final = 20
 STATEMENT_DATES_COUNT: Final = 3
 
-# ============================================================================
-# Tax Constants (NDS)
-# ============================================================================
-# Tax rate constants
-
 NDS_RATE_10_PERCENT: Final = 10
 NDS_RATE_20_PERCENT: Final = 20
 
-# ============================================================================
-# AI Configuration
-# ============================================================================
-# Constants for AI/ML operations
-
 AI_TEMPERATURE: Final = 0.6
-
-# ============================================================================
-# Pagination and Limits
-# ============================================================================
-# Constants for pagination and data limits
 
 RECENT_ITEMS_LIMIT: Final = 5
 PAGINATE_BY_DEFAULT: Final = 10
@@ -524,49 +390,23 @@ DASHBOARD_CACHE_TIMEOUT: Final = 300
 DASHBOARD_COMPARISON_CACHE_TIMEOUT: Final = 120
 STATISTICS_CACHE_TIMEOUT: Final = 600
 
-# ============================================================================
-# Statistics Constants
-# ============================================================================
-# Constants for statistics calculations
-
 STATISTICS_MONTHS_COUNT: Final = 6
 STATISTICS_YEAR_MONTHS_COUNT: Final = 12
 DAYS_IN_MONTH_APPROXIMATE: Final = 30
 DAYS_FOR_NEXT_MONTH_CALC: Final = 32
 
-# ============================================================================
-# Form and Input Constants
-# ============================================================================
-# Constants for form fields and input validation
-
 MAX_DIGITS_DECIMAL_FIELD: Final = 10
 FORMSET_EXTRA_DEFAULT: Final = 1
-
-# ============================================================================
-# File Constants
-# ============================================================================
-# Constants for file uploads and processing
 
 MAX_FILE_SIZE_MB: Final = 5
 BYTES_IN_KB: Final = 1024
 KB_IN_MB: Final = 1024
 MAX_FILE_SIZE_BYTES: Final = MAX_FILE_SIZE_MB * KB_IN_MB * BYTES_IN_KB
 
-# ============================================================================
-# Calculation Precision Constants
-# ============================================================================
-# Constants for decimal precision in calculations
-
 TOLERANCE_SMALL: Final = 0.01
 TOLERANCE_MEDIUM: Final = 0.1
 DECIMAL_PLACES_PRECISION: Final = 2
 DECIMAL_PLACES_ROUNDING: Final = 1
-
-# ============================================================================
-# Known Calculation Values (for testing)
-# ============================================================================
-# Pre-calculated values for annuity and differential loan calculations
-# Used for testing and validation
 
 ANNUITY_MONTHLY_PAYMENT_100K_12M: Final = 8884.88
 ANNUITY_TOTAL_PAYMENT_100K_12M: Final = 106618.53
@@ -581,11 +421,6 @@ DIFF_FIRST_PAYMENT_100K_12M: Final = 9333.33
 DIFF_LAST_INTEREST_100K_12M: Final = 83.33
 DIFF_LAST_PAYMENT_100K_12M: Final = 8416.67
 
-# ============================================================================
-# Date and Time Formats
-# ============================================================================
-# Format strings for date and time input/output
-
 HTML5_DATE_INPUT_FORMAT: Final = '%d/%m/%Y'
 HTML5_DATE_INPUT_VALUE_FORMAT: Final = '%Y-%m-%d'
 HTML5_DATE_INPUT_FORMATS: Final[tuple[str, ...]] = (
@@ -599,22 +434,10 @@ HTML5_DATETIME_LOCAL_INPUT_FORMATS: Final[tuple[str, ...]] = (
 )
 STATEMENT_DATE_FORMAT: Final = '%d.%m.%Y'
 
-# Default IANA timezone for new/existing users and the application itself.
 DEFAULT_TIMEZONE_NAME: Final = 'Europe/Moscow'
-
-# ============================================================================
-# Runtime Date Values
-# ============================================================================
-# Date values calculated at runtime
 
 TODAY: Final = datetime.now(tz=UTC).date()
 CURRENT_YEAR: Final = datetime.now(tz=UTC).year
-
-# ============================================================================
-# Month Name Mappings
-# ============================================================================
-# Dictionaries mapping month names to numbers and vice versa
-# Note: Keys use regular strings, values use gettext_lazy
 
 MONTH_NUMBERS: Final = {
     'Январь': 1,
@@ -646,29 +469,12 @@ MONTH_NAMES: Final = {
     12: _('Декабрь'),
 }
 
-# ============================================================================
-# Session Configuration
-# ============================================================================
-# Constants for session management
-
 SESSION_COOKIE_AGE: Final = 60 * 60 * 24 * 30
 ANALYTICS_CURRENCY_SESSION_KEY: Final = 'analytics_currency'
 ANALYTICS_CURRENCY_PARAM: Final = 'currency'
 
-# ============================================================================
-# Webhook Constants
-# ============================================================================
-# Constants for webhook processing
-
 SUCCESS_WEBHOOKS: Final = 'Webhook processed successfully'
 WEBHOOKS_TELEGRAM: Final = 'This page for Webhooks Telegram!'
-
-# ============================================================================
-# Test Constants
-# ============================================================================
-# Constants used specifically in tests
-# Note: Consider moving these to a separate test_constants.py file
-# for better separation of concerns
 
 TEST_DATE_STRING: Final = '2023-10-01'
 
@@ -695,7 +501,6 @@ RECEIPT_PROCESSING_MAX_RETRIES: Final = 3
 RECEIPT_PROCESSING_RETRY_BASE_SECONDS: Final = 60
 RECEIPT_PROCESSING_RETRY_JITTER_SECONDS: Final = 30
 RECEIPT_PROCESSING_RETRY_MAX_COUNTDOWN_SECONDS: Final = 600
-# PostgreSQL bigint has at most 19 digits; shorter ids cannot overflow.
 RECEIPT_PROCESSING_LOG_ID_MAX_DIGITS: Final = 18
 
 BANK_STATEMENT_UPLOAD_DIR: Final = 'bank_statements'
@@ -704,13 +509,7 @@ RECEIPT_PROCESSING_UPLOAD_DIR: Final = 'receipt_processing_logs'
 CSV_FORMULA_PREFIXES: Final = ('=', '+', '-', '@', '\t', '\r')
 PDF_SIGNATURE: Final = b'%PDF-'
 
-# ============================================================================
-# Bank Statement Metadata
-# ============================================================================
-# Currency, period and closing balance a statement prints about itself.
-
 CBR_ACCOUNT_DIGITS: Final = 20
-# The CBR currency code follows the five-digit balance account number.
 CBR_CURRENCY_ACCOUNT_SLICE: Final = slice(5, 8)
 CBR_CURRENCY_CODES: Final[dict[str, str]] = {
     '810': 'RUB',
@@ -721,7 +520,6 @@ STATEMENT_CURRENCY_LABEL: Final[re.Pattern[str]] = re.compile(
     r'валюта\s*(?::\s*|\n\s*)',
     re.IGNORECASE,
 )
-# How far after the label its value may be printed in a two-column header.
 STATEMENT_CURRENCY_WINDOW: Final = 400
 STATEMENT_CURRENCY_NAMES: Final[tuple[tuple[str, str], ...]] = (
     ('российский рубль', 'RUB'),
@@ -745,38 +543,16 @@ OZON_CLOSING_PATTERN: Final[re.Pattern[str]] = re.compile(
     r'Исходящий остаток:\s*([+-]?\s*\d[\d\s\xa0]*[.,]\d{2})',
 )
 
-# ============================================================================
-# Russian Production Calendar
-# ============================================================================
-# Limits of the calendar.kuzyak.in client.
-
-# A calendar answer is a few kilobytes; a larger body is refused unread.
 PRODUCTION_CALENDAR_MAX_PAYLOAD_BYTES: Final = 1 << 20
-# Bounded name-resolution pool: stuck lookups must not pile up threads.
 PRODUCTION_CALENDAR_DNS_WORKERS: Final = 2
-# Saturday and Sunday as Python weekday numbers.
 WEEKEND_DAYS: Final[frozenset[int]] = frozenset({5, 6})
 PRODUCTION_CALENDAR_ROLL_SEARCH_MARGIN_DAYS: Final = 10
 PRODUCTION_CALENDAR_PREPARATION_ATTEMPTS: Final = 2
-# Whole years the recurring screen may load one by one when a roll rule
-# keeps asking for a year it was not prepared for.
 RECURRING_CALENDAR_EXTRA_YEAR_LIMIT: Final = 10
-
-# ============================================================================
-# Payment calendar of the detailed statistics
-# ============================================================================
-# The kinds of event the calendar mixes; the page and the CSV export read
-# them to label a row.
 
 PAYMENT_CALENDAR_CREDIT_CARD: Final = 'credit_card'
 PAYMENT_CALENDAR_LOAN: Final = 'loan'
 PAYMENT_CALENDAR_RECURRING: Final = 'recurring'
-
-# ============================================================================
-# Recurring operations
-# ============================================================================
-# How far ahead planned occurrences are materialised, and what the screen
-# aggregates into its counters.
 
 RECURRING_HORIZON_MONTHS: Final = 6
 RECURRING_UPCOMING_DAYS: Final = 30
@@ -821,7 +597,6 @@ SUCCESS_MESSAGE_RECURRING_RESUMED: Final = _(
 SUCCESS_MESSAGE_RECURRING_COMPLETED: Final = _(
     'Регулярная операция завершена.',
 )
-# Movements the manual pick of a linking dialog offers at most.
 RECURRING_LINK_CANDIDATE_LIMIT: Final = 20
 DEPOSIT_PRINCIPAL_REVERSAL_TRANSFER_NOTE: Final = _(
     'Аннулирование события тела вклада.',
