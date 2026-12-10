@@ -2,18 +2,27 @@
 
 from collections.abc import Iterable, Sequence
 from datetime import date
+from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING, Any
 
+from django.db.models import Q
+from django.utils.dateparse import parse_date
+
+from hasta_la_vista_money import constants
 from hasta_la_vista_money.recurring.models import (
     PlannedOperation,
     PlannedOperationStatus,
 )
+from hasta_la_vista_money.recurring.types import MovementCandidates
+from hasta_la_vista_money.transactions.models import Transaction
 
 if TYPE_CHECKING:
     from django.db.models import QuerySet
 
     from hasta_la_vista_money.recurring.models import RecurringOperation
     from hasta_la_vista_money.users.models import User
+
+DATE_PARTS = 3
 
 
 class PlannedOperationRepository:
@@ -43,10 +52,29 @@ class PlannedOperationRepository:
         Only dates that have not arrived are dropped: an overdue one still
         asks the user what happened to it, and a fulfilled or skipped one
         is history the user may not rewrite by editing a rule.
+
+        The rows are locked before they are dropped. A queryset ``delete``
+        reads the rows and then deletes them by primary key, so a
+        confirmation that commits in between would hand its fulfilled date
+        to the list of rows about to disappear. Read under the lock, the
+        same rows come back as the confirmation left them, and only the
+        dates still waiting are deleted. The rows are locked in primary key
+        order so two edits of one schedule wait for each other in the same
+        order instead of each holding half of what the other asks for.
         """
-        operation.planned_operations.filter(
-            status=PlannedOperationStatus.EXPECTED,
-            due_date__gte=today,
+        doomed = list(
+            PlannedOperation.objects.select_for_update(of=('self',))
+            .filter(
+                recurring_id=operation.pk,
+                status=PlannedOperationStatus.EXPECTED,
+                due_date__gte=today,
+            )
+            .order_by('pk'),
+        )
+        if not doomed:
+            return
+        PlannedOperation.objects.filter(
+            pk__in=[planned.pk for planned in doomed],
         ).delete()
 
     def tentative_for(
@@ -95,13 +123,29 @@ class PlannedOperationRepository:
             is_tentative=True,
         ).update(due_date=due_date, is_tentative=is_tentative)
 
-    def delete_tentative(self, planned_pk: int) -> None:
-        """Drop a tentative date the schedule can no longer keep."""
-        PlannedOperation.objects.filter(
-            pk=planned_pk,
-            status=PlannedOperationStatus.EXPECTED,
-            is_tentative=True,
-        ).delete()
+    def delete_tentative(self, planned_pk: int) -> bool:
+        """Drop a tentative date the schedule can no longer keep.
+
+        The row is locked before it is dropped, the way the future dates
+        of an edit are: a queryset ``delete`` reads the rows and then
+        deletes them by primary key, so a confirmation committing in
+        between would take the fulfilled date away with its movement. Read
+        under the lock, the row is dropped only while it still is a
+        waiting tentative date, and the answer says whether it was.
+        """
+        locked = (
+            PlannedOperation.objects.select_for_update(of=('self',))
+            .filter(
+                pk=planned_pk,
+                status=PlannedOperationStatus.EXPECTED,
+                is_tentative=True,
+            )
+            .first()
+        )
+        if locked is None:
+            return False
+        PlannedOperation.objects.filter(pk=locked.pk).delete()
+        return True
 
     def create_many(self, planned: Sequence[PlannedOperation]) -> None:
         """Store planned dates, skipping the ones already present.
@@ -135,3 +179,119 @@ class PlannedOperationRepository:
             )
             .order_by('due_date', 'pk')
         )
+
+    def get_for_update(self, planned_id: int) -> PlannedOperation:
+        """Lock one planned date for the action the user is performing.
+
+        Every mutation of a planned date starts here: a second click, or a
+        request arriving at the same moment, waits for this row and then
+        sees the state the first one left behind.
+
+        Only the planned row itself is locked. Its schedule, account and
+        category are read through the same query but left free: locking
+        an account here would wait for the movement edit that holds that
+        account while it waits for the very row this request locks.
+        """
+        return (
+            PlannedOperation.objects.select_for_update(of=('self',))
+            .select_related(
+                'recurring',
+                'recurring__account',
+                'recurring__category',
+                'recurring__user',
+            )
+            .get(pk=planned_id)
+        )
+
+    def list_unclosed_movements(
+        self,
+        planned: PlannedOperation,
+        search: str = '',
+        page: int = 1,
+    ) -> MovementCandidates:
+        """One page of the movements the owner may link to this date.
+
+        Same owner, same type and an account in the currency the date was
+        planned in, even on another account of his, and not already closing
+        another date: the pair is strictly one to one. ``search`` narrows
+        what the dialog shows — by description, category, account, amount or
+        date — and ``page`` walks the result, so a movement far down the
+        list stays reachable; the list is only ever a display, never the
+        rule of what may be linked.
+        """
+        recurring = planned.recurring
+        movements = (
+            Transaction.objects.filter(
+                user_id=recurring.user_id,
+                type=recurring.type,
+                account__currency=planned.snapshot_currency,
+                planned_operation__isnull=True,
+            )
+            .select_related('account', 'category')
+            .order_by('-date', '-pk')
+        )
+        query = search.strip()
+        if query:
+            movements = movements.filter(_search_filter(query))
+        offset = (page - 1) * constants.RECURRING_LINK_CANDIDATE_LIMIT
+        end = offset + constants.RECURRING_LINK_CANDIDATE_LIMIT
+        # One row past the page tells whether a next page exists without
+        # counting the whole result.
+        found = list(movements[offset : end + 1])
+        return MovementCandidates(
+            movements=found[: constants.RECURRING_LINK_CANDIDATE_LIMIT],
+            has_more=len(found) > constants.RECURRING_LINK_CANDIDATE_LIMIT,
+            page=page,
+        )
+
+    def release_linked_movement(self, movement: Transaction) -> int:
+        """Return the date closed by a movement to waiting, unlinked."""
+        return PlannedOperation.objects.filter(
+            transaction=movement,
+            status=PlannedOperationStatus.FULFILLED,
+        ).update(
+            transaction=None,
+            status=PlannedOperationStatus.EXPECTED,
+        )
+
+
+def _search_filter(query: str) -> Q:
+    """What a typed search may match: text, amount or a date."""
+    condition = (
+        Q(description__icontains=query)
+        | Q(category__name__icontains=query)
+        | Q(account__name_account__icontains=query)
+    )
+    amount = _as_amount(query)
+    if amount is not None:
+        condition |= Q(amount=amount)
+    day = _as_date(query)
+    if day is not None:
+        condition |= Q(date__date=day)
+    return condition
+
+
+def _as_amount(query: str) -> Decimal | None:
+    try:
+        return Decimal(query.replace(',', '.').replace(' ', ''))
+    except InvalidOperation:
+        return None
+
+
+def _as_date(query: str) -> date | None:
+    """A typed date, in the Russian format or in the ISO one.
+
+    A date that does not exist — the thirty-first of February, say — is not
+    an error the user should see: the search simply keeps its text terms.
+    """
+    parts = query.split('.')
+    if len(parts) == DATE_PARTS and all(part.isdigit() for part in parts):
+        day, month, year = (int(part) for part in parts)
+        try:
+            return date(year, month, day)
+        except ValueError:
+            return None
+    try:
+        return parse_date(query)
+    except ValueError:
+        return None

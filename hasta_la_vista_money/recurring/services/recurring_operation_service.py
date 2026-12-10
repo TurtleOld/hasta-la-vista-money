@@ -740,8 +740,10 @@ class RecurringOperationService:
                 # tentative the official data may yet move it back into the
                 # phase, so the date waits instead of spending a repetition.
                 if not is_tentative:
-                    self._planned_repository.delete_tentative(row.pk)
-                    dropped = True
+                    dropped = (
+                        self._planned_repository.delete_tentative(row.pk)
+                        or dropped
+                    )
                 continue
             self._planned_repository.update_tentative_date(
                 row.pk,

@@ -807,6 +807,8 @@ SUCCESS_MESSAGE_RECURRING_RESUMED: Final = _(
 SUCCESS_MESSAGE_RECURRING_COMPLETED: Final = _(
     'Регулярная операция завершена.',
 )
+# Movements the manual pick of a linking dialog offers at most.
+RECURRING_LINK_CANDIDATE_LIMIT: Final = 20
 DEPOSIT_PRINCIPAL_REVERSAL_TRANSFER_NOTE: Final = _(
     'Аннулирование события тела вклада.',
 )

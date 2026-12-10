@@ -168,6 +168,7 @@ class TransactionService:
                 amount=command.amount,
                 date=command.transaction_date,
                 type=command.type_value,
+                description=command.description,
             )
             self._apply_balance_for_create(
                 command.account,

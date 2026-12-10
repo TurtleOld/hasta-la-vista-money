@@ -39,9 +39,15 @@ class RecurringOperationRepository:
         Every lifecycle step reads the state it changes under this lock, so
         a schedule paused or completed by one request is not planned again
         by a list request that read its status a moment earlier.
+
+        Only the schedule row itself is locked. The account, the category
+        and the owner are read along with it, and locking them too would
+        leave this request holding the account a confirmation is about to
+        touch: the confirmation holds a planned date and then updates the
+        balance of that account, so the pair would wait for each other.
         """
         return (
-            RecurringOperation.objects.select_for_update()
+            RecurringOperation.objects.select_for_update(of=('self',))
             .select_related('account', 'category', 'user')
             .get(pk=pk)
         )

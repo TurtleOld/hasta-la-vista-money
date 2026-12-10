@@ -27,6 +27,7 @@ from django.utils.translation import gettext_lazy as _
 from hasta_la_vista_money.system.audit_registry import (
     ACCOUNT_LABEL,
     AUDIT_FIELDS,
+    PLANNED_LINK_LABEL,
     RECEIPT_LABEL,
     RECURRING_LABEL,
     STATEMENT_IMPORT_LABEL,
@@ -43,6 +44,7 @@ from hasta_la_vista_money.system.services.audit_render import (
     RenderedEntry,
     build_read_context,
     entry_has_visible_change,
+    format_money,
     format_signed_money,
     render_entries,
 )
@@ -102,6 +104,12 @@ _KIND_TITLES: Final[dict[str, Any]] = {
         'Очистка банковских данных',
     ),
     AuditOperationKind.RECURRING_OPERATION: _('Регулярная операция'),
+    AuditOperationKind.RECURRING_LINK: _(
+        'Связывание с регулярной операцией',
+    ),
+    AuditOperationKind.RECURRING_UNLINK: _(
+        'Отвязка от регулярной операции',
+    ),
 }
 
 # ACCOUNT_EDIT has no money effect of its own, so unlike a receipt or a
@@ -440,6 +448,15 @@ def _build_operation(
     )
     if upload_operation is not None:
         return upload_operation
+    link_operation = _build_planned_link_operation(
+        group_key,
+        entries,
+        created_at,
+        operation_kind,
+        archival=archival,
+    )
+    if link_operation is not None:
+        return link_operation
     return _render_full_operation(
         group_key,
         entries,
@@ -542,6 +559,67 @@ def _build_statement_upload_operation(
     return RenderedOperation(
         group_key=group_key,
         title=title,
+        created_at=created_at,
+        archival=archival,
+        url_key=_anchor_url_key(entries, archival=archival),
+        caption=' · '.join(slot for slot in slots if slot),
+        entries=[],
+        balance_chips=[],
+        total=None,
+        force_has_changes=True,
+        owner=entries[0].user,
+    )
+
+
+def _build_planned_link_operation(
+    group_key: str,
+    entries: list[AuditLog],
+    created_at: datetime,
+    operation_kind: AuditOperationKind | None,
+    *,
+    archival: bool,
+) -> RenderedOperation | None:
+    """Render a manual link or unlink of a planned date and a movement.
+
+    Neither side of the pair is an audited model here — the movement keeps
+    its own audit, and the planned date is materialised on read — so the
+    operation exists only as the one summary entry
+    :func:`audit_planned_link.record_planned_link_summary` writes. The row
+    is built from that entry, not from per-field diffs.
+    """
+    link_entry = next(
+        (entry for entry in entries if entry.model_name == PLANNED_LINK_LABEL),
+        None,
+    )
+    if link_entry is None or operation_kind is None:
+        return None
+    title = _KIND_TITLES.get(operation_kind)
+    if title is None:
+        return None
+    diff = link_entry.diff or {}
+    currency = str(diff.get('currency') or '')
+    slots = [
+        gettext('Регулярная операция «%(name)s»')
+        % {'name': link_entry.object_name or EMPTY},
+        gettext('плановая дата %(date)s')
+        % {'date': _format_period_date(diff.get('due_date')) or EMPTY},
+    ]
+    if diff.get('linked'):
+        slots.append(
+            gettext('связана с операцией %(date)s на %(amount)s')
+            % {
+                'date': _format_period_date(diff.get('movement_date')) or EMPTY,
+                'amount': format_money(
+                    diff.get('movement_amount') or diff.get('amount'),
+                    currency,
+                ),
+            },
+        )
+    else:
+        slots.append(gettext('связь снята'))
+    return RenderedOperation(
+        group_key=group_key,
+        title=str(title),
         created_at=created_at,
         archival=archival,
         url_key=_anchor_url_key(entries, archival=archival),
@@ -751,6 +829,15 @@ def get_operation_detail(
     )
     if upload_operation is not None:
         return upload_operation
+    link_operation = _build_planned_link_operation(
+        str(key),
+        entries,
+        entries[0].created_at,
+        operation_kind,
+        archival=False,
+    )
+    if link_operation is not None:
+        return link_operation
     return _render_full_operation(
         str(key),
         entries,

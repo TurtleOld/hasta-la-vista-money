@@ -10,7 +10,7 @@ from urllib.parse import urlencode
 
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.http import Http404, HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -24,6 +24,8 @@ from django_stubs_ext import StrOrPromise
 
 from hasta_la_vista_money import constants
 from hasta_la_vista_money.recurring.forms import (
+    PlannedOperationConfirmForm,
+    PlannedOperationLinkForm,
     RecurringOperationEditForm,
     RecurringOperationForm,
     RecurringResumeForm,
@@ -31,6 +33,7 @@ from hasta_la_vista_money.recurring.forms import (
 )
 from hasta_la_vista_money.recurring.models import (
     FrequencyUnit,
+    PlannedOperation,
     PlannedOperationStatus,
     RecurringOperation,
     RecurringOperationStatus,
@@ -38,6 +41,7 @@ from hasta_la_vista_money.recurring.models import (
     StopRule,
 )
 from hasta_la_vista_money.recurring.protocols import (
+    PlannedOperationActionServiceProtocol,
     RecurringOperationServiceProtocol,
 )
 from hasta_la_vista_money.system.models import AuditOperationKind
@@ -99,6 +103,86 @@ def _service(request: HttpRequest) -> RecurringOperationServiceProtocol:
         'RecurringOperationServiceProtocol',
         request_with_container.container.recurring.recurring_operation_service(),
     )
+
+
+def _actions(request: HttpRequest) -> PlannedOperationActionServiceProtocol:
+    """Resolve the planned-date action service through the container."""
+    request_with_container = cast('RequestWithContainer', request)
+    return cast(
+        'PlannedOperationActionServiceProtocol',
+        request_with_container.container.recurring.planned_operation_action_service(),
+    )
+
+
+def _planned_date(request: HttpRequest, planned_id: int) -> PlannedOperation:
+    """One planned date of the current user, or a 404 for everyone else."""
+    user = cast('User', request.user)
+    return get_object_or_404(
+        PlannedOperation.objects.select_related(
+            'recurring',
+            'recurring__account',
+            'recurring__category',
+            'account',
+            'transaction',
+        ).filter(recurring__user=user),
+        pk=planned_id,
+    )
+
+
+def _error_text(error: Exception) -> str:
+    """One readable line out of a validation or permission error."""
+    if isinstance(error, ValidationError):
+        return ' '.join(str(message) for message in error.messages)
+    return str(error)
+
+
+def _search(request: HttpRequest) -> str:
+    return request.GET.get('q', '').strip()
+
+
+def _page(request: HttpRequest) -> int:
+    """The page of the movement list asked for, never a broken one."""
+    asked = request.GET.get('page', '1')
+    if not asked.isdigit() or int(asked) < 1:
+        return 1
+    return int(asked)
+
+
+def _link_context(
+    request: HttpRequest,
+    planned: PlannedOperation,
+    search: str,
+    page: int,
+) -> dict[str, Any]:
+    """The movement pick: one page of the list and the search text."""
+    user = cast('User', request.user)
+    candidates = _actions(request).candidates(
+        user,
+        planned.pk,
+        search,
+        page,
+    )
+    return {
+        'planned': planned,
+        'search': search,
+        'page': candidates.page,
+        'has_more': candidates.has_more,
+        'form': PlannedOperationLinkForm(
+            user=user,
+            candidates=candidates,
+        ),
+    }
+
+
+def _form_error_text(form: Any) -> str:
+    """Join every error of a rejected form into one message."""
+    return ' '.join(
+        str(message) for errors in form.errors.values() for message in errors
+    )
+
+
+def _back_to_list() -> HttpResponse:
+    return redirect(reverse('recurring:list'))
 
 
 def _today() -> date:
@@ -400,3 +484,165 @@ class RecurringCompleteView(LoginRequiredMixin, View):
                 constants.SUCCESS_MESSAGE_RECURRING_COMPLETED,
             )
         return redirect(reverse('recurring:list'))
+
+
+class PlannedOperationConfirmView(LoginRequiredMixin, View):
+    """«Подтвердить»: open the compact confirmation, then conduct it."""
+
+    modal_template = 'recurring/partials/_confirm_modal.html'
+
+    def get(self, request: HttpRequest, pk: int) -> HttpResponse:
+        planned = _planned_date(request, pk)
+        user = cast('User', request.user)
+        return render(
+            request,
+            self.modal_template,
+            {
+                'planned': planned,
+                'form': PlannedOperationConfirmForm(
+                    user=user,
+                    planned=planned,
+                ),
+            },
+        )
+
+    def post(self, request: HttpRequest, pk: int) -> HttpResponse:
+        planned = _planned_date(request, pk)
+        user = cast('User', request.user)
+        form = PlannedOperationConfirmForm(
+            request.POST,
+            user=user,
+            planned=planned,
+        )
+        if not form.is_valid():
+            messages.error(request, _form_error_text(form))
+            return _back_to_list()
+        try:
+            _actions(request).confirm(
+                user,
+                pk,
+                form.as_action_values(),
+            )
+        except (ValidationError, PermissionDenied, ValueError) as error:
+            messages.error(request, _error_text(error))
+        else:
+            messages.success(
+                request,
+                _('Плановая операция проведена.'),
+            )
+        return _back_to_list()
+
+
+class PlannedOperationLinkCandidatesView(LoginRequiredMixin, View):
+    """The searchable page of movements the linking dialog offers."""
+
+    partial_template = 'recurring/partials/_link_candidates.html'
+
+    def get(self, request: HttpRequest, pk: int) -> HttpResponse:
+        planned = _planned_date(request, pk)
+        return render(
+            request,
+            self.partial_template,
+            _link_context(
+                request,
+                planned,
+                _search(request),
+                _page(request),
+            ),
+        )
+
+
+class PlannedOperationLinkView(LoginRequiredMixin, View):
+    """«Связать с операцией»: close a waiting date with an existing one.
+
+    The dialog shows a page of suitable movements and lets the user search
+    the rest; what the POST accepts is decided by the action service under
+    a lock, so a movement that never fit into that page links just as well.
+    """
+
+    modal_template = 'recurring/partials/_link_modal.html'
+
+    def get(self, request: HttpRequest, pk: int) -> HttpResponse:
+        planned = _planned_date(request, pk)
+        return render(
+            request,
+            self.modal_template,
+            _link_context(
+                request,
+                planned,
+                _search(request),
+                _page(request),
+            ),
+        )
+
+    def post(self, request: HttpRequest, pk: int) -> HttpResponse:
+        _planned_date(request, pk)
+        user = cast('User', request.user)
+        chosen = request.POST.get('transaction', '')
+        if not chosen.isdigit():
+            messages.error(
+                request,
+                _('Выберите операцию для связывания.'),
+            )
+            return _back_to_list()
+        try:
+            _actions(request).link(user, pk, int(chosen))
+        except (ValidationError, PermissionDenied, ValueError) as error:
+            messages.error(request, _error_text(error))
+        else:
+            messages.success(
+                request,
+                _('Плановая операция связана с выбранной операцией.'),
+            )
+        return _back_to_list()
+
+
+class PlannedOperationSkipView(LoginRequiredMixin, View):
+    """«Пропустить»: this period did not happen, no money is created."""
+
+    def post(self, request: HttpRequest, pk: int) -> HttpResponse:
+        _planned_date(request, pk)
+        try:
+            _actions(request).skip(cast('User', request.user), pk)
+        except (ValidationError, PermissionDenied) as error:
+            messages.error(request, _error_text(error))
+        else:
+            messages.success(
+                request,
+                _('Плановая операция пропущена.'),
+            )
+        return _back_to_list()
+
+
+class PlannedOperationRestoreView(LoginRequiredMixin, View):
+    """«Вернуть в ожидаемые»: a skipped date is waiting again."""
+
+    def post(self, request: HttpRequest, pk: int) -> HttpResponse:
+        _planned_date(request, pk)
+        try:
+            _actions(request).restore(cast('User', request.user), pk)
+        except (ValidationError, PermissionDenied) as error:
+            messages.error(request, _error_text(error))
+        else:
+            messages.success(
+                request,
+                _('Плановая операция снова ожидаемая.'),
+            )
+        return _back_to_list()
+
+
+class PlannedOperationUnlinkView(LoginRequiredMixin, View):
+    """«Отвязать»: the movement stays, the date waits again."""
+
+    def post(self, request: HttpRequest, pk: int) -> HttpResponse:
+        _planned_date(request, pk)
+        try:
+            _actions(request).unlink(cast('User', request.user), pk)
+        except (ValidationError, PermissionDenied) as error:
+            messages.error(request, _error_text(error))
+        else:
+            messages.success(
+                request,
+                _('Связь с операцией снята, плановая операция ожидает.'),
+            )
+        return _back_to_list()

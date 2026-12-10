@@ -304,3 +304,36 @@ class PlannedOperation(models.Model):
     def is_rolled(self) -> bool:
         """Whether the roll rule moved this date off its schedule date."""
         return self.due_date != self.anchor_date
+
+    @property
+    def snapshot_currency(self) -> str:
+        """The currency this date was planned in.
+
+        The snapshot is what the date actually expected, so a schedule
+        that moved to another account or currency since then still finds
+        the money it was waiting for. Only a date stored without the
+        snapshot falls back to the schedule it belongs to.
+        """
+        return self.currency or self.recurring.account.currency
+
+    @property
+    def snapshot_account(self) -> 'Account | None':
+        """The account this date was planned on, the schedule as a fallback."""
+        return self.account or self.recurring.account
+
+    @property
+    def usable_account(self) -> 'Account | None':
+        """An account this date may actually be conducted on, if any.
+
+        An archived snapshot account, and one the schedule has since left
+        for another currency, are both nothing to offer: what is left is a
+        live account in the currency the date was planned in, or nothing.
+        """
+        for account in (self.account, self.recurring.account):
+            if (
+                account is not None
+                and not account.is_archived
+                and account.currency == self.snapshot_currency
+            ):
+                return account
+        return None
