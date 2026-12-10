@@ -202,8 +202,6 @@ class StatisticsFilters:
             else ''
         )
         if direct_group:
-            # An old link names the group directly: the select shows it as
-            # its own value from now on, so the next apply keeps it.
             member = f'{constants.GROUP_SCOPE_PREFIX}{direct_group}'
         return cls(
             period=period,
@@ -217,9 +215,6 @@ class StatisticsFilters:
             currency=query.get('currency', '').strip().upper(),
             category_keys=list(query.getlist('category')),
             member=member,
-            # The select always posts ``member``, so it alone decides the
-            # scope: choosing «Мои данные» clears a group. A link without
-            # ``member`` keeps its direct ``group_id``, as before.
             group_id=_group_from_member(member) or direct_group,
             operations_page=_positive_int(query.get('operations_page')),
             transfers_page=_positive_int(query.get('transfers_page')),
@@ -433,13 +428,7 @@ def _group_from_member(member: str) -> str:
 
 
 def _normalize_group_filter(value: str | None) -> str:
-    """Группа, выбранная как Область чтения, либо пустая строка.
-
-    Отдельный параметр не заменяет ``member``: он его уточняет, когда
-    календарь конкретной группы нужно открыть рядом с личными данными.
-    Цифроподобные, но не числовые значения вроде ``²`` — мусор в запросе,
-    а не группа: они игнорируются, а не роняют страницу.
-    """
+    """Группа, выбранная как Область чтения, либо пустая строка."""
     if not value:
         return ''
     normalized = value.strip()
