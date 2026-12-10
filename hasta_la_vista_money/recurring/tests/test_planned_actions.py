@@ -1155,3 +1155,202 @@ class PlannedActionViewTests(RecurringViewTestCase):
 
         self.assertNotIn('{#', content)
         self.assertNotIn('{% comment', content)
+
+
+class PlannedCurrencyChangeTests(PlannedActionTestCase):
+    """A schedule moved to another currency leaves its old dates alone.
+
+    The dates stored before the change expect the money they were planned
+    with, so confirming and linking one of them follows the date, not the
+    schedule that has moved on to another account.
+    """
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.usd_account = AccountFactory.create(
+            user=self.user,
+            currency='USD',
+            balance=Decimal('100.00'),
+        )
+        self.old = self._plan_a_date_in_the_past()
+        self._move_the_schedule_to_usd()
+
+    def _plan_a_date_in_the_past(self) -> PlannedOperation:
+        start = TODAY - timedelta(days=constants.RECURRING_WEEK_DAYS)
+        cache_weekend_calendar(
+            start.year,
+            TODAY.year,
+            TODAY.year + 1,
+            TODAY.year + 2,
+        )
+        operation = self.schedule_service.create(
+            self.user,
+            {
+                'name': 'Интернет',
+                'type': TransactionType.EXPENSE,
+                'amount': Decimal('600.00'),
+                'account': self.account,
+                'category': self.expense_category,
+                'comment': '',
+                'start_date': start,
+                'interval': 1,
+                'frequency_unit': 'months',
+                'roll_rule': 'none',
+                'stop_rule': 'never',
+                'stop_date': None,
+                'repeat_count': None,
+            },
+        )
+        self.schedule_service.ensure_planned(operation, TODAY)
+        self.schedule = operation
+        planned = operation.planned_operations.filter(anchor_date=start).first()
+        if planned is None:
+            self.fail('прошлая плановая операция не сгенерирована')
+        return planned
+
+    def _move_the_schedule_to_usd(self) -> None:
+        operation = self.schedule
+        self.schedule_service.update(
+            operation,
+            {
+                'name': operation.name,
+                'amount': operation.amount,
+                'account': self.usd_account,
+                'category': operation.category,
+                'comment': operation.comment,
+                'interval': operation.interval,
+                'frequency_unit': operation.frequency_unit,
+                'roll_rule': operation.roll_rule,
+                'stop_rule': operation.stop_rule,
+                'stop_date': operation.stop_date,
+                'repeat_count': operation.repeat_count,
+            },
+            TODAY,
+        )
+
+    def _confirm(self) -> None:
+        self.service.confirm(
+            self.user,
+            self.old.pk,
+            {
+                'amount': Decimal('600.00'),
+                'date': self.old.due_date,
+                'account': self.account,
+                'category': self.expense_category,
+                'description': 'Интернет',
+            },
+        )
+
+    def test_the_schedule_itself_moved_to_the_new_currency(self) -> None:
+        self.schedule.refresh_from_db()
+        future = self.schedule.planned_operations.filter(due_date__gte=TODAY)
+        self.assertEqual(self.schedule.account, self.usd_account)
+        self.assertEqual(
+            set(future.values_list('currency', flat=True)),
+            {'USD'},
+        )
+
+    def test_the_old_date_keeps_the_currency_it_was_planned_in(self) -> None:
+        self.old.refresh_from_db()
+
+        self.assertEqual(self.old.currency, 'RUB')
+        self.assertEqual(self.old.account, self.account)
+        self.assertEqual(self.old.status, PlannedOperationStatus.EXPECTED)
+
+    def test_confirming_the_old_date_uses_the_planned_currency(self) -> None:
+        self._confirm()
+
+        self.old.refresh_from_db()
+        self.assertEqual(self.old.status, PlannedOperationStatus.FULFILLED)
+        movement = self.old.transaction
+        if movement is None:
+            self.fail('операция не связана')
+        self.assertEqual(movement.account, self.account)
+        self.assertEqual(movement.amount, Decimal('600.00'))
+
+    def test_the_confirm_form_prefills_the_planned_account(self) -> None:
+        form = PlannedOperationConfirmForm(
+            user=self.user,
+            planned=self.old,
+        )
+        fields = cast('dict[str, Any]', form.fields)
+
+        self.assertEqual(fields['account'].initial, self.account.pk)
+
+    def test_linking_an_old_date_follows_the_planned_currency(self) -> None:
+        movement = self.make_transaction()
+
+        self.service.link(self.user, self.old.pk, movement.pk)
+
+        self.old.refresh_from_db()
+        self.assertEqual(self.old.transaction, movement)
+
+    def test_a_movement_in_the_new_currency_cannot_close_an_old_date(
+        self,
+    ) -> None:
+        movement = self.make_transaction(account=self.usd_account)
+
+        with self.assertRaises(ValidationError):
+            self.service.link(self.user, self.old.pk, movement.pk)
+
+        self.old.refresh_from_db()
+        self.assertEqual(self.old.status, PlannedOperationStatus.EXPECTED)
+
+    def test_candidates_follow_the_planned_currency(self) -> None:
+        rub_movement = self.make_transaction()
+        usd_movement = self.make_transaction(account=self.usd_account)
+
+        candidates = self.service.candidates(self.user, self.old.pk)
+
+        self.assertIn(rub_movement, candidates.movements)
+        self.assertNotIn(usd_movement, candidates.movements)
+
+    def test_the_confirm_form_leaves_the_account_empty_when_it_is_archived(
+        self,
+    ) -> None:
+        self.account.archived_at = timezone.now()
+        self.account.save()
+
+        form = PlannedOperationConfirmForm(
+            user=self.user,
+            planned=self.old,
+        )
+        fields = cast('dict[str, Any]', form.fields)
+
+        self.assertIsNone(fields['account'].initial)
+
+    def test_the_confirm_form_leaves_the_account_empty_when_it_is_gone(
+        self,
+    ) -> None:
+        PlannedOperation.objects.filter(pk=self.old.pk).update(account=None)
+        self.old.refresh_from_db()
+
+        form = PlannedOperationConfirmForm(
+            user=self.user,
+            planned=self.old,
+        )
+        fields = cast('dict[str, Any]', form.fields)
+
+        self.assertIsNone(fields['account'].initial)
+
+    def test_the_confirm_dialog_names_the_currency_to_choose(self) -> None:
+        self.account.archived_at = timezone.now()
+        self.account.save()
+        self.client.force_login(self.user)
+
+        content = self.client.get(
+            reverse('recurring:planned_confirm', args=[self.old.pk]),
+        ).content.decode()
+
+        self.assertIn('Выберите действующий счёт в RUB', content)
+
+    def test_the_list_names_the_currency_of_a_date_without_an_account(
+        self,
+    ) -> None:
+        PlannedOperation.objects.filter(pk=self.old.pk).update(account=None)
+        self.old.refresh_from_db()
+        self.client.force_login(self.user)
+
+        content = self.client.get(reverse('recurring:list')).content.decode()
+
+        self.assertIn('Выберите действующий счёт в RUB', content)

@@ -5,15 +5,19 @@ from decimal import Decimal
 from typing import Any
 
 from django.contrib.auth.models import Group
+from django.template.defaultfilters import floatformat
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
 from hasta_la_vista_money.core.models import ProductionCalendarYear
 from hasta_la_vista_money.finance_account.factories import AccountFactory
+from hasta_la_vista_money.finance_account.models import Account
 from hasta_la_vista_money.recurring.models import (
     PlannedOperation,
+    PlannedOperationStatus,
     RecurringOperation,
+    RecurringOperationStatus,
 )
 from hasta_la_vista_money.system.models import AuditLog, AuditOperationKind
 from hasta_la_vista_money.transactions.models import (
@@ -518,3 +522,412 @@ class PreviewTests(RecurringViewTestCase):
         response = self.client.get(reverse('recurring:preview'), {})
 
         self.assertEqual(response.status_code, 302)
+
+
+class LifecycleViewTestCase(RecurringViewTestCase):
+    """One saved schedule whose dates are already materialised."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.client.post(reverse('recurring:create'), self.payload())
+        self.operation = RecurringOperation.objects.get(user=self.user)
+        self.client.get(reverse('recurring:list'))
+
+    def today(self) -> date:
+        return timezone.localdate()
+
+    def future(self) -> Any:
+        return PlannedOperation.objects.filter(
+            recurring=self.operation,
+            due_date__gte=self.today(),
+        )
+
+    def edit_payload(self, **overrides: Any) -> dict[str, Any]:
+        data: dict[str, Any] = {
+            'name': self.operation.name,
+            'amount': '750',
+            'account': str(self.operation.account.pk),
+            'expense_category': str(self.operation.category.pk),
+            'income_category': '',
+            'comment': '',
+            'interval': '1',
+            'frequency_unit': 'months',
+            'roll_rule': 'none',
+            'stop_rule': 'never',
+            'stop_date': '',
+            'repeat_count': '',
+        }
+        data.update(overrides)
+        return data
+
+
+class EditViewTests(LifecycleViewTestCase):
+    """The edit form changes the rule and rebuilds future dates."""
+
+    def test_form_shows_the_saved_terms(self) -> None:
+        response = self.client.get(
+            reverse('recurring:edit', args=[self.operation.pk]),
+        )
+
+        self.assertContains(response, 'Редактировать')
+        self.assertContains(response, self.operation.name)
+        self.assertContains(response, 'Дата не меняется при редактировании')
+        self.assertContains(response, 'Будущие плановые операции')
+
+    def test_form_does_not_edit_the_anchoring_terms(self) -> None:
+        response = self.client.get(
+            reverse('recurring:edit', args=[self.operation.pk]),
+        )
+
+        self.assertNotContains(response, 'name="start_date"')
+        self.assertNotContains(response, 'name="type"')
+
+    def test_edit_rebuilds_only_future_dates(self) -> None:
+        past = (
+            PlannedOperation.objects.filter(
+                recurring=self.operation,
+                due_date__lt=self.today(),
+            )
+            .order_by('due_date')
+            .last()
+        )
+        if past is None:
+            self.fail('прошлых плановых операций нет')
+        past.status = PlannedOperationStatus.FULFILLED
+        past.save(update_fields=['status'])
+
+        response = self.client.post(
+            reverse('recurring:edit', args=[self.operation.pk]),
+            self.edit_payload(),
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.operation.refresh_from_db()
+        self.assertEqual(self.operation.amount, Decimal('750.00'))
+        past.refresh_from_db()
+        self.assertEqual(past.status, PlannedOperationStatus.FULFILLED)
+        self.assertEqual(past.amount, Decimal('600.00'))
+        self.assertEqual(
+            set(self.future().values_list('amount', flat=True)),
+            {Decimal('750.00')},
+        )
+
+    def test_edit_is_refused_to_a_member_of_the_group(self) -> None:
+        member = UserFactory.create()
+        group = Group.objects.create(name='Семья')
+        FamilyGroupMembership.objects.create(group=group, user=self.user)
+        FamilyGroupMembership.objects.create(group=group, user=member)
+        self.client.force_login(member)
+
+        response = self.client.post(
+            reverse('recurring:edit', args=[self.operation.pk]),
+            self.edit_payload(),
+        )
+
+        self.assertEqual(response.status_code, 404)
+        self.operation.refresh_from_db()
+        self.assertEqual(self.operation.amount, Decimal('600.00'))
+
+    def test_archived_account_is_flagged_on_the_operation(self) -> None:
+        Account.objects.filter(pk=self.account.pk).update(
+            archived_at=timezone.now(),
+        )
+
+        response = self.client.get(reverse('recurring:list'))
+
+        self.assertContains(response, 'Счёт в архиве — выберите другой счёт')
+
+    def test_edit_refuses_to_keep_an_archived_account(self) -> None:
+        Account.objects.filter(pk=self.account.pk).update(
+            archived_at=timezone.now(),
+        )
+
+        response = self.client.post(
+            reverse('recurring:edit', args=[self.operation.pk]),
+            self.edit_payload(),
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Счёт в архиве — выберите другой счёт')
+        self.operation.refresh_from_db()
+        self.assertEqual(self.operation.amount, Decimal('600.00'))
+
+    def test_archiving_the_account_is_not_blocked(self) -> None:
+        Account.objects.filter(pk=self.account.pk).update(
+            balance=Decimal('0.00'),
+        )
+
+        response = self.client.post(
+            reverse('finance_account:archive', args=[self.account.pk]),
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.account.refresh_from_db()
+        self.assertIsNotNone(self.account.archived_at)
+        self.assertTrue(
+            RecurringOperation.objects.filter(pk=self.operation.pk).exists(),
+        )
+
+
+class PauseResumeViewTests(LifecycleViewTestCase):
+    """Pause, resume and complete are owner-only write actions."""
+
+    def test_list_offers_the_lifecycle_actions(self) -> None:
+        response = self.client.get(reverse('recurring:list'))
+
+        self.assertContains(
+            response,
+            reverse('recurring:edit', args=[self.operation.pk]),
+        )
+        self.assertContains(
+            response,
+            reverse('recurring:pause', args=[self.operation.pk]),
+        )
+        self.assertContains(
+            response,
+            reverse('recurring:complete', args=[self.operation.pk]),
+        )
+        self.assertContains(response, 'Пауза')
+        self.assertContains(response, 'Завершить')
+
+    def test_pause_drops_future_dates_and_keeps_overdue(self) -> None:
+        response = self.client.post(
+            reverse('recurring:pause', args=[self.operation.pk]),
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.operation.refresh_from_db()
+        self.assertEqual(
+            self.operation.status,
+            RecurringOperationStatus.PAUSED,
+        )
+        self.assertFalse(self.future().exists())
+        self.assertTrue(
+            PlannedOperation.objects.filter(
+                recurring=self.operation,
+                due_date__lt=self.today(),
+            ).exists(),
+        )
+
+    def test_pause_requires_post(self) -> None:
+        response = self.client.get(
+            reverse('recurring:pause', args=[self.operation.pk]),
+        )
+
+        self.assertEqual(response.status_code, 405)
+
+    def test_pause_of_a_foreign_operation_is_not_found(self) -> None:
+        outsider = UserFactory.create()
+        self.client.force_login(outsider)
+
+        response = self.client.post(
+            reverse('recurring:pause', args=[self.operation.pk]),
+        )
+
+        self.assertEqual(response.status_code, 404)
+        self.operation.refresh_from_db()
+        self.assertEqual(self.operation.status, RecurringOperationStatus.ACTIVE)
+
+    def test_resume_page_asks_for_the_next_date(self) -> None:
+        self.client.post(reverse('recurring:pause', args=[self.operation.pk]))
+
+        response = self.client.get(
+            reverse('recurring:resume', args=[self.operation.pk]),
+        )
+
+        self.assertContains(response, 'Дата следующего исполнения')
+        self.assertContains(response, self.today().isoformat())
+
+    def test_resume_plans_dates_from_the_new_date(self) -> None:
+        self.client.post(reverse('recurring:pause', args=[self.operation.pk]))
+        next_date = self.today() + timedelta(days=10)
+
+        response = self.client.post(
+            reverse('recurring:resume', args=[self.operation.pk]),
+            {'next_date': next_date.isoformat()},
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.operation.refresh_from_db()
+        self.assertEqual(self.operation.status, RecurringOperationStatus.ACTIVE)
+        self.assertEqual(self.operation.start_date, next_date)
+        anchors = list(
+            self.future()
+            .order_by('anchor_date')
+            .values_list('anchor_date', flat=True),
+        )
+        self.assertEqual(anchors[0], next_date)
+
+    def test_resume_refuses_a_past_date(self) -> None:
+        self.client.post(reverse('recurring:pause', args=[self.operation.pk]))
+
+        response = self.client.post(
+            reverse('recurring:resume', args=[self.operation.pk]),
+            {'next_date': (self.today() - timedelta(days=1)).isoformat()},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'не может быть в прошлом')
+        self.operation.refresh_from_db()
+        self.assertEqual(
+            self.operation.status,
+            RecurringOperationStatus.PAUSED,
+        )
+
+    def test_resume_of_an_active_operation_is_not_found(self) -> None:
+        response = self.client.get(
+            reverse('recurring:resume', args=[self.operation.pk]),
+        )
+
+        self.assertEqual(response.status_code, 404)
+
+    def test_complete_keeps_history(self) -> None:
+        response = self.client.post(
+            reverse('recurring:complete', args=[self.operation.pk]),
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.operation.refresh_from_db()
+        self.assertEqual(
+            self.operation.status,
+            RecurringOperationStatus.COMPLETED,
+        )
+        self.assertFalse(self.future().exists())
+        self.assertTrue(
+            PlannedOperation.objects.filter(
+                recurring=self.operation,
+                due_date__lt=self.today(),
+            ).exists(),
+        )
+
+    def test_complete_of_a_foreign_operation_is_not_found(self) -> None:
+        outsider = UserFactory.create()
+        self.client.force_login(outsider)
+
+        response = self.client.post(
+            reverse('recurring:complete', args=[self.operation.pk]),
+        )
+
+        self.assertEqual(response.status_code, 404)
+        self.operation.refresh_from_db()
+        self.assertEqual(self.operation.status, RecurringOperationStatus.ACTIVE)
+
+    def test_pause_is_an_audited_user_operation(self) -> None:
+        self.client.post(reverse('recurring:pause', args=[self.operation.pk]))
+
+        entry = (
+            AuditLog.objects.filter(
+                kind=AuditOperationKind.RECURRING_OPERATION,
+                model_name='recurring.RecurringOperation',
+                action=AuditLog.Action.UPDATE,
+            )
+            .order_by('pk')
+            .last()
+        )
+        if entry is None:
+            self.fail('правка не попала в историю изменений')
+        self.assertEqual(entry.object_name, 'Интернет')
+        self.assertEqual(
+            entry.diff['changed']['status'],
+            {'old': 'active', 'new': 'paused'},
+        )
+
+
+class LifecycleRefusalTests(LifecycleViewTestCase):
+    """Refused actions report themselves instead of raising."""
+
+    def test_edit_of_a_completed_operation_reports_the_refusal(self) -> None:
+        self.client.post(
+            reverse('recurring:complete', args=[self.operation.pk]),
+        )
+
+        response = self.client.post(
+            reverse('recurring:edit', args=[self.operation.pk]),
+            self.edit_payload(),
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'нельзя изменить')
+
+    def test_pause_of_a_completed_operation_reports_the_refusal(self) -> None:
+        self.client.post(
+            reverse('recurring:complete', args=[self.operation.pk]),
+        )
+
+        response = self.client.post(
+            reverse('recurring:pause', args=[self.operation.pk]),
+            follow=True,
+        )
+
+        self.assertContains(response, 'только активную регулярную операцию')
+        self.operation.refresh_from_db()
+        self.assertEqual(
+            self.operation.status,
+            RecurringOperationStatus.COMPLETED,
+        )
+
+    def test_member_sees_no_lifecycle_actions(self) -> None:
+        member = UserFactory.create()
+        group = Group.objects.create(name='Семья')
+        FamilyGroupMembership.objects.create(group=group, user=self.user)
+        FamilyGroupMembership.objects.create(group=group, user=member)
+        self.client.force_login(member)
+
+        response = self.client.get(
+            reverse('recurring:list'),
+            {'group_id': str(group.pk)},
+        )
+
+        self.assertContains(response, 'Интернет')
+        self.assertNotContains(
+            response,
+            reverse('recurring:edit', args=[self.operation.pk]),
+        )
+
+
+class EditCategoryAndCurrencyTests(LifecycleViewTestCase):
+    """The edit screen shows what the rule already uses."""
+
+    def test_form_preselects_the_saved_category(self) -> None:
+        response = self.client.get(
+            reverse('recurring:edit', args=[self.operation.pk]),
+        )
+
+        self.assertContains(
+            response,
+            f'<option value="{self.expense_category.pk}" selected',
+        )
+
+    def test_completed_rule_offers_no_edit_link(self) -> None:
+        self.client.post(
+            reverse('recurring:complete', args=[self.operation.pk]),
+        )
+
+        response = self.client.get(reverse('recurring:list'))
+
+        self.assertNotContains(
+            response,
+            reverse('recurring:edit', args=[self.operation.pk]),
+        )
+
+    def test_account_change_keeps_the_past_currency_in_the_list(self) -> None:
+        usd_account = AccountFactory.create(
+            user=self.user,
+            currency='USD',
+            balance=Decimal('100.00'),
+        )
+
+        response = self.client.post(
+            reverse('recurring:edit', args=[self.operation.pk]),
+            self.edit_payload(account=str(usd_account.pk)),
+            follow=True,
+        )
+
+        self.assertContains(
+            response,
+            f'{floatformat(Decimal("600.00"), 2)} RUB',
+        )
+        self.assertContains(
+            response,
+            f'{floatformat(Decimal("750.00"), 2)} USD',
+        )

@@ -161,6 +161,12 @@ class RecurringOperation(models.Model):
         default=RecurringOperationStatus.ACTIVE,
         verbose_name=_('Статус'),
     )
+    effective_from = models.DateField(
+        null=True,
+        blank=True,
+        verbose_name=_('Действует с'),
+        help_text=_('Дата, с которой действуют текущие условия расписания.'),
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -216,6 +222,11 @@ class PlannedOperation(models.Model):
     was skipped, which is what the screen shows as a roll badge.
     ``is_tentative`` marks a roll made against a calendar that cannot
     certify the year it landed in.
+
+    The account, the category and the currency are copied from the schedule
+    when the date is planned: an edited rule may move to another account,
+    category or currency, and the date that already arrived still has to
+    show the money it actually expected.
     """
 
     recurring = models.ForeignKey(
@@ -230,6 +241,26 @@ class PlannedOperation(models.Model):
         max_digits=constants.TWENTY,
         decimal_places=2,
         verbose_name=_('Плановая сумма'),
+    )
+    account = models.ForeignKey(
+        Account,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='planned_operations',
+        verbose_name=_('Счёт'),
+    )
+    category = models.ForeignKey(
+        Category,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='planned_operations',
+        verbose_name=_('Категория'),
+    )
+    currency = models.CharField(
+        max_length=constants.THREE,
+        verbose_name=_('Валюта'),
     )
     is_tentative = models.BooleanField(
         default=False,
@@ -273,3 +304,36 @@ class PlannedOperation(models.Model):
     def is_rolled(self) -> bool:
         """Whether the roll rule moved this date off its schedule date."""
         return self.due_date != self.anchor_date
+
+    @property
+    def snapshot_currency(self) -> str:
+        """The currency this date was planned in.
+
+        The snapshot is what the date actually expected, so a schedule
+        that moved to another account or currency since then still finds
+        the money it was waiting for. Only a date stored without the
+        snapshot falls back to the schedule it belongs to.
+        """
+        return self.currency or self.recurring.account.currency
+
+    @property
+    def snapshot_account(self) -> 'Account | None':
+        """The account this date was planned on, the schedule as a fallback."""
+        return self.account or self.recurring.account
+
+    @property
+    def usable_account(self) -> 'Account | None':
+        """An account this date may actually be conducted on, if any.
+
+        An archived snapshot account, and one the schedule has since left
+        for another currency, are both nothing to offer: what is left is a
+        live account in the currency the date was planned in, or nothing.
+        """
+        for account in (self.account, self.recurring.account):
+            if (
+                account is not None
+                and not account.is_archived
+                and account.currency == self.snapshot_currency
+            ):
+                return account
+        return None

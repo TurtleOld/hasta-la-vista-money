@@ -5,6 +5,8 @@ from datetime import date
 from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
+    from django.db.models import QuerySet
+
     from hasta_la_vista_money.recurring.models import (
         PlannedOperation,
         RecurringOperation,
@@ -26,6 +28,46 @@ class RecurringOperationServiceProtocol(Protocol):
         values: Mapping[str, Any],
     ) -> 'RecurringOperation':
         """Store a new schedule."""
+        ...
+
+    def get_owned(self, user: 'User') -> 'QuerySet[RecurringOperation]':
+        """The schedules one user may change."""
+        ...
+
+    def upcoming(
+        self,
+        operation: 'RecurringOperation',
+        today: date,
+        *,
+        limit: int,
+    ) -> 'QuerySet[PlannedOperation]':
+        """The nearest dates a saved schedule already promises."""
+        ...
+
+    def update(
+        self,
+        operation: 'RecurringOperation',
+        values: Mapping[str, Any],
+        today: date,
+    ) -> 'RecurringOperation':
+        """Apply edited terms to the dates that have not arrived yet."""
+        ...
+
+    def pause(self, operation: 'RecurringOperation', today: date) -> None:
+        """Stop planning future dates."""
+        ...
+
+    def resume(
+        self,
+        operation: 'RecurringOperation',
+        next_date: date,
+        today: date,
+    ) -> None:
+        """Plan the remaining repetitions from a new first date."""
+        ...
+
+    def complete(self, operation: 'RecurringOperation', today: date) -> None:
+        """Finish the schedule, keeping its history."""
         ...
 
     def build_board(

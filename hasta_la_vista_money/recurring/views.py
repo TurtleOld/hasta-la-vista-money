@@ -11,12 +11,14 @@ from urllib.parse import urlencode
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.http import HttpRequest, HttpResponse
+from django.http import Http404, HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.decorators import method_decorator
 from django.utils.translation import gettext_lazy as _
 from django.views import View
+from django.views.decorators.http import require_POST
 from django.views.generic import FormView, TemplateView
 from django_stubs_ext import StrOrPromise
 
@@ -24,13 +26,16 @@ from hasta_la_vista_money import constants
 from hasta_la_vista_money.recurring.forms import (
     PlannedOperationConfirmForm,
     PlannedOperationLinkForm,
+    RecurringOperationEditForm,
     RecurringOperationForm,
+    RecurringResumeForm,
     SchedulePreviewForm,
 )
 from hasta_la_vista_money.recurring.models import (
     FrequencyUnit,
     PlannedOperation,
     PlannedOperationStatus,
+    RecurringOperation,
     RecurringOperationStatus,
     RollRule,
     StopRule,
@@ -117,6 +122,7 @@ def _planned_date(request: HttpRequest, planned_id: int) -> PlannedOperation:
             'recurring',
             'recurring__account',
             'recurring__category',
+            'account',
             'transaction',
         ).filter(recurring__user=user),
         pk=planned_id,
@@ -183,6 +189,12 @@ def _today() -> date:
     return timezone.localdate()
 
 
+def _owned_operation(request: HttpRequest, pk: int) -> RecurringOperation:
+    """The owner's own schedule; anybody else's is not found."""
+    user = cast('User', request.user)
+    return get_object_or_404(_service(request).get_owned(user), pk=pk)
+
+
 def _dates_are_certain(dates: 'Sequence[Occurrence]') -> bool:
     """Whether the calendar certified every date it was asked about."""
     return not any(item.is_tentative for item in dates)
@@ -233,6 +245,9 @@ class RecurringListView(LoginRequiredMixin, TemplateView):
         context.update(
             {
                 'board': board,
+                'archived_account_message': (
+                    constants.RECURRING_ARCHIVED_ACCOUNT_MESSAGE
+                ),
                 'status_chips': _chips(
                     status_filter,
                     STATUS_CHIP_LABELS,
@@ -319,6 +334,156 @@ class RecurringSchedulePreviewView(LoginRequiredMixin, View):
                 'uses_calendar': _uses_calendar(form.cleaned_data['roll_rule']),
             },
         )
+
+
+class RecurringEditView(
+    LoginRequiredMixin,
+    FormView[RecurringOperationEditForm],
+):
+    """Change the terms of a saved schedule."""
+
+    template_name = 'recurring/recurring_edit.html'
+    form_class = RecurringOperationEditForm
+    operation: 'RecurringOperation | None' = None
+
+    def get_operation(self) -> RecurringOperation:
+        if self.operation is None:
+            self.operation = _owned_operation(self.request, self.kwargs['pk'])
+        return self.operation
+
+    def get_form_kwargs(self) -> dict[str, Any]:
+        kwargs = super().get_form_kwargs()
+        kwargs['user'] = cast('User', self.request.user)
+        kwargs['instance'] = self.get_operation()
+        return kwargs
+
+    def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
+        context = super().get_context_data(**kwargs)
+        operation = self.get_operation()
+        context.update(
+            {
+                'operation': operation,
+                'archived_account_message': (
+                    constants.RECURRING_ARCHIVED_ACCOUNT_MESSAGE
+                ),
+                'upcoming': _service(self.request).upcoming(
+                    operation,
+                    _today(),
+                    limit=constants.RECURRING_PREVIEW_DATES_LIMIT,
+                ),
+            },
+        )
+        return context
+
+    def form_valid(self, form: RecurringOperationEditForm) -> HttpResponse:
+        try:
+            with audit_operation(
+                kind=AuditOperationKind.RECURRING_OPERATION,
+            ):
+                _service(self.request).update(
+                    self.get_operation(),
+                    form.cleaned_data,
+                    _today(),
+                )
+        except ValidationError as error:
+            form.add_error(None, error.message)
+            return self.form_invalid(form)
+        messages.success(
+            self.request,
+            constants.SUCCESS_MESSAGE_RECURRING_UPDATED,
+        )
+        return redirect(reverse('recurring:list'))
+
+
+@method_decorator(require_POST, name='dispatch')
+class RecurringPauseView(LoginRequiredMixin, View):
+    """Stop planning future dates of an own schedule."""
+
+    def post(self, request: HttpRequest, pk: int) -> HttpResponse:
+        operation = _owned_operation(request, pk)
+        try:
+            with audit_operation(
+                kind=AuditOperationKind.RECURRING_OPERATION,
+            ):
+                _service(request).pause(operation, _today())
+        except ValidationError as error:
+            messages.error(request, error.message)
+        else:
+            messages.success(
+                request,
+                constants.SUCCESS_MESSAGE_RECURRING_PAUSED,
+            )
+        return redirect(reverse('recurring:list'))
+
+
+class RecurringResumeView(
+    LoginRequiredMixin,
+    FormView[RecurringResumeForm],
+):
+    """Continue a paused schedule from a new first date."""
+
+    template_name = 'recurring/recurring_resume.html'
+    form_class = RecurringResumeForm
+    operation: 'RecurringOperation | None' = None
+
+    def get_operation(self) -> RecurringOperation:
+        if self.operation is None:
+            operation = _owned_operation(self.request, self.kwargs['pk'])
+            if operation.status != RecurringOperationStatus.PAUSED:
+                raise Http404
+            self.operation = operation
+        return self.operation
+
+    def get_form_kwargs(self) -> dict[str, Any]:
+        kwargs = super().get_form_kwargs()
+        kwargs['today'] = _today()
+        return kwargs
+
+    def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
+        context = super().get_context_data(**kwargs)
+        context['operation'] = self.get_operation()
+        return context
+
+    def form_valid(self, form: RecurringResumeForm) -> HttpResponse:
+        operation = self.get_operation()
+        try:
+            with audit_operation(
+                kind=AuditOperationKind.RECURRING_OPERATION,
+            ):
+                _service(self.request).resume(
+                    operation,
+                    form.cleaned_data['next_date'],
+                    _today(),
+                )
+        except ValidationError as error:
+            form.add_error(None, error.message)
+            return self.form_invalid(form)
+        messages.success(
+            self.request,
+            constants.SUCCESS_MESSAGE_RECURRING_RESUMED,
+        )
+        return redirect(reverse('recurring:list'))
+
+
+@method_decorator(require_POST, name='dispatch')
+class RecurringCompleteView(LoginRequiredMixin, View):
+    """Finish an own schedule, keeping its past dates as history."""
+
+    def post(self, request: HttpRequest, pk: int) -> HttpResponse:
+        operation = _owned_operation(request, pk)
+        try:
+            with audit_operation(
+                kind=AuditOperationKind.RECURRING_OPERATION,
+            ):
+                _service(request).complete(operation, _today())
+        except ValidationError as error:
+            messages.error(request, error.message)
+        else:
+            messages.success(
+                request,
+                constants.SUCCESS_MESSAGE_RECURRING_COMPLETED,
+            )
+        return redirect(reverse('recurring:list'))
 
 
 class PlannedOperationConfirmView(LoginRequiredMixin, View):

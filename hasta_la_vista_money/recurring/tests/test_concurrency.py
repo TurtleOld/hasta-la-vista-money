@@ -151,6 +151,8 @@ class ConcurrentPlannedActionTests(TransactionTestCase):
             },
         )
         service.ensure_planned(operation, TODAY)
+        self.schedule_service = service
+        self.operation = operation
         planned = list(
             PlannedOperation.objects.filter(recurring=operation).order_by('pk'),
         )
@@ -283,3 +285,35 @@ class ConcurrentPlannedActionTests(TransactionTestCase):
             1,
         )
         self.assertEqual(len(errors), 1)
+
+    def test_confirming_while_the_schedule_is_paused_keeps_the_date(
+        self,
+    ) -> None:
+        """A confirmation and a pause of its schedule do not undo each other.
+
+        The pause locks the schedule and then drops the dates it no longer
+        promises; the confirmation locks one of those dates and then the
+        balance of its account. Locking the account along with the schedule
+        would leave each request holding what the other waits for, and a
+        drop that read the dates before the confirmation closed one would
+        take a confirmed date — and its movement — out of the history.
+        """
+
+        def confirm() -> None:
+            self._service().confirm(self.user, self.planned.pk, self._values())
+
+        def pause() -> None:
+            self.schedule_service.pause(self.operation, TODAY)
+
+        errors = self._run_in_threads([confirm, pause])
+
+        deadlocks = [
+            error for error in errors if 'deadlock' in str(error).lower()
+        ]
+        self.assertEqual(deadlocks, [])
+        self.assertEqual(
+            Transaction.objects.count(),
+            PlannedOperation.objects.filter(
+                transaction__isnull=False,
+            ).count(),
+        )

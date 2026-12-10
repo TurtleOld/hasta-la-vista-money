@@ -6,8 +6,10 @@
         <p class="recurring-hint">
             {% blocktranslate with name=planned.recurring.name date=planned.due_date|date:'d.m.Y' %}«{{ name }}» на {{ date }}. Подтверждение создаст операцию и изменит остаток счёта.{% endblocktranslate %}
         </p>
-        {% if planned.recurring.account.archived_at %}
-            <p class="recurring-warning">{% translate 'Счёт регулярной операции в архиве. Выберите действующий счёт.' %}</p>
+        {% if not planned.usable_account %}
+            <p class="recurring-warning">{% blocktranslate with currency=planned.snapshot_currency %}Выберите действующий счёт в {{ currency }}, чтобы провести плановую операцию.{% endblocktranslate %}</p>
+        {% elif planned.snapshot_account.archived_at %}
+            <p class="recurring-warning">{% translate 'Счёт плановой операции в архиве. Выберите действующий счёт.' %}</p>
         {% endif %}
 
         {% if form.non_field_errors %}

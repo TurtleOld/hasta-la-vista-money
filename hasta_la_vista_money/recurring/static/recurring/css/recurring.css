@@ -405,6 +405,62 @@ select.recurring-input {
   padding: 0.6rem 0.9rem;
 }
 
+/* Lifecycle of a saved rule */
+
+.recurring-rule-actions {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.6rem;
+}
+
+.recurring-action-form {
+  display: contents;
+  margin: 0;
+}
+
+.recurring-action {
+  background: transparent;
+  border: 1px solid var(--finances-border);
+  border-radius: 999px;
+  color: var(--finances-text);
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 0.75rem;
+  line-height: 1.2;
+  padding: 0.25rem 0.7rem;
+  text-decoration: none;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+
+.recurring-action:hover {
+  border-color: var(--finances-accent);
+  color: var(--finances-accent);
+}
+
+.recurring-warning {
+  background: color-mix(in oklab, var(--finances-warning, #b45309) 12%, transparent);
+  border-radius: 0.6rem;
+  color: var(--finances-warning, #b45309);
+  font-size: 0.78rem;
+  margin: 0.5rem 0 0;
+  padding: 0.4rem 0.7rem;
+}
+
+.recurring-static {
+  font-size: 0.9rem;
+  margin: 0;
+}
+
+.recurring-form-income .recurring-category-expense {
+  display: none;
+}
+
+.recurring-form-income .recurring-category-income {
+  display: flex;
+}
+
 /* Actions of one planned date and the dialog they open */
 
 .recurring-row-wide {
@@ -425,15 +481,6 @@ select.recurring-input {
 .recurring-row-actions .finances-button {
   font-size: 0.8rem;
   padding: 0.35rem 0.75rem;
-}
-
-.recurring-warning {
-  background: color-mix(in oklab, var(--finances-negative) 12%, transparent);
-  border-radius: 0.6rem;
-  color: var(--finances-negative);
-  font-size: 0.78rem;
-  margin: 0.35rem 0 0;
-  padding: 0.35rem 0.65rem;
 }
 
 /* A native modal dialog: the browser traps the focus, Escape closes it,

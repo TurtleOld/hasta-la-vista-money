@@ -87,9 +87,19 @@ def clean_stop_rule(
     repetitions and then switches back to a never-ending schedule changed
     his mind; a value he can no longer see must not decide whether the
     form is valid.
+
+    The first date is read from the saved schedule when the form edits one
+    instead of asking for it, so a stop date is still checked against the
+    date the schedule really starts on.
     """
     stop_rule = cleaned.get('stop_rule')
     start_date = cleaned.get('start_date')
+    if start_date is None:
+        start_date = getattr(
+            getattr(form, 'instance', None),
+            'start_date',
+            None,
+        )
     if stop_rule != StopRule.UNTIL_DATE:
         form.errors.pop('stop_date', None)
         cleaned['stop_date'] = None
@@ -273,7 +283,7 @@ class RecurringOperationForm(forms.ModelForm[RecurringOperation]):
 
     def clean(self) -> dict[str, Any]:
         cleaned = clean_stop_rule(self, super().clean() or {})
-        operation_type = cleaned.get('type')
+        operation_type = cleaned.get('type') or self.instance.type
         field_name = self.CATEGORY_FIELDS.get(str(operation_type))
         if field_name is None:
             return cleaned
@@ -292,6 +302,87 @@ class RecurringOperationForm(forms.ModelForm[RecurringOperation]):
             return cleaned
         cleaned['category'] = category
         return cleaned
+
+    def clean_account(self) -> Account:
+        """Refuse an account the archive hides from new movements."""
+        account = cast('Account', self.cleaned_data['account'])
+        if account.is_archived:
+            raise forms.ValidationError(
+                constants.RECURRING_ARCHIVED_ACCOUNT_MESSAGE,
+            )
+        return account
+
+
+class RecurringOperationEditForm(RecurringOperationForm):
+    """The saved rule, with the terms that anchor it left untouched.
+
+    The type and the first date are not edited here: the type decides what
+    the schedule means, and the first date anchors both the day of the
+    month and the repetition counter. A new first date is asked for on
+    resume instead.
+    """
+
+    def __init__(self, *args: Any, user: 'User', **kwargs: Any) -> None:
+        super().__init__(*args, user=user, **kwargs)
+        fields = cast('dict[str, Any]', self.fields)
+        fields.pop('type', None)
+        fields.pop('start_date', None)
+        self.archived_account = self._current_archived_account(fields)
+        self._preselect_the_saved_category()
+
+    def _preselect_the_saved_category(self) -> None:
+        """Show the category the schedule already uses, not an empty select.
+
+        The two selects follow the type, which is not edited here, so the
+        one that belongs to the saved type is the one the user sees.
+        """
+        field_name = self.CATEGORY_FIELDS.get(self.instance.type)
+        if field_name is None or self.is_bound:
+            return
+        self.initial[field_name] = self.instance.category_id
+
+    def _current_archived_account(
+        self,
+        fields: dict[str, Any],
+    ) -> 'Account | None':
+        """Offer the saved account even when the archive hid it.
+
+        Without it the select would silently show another account as the
+        current one; the warning and the refusal belong to the user.
+        """
+        if not self.instance.pk:
+            return None
+        account = self.instance.account
+        if not account.is_archived:
+            return None
+        fields['account'].queryset = (
+            Account.objects.filter(pk=account.pk) | fields['account'].queryset
+        )
+        return account
+
+
+class RecurringResumeForm(forms.Form):
+    """The date a paused schedule continues from."""
+
+    next_date = forms.DateField(
+        input_formats=list(constants.HTML5_DATE_INPUT_FORMATS),
+        label=_('Дата следующего исполнения'),
+        widget=_date_widget(),
+    )
+
+    def __init__(self, *args: Any, today: date, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.today = today
+        if not self.is_bound:
+            self.initial['next_date'] = today
+
+    def clean_next_date(self) -> date:
+        next_date = cast('date', self.cleaned_data['next_date'])
+        if next_date < self.today:
+            raise forms.ValidationError(
+                _('Дата следующего исполнения не может быть в прошлом.'),
+            )
+        return next_date
 
 
 class SchedulePreviewForm(forms.Form):
@@ -410,8 +501,16 @@ class PlannedOperationConfirmForm(forms.Form):
             return
         fields['amount'].initial = planned.amount
         fields['date'].initial = timezone.localdate()
-        fields['account'].initial = recurring.account_id
-        fields['category'].initial = recurring.category_id
+        # The date holds what it was planned with: a schedule that moved to
+        # another account or category since then must not rewrite it. An
+        # account the confirmation would refuse — archived, or in another
+        # currency — is never offered, not even as a prefill: the empty
+        # choice says the user has to pick one.
+        account = planned.usable_account
+        fields['account'].initial = account.pk if account is not None else None
+        fields['category'].initial = (
+            planned.category_id or recurring.category_id
+        )
         fields['description'].initial = recurring.name
 
     def clean_account(self) -> Account:
@@ -424,10 +523,10 @@ class PlannedOperationConfirmForm(forms.Form):
                 ),
                 code='archived_account',
             )
-        if account.currency != self.planned.recurring.account.currency:
+        if account.currency != self.planned.snapshot_currency:
             raise ValidationError(
                 _(
-                    'Валюта счёта не совпадает с валютой регулярной операции.',
+                    'Валюта счёта не совпадает с валютой плановой операции.',
                 ),
                 code='currency_mismatch',
             )
@@ -539,7 +638,9 @@ class PlannedOperationLinkForm(forms.Form):
 __all__ = [
     'PlannedOperationConfirmForm',
     'PlannedOperationLinkForm',
+    'RecurringOperationEditForm',
     'RecurringOperationForm',
+    'RecurringResumeForm',
     'SchedulePreviewForm',
     'TransactionCandidateField',
     'candidate_label',

@@ -16,6 +16,7 @@ Two guarantees shape the arithmetic:
 """
 
 from calendar import monthrange
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import date, timedelta
 
@@ -114,6 +115,25 @@ def roll_to_working_day(
     return rolled, not is_complete
 
 
+def _keep(
+    occurrence: Occurrence,
+    *,
+    not_before: date | None,
+    before: date | None,
+) -> bool:
+    """Whether a computed date falls inside the requested day range."""
+    if not_before is not None and occurrence.due_date < not_before:
+        return False
+    return before is None or occurrence.due_date < before
+
+
+def _horizon(until: date, stop_rule: str, stop_date: date | None) -> date:
+    """Where the schedule stops naming new dates."""
+    if stop_rule == StopRule.UNTIL_DATE and stop_date is not None:
+        return min(until, stop_date)
+    return until
+
+
 def occurrences(
     *,
     start_date: date,
@@ -125,7 +145,9 @@ def occurrences(
     repeat_count: int | None,
     until: date,
     calendar: ProductionCalendar,
-    after: date | None = None,
+    skip: Collection[date] | None = None,
+    not_before: date | None = None,
+    before: date | None = None,
     limit: int | None = None,
 ) -> list[Occurrence]:
     """Build the schedule from ``start_date`` up to ``until``.
@@ -134,8 +156,17 @@ def occurrences(
     included — because a user who has been away for months must get the
     periods that already arrived, not a schedule that resumes from today.
 
-    ``after`` drops occurrences whose schedule date is not later than the
-    given one, which is how materialisation skips what is already stored.
+    ``skip`` names schedule dates that already exist. They are dropped one
+    by one, never as a prefix: a single future date that is already
+    fulfilled or skipped must not hide the earlier dates still missing.
+    The check happens before the roll rule runs, so a stored date is not
+    computed again. Neither skipped nor filtered dates count toward
+    ``limit``, so a limit always means “this many new dates”.
+
+    ``not_before`` and ``before`` bound the resulting planned date: the
+    first is how an edited rule plans only its new rhythm, the second is
+    how a rule collects what already arrived, including a schedule date
+    the roll rule moved into the past.
 
     The schedule ends at ``until``, at the stop date, after the allowed
     number of repetitions, or at ``limit`` occurrences — whichever comes
@@ -150,9 +181,7 @@ def occurrences(
         message = 'interval must be at least one period'
         raise ValueError(message)
 
-    horizon = until
-    if stop_rule == StopRule.UNTIL_DATE and stop_date is not None:
-        horizon = min(until, stop_date)
+    horizon = _horizon(until, stop_rule, stop_date)
     if roll_rule != RollRule.NONE:
         calendar.prepare(start_date, horizon)
 
@@ -174,18 +203,19 @@ def occurrences(
         if anchor_date > horizon:
             break
         steps += constants.ONE
-        if after is not None and anchor_date <= after:
+        if skip is not None and anchor_date in skip:
             continue
         due_date, is_tentative = roll_to_working_day(
             anchor_date,
             roll_rule,
             calendar,
         )
-        result.append(
-            Occurrence(
-                anchor_date=anchor_date,
-                due_date=due_date,
-                is_tentative=is_tentative,
-            ),
+        occurrence = Occurrence(
+            anchor_date=anchor_date,
+            due_date=due_date,
+            is_tentative=is_tentative,
         )
+        if not _keep(occurrence, not_before=not_before, before=before):
+            continue
+        result.append(occurrence)
     return result

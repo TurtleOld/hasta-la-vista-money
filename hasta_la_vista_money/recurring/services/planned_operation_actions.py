@@ -244,7 +244,7 @@ class PlannedOperationActionService:
         planned: PlannedOperation,
         account: 'Account',
     ) -> None:
-        """The account must be the owner's, in the schedule's currency."""
+        """The account must be the owner's, in the planned date's currency."""
         if account.user_id != planned.recurring.user_id:
             raise PermissionDenied(
                 _('У вас нет прав на операции с этим счётом.'),
@@ -256,10 +256,10 @@ class PlannedOperationActionService:
                     'чтобы провести плановую операцию.',
                 ),
             )
-        if account.currency != planned.recurring.account.currency:
+        if account.currency != planned.snapshot_currency:
             raise ValidationError(
                 _(
-                    'Валюта счёта не совпадает с валютой регулярной операции.',
+                    'Валюта счёта не совпадает с валютой плановой операции.',
                 ),
             )
 
@@ -276,11 +276,11 @@ class PlannedOperationActionService:
                     'что и регулярная операция.',
                 ),
             )
-        if movement.account.currency != recurring.account.currency:
+        if movement.account.currency != planned.snapshot_currency:
             raise ValidationError(
                 _(
                     'Валюта счёта операции не совпадает с валютой '
-                    'регулярной операции.',
+                    'плановой операции.',
                 ),
             )
         closed_by = (

@@ -1,0 +1,77 @@
+{% extends 'base.html' %}
+{% load i18n %}
+{% load static %}
+
+{% block title %}{% translate 'Редактировать регулярную операцию' %}{% endblock %}
+
+{% block extra_head %}
+    <link nonce="{{ request.csp_nonce }}" rel="stylesheet" href="{% static 'transactions/css/transactions.css' %}">
+    <link nonce="{{ request.csp_nonce }}" rel="stylesheet" href="{% static 'recurring/css/recurring.css' %}">
+{% endblock %}
+
+{% block content %}
+<main class="finances-app recurring-app">
+    <div class="finances-wrap">
+        <header class="finances-header">
+            <div>
+                <div class="finances-kicker">{% translate 'Финансы' %}</div>
+                <h1 class="finances-title">{% translate 'Редактировать регулярную операцию' %}</h1>
+                <p class="finances-muted mt-3">{% translate 'Изменения коснутся только будущих плановых операций. Исполненные, пропущенные и просроченные остаются как есть.' %}</p>
+            </div>
+            <div class="finances-actions">
+                <a href="{% url 'recurring:list' %}" class="finances-button finances-button-secondary">
+                    {% include 'partials/_icon.html' with icon='arrow-left' class='mr-1' %}
+                    {% translate 'Назад к регулярным операциям' %}
+                </a>
+            </div>
+        </header>
+
+        <div class="finances-grid recurring-create">
+            <form method="post"
+                  action="{% url 'recurring:edit' operation.pk %}"
+                  class="finances-panel recurring-form{% if operation.type == 'income' %} recurring-form-income{% endif %}">
+                {% csrf_token %}
+
+                {% if form.non_field_errors %}
+                    <div class="recurring-errors" role="alert">{{ form.non_field_errors }}</div>
+                {% endif %}
+
+                {% include 'recurring/partials/_rule_fields.html' with is_edit=True archived_account=form.archived_account %}
+
+                <div class="recurring-form-actions">
+                    <a href="{% url 'recurring:list' %}" class="finances-button finances-button-secondary">{% translate 'Отмена' %}</a>
+                    <button type="submit" class="finances-button finances-button-primary">
+                        {% include 'partials/_icon.html' with icon='check' class='mr-1' %}
+                        {% translate 'Редактировать' %}
+                    </button>
+                </div>
+            </form>
+
+            <aside class="finances-side">
+                <section class="finances-side-card">
+                    <div class="recurring-panel-head">
+                        <h2>{% translate 'Будущие плановые операции' %}</h2>
+                    </div>
+                    <div class="recurring-preview">
+                        {% if upcoming %}
+                            <ol class="recurring-preview-list">
+                                {% for row in upcoming %}
+                                    <li class="recurring-preview-item">
+                                        <span class="recurring-preview-date">{{ row.due_date|date:'d.m.Y' }}</span>
+                                        {% if row.is_tentative %}
+                                            <span class="recurring-badge recurring-badge-muted">{% translate 'примерная дата' %}</span>
+                                        {% endif %}
+                                    </li>
+                                {% endfor %}
+                            </ol>
+                            <p class="recurring-hint">{% translate 'Эти даты будут пересобраны по новым условиям.' %}</p>
+                        {% else %}
+                            <p class="finances-muted">{% translate 'Будущих плановых операций нет.' %}</p>
+                        {% endif %}
+                    </div>
+                </section>
+            </aside>
+        </div>
+    </div>
+</main>
+{% endblock %}
