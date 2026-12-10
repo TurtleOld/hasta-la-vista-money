@@ -289,6 +289,10 @@ UNSUCCESSFULLY_MESSAGE_LOAN_DELETE_POSTED: Final = _(
 
 FAMILY_INVITE_TTL: Final = timedelta(days=7)
 FAMILY_SCOPE: Final = 'family'
+# A value of the statistics member select that reads one group only:
+# ``member=group:<id>``. The direct ``group_id=<id>`` parameter stays
+# supported for links made before the select had the option.
+GROUP_SCOPE_PREFIX: Final = 'group:'
 
 # ============================================================================
 # User Messages - Profile Operations
@@ -757,6 +761,16 @@ PRODUCTION_CALENDAR_PREPARATION_ATTEMPTS: Final = 2
 # Whole years the recurring screen may load one by one when a roll rule
 # keeps asking for a year it was not prepared for.
 RECURRING_CALENDAR_EXTRA_YEAR_LIMIT: Final = 10
+
+# ============================================================================
+# Payment calendar of the detailed statistics
+# ============================================================================
+# The kinds of event the calendar mixes; the page and the CSV export read
+# them to label a row.
+
+PAYMENT_CALENDAR_CREDIT_CARD: Final = 'credit_card'
+PAYMENT_CALENDAR_LOAN: Final = 'loan'
+PAYMENT_CALENDAR_RECURRING: Final = 'recurring'
 
 # ============================================================================
 # Recurring operations

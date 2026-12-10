@@ -2,7 +2,7 @@ from collections.abc import Iterable, Mapping
 from datetime import date, datetime, time
 from decimal import Decimal
 from statistics import pstdev
-from typing import Any
+from typing import Any, Protocol
 
 from dateutil.relativedelta import relativedelta
 from django.db.models import Sum
@@ -25,6 +25,25 @@ class CashflowForecastDict(TypedDict):
     forecast_balance: list[float]
     forecast_lower: list[float]
     forecast_upper: list[float]
+
+
+class RecurringCalendarSource(Protocol):
+    """The recurring dates the payment calendar borrows.
+
+    The calendar asks for them instead of reading the recurring app's
+    models: the dates are materialised on the way, and only the service
+    knows which of them a schedule still expects.
+    """
+
+    def calendar_events(
+        self,
+        *,
+        users: Iterable[User],
+        today: date,
+        months: int,
+    ) -> list[dict[str, Any]]:
+        """Describe the dates these users still expect."""
+        ...
 
 
 def _aware_day(day: date, *, end_of_day: bool = False) -> datetime:
@@ -122,8 +141,16 @@ def build_payment_calendar(
     credit_cards: Iterable[Mapping[str, Any]],
     today: date,
     months: int = 6,
+    recurring: RecurringCalendarSource | None = None,
 ) -> list[dict[str, Any]]:
-    """Return upcoming credit card grace dates and loan payments."""
+    """Return the whole payment calendar: cards, loans and recurring dates.
+
+    Waiting dates of recurring operations join the credit card grace
+    periods and the loan payments here, so the page has one place that
+    assembles its calendar. The recurring source materialises the horizon
+    on the way, which is why the caller builds this calendar on every
+    request instead of caching it.
+    """
     end = today + relativedelta(months=months)
     events: list[dict[str, Any]] = []
 
@@ -140,7 +167,7 @@ def build_payment_calendar(
                 events.append(
                     {
                         'date': due,
-                        'type': 'credit_card',
+                        'type': constants.PAYMENT_CALENDAR_CREDIT_CARD,
                         'title': _('%(card)s: конец грейса')
                         % {'card': card['name']},
                         'amount': payment['remaining_debt'],
@@ -162,7 +189,7 @@ def build_payment_calendar(
         [
             {
                 'date': schedule.date.date(),
-                'type': 'loan',
+                'type': constants.PAYMENT_CALENDAR_LOAN,
                 'title': _('Кредит #%(loan_id)s')
                 % {'loan_id': schedule.loan_id},
                 'amount': float(schedule.monthly_payment),
@@ -172,5 +199,10 @@ def build_payment_calendar(
             for schedule in schedules
         ],
     )
+
+    if recurring is not None:
+        events.extend(
+            recurring.calendar_events(users=users, today=today, months=months),
+        )
 
     return sorted(events, key=lambda event: event['date'])
