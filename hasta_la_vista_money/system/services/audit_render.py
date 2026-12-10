@@ -433,6 +433,11 @@ def format_signed_money(value: Decimal, currency_code: str) -> str:
     return formatted if value < 0 else f'+{formatted}'
 
 
+def format_money(value: object, currency_code: str) -> str:
+    """Print an amount as it is, with no shift wording of its own."""
+    return _format_money(value, currency_code)
+
+
 def _legacy_changes(diff: Mapping[str, Any]) -> list[RenderedChange]:
     """Print a pre-registry entry exactly as it was stored."""
     if 'created' in diff:

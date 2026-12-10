@@ -88,7 +88,11 @@ class ApplicationContainer(containers.DeclarativeContainer):
         transactions=transactions,
     )
 
-    recurring = providers.Container(RecurringContainer, core=core)
+    recurring = providers.Container(
+        RecurringContainer,
+        core=core,
+        transactions=transactions,
+    )
 
     loan = providers.Container(LoanContainer, core=core)
 

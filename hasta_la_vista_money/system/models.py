@@ -44,6 +44,14 @@ class AuditOperationKind(models.TextChoices):
         _('Очистка банковских данных'),
     )
     RECURRING_OPERATION = 'recurring_operation', _('Регулярная операция')
+    RECURRING_LINK = (
+        'recurring_link',
+        _('Связывание с регулярной операцией'),
+    )
+    RECURRING_UNLINK = (
+        'recurring_unlink',
+        _('Отвязка от регулярной операции'),
+    )
 
 
 class AuditLog(models.Model):

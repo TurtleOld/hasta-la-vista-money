@@ -6,9 +6,11 @@ other type without scripts, and the wrong pick must still be rejected on
 the server.
 """
 
+from datetime import date
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from django import forms
+from django.core.exceptions import ValidationError
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
@@ -17,11 +19,17 @@ from hasta_la_vista_money.core.decimal_fields import DecimalField
 from hasta_la_vista_money.finance_account.models import Account
 from hasta_la_vista_money.recurring.models import (
     FrequencyUnit,
+    PlannedOperation,
     RecurringOperation,
     RollRule,
     StopRule,
 )
-from hasta_la_vista_money.transactions.models import Category, TransactionType
+from hasta_la_vista_money.recurring.types import MovementCandidates
+from hasta_la_vista_money.transactions.models import (
+    Category,
+    Transaction,
+    TransactionType,
+)
 
 if TYPE_CHECKING:
     from hasta_la_vista_money.users.models import User
@@ -247,11 +255,12 @@ class RecurringOperationForm(forms.ModelForm[RecurringOperation]):
         super().__init__(*args, **kwargs)
         self.user = user
         fields = cast('dict[str, Any]', self.fields)
-        fields[
-            'account'
-        ].queryset = Account.objects.available_for_regular_operations().filter(
+        # Archived accounts stay in the queryset on purpose: dropping
+        # them there answers a posted archived account with a generic
+        # "not a valid choice" instead of saying it is archived.
+        fields['account'].queryset = Account.objects.filter(
             user=user,
-        )
+        ).exclude(type_account=constants.ACCOUNT_TYPE_DEPOSIT)
         categories = Category.objects.filter(user=user).order_by('name')
         fields['expense_category'].queryset = categories.filter(
             type=TransactionType.EXPENSE,
@@ -327,8 +336,213 @@ class SchedulePreviewForm(forms.Form):
         return clean_stop_rule(self, cleaned)
 
 
+class PlannedOperationConfirmForm(forms.Form):
+    """The compact confirmation of one planned date.
+
+    Everything the movement will carry is prefilled from the schedule and
+    stays editable: a fixed subscription is confirmed as it is, a utility
+    bill is corrected on the spot. An archived account is refused by name,
+    not silently dropped from the list, and so is an account in another
+    currency: the date and its movement must stay in one currency for the
+    link to mean anything.
+    """
+
+    amount = DecimalField(
+        max_digits=constants.TWENTY,
+        decimal_places=constants.TWO,
+        min_value=constants.MIN_MONEY_AMOUNT,
+        label=_('Сумма'),
+        widget=forms.TextInput(
+            attrs={
+                'class': INPUT_CLASS,
+                'inputmode': 'decimal',
+                'placeholder': '0,00',
+            },
+        ),
+    )
+    date = forms.DateField(
+        input_formats=list(constants.HTML5_DATE_INPUT_FORMATS),
+        label=_('Дата'),
+        widget=_date_widget(),
+    )
+    account = forms.ModelChoiceField(
+        queryset=Account.objects.none(),
+        label=_('Счёт'),
+        empty_label=_('Выберите счёт'),
+        widget=forms.Select(attrs={'class': INPUT_CLASS}),
+    )
+    category = forms.ModelChoiceField(
+        queryset=Category.objects.none(),
+        label=_('Категория'),
+        empty_label=_('Выберите категорию'),
+        widget=forms.Select(attrs={'class': INPUT_CLASS}),
+    )
+    description = forms.CharField(
+        required=False,
+        max_length=constants.TWO_HUNDRED_FIFTY,
+        label=_('Описание'),
+        widget=forms.TextInput(attrs={'class': INPUT_CLASS}),
+    )
+
+    def __init__(
+        self,
+        *args: Any,
+        user: 'User',
+        planned: PlannedOperation,
+        **kwargs: Any,
+    ) -> None:
+        super().__init__(*args, **kwargs)
+        self.user = user
+        self.planned = planned
+        recurring = planned.recurring
+        fields = cast('dict[str, Any]', self.fields)
+        # Archived accounts stay in the queryset on purpose: dropping
+        # them there answers a posted archived account with a generic
+        # "not a valid choice" instead of saying it is archived.
+        fields['account'].queryset = Account.objects.filter(
+            user=user,
+        ).exclude(type_account=constants.ACCOUNT_TYPE_DEPOSIT)
+        fields['category'].queryset = Category.objects.filter(
+            user=user,
+            type=recurring.type,
+        ).order_by('name')
+        if self.is_bound:
+            return
+        fields['amount'].initial = planned.amount
+        fields['date'].initial = timezone.localdate()
+        fields['account'].initial = recurring.account_id
+        fields['category'].initial = recurring.category_id
+        fields['description'].initial = recurring.name
+
+    def clean_account(self) -> Account:
+        account = cast('Account', self.cleaned_data['account'])
+        if account.is_archived:
+            raise ValidationError(
+                _(
+                    'Счёт в архиве. Выберите действующий счёт, '
+                    'чтобы провести плановую операцию.',
+                ),
+                code='archived_account',
+            )
+        if account.currency != self.planned.recurring.account.currency:
+            raise ValidationError(
+                _(
+                    'Валюта счёта не совпадает с валютой регулярной операции.',
+                ),
+                code='currency_mismatch',
+            )
+        return account
+
+    def clean_category(self) -> Category:
+        category = cast('Category', self.cleaned_data['category'])
+        if category.type != self.planned.recurring.type:
+            raise ValidationError(
+                _('Категория не соответствует типу операции.'),
+            )
+        return category
+
+    def as_action_values(self) -> dict[str, Any]:
+        """The values the action service confirms the date with."""
+        return {
+            'amount': self.cleaned_data['amount'],
+            'date': self.cleaned_data['date'],
+            'account': self.cleaned_data['account'],
+            'category': self.cleaned_data['category'],
+            'description': self.cleaned_data.get('description') or '',
+        }
+
+
+MONEY_GROUP_SEPARATOR = '\u00a0'
+MONEY_DECIMAL_SEPARATOR = ','
+CANDIDATE_LABEL_SEPARATOR = ' \u00b7 '
+EXPENSE_SIGN = '\u2212'
+
+
+def movement_local_day(movement: Transaction) -> date:
+    """The day a movement belongs to, in the timezone the user reads.
+
+    A movement is stored in UTC, and the search matches its day the same
+    way, so the label has to name that same day: otherwise a movement at
+    22:30 UTC is labelled with one date and found by the next.
+    """
+    if timezone.is_naive(movement.date):
+        return movement.date.date()
+    return timezone.localdate(movement.date)
+
+
+def candidate_label(movement: Transaction) -> str:
+    """One movement as the linking dialog names it.
+
+    Date, the amount that moved and in which currency, the account, the
+    category and the description when it has one: enough for two movements
+    of the same category to be told apart at a glance.
+    """
+    sign = '+' if movement.type == TransactionType.INCOME else EXPENSE_SIGN
+    amount = f'{movement.amount:,.2f}'.replace(',', MONEY_GROUP_SEPARATOR)
+    amount = amount.replace('.', MONEY_DECIMAL_SEPARATOR)
+    slots = [
+        movement_local_day(movement).strftime(constants.STATEMENT_DATE_FORMAT),
+        f'{sign}{amount}{MONEY_GROUP_SEPARATOR}{movement.account.currency}',
+        movement.account.name_account,
+        movement.category.name,
+    ]
+    if movement.description:
+        slots.append(movement.description)
+    return CANDIDATE_LABEL_SEPARATOR.join(slots)
+
+
+class TransactionCandidateField(forms.ModelChoiceField[Transaction]):
+    """A choice of movements printed as :func:`candidate_label`."""
+
+    def label_from_instance(self, obj: Transaction) -> str:
+        return candidate_label(obj)
+
+
+class PlannedOperationLinkForm(forms.Form):
+    """Pick the movement that closes a waiting planned date.
+
+    This form renders the dialog; the pick itself is judged by the action
+    service under a lock, so a movement that never fitted into the visible
+    page of the list may still be linked by its id.
+    """
+
+    transaction = TransactionCandidateField(
+        queryset=Transaction.objects.none(),
+        label=_('Операция'),
+        empty_label=_('Выберите операцию'),
+        widget=forms.Select(attrs={'class': INPUT_CLASS}),
+    )
+
+    def __init__(
+        self,
+        *args: Any,
+        user: 'User',
+        candidates: MovementCandidates,
+        **kwargs: Any,
+    ) -> None:
+        super().__init__(*args, **kwargs)
+        self.user = user
+        self.candidates = candidates
+        fields = cast('dict[str, Any]', self.fields)
+        # The page arrives already filtered and paginated; the field holds
+        # the members of that page by key, because a sliced queryset can no
+        # longer be looked up by primary key.
+        fields['transaction'].queryset = (
+            Transaction.objects.filter(
+                pk__in=[movement.pk for movement in candidates.movements],
+            )
+            .select_related('account', 'category')
+            .order_by('-date', '-pk')
+        )
+
+
 __all__ = [
+    'PlannedOperationConfirmForm',
+    'PlannedOperationLinkForm',
     'RecurringOperationForm',
     'SchedulePreviewForm',
+    'TransactionCandidateField',
+    'candidate_label',
     'clean_stop_rule',
+    'movement_local_day',
 ]

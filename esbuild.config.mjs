@@ -21,6 +21,7 @@ const options = {
       'static/js/pages/bank-statement-reconciliation.js',
     'pages/auditlog': 'static/js/pages/auditlog.js',
     'pages/bank-statement-upload': 'static/js/pages/bank-statement-upload.js',
+    'pages/recurring': 'static/js/pages/recurring.js',
   },
   bundle: true,
   format: 'iife',

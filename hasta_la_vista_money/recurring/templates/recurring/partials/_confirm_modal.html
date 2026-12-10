@@ -1,0 +1,55 @@
+{% load i18n %}
+<dialog class="recurring-modal" data-recurring-dialog hx-history="false" aria-labelledby="recurring-confirm-title">
+    <form method="post" action="{% url 'recurring:planned_confirm' planned.pk %}" class="recurring-modal-body">
+        {% csrf_token %}
+        <h3 class="recurring-modal-title" id="recurring-confirm-title">{% translate 'Подтверждение плановой операции' %}</h3>
+        <p class="recurring-hint">
+            {% blocktranslate with name=planned.recurring.name date=planned.due_date|date:'d.m.Y' %}«{{ name }}» на {{ date }}. Подтверждение создаст операцию и изменит остаток счёта.{% endblocktranslate %}
+        </p>
+        {% if planned.recurring.account.archived_at %}
+            <p class="recurring-warning">{% translate 'Счёт регулярной операции в архиве. Выберите действующий счёт.' %}</p>
+        {% endif %}
+
+        {% if form.non_field_errors %}
+            <div class="recurring-errors" role="alert">{{ form.non_field_errors }}</div>
+        {% endif %}
+
+        <div class="recurring-field">
+            <label class="recurring-label" for="{{ form.amount.id_for_label }}">{{ form.amount.label }}</label>
+            {{ form.amount }}
+            {{ form.amount.errors }}
+        </div>
+
+        <div class="recurring-field">
+            <label class="recurring-label" for="{{ form.date.id_for_label }}">{{ form.date.label }}</label>
+            {{ form.date }}
+            {{ form.date.errors }}
+        </div>
+
+        <div class="recurring-field">
+            <label class="recurring-label" for="{{ form.account.id_for_label }}">{{ form.account.label }}</label>
+            {{ form.account }}
+            {{ form.account.errors }}
+        </div>
+
+        <div class="recurring-field">
+            <label class="recurring-label" for="{{ form.category.id_for_label }}">{{ form.category.label }}</label>
+            {{ form.category }}
+            {{ form.category.errors }}
+        </div>
+
+        <div class="recurring-field">
+            <label class="recurring-label" for="{{ form.description.id_for_label }}">{{ form.description.label }}</label>
+            {{ form.description }}
+            {{ form.description.errors }}
+        </div>
+
+        <div class="recurring-modal-actions">
+            <button type="button" data-recurring-dialog-close class="finances-button finances-button-secondary">{% translate 'Отмена' %}</button>
+            <button type="submit" class="finances-button finances-button-primary">
+                {% include 'partials/_icon.html' with icon='check' class='mr-1' %}
+                {% translate 'Подтвердить' %}
+            </button>
+        </div>
+    </form>
+</dialog>

@@ -767,6 +767,8 @@ RECURRING_INTERVAL_MIN: Final = 1
 RECURRING_WEEK_DAYS: Final = 7
 RECURRING_CATEGORY_EXPENSE_FIELD: Final = 'expense_category'
 RECURRING_CATEGORY_INCOME_FIELD: Final = 'income_category'
+# Movements the manual pick of a linking dialog offers at most.
+RECURRING_LINK_CANDIDATE_LIMIT: Final = 20
 DEPOSIT_PRINCIPAL_REVERSAL_TRANSFER_NOTE: Final = _(
     'Аннулирование события тела вклада.',
 )

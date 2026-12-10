@@ -13,6 +13,7 @@ if TYPE_CHECKING:
         PlannedOperation,
         RecurringOperation,
     )
+    from hasta_la_vista_money.transactions.models import Transaction
 
 
 @dataclass(frozen=True, slots=True)
@@ -25,6 +26,15 @@ class CurrencyAmount:
 
     currency: str
     amount: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class MovementCandidates:
+    """One page of the movements a planned date may be linked to."""
+
+    movements: 'list[Transaction]'
+    has_more: bool
+    page: int
 
 
 @dataclass(frozen=True, slots=True)
