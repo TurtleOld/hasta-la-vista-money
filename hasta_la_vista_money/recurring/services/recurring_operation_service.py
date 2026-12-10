@@ -88,6 +88,28 @@ def _shift_day(day: date, days: int) -> date:
         return date.max if days > constants.ZERO else date.min
 
 
+def _calendar_event(
+    planned: PlannedOperation,
+    today: date,
+) -> dict[str, Any]:
+    """One waiting date, described the way the payment calendar shows it.
+
+    The sum and the currency are the ones the date was planned with, not
+    the current terms of the schedule: what the calendar promises is what
+    that date actually expected.
+    """
+    return {
+        'date': planned.due_date,
+        'type': constants.PAYMENT_CALENDAR_RECURRING,
+        'title': planned.recurring.name,
+        'amount': planned.amount,
+        'currency': planned.snapshot_currency,
+        'is_overdue': planned.due_date < today,
+        'is_tentative': planned.is_tentative,
+        'movement_type': planned.recurring.type,
+    }
+
+
 class _MissingCalendarYearError(RuntimeError):
     """A locked step needed a calendar year that was not prepared."""
 
@@ -380,6 +402,47 @@ class RecurringOperationService:
                 ],
             ),
         )
+
+    def calendar_events(
+        self,
+        *,
+        users: Iterable['User'],
+        today: date,
+        months: int,
+    ) -> list[dict[str, Any]]:
+        """The dates these users still expect, as the calendar shows them.
+
+        The calendar is a read, so it refreshes what it shows the way the
+        screen does: a schedule nobody opened for months still has its
+        arrived dates stored as waiting, and they belong in the calendar
+        marked overdue rather than missing. A schedule edited under this
+        read is skipped, its dates are refreshed on the next visit and the
+        rest of the calendar still shows.
+
+        Only waiting dates are described; a date of a paused or finished
+        schedule is history and only survives as an arrived one.
+        """
+        readable_users = list(users)
+        for operation in self._recurring_repository.list_for_users(
+            readable_users,
+        ):
+            if operation.status != RecurringOperationStatus.ACTIVE:
+                continue
+            try:
+                self.ensure_planned(operation, today)
+            except ValidationError:
+                continue
+        rows = self._planned_repository.list_for_users(
+            readable_users,
+            statuses=[PlannedOperationStatus.EXPECTED],
+            until=schedule.add_months(today, months),
+        )
+        return [
+            _calendar_event(row, today)
+            for row in rows
+            if row.recurring.status == RecurringOperationStatus.ACTIVE
+            or row.due_date < today
+        ]
 
     def preview(
         self,

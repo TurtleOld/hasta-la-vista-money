@@ -27,13 +27,14 @@
             </a>
         </div>
 
+        <div id="statistics-view">
         <form
             method="get"
             action="{% url 'users:statistics' %}"
             class="statistics-panel statistics-filter-form"
             hx-get="{% url 'users:statistics' %}"
-            hx-target="#statistics-content"
-            hx-select="#statistics-content"
+            hx-target="#statistics-view"
+            hx-select="#statistics-view"
             hx-swap="outerHTML"
             hx-push-url="true"
             hx-include="#statistics-active-tab"
@@ -782,11 +783,19 @@
                                 {% for event in payment_calendar %}
                                     <tr>
                                         <td>{{ event.date|date:'d.m.Y' }}</td>
-                                        <td>{{ event.title }}</td>
                                         <td>
-                                            <span class="statistics-badge {% if event.is_overdue %}statistics-badge-negative{% elif event.type == 'credit_card' %}statistics-badge-warning{% else %}statistics-badge-positive{% endif %}">
-                                                {% if event.type == 'credit_card' %}{% translate 'Кредитная карта' %}{% else %}{% translate 'Кредит' %}{% endif %}
+                                            {{ event.title }}
+                                            {% if event.is_tentative %}
+                                                <span class="statistics-badge statistics-badge-warning">{% translate 'Дата примерная' %}</span>
+                                            {% endif %}
+                                        </td>
+                                        <td>
+                                            <span class="statistics-badge {% if event.is_overdue %}statistics-badge-negative{% elif event.type == 'credit_card' or event.movement_type == 'expense' %}statistics-badge-warning{% else %}statistics-badge-positive{% endif %}">
+                                                {% if event.type == 'credit_card' %}{% translate 'Кредитная карта' %}{% elif event.type == 'recurring' %}{% if event.movement_type == 'income' %}{% translate 'Доход' %}{% else %}{% translate 'Расход' %}{% endif %}{% else %}{% translate 'Кредит' %}{% endif %}
                                             </span>
+                                            {% if event.type == 'recurring' and event.is_overdue %}
+                                                <span class="statistics-badge statistics-badge-negative">{% translate 'Просрочено' %}</span>
+                                            {% endif %}
                                         </td>
                                         <td class="statistics-cell-right">{{ event.amount|comma }} {{ event.currency }}</td>
                                     </tr>
@@ -798,6 +807,7 @@
                     </div>
                 </div>
             </div>
+        </div>
         </div>
     </div>
 </div>
@@ -1172,7 +1182,7 @@
         if (!target) {
             return;
         }
-        if (target.id === 'statistics-results' || target.id === 'statistics-content') {
+        if (target.id === 'statistics-view' || target.id === 'statistics-results' || target.id === 'statistics-content') {
             renderStatisticsCharts();
         }
     });

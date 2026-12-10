@@ -89,6 +89,16 @@ class RecurringOperationServiceProtocol(Protocol):
         """Return the next planned dates a not yet saved rule would have."""
         ...
 
+    def calendar_events(
+        self,
+        *,
+        users: Iterable['User'],
+        today: date,
+        months: int,
+    ) -> list[dict[str, Any]]:
+        """Materialise the horizon and describe the dates it still expects."""
+        ...
+
 
 class PlannedOperationActionServiceProtocol(Protocol):
     """What the user does with one planned date of a schedule."""

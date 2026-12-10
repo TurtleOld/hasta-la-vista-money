@@ -271,6 +271,7 @@ class GetUserDetailedStatisticsServiceTest(TestCase):
             'statistics_members',
             'statistics_filter',
             'user',
+            'payment_calendar',
         ):
             self.assertNotIn(key, cached)
         self.assertEqual(self._forbidden_types(cached), [])
@@ -301,13 +302,34 @@ class GetUserDetailedStatisticsServiceTest(TestCase):
 
         build_aggregates.assert_not_called()
         self.assertIn('receipt_page', stats)
-        table_queries = [
+        unexpected = [
             query['sql']
             for query in page_queries.captured_queries
-            if 'receipts_receipt' in query['sql']
-            or 'transfermoneylog' in query['sql'].replace('_', '')
+            if not self._is_table_or_calendar_query(query['sql'])
         ]
-        self.assertEqual(len(table_queries), len(page_queries))
+        self.assertEqual(unexpected, [])
+
+    @staticmethod
+    def _is_table_or_calendar_query(sql: str) -> bool:
+        """Строки таблиц страницы и календарь платежей собираются всегда.
+
+        Агрегаты с прогревом кеша не пересчитываются, а календарь платежей
+        (кредиты, кредитные карты и регулярные операции) и варианты групп
+        собираются на каждом запросе, поэтому их чтения допустимы.
+        """
+        normalized = sql.replace('_', '').lower()
+        return any(
+            table in normalized
+            for table in (
+                'receiptsreceipt',
+                'transfermoneylog',
+                'loanpaymentschedule',
+                'loanloan',
+                'recurringrecurringoperation',
+                'recurringplannedoperation',
+                'usersfamilygroupmembership',
+            )
+        )
 
     def _forbidden_types(self, value: object, path: str = '') -> list[str]:
         if isinstance(value, dict):
@@ -713,13 +735,22 @@ class GetUserDetailedStatisticsServiceTest(TestCase):
         response = self.client.get('/users/statistics/')
 
         self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'id="statistics-view"')
         self.assertContains(response, 'id="statistics-content"')
         self.assertContains(response, 'id="statistics-results"')
         self.assertContains(
             response,
             'class="statistics-panel statistics-filter-form"',
         )
-        self.assertContains(response, 'hx-target="#statistics-content"')
+        # The form and its results are swapped together, so the account
+        # list and the links never lag behind the reading scope.
+        self.assertContains(response, 'hx-target="#statistics-view"')
+        self.assertContains(response, 'hx-select="#statistics-view"')
+        # A swap of the whole view has to redraw the charts inside it.
+        self.assertContains(
+            response,
+            "target.id === 'statistics-view'",
+        )
         self.assertContains(response, 'name="operations_search"')
         self.assertContains(response, 'name="transfers_search"')
         self.assertContains(response, 'hx-target="#statistics-results"')

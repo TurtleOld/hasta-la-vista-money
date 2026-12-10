@@ -1464,6 +1464,7 @@ def get_user_detailed_statistics(
         users=users,
         stats_filter=stats_filter,
         request=request,
+        container=container,
         period_start=period_start,
         period_end=period_end,
     )
@@ -1603,11 +1604,6 @@ def _build_statistics_aggregates(
         forecast=cashflow_forecast,
         months_data=months_data,
     )
-    payment_calendar = build_payment_calendar(
-        users=users,
-        credit_cards=credit_cards_data,
-        today=today,
-    )
     credit_cards_summary = _credit_cards_summary(credit_cards_data)
     statistics_alerts = _statistics_alerts(
         users,
@@ -1638,7 +1634,6 @@ def _build_statistics_aggregates(
         'statistics_period_choices': _period_choices(),
         'statistics_category_choices': _category_choices(users),
         'statistics_alerts': statistics_alerts,
-        'payment_calendar': payment_calendar,
     }
 
 
@@ -1680,6 +1675,7 @@ def _with_statistics_tables(
     users: list[User],
     stats_filter: StatisticsFilters,
     request: Any | None,
+    container: 'ApplicationContainer',
     period_start: date,
     period_end: date,
 ) -> UserDetailedStatisticsDict:
@@ -1718,10 +1714,18 @@ def _with_statistics_tables(
         stats_filter.receipts_page,
     )
 
+    payment_calendar = build_payment_calendar(
+        users=users,
+        credit_cards=aggregates['credit_cards_data'],
+        today=timezone.localdate(),
+        recurring=container.recurring.recurring_operation_service(),
+    )
+
     return cast(
         'UserDetailedStatisticsDict',
         {
             **aggregates,
+            'payment_calendar': payment_calendar,
             'credit_cards_data': _attach_card_objects(
                 aggregates['credit_cards_data'],
                 accounts,
