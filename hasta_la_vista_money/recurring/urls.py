@@ -1,6 +1,8 @@
 from django.urls import path
 
+from hasta_la_vista_money.recurring.apis import PlannedMatchAPIView
 from hasta_la_vista_money.recurring.views import (
+    PlannedMatchDismissView,
     PlannedOperationConfirmView,
     PlannedOperationLinkCandidatesView,
     PlannedOperationLinkView,
@@ -22,6 +24,7 @@ urlpatterns = [
     path('', RecurringListView.as_view(), name='list'),
     path('create/', RecurringCreateView.as_view(), name='create'),
     path('preview/', RecurringSchedulePreviewView.as_view(), name='preview'),
+    path('matches/', PlannedMatchAPIView.as_view(), name='matches'),
     path(
         '<int:pk>/edit/',
         RecurringEditView.as_view(),
@@ -71,5 +74,10 @@ urlpatterns = [
         'planned/<int:pk>/unlink/',
         PlannedOperationUnlinkView.as_view(),
         name='planned_unlink',
+    ),
+    path(
+        'planned/<int:pk>/match/dismiss/',
+        PlannedMatchDismissView.as_view(),
+        name='planned_match_dismiss',
     ),
 ]

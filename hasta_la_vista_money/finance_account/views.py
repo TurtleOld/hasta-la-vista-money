@@ -54,6 +54,7 @@ from hasta_la_vista_money.constants import (
     RECEIPT_CATEGORY_NAME,
     RECEIPT_OPERATION_PURCHASE,
 )
+from hasta_la_vista_money.core.ids import positive_int
 from hasta_la_vista_money.deposits.models import (
     Deposit,
     DepositCapitalizationEvent,
@@ -629,27 +630,55 @@ class FinancesCreateView(LoginRequiredMixin, TemplateView):
                 )
             return HttpResponseRedirect(reverse('finances_create'))
         cd = form.cleaned_data
+        planned_id, planned_error = self._chosen_planned(request)
+        if planned_error is not None:
+            messages.error(request, planned_error)
+            return HttpResponseRedirect(reverse('finances_create'))
         try:
-            transaction_service = (
-                typed_request.container.transactions.transaction_service()
-            )
-            transaction_service.add_transaction(
-                CreateTransactionCommand(
-                    user=request.user,
-                    account=cd['account'],
-                    category=cd['category'],
-                    amount=cd['amount'],
-                    transaction_date=cd['date'],
-                    type_value=type_value,
-                ),
-            )
-            success_message = (
-                constants.SUCCESS_INCOME_ADDED
-                if type_value == TransactionType.INCOME
-                else constants.SUCCESS_EXPENSE_ADDED
-            )
+            if planned_id is None:
+                typed_request.container.transactions.transaction_service().add_transaction(
+                    CreateTransactionCommand(
+                        user=request.user,
+                        account=cd['account'],
+                        category=cd['category'],
+                        amount=cd['amount'],
+                        transaction_date=cd['date'],
+                        type_value=type_value,
+                    ),
+                )
+                success_message = (
+                    constants.SUCCESS_INCOME_ADDED
+                    if type_value == TransactionType.INCOME
+                    else constants.SUCCESS_EXPENSE_ADDED
+                )
+            else:
+                # One movement and one pairing in one transaction: the date
+                # is locked by the action service, so a repeated submit or a
+                # stale page closes the date at most once.
+                typed_request.container.recurring.planned_operation_action_service().confirm_matching(
+                    request.user,
+                    planned_id,
+                    {
+                        'account': cd['account'],
+                        'category': cd['category'],
+                        'amount': cd['amount'],
+                        'date': cd['date'],
+                        'description': cd.get('description') or '',
+                    },
+                )
+                success_message = (
+                    constants.SUCCESS_MESSAGE_RECURRING_MATCH_LINKED
+                )
             messages.success(request, success_message)
-        except (ValueError, TypeError, PermissionDenied, ValidationError):
+        except (
+            ValueError,
+            TypeError,
+            PermissionDenied,
+            ValidationError,
+        ) as error:
+            if planned_id is not None:
+                messages.error(request, _error_text(error))
+                return HttpResponseRedirect(reverse('finances_create'))
             error_message = (
                 _('Ошибка при создании дохода.')
                 if type_value == TransactionType.INCOME
@@ -658,6 +687,37 @@ class FinancesCreateView(LoginRequiredMixin, TemplateView):
             messages.error(request, error_message)
             return HttpResponseRedirect(reverse('finances'))
         return self._success_redirect(request, type_value, cd)
+
+    @staticmethod
+    def _chosen_planned(
+        request: Any,
+    ) -> 'tuple[int | None, str | None]':
+        """The planned date the user asked to close, or the reason he didn't.
+
+        An empty field means the operation is a plain one. A filled-in one
+        that is not a number is a broken form, not a request to forget the
+        choice: answering it with a silent plain operation would create the
+        very duplicate the linking exists to prevent.
+        """
+        chosen = request.POST.get('planned_operation', '').strip()
+        if not chosen:
+            return None, None
+        planned_id = positive_int(chosen)
+        if planned_id is None:
+            return None, str(
+                _(
+                    'Выберите плановую операцию из предложенных '
+                    'или снимите выбор.',
+                ),
+            )
+        return planned_id, None
+
+
+def _error_text(error: Exception) -> str:
+    """One readable line out of the error a service raised."""
+    if isinstance(error, ValidationError):
+        return ' '.join(str(message) for message in error.messages)
+    return str(error)
 
 
 def _finances_return_url(request: HttpRequest) -> str:

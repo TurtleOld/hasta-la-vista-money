@@ -23,6 +23,7 @@ from django.views.generic import FormView, TemplateView
 from django_stubs_ext import StrOrPromise
 
 from hasta_la_vista_money import constants
+from hasta_la_vista_money.core.ids import positive_int
 from hasta_la_vista_money.recurring.forms import (
     PlannedOperationConfirmForm,
     PlannedOperationLinkForm,
@@ -41,6 +42,7 @@ from hasta_la_vista_money.recurring.models import (
     StopRule,
 )
 from hasta_la_vista_money.recurring.protocols import (
+    PlannedMatchServiceProtocol,
     PlannedOperationActionServiceProtocol,
     RecurringOperationServiceProtocol,
 )
@@ -111,6 +113,15 @@ def _actions(request: HttpRequest) -> PlannedOperationActionServiceProtocol:
     return cast(
         'PlannedOperationActionServiceProtocol',
         request_with_container.container.recurring.planned_operation_action_service(),
+    )
+
+
+def _matches(request: HttpRequest) -> PlannedMatchServiceProtocol:
+    """Resolve the matching service through the request container."""
+    request_with_container = cast('RequestWithContainer', request)
+    return cast(
+        'PlannedMatchServiceProtocol',
+        request_with_container.container.recurring.planned_match_service(),
     )
 
 
@@ -233,11 +244,13 @@ class RecurringListView(LoginRequiredMixin, TemplateView):
         rules_filter = self.request.GET.get('rules', DEFAULT_RULES_FILTER)
         if rules_filter not in RULES_FILTERS:
             rules_filter = DEFAULT_RULES_FILTER
+        readable = readable_users(user, group_id)
+        today = _today()
         board = _service(self.request).build_board(
-            users=readable_users(user, group_id),
+            users=readable,
             statuses=STATUS_FILTERS[status_filter],
             rule_status=RULES_FILTERS[rules_filter],
-            today=_today(),
+            today=today,
         )
         query = {'status': status_filter, 'rules': rules_filter}
         if group_id != 'my':
@@ -245,6 +258,7 @@ class RecurringListView(LoginRequiredMixin, TemplateView):
         context.update(
             {
                 'board': board,
+                'suggestions': _matches(self.request).suggestions(readable),
                 'archived_account_message': (
                     constants.RECURRING_ARCHIVED_ACCOUNT_MESSAGE
                 ),
@@ -644,5 +658,39 @@ class PlannedOperationUnlinkView(LoginRequiredMixin, View):
             messages.success(
                 request,
                 _('Связь с операцией снята, плановая операция ожидает.'),
+            )
+        return _back_to_list()
+
+
+class PlannedMatchDismissView(LoginRequiredMixin, View):
+    """«Не оно»: the proposal is not the same payment, and never offered again.
+
+    Nothing is linked and no money moves: the refusal is remembered, and
+    the pair leaves the proposed block for good.
+    """
+
+    def post(self, request: HttpRequest, pk: int) -> HttpResponse:
+        _planned_date(request, pk)
+        movement_id = positive_int(
+            request.POST.get('transaction', '').strip(),
+        )
+        if movement_id is None:
+            messages.error(
+                request,
+                _('Выберите операцию, которая не относится к плановой.'),
+            )
+            return _back_to_list()
+        try:
+            _matches(request).dismiss(
+                cast('User', request.user),
+                pk,
+                movement_id,
+            )
+        except (ValidationError, PermissionDenied) as error:
+            messages.error(request, _error_text(error))
+        else:
+            messages.success(
+                request,
+                constants.RECURRING_MATCH_DISMISSED_MESSAGE,
             )
         return _back_to_list()

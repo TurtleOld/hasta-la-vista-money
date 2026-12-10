@@ -809,6 +809,26 @@ SUCCESS_MESSAGE_RECURRING_COMPLETED: Final = _(
 )
 # Movements the manual pick of a linking dialog offers at most.
 RECURRING_LINK_CANDIDATE_LIMIT: Final = 20
+# How far around a planned date a movement may lie to be offered as a
+# match, and how far its amount may drift while the category still tells
+# that it is the same payment.
+RECURRING_MATCH_WINDOW_DAYS: Final = 7
+RECURRING_MATCH_AMOUNT_TOLERANCE: Final = Decimal('0.20')
+# Matches the proposed block of the recurring screen shows at most.
+RECURRING_MATCH_SUGGESTION_LIMIT: Final = 10
+# How sure the matcher is about a pairing: an equal sum is the first
+# priority, a sum within the tolerance and with the same category is the
+# second, and a movement whose sum is not known yet is not a priority at
+# all — it only orders suggestions while the composer is still filling in.
+RECURRING_MATCH_PRIORITY_EXACT: Final = 1
+RECURRING_MATCH_PRIORITY_APPROXIMATE: Final = 2
+RECURRING_MATCH_PRIORITY_UNKNOWN_AMOUNT: Final = 3
+SUCCESS_MESSAGE_RECURRING_MATCH_LINKED: Final = _(
+    'Операция добавлена и связана с плановой операцией.',
+)
+RECURRING_MATCH_DISMISSED_MESSAGE: Final = _(
+    'Предложение скрыто: эта операция не относится к плановой.',
+)
 DEPOSIT_PRINCIPAL_REVERSAL_TRANSFER_NOTE: Final = _(
     'Аннулирование события тела вклада.',
 )

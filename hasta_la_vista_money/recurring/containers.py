@@ -1,14 +1,17 @@
 from dependency_injector import containers, providers
 
 from hasta_la_vista_money.recurring.protocols import (
+    PlannedMatchServiceProtocol,
     PlannedOperationActionServiceProtocol,
     RecurringOperationServiceProtocol,
 )
 from hasta_la_vista_money.recurring.repositories import (
+    PlannedMatchRepository,
     PlannedOperationRepository,
     RecurringOperationRepository,
 )
 from hasta_la_vista_money.recurring.services import (
+    PlannedMatchService,
     PlannedOperationActionService,
     RecurringOperationService,
 )
@@ -24,6 +27,9 @@ class RecurringContainer(containers.DeclarativeContainer):
     planned_operation_repository = providers.Singleton(
         PlannedOperationRepository,
     )
+    planned_match_repository = providers.Singleton(
+        PlannedMatchRepository,
+    )
     recurring_operation_service: providers.Factory[
         RecurringOperationServiceProtocol
     ] = providers.Factory(
@@ -38,4 +44,11 @@ class RecurringContainer(containers.DeclarativeContainer):
         PlannedOperationActionService,
         planned_repository=planned_operation_repository,
         transaction_service=transactions.transaction_service,
+    )
+    planned_match_service: providers.Factory[PlannedMatchServiceProtocol] = (
+        providers.Factory(
+            PlannedMatchService,
+            match_repository=planned_match_repository,
+            recurring_service=recurring_operation_service,
+        )
     )

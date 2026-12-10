@@ -4,11 +4,14 @@ import { Russian } from 'flatpickr/dist/l10n/ru.js';
 
 const FLATPICKR_SELECTOR = '[data-flatpickr]';
 
-/* flatpickr defaults to English, so only a Russian page needs a locale. */
-function pageLocale() {
+/* flatpickr defaults to English, so only a Russian page passes a locale.
+   The key is left out entirely elsewhere: handing flatpickr an explicit
+   `locale: undefined` makes it warn about an invalid locale on every
+   non-Russian page. */
+function localeOptions() {
   return (document.documentElement.lang || '').toLowerCase().startsWith('ru')
-    ? Russian
-    : undefined;
+    ? { locale: Russian }
+    : {};
 }
 
 function flatpickrInputs(root) {
@@ -38,7 +41,7 @@ function buildFlatpickrOptions(element) {
   if (mode === 'datetime') {
     const now = new Date();
     return {
-      locale: pageLocale(),
+      ...localeOptions(),
       static: dialogStatic,
       enableTime: true,
       time_24hr: true,
@@ -64,7 +67,7 @@ function buildFlatpickrOptions(element) {
     const bothSet = fromInput?.value && toInput?.value;
 
     return {
-      locale: pageLocale(),
+      ...localeOptions(),
       static: dialogStatic,
       mode: 'range',
       dateFormat: 'Y-m-d',
@@ -88,7 +91,7 @@ function buildFlatpickrOptions(element) {
   }
 
   return {
-    locale: pageLocale(),
+    ...localeOptions(),
     static: dialogStatic,
     dateFormat: 'Y-m-d',
     altInput: true,

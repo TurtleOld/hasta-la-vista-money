@@ -1,5 +1,10 @@
 import { composerAmountMethods } from '../composer-amount.mjs';
 import { parseDecimalInput } from '../decimal-input.js';
+import {
+  buildMatchQuery,
+  formatMatch,
+  PlannedMatchRequests,
+} from '../planned-match.mjs';
 
 document.addEventListener('alpine:init', () => {
   function toIsoDateString(date) {
@@ -106,6 +111,10 @@ document.addEventListener('alpine:init', () => {
     datetimeLocal: '',
     note: '',
     saveHintVisible: false,
+    plannedMatches: [],
+    plannedId: null,
+    plannedUrl: '',
+    plannedMatchRequests: null,
 
     ...composerAmountMethods,
 
@@ -254,6 +263,14 @@ document.addEventListener('alpine:init', () => {
       );
     },
 
+    /* ── Computed: плановые операции ── */
+    get hasPlannedMatches() {
+      return this.plannedMatches.length > 0;
+    },
+    get plannedValue() {
+      return this.plannedId ? String(this.plannedId) : '';
+    },
+
     /* ── Методы: вызываются с литеральными аргументами из шаблона ── */
     setType(t) {
       this.type = t;
@@ -269,6 +286,87 @@ document.addEventListener('alpine:init', () => {
     selectAccount(id, name) {
       this.accountId = id;
       this.selectedAccountName = name;
+    },
+    togglePlanned(id) {
+      this.plannedId = this.plannedId === id ? null : id;
+    },
+
+    /* ── Плановые операции: подбор без скрытого связывания ── */
+    plannedMatchQuery() {
+      return buildMatchQuery({
+        type: this.type,
+        accountId: this.accountId,
+        dateIso: this.dateIso,
+        amount: parseDecimalInput(this.amount),
+        categoryId: this.categoryId,
+      });
+    },
+    forgetPlannedChoice() {
+      /* The criteria moved, so neither the chosen date nor the list it came
+         from describes the form any more. Both go now, before the debounce
+         and before any answer: a reply asked for the previous account must
+         not paint its proposals back in the meantime, and a submit must
+         never carry an id the form no longer shows. */
+      this.plannedId = null;
+      this.plannedMatches = [];
+      if (this.plannedMatchRequests) {
+        this.plannedMatchRequests.invalidate();
+      }
+      this.schedulePlannedRefresh();
+    },
+    schedulePlannedRefresh() {
+      clearTimeout(this._plannedRefreshTimer);
+      this._plannedRefreshTimer = setTimeout(() => {
+        this.refreshPlannedMatches();
+      }, 400);
+    },
+    async refreshPlannedMatches() {
+      const query = this.plannedMatchQuery();
+      if (!query || !this.plannedMatchRequests) {
+        this.plannedMatches = [];
+        return;
+      }
+      const answer = await this.plannedMatchRequests.load(query);
+      if (answer.stale) {
+        return;
+      }
+      this.plannedMatches = answer.matches;
+      if (
+        this.plannedId &&
+        !this.plannedMatches.some((match) => match.id === this.plannedId)
+      ) {
+        this.plannedId = null;
+      }
+    },
+    async fetchPlannedMatches(query) {
+      if (!this.plannedUrl) {
+        return [];
+      }
+      try {
+        const response = await fetch(`${this.plannedUrl}?${query}`, {
+          headers: { Accept: 'application/json' },
+        });
+        if (!response.ok) {
+          return [];
+        }
+        const data = await response.json();
+        return (data && data.matches ? data.matches : []).map(formatMatch);
+      } catch (_error) {
+        return [];
+      }
+    },
+    watchPlannedMatches() {
+      this.$watch(
+        () =>
+          [
+            this.type,
+            this.accountId,
+            this.dateIso,
+            this.amount,
+            this.categoryId,
+          ].join('|'),
+        () => this.forgetPlannedChoice(),
+      );
     },
     setDateOffset(days) {
       const baseDate = toDateFromIso(this.serverTodayIso);
@@ -366,6 +464,11 @@ document.addEventListener('alpine:init', () => {
     },
 
     init() {
+      const holder = document.querySelector('[data-recurring-matches-url]');
+      this.plannedUrl = holder ? holder.dataset.recurringMatchesUrl || '' : '';
+      this.plannedMatchRequests = new PlannedMatchRequests((query) =>
+        this.fetchPlannedMatches(query),
+      );
       this.expenseCategoryOptions = this.collectCategoryOptions('expense');
       this.incomeCategoryOptions = this.collectCategoryOptions('income');
       if (!this.datetimeLocal) {
@@ -375,8 +478,10 @@ document.addEventListener('alpine:init', () => {
         this.datetimeLocal = toIsoDatetimeLocalString(baseDate);
       }
       this.prefillFromQuery();
+      this.watchPlannedMatches();
       this.$nextTick(() => {
         this.syncFlatpickr();
+        this.refreshPlannedMatches();
       });
       window.addEventListener('keydown', (e) => {
         if ((e.metaKey || e.ctrlKey) && e.code === 'KeyS') {

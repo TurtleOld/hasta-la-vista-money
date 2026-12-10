@@ -5,10 +5,12 @@ the templates only read them.
 """
 
 from dataclasses import dataclass, field
+from datetime import date
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from hasta_la_vista_money.finance_account.models import Account
     from hasta_la_vista_money.recurring.models import (
         PlannedOperation,
         RecurringOperation,
@@ -35,6 +37,35 @@ class MovementCandidates:
     movements: 'list[Transaction]'
     has_more: bool
     page: int
+
+
+@dataclass(frozen=True, slots=True)
+class PlannedMatch:
+    """A movement the matcher offers for one planned date.
+
+    ``is_exact`` tells the priorities apart: an equal sum is the first one,
+    a sum within the tolerance that also repeats the category is the second.
+    """
+
+    planned: 'PlannedOperation'
+    movement: 'Transaction'
+    is_exact: bool
+
+
+@dataclass(frozen=True, slots=True)
+class MovementCriteria:
+    """A movement about to be created, as the matcher has to see it.
+
+    Every field but the type and the account is optional: the composer asks
+    while the user is still typing, and an empty amount or date must narrow
+    nothing instead of matching nothing.
+    """
+
+    type_value: str
+    account: 'Account'
+    day: date | None = None
+    amount: Decimal | None = None
+    category_id: int | None = None
 
 
 @dataclass(frozen=True, slots=True)

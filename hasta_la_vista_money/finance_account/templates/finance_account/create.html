@@ -22,13 +22,16 @@
 
     <div class="composer-shell">
 
-        <form id="composerForm" class="composer-card" method="post" action="{% url 'finances_create' %}" x-ref="composerForm" x-on:submit.prevent="submitForm">
+        <form id="composerForm" class="composer-card" method="post" action="{% url 'finances_create' %}"
+              data-recurring-matches-url="{% url 'recurring:matches' %}"
+              x-ref="composerForm" x-on:submit.prevent="submitForm">
             {% csrf_token %}
             <input type="hidden" name="operation_type" x-bind:value="type">
             <input type="hidden" name="category"       x-bind:value="categoryId">
             <input type="hidden" name="account"        x-bind:value="accountId">
             <input type="hidden" name="date"           x-bind:value="datetimeLocal">
             <input type="hidden" name="action"         x-ref="actionField" value="save">
+            <input type="hidden" name="planned_operation" x-bind:value="plannedValue">
 
             <div class="composer-hd">
                 <h1 x-text="typeLabel"></h1>
@@ -196,6 +199,28 @@
                             <button type="button" x-bind:data-on="isYesterday" x-on:click="setDateOffset(-1)">{% translate 'Вчера' %}</button>
                             <button type="button" x-bind:data-on="isDayBeforeYesterday" x-on:click="setDateOffset(-2)">{% translate 'Позавчера' %}</button>
                         </div>
+                    </div>
+                </section>
+
+                <!-- Связать с плановой операцией -->
+                <section class="cmp-section" x-show="hasPlannedMatches" x-cloak>
+                    <h3>
+                        <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v6M12 15v6M3 12h6M15 12h6"/><circle cx="12" cy="12" r="3"/></svg>
+                        {% translate 'Связать с плановой операцией' %}
+                        <span class="opt">{% translate 'не обязательно' %}</span>
+                    </h3>
+                    <p class="cmp-planned-hint">{% translate 'Операция закроет плановую дату без повторного расхода или дохода.' %}</p>
+                    <div class="cmp-planned-list">
+                        <template x-for="match in plannedMatches" x-bind:key="match.id">
+                            <button type="button"
+                                    class="cmp-planned-item"
+                                    x-bind:data-on="plannedId == match.id"
+                                    x-on:click="togglePlanned(match.id)">
+                                <span class="cmp-planned-name" x-text="match.name"></span>
+                                <span class="cmp-planned-meta" x-text="match.meta"></span>
+                                <span class="cmp-planned-amount" x-text="match.amountLabel"></span>
+                            </button>
+                        </template>
                     </div>
                 </section>
 

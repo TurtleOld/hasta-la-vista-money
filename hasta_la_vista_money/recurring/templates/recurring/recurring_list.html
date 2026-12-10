@@ -39,6 +39,10 @@
             {% include 'recurring/partials/_summary_card.html' with totals=board.upcoming_incomes tone='income' %}
         </section>
 
+        {% if suggestions %}
+            {% include 'recurring/partials/_suggested_matches.html' %}
+        {% endif %}
+
         <div class="finances-grid">
             <section class="finances-panel recurring-planned">
                 <div class="recurring-panel-head">
