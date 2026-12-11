@@ -1,5 +1,8 @@
 """Services of the recurring operations domain."""
 
+from hasta_la_vista_money.recurring.services.planned_match import (
+    PlannedMatchService,
+)
 from hasta_la_vista_money.recurring.services.planned_operation_actions import (
     PlannedOperationActionService,
 )
@@ -9,6 +12,7 @@ from hasta_la_vista_money.recurring.services.recurring_operation_service import 
 )
 
 __all__ = [
+    'PlannedMatchService',
     'PlannedOperationActionService',
     'RecurringOperationService',
     'horizon_end',

@@ -14,6 +14,8 @@ if TYPE_CHECKING:
     from hasta_la_vista_money.recurring.schedule import Occurrence
     from hasta_la_vista_money.recurring.types import (
         MovementCandidates,
+        MovementCriteria,
+        PlannedMatch,
         RecurringBoard,
     )
     from hasta_la_vista_money.users.models import User
@@ -70,6 +72,14 @@ class RecurringOperationServiceProtocol(Protocol):
         """Finish the schedule, keeping its history."""
         ...
 
+    def ensure_planned(
+        self,
+        operation: 'RecurringOperation',
+        today: date,
+    ) -> None:
+        """Store the dates the schedule reached but has not stored yet."""
+        ...
+
     def build_board(
         self,
         *,
@@ -122,6 +132,19 @@ class PlannedOperationActionServiceProtocol(Protocol):
         """Create the movement the user confirmed and close the date."""
         ...
 
+    def confirm_matching(
+        self,
+        user: 'User',
+        planned_id: int,
+        values: Mapping[str, Any],
+    ) -> 'PlannedOperation':
+        """Create the movement and close the date it was proposed for.
+
+        The proposal is checked again under the lock: the movement has to
+        still fit the date the matcher offered it for.
+        """
+        ...
+
     def skip(self, user: 'User', planned_id: int) -> None:
         """Mark a waiting date as skipped."""
         ...
@@ -141,4 +164,33 @@ class PlannedOperationActionServiceProtocol(Protocol):
 
     def unlink(self, user: 'User', planned_id: int) -> None:
         """Take the link off a closed date."""
+        ...
+
+
+class PlannedMatchServiceProtocol(Protocol):
+    """What may be proposed as the movement of a planned date.
+
+    Nothing in this protocol links anything: a proposal only ever becomes a
+    pairing through :class:`PlannedOperationActionServiceProtocol`.
+    """
+
+    def suggestions(self, users: Iterable['User']) -> 'list[PlannedMatch]':
+        """The best movement for each waiting date of the given users."""
+        ...
+
+    def matches_for_movement(
+        self,
+        user: 'User',
+        criteria: 'MovementCriteria',
+    ) -> 'list[PlannedOperation]':
+        """The waiting dates the movement being typed may be closing."""
+        ...
+
+    def dismiss(
+        self,
+        user: 'User',
+        planned_id: int,
+        movement_id: int,
+    ) -> None:
+        """Keep a pairing out of the proposals for good."""
         ...

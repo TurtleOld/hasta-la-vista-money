@@ -1,0 +1,52 @@
+{% load i18n %}
+<section class="finances-panel recurring-suggestions" aria-label="{% translate 'Предложенные совпадения' %}">
+    <div class="recurring-panel-head">
+        <h2>{% translate 'Предложенные совпадения' %}</h2>
+        <span class="finances-muted">{% translate 'Ничего не связано без вашего решения' %}</span>
+    </div>
+    <ul class="recurring-suggestion-list">
+        {% for suggestion in suggestions %}
+            <li class="recurring-suggestion">
+                <div class="recurring-suggestion-body">
+                    <div class="finances-row-title">{{ suggestion.planned.recurring.name }}</div>
+                    <div class="finances-row-sub">
+                        {% blocktranslate with planned_date=suggestion.planned.due_date|date:'d.m.Y' movement_date=suggestion.movement.date|date:'d.m.Y' %}{{ planned_date }} по плану · операция {{ movement_date }}{% endblocktranslate %}
+                        {% if suggestion.is_exact %}
+                            <span class="recurring-badge">{% translate 'сумма совпадает' %}</span>
+                        {% else %}
+                            <span class="recurring-badge recurring-badge-muted">{% translate 'сумма близкая' %}</span>
+                        {% endif %}
+                    </div>
+                    <div class="finances-row-sub">
+                        {{ suggestion.movement.category.name }} · {{ suggestion.movement.account.name_account }}{% if suggestion.movement.description %} · {{ suggestion.movement.description }}{% endif %}
+                    </div>
+                </div>
+                <div class="recurring-suggestion-amounts">
+                    <span class="recurring-suggestion-amount">{{ suggestion.planned.amount|floatformat:2 }} {{ suggestion.planned.snapshot_currency }}</span>
+                    <span class="recurring-suggestion-arrow" aria-hidden="true">↔</span>
+                    <span class="recurring-suggestion-amount">{{ suggestion.movement.amount|floatformat:2 }} {{ suggestion.movement.account.currency }}</span>
+                </div>
+                {% if suggestion.planned.recurring.user_id == user.pk %}
+                    <div class="recurring-suggestion-actions">
+                        <form method="post" action="{% url 'recurring:planned_link' suggestion.planned.pk %}">
+                            {% csrf_token %}
+                            <input type="hidden" name="transaction" value="{{ suggestion.movement.pk }}">
+                            <button type="submit" class="finances-button finances-button-primary">
+                                {% include 'partials/_icon.html' with icon='network' class='mr-1' %}
+                                {% translate 'Связать с операцией' %}
+                            </button>
+                        </form>
+                        <form method="post" action="{% url 'recurring:planned_match_dismiss' suggestion.planned.pk %}">
+                            {% csrf_token %}
+                            <input type="hidden" name="transaction" value="{{ suggestion.movement.pk }}">
+                            <button type="submit" class="finances-button finances-button-secondary">
+                                {% include 'partials/_icon.html' with icon='x' class='mr-1' %}
+                                {% translate 'Не оно' %}
+                            </button>
+                        </form>
+                    </div>
+                {% endif %}
+            </li>
+        {% endfor %}
+    </ul>
+</section>

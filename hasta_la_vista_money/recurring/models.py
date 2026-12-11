@@ -337,3 +337,40 @@ class PlannedOperation(models.Model):
             ):
                 return account
         return None
+
+
+class DismissedPlannedMatch(models.Model):
+    """A candidate pairing the user rejected with «Не оно».
+
+    The rejection is stored rather than remembered in the request, so the
+    proposed block keeps quiet about a pairing the user already ruled out
+    instead of asking about it on every visit. Nothing else is written:
+    the movement and the planned date stay exactly as they were.
+    """
+
+    planned_operation = models.ForeignKey(
+        PlannedOperation,
+        on_delete=models.CASCADE,
+        related_name='dismissed_matches',
+        verbose_name=_('Плановая операция'),
+    )
+    transaction = models.ForeignKey(
+        Transaction,
+        on_delete=models.CASCADE,
+        related_name='dismissed_planned_matches',
+        verbose_name=_('Операция'),
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = _('Отклонённое совпадение')
+        verbose_name_plural = _('Отклонённые совпадения')
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(
+                fields=['planned_operation', 'transaction'],
+                name='unique_dismissed_planned_match',
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f'{self.planned_operation_id} · {self.transaction_id}'

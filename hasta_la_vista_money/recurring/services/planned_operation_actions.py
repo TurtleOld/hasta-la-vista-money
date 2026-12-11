@@ -18,6 +18,11 @@ from hasta_la_vista_money.recurring.models import (
     PlannedOperation,
     PlannedOperationStatus,
 )
+from hasta_la_vista_money.recurring.services.planned_match import (
+    local_day,
+    plan_category_id,
+    score_match,
+)
 from hasta_la_vista_money.recurring.types import MovementCandidates
 from hasta_la_vista_money.system.models import AuditOperationKind
 from hasta_la_vista_money.system.services.audit_context import audit_operation
@@ -34,6 +39,7 @@ if TYPE_CHECKING:
     from hasta_la_vista_money.recurring.repositories import (
         PlannedOperationRepository,
     )
+    from hasta_la_vista_money.transactions.models import Category
     from hasta_la_vista_money.transactions.protocols.services import (
         TransactionServiceProtocol,
     )
@@ -84,10 +90,46 @@ class PlannedOperationActionService:
         movement and the balance it moves, so the history shows a plain
         income or expense there — nothing extra is written for the date.
         """
+        return self._conduct(user, planned_id, values)
+
+    def confirm_matching(
+        self,
+        user: 'User',
+        planned_id: int,
+        values: Mapping[str, Any],
+    ) -> PlannedOperation:
+        """Close a date the composer proposed, if the movement still fits.
+
+        The proposal was made from what the user had typed at that moment;
+        the amount, the day or the account may have moved by the time the
+        form is saved. A pairing that no longer fits would close a date
+        with money that never answered it, so the fit is checked again
+        under the same lock that closes the date — the form's stale list
+        can never pair anything the matcher would not have proposed.
+        """
+        return self._conduct(
+            user,
+            planned_id,
+            values,
+            require_match=True,
+        )
+
+    def _conduct(
+        self,
+        user: 'User',
+        planned_id: int,
+        values: Mapping[str, Any],
+        *,
+        require_match: bool = False,
+    ) -> PlannedOperation:
+        """Create one movement and close the date, under a row lock."""
         with db_transaction.atomic():
             planned = self._locked(user, planned_id)
             self._ensure_waiting(planned)
             self._ensure_account_active(planned, values['account'])
+            self._ensure_category_fits(planned, values['category'])
+            if require_match:
+                self._ensure_match(planned, values)
             movement = self._transaction_service.add_transaction(
                 CreateTransactionCommand(
                     user=user,
@@ -260,6 +302,61 @@ class PlannedOperationActionService:
             raise ValidationError(
                 _(
                     'Валюта счёта не совпадает с валютой плановой операции.',
+                ),
+            )
+
+    @staticmethod
+    def _ensure_category_fits(
+        planned: PlannedOperation,
+        category: 'Category',
+    ) -> None:
+        """The category has to be of the type the schedule repeats.
+
+        A movement carries one type and one category, and they have to
+        agree: a date of an expense schedule confirmed with an income
+        category would either create the wrong money or break the pair.
+        """
+        if category.type != planned.recurring.type:
+            raise ValidationError(
+                _(
+                    'Категория должна быть того же типа, '
+                    'что и регулярная операция.',
+                ),
+            )
+
+    @staticmethod
+    def _ensure_match(
+        planned: PlannedOperation,
+        values: Mapping[str, Any],
+    ) -> None:
+        """The movement must still be the one the proposal was made for.
+
+        Closing a date the matcher never proposed would let the composer
+        answer a 1 ₽ movement for a 5 000 ₽ bill, or a bill two weeks late,
+        and still call it the same payment. The same rule that proposed the
+        pairing decides here, only under the lock.
+        """
+        account = planned.snapshot_account
+        if account is None or account.pk != values['account'].pk:
+            raise ValidationError(
+                _(
+                    'Плановая операция запланирована на другой счёт: '
+                    'выберите её снова на счёте плана.',
+                ),
+            )
+        score = score_match(
+            amount=values['amount'],
+            category_id=values['category'].pk,
+            day=local_day(values['date']),
+            plan_amount=planned.amount,
+            plan_category_id=plan_category_id(planned),
+            plan_day=planned.due_date,
+        )
+        if score is None:
+            raise ValidationError(
+                _(
+                    'Операция больше не подходит к плановой: '
+                    'проверьте сумму, дату и категорию.',
                 ),
             )
 

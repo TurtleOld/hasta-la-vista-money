@@ -1,5 +1,10 @@
 import { composerAmountMethods } from '../composer-amount.mjs';
 import { parseDecimalInput } from '../decimal-input.js';
+import {
+  buildMatchQuery,
+  formatMatch,
+  PlannedMatchRequests,
+} from '../planned-match.mjs';
 
 document.addEventListener('alpine:init', () => {
   function toIsoDateString(date) {
@@ -106,10 +111,13 @@ document.addEventListener('alpine:init', () => {
     datetimeLocal: '',
     note: '',
     saveHintVisible: false,
+    plannedMatches: [],
+    plannedId: null,
+    plannedUrl: '',
+    plannedMatchRequests: null,
 
     ...composerAmountMethods,
 
-    /* ── Computed: тип ── */
     get isExpense() {
       return this.type === 'expense' ? true : null;
     },
@@ -131,7 +139,6 @@ document.addEventListener('alpine:init', () => {
       return this.type === 'income' ? 'M12 5v14M5 12h14' : 'M5 12h14';
     },
 
-    /* ── Computed: классы для CSS-переменных --type-c / --prev-c ── */
     get typeClass() {
       return this.type === 'income'
         ? 'cmp-type-c-income'
@@ -143,12 +150,10 @@ document.addEventListener('alpine:init', () => {
         : 'cmp-prev-c-expense';
     },
 
-    /* ── Computed: категория ── */
     get selectedCategoryLabel() {
       return this.selectedCategoryName ? '· ' + this.selectedCategoryName : '';
     },
 
-    /* ── Computed: поиск по категориям ── */
     get activeCategoryOptions() {
       return this.type === 'income'
         ? this.incomeCategoryOptions
@@ -189,7 +194,6 @@ document.addEventListener('alpine:init', () => {
       }
     },
 
-    /* ── Computed: дата ── */
     get dateIso() {
       const parsed = splitDatetimeLocal(this.datetimeLocal);
       return parsed ? parsed.dateIso : '';
@@ -223,7 +227,6 @@ document.addEventListener('alpine:init', () => {
       return this.dateIso === toIsoDateString(dby) ? true : null;
     },
 
-    /* ── Computed: превью ── */
     get previewReady() {
       return !!(this.amount && this.categoryId && this.accountId);
     },
@@ -244,7 +247,6 @@ document.addEventListener('alpine:init', () => {
       return this.note || '—';
     },
 
-    /* ── Computed: валидация ── */
     get isValid() {
       return !!(
         parseDecimalInput(this.amount) > 0 &&
@@ -254,7 +256,13 @@ document.addEventListener('alpine:init', () => {
       );
     },
 
-    /* ── Методы: вызываются с литеральными аргументами из шаблона ── */
+    get hasPlannedMatches() {
+      return this.plannedMatches.length > 0;
+    },
+    get plannedValue() {
+      return this.plannedId ? String(this.plannedId) : '';
+    },
+
     setType(t) {
       this.type = t;
       this.categoryId = null;
@@ -269,6 +277,82 @@ document.addEventListener('alpine:init', () => {
     selectAccount(id, name) {
       this.accountId = id;
       this.selectedAccountName = name;
+    },
+    togglePlanned(id) {
+      this.plannedId = this.plannedId === id ? null : id;
+    },
+
+    plannedMatchQuery() {
+      return buildMatchQuery({
+        type: this.type,
+        accountId: this.accountId,
+        dateIso: this.dateIso,
+        amount: parseDecimalInput(this.amount),
+        categoryId: this.categoryId,
+      });
+    },
+    forgetPlannedChoice() {
+      // Clear selection and invalidate in-flight requests before debounce to avoid stale matches.
+      this.plannedId = null;
+      this.plannedMatches = [];
+      if (this.plannedMatchRequests) {
+        this.plannedMatchRequests.invalidate();
+      }
+      this.schedulePlannedRefresh();
+    },
+    schedulePlannedRefresh() {
+      clearTimeout(this._plannedRefreshTimer);
+      this._plannedRefreshTimer = setTimeout(() => {
+        this.refreshPlannedMatches();
+      }, 400);
+    },
+    async refreshPlannedMatches() {
+      const query = this.plannedMatchQuery();
+      if (!query || !this.plannedMatchRequests) {
+        this.plannedMatches = [];
+        return;
+      }
+      const answer = await this.plannedMatchRequests.load(query);
+      if (answer.stale) {
+        return;
+      }
+      this.plannedMatches = answer.matches;
+      if (
+        this.plannedId &&
+        !this.plannedMatches.some((match) => match.id === this.plannedId)
+      ) {
+        this.plannedId = null;
+      }
+    },
+    async fetchPlannedMatches(query) {
+      if (!this.plannedUrl) {
+        return [];
+      }
+      try {
+        const response = await fetch(`${this.plannedUrl}?${query}`, {
+          headers: { Accept: 'application/json' },
+        });
+        if (!response.ok) {
+          return [];
+        }
+        const data = await response.json();
+        return (data && data.matches ? data.matches : []).map(formatMatch);
+      } catch (_error) {
+        return [];
+      }
+    },
+    watchPlannedMatches() {
+      this.$watch(
+        () =>
+          [
+            this.type,
+            this.accountId,
+            this.dateIso,
+            this.amount,
+            this.categoryId,
+          ].join('|'),
+        () => this.forgetPlannedChoice(),
+      );
     },
     setDateOffset(days) {
       const baseDate = toDateFromIso(this.serverTodayIso);
@@ -366,6 +450,11 @@ document.addEventListener('alpine:init', () => {
     },
 
     init() {
+      const holder = document.querySelector('[data-recurring-matches-url]');
+      this.plannedUrl = holder ? holder.dataset.recurringMatchesUrl || '' : '';
+      this.plannedMatchRequests = new PlannedMatchRequests((query) =>
+        this.fetchPlannedMatches(query),
+      );
       this.expenseCategoryOptions = this.collectCategoryOptions('expense');
       this.incomeCategoryOptions = this.collectCategoryOptions('income');
       if (!this.datetimeLocal) {
@@ -375,8 +464,10 @@ document.addEventListener('alpine:init', () => {
         this.datetimeLocal = toIsoDatetimeLocalString(baseDate);
       }
       this.prefillFromQuery();
+      this.watchPlannedMatches();
       this.$nextTick(() => {
         this.syncFlatpickr();
+        this.refreshPlannedMatches();
       });
       window.addEventListener('keydown', (e) => {
         if ((e.metaKey || e.ctrlKey) && e.code === 'KeyS') {
