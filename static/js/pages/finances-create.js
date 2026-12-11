@@ -118,7 +118,6 @@ document.addEventListener('alpine:init', () => {
 
     ...composerAmountMethods,
 
-    /* ── Computed: тип ── */
     get isExpense() {
       return this.type === 'expense' ? true : null;
     },
@@ -140,7 +139,6 @@ document.addEventListener('alpine:init', () => {
       return this.type === 'income' ? 'M12 5v14M5 12h14' : 'M5 12h14';
     },
 
-    /* ── Computed: классы для CSS-переменных --type-c / --prev-c ── */
     get typeClass() {
       return this.type === 'income'
         ? 'cmp-type-c-income'
@@ -152,12 +150,10 @@ document.addEventListener('alpine:init', () => {
         : 'cmp-prev-c-expense';
     },
 
-    /* ── Computed: категория ── */
     get selectedCategoryLabel() {
       return this.selectedCategoryName ? '· ' + this.selectedCategoryName : '';
     },
 
-    /* ── Computed: поиск по категориям ── */
     get activeCategoryOptions() {
       return this.type === 'income'
         ? this.incomeCategoryOptions
@@ -198,7 +194,6 @@ document.addEventListener('alpine:init', () => {
       }
     },
 
-    /* ── Computed: дата ── */
     get dateIso() {
       const parsed = splitDatetimeLocal(this.datetimeLocal);
       return parsed ? parsed.dateIso : '';
@@ -232,7 +227,6 @@ document.addEventListener('alpine:init', () => {
       return this.dateIso === toIsoDateString(dby) ? true : null;
     },
 
-    /* ── Computed: превью ── */
     get previewReady() {
       return !!(this.amount && this.categoryId && this.accountId);
     },
@@ -253,7 +247,6 @@ document.addEventListener('alpine:init', () => {
       return this.note || '—';
     },
 
-    /* ── Computed: валидация ── */
     get isValid() {
       return !!(
         parseDecimalInput(this.amount) > 0 &&
@@ -263,7 +256,6 @@ document.addEventListener('alpine:init', () => {
       );
     },
 
-    /* ── Computed: плановые операции ── */
     get hasPlannedMatches() {
       return this.plannedMatches.length > 0;
     },
@@ -271,7 +263,6 @@ document.addEventListener('alpine:init', () => {
       return this.plannedId ? String(this.plannedId) : '';
     },
 
-    /* ── Методы: вызываются с литеральными аргументами из шаблона ── */
     setType(t) {
       this.type = t;
       this.categoryId = null;
@@ -291,7 +282,6 @@ document.addEventListener('alpine:init', () => {
       this.plannedId = this.plannedId === id ? null : id;
     },
 
-    /* ── Плановые операции: подбор без скрытого связывания ── */
     plannedMatchQuery() {
       return buildMatchQuery({
         type: this.type,
