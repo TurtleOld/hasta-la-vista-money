@@ -5,8 +5,10 @@ from decimal import Decimal
 from typing import Any
 
 from django.contrib.auth.models import Group
+from django.db import connection
 from django.template.defaultfilters import floatformat
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
@@ -930,4 +932,155 @@ class EditCategoryAndCurrencyTests(LifecycleViewTestCase):
         self.assertContains(
             response,
             f'{floatformat(Decimal("750.00"), 2)} USD',
+        )
+
+
+class ListQueryCountTests(LifecycleViewTestCase):
+    """How many rows the screen prints does not set how many it reads."""
+
+    def render(self) -> tuple[int, str]:
+        with CaptureQueriesContext(connection) as queries:
+            response = self.client.get(reverse('recurring:list'))
+        return len(queries), response.content.decode()
+
+    def add_row(self, days: int) -> date:
+        """One waiting date beyond the planning period, on its own terms."""
+        anchor = self.today() + timedelta(days=days)
+        PlannedOperation.objects.create(
+            recurring=self.operation,
+            anchor_date=anchor,
+            due_date=anchor,
+            amount=Decimal('600.00'),
+            account=self.account,
+            category=self.expense_category,
+            currency='RUB',
+        )
+        return anchor
+
+    def test_a_category_is_not_read_once_per_row(self) -> None:
+        before, _ = self.render()
+
+        added = [self.add_row(days) for days in (400, 430, 460)]
+        after, content = self.render()
+
+        for anchor in added:
+            self.assertIn(anchor.strftime('%d.%m.%Y'), content)
+        self.assertEqual(after, before)
+
+
+class BrokenInputTests(LifecycleViewTestCase):
+    """A typed value that is not a number is never a server error."""
+
+    def planned(self) -> PlannedOperation:
+        row = PlannedOperation.objects.filter(recurring=self.operation).first()
+        if row is None:
+            self.fail('плановых операций нет')
+        return row
+
+    def test_a_non_ascii_page_asks_for_the_first_page(self) -> None:
+        response = self.client.get(
+            reverse(
+                'recurring:planned_link_candidates',
+                args=[self.planned().pk],
+            ),
+            {'page': '\u00b2'},
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+    def test_a_page_far_beyond_the_database_limit_asks_for_the_first(
+        self,
+    ) -> None:
+        response = self.client.get(
+            reverse(
+                'recurring:planned_link_candidates',
+                args=[self.planned().pk],
+            ),
+            {'page': '100000000000000000000'},
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+    def test_a_non_ascii_date_keeps_the_text_terms_of_the_search(self) -> None:
+        response = self.client.get(
+            reverse(
+                'recurring:planned_link_candidates',
+                args=[self.planned().pk],
+            ),
+            {'q': '\u00b2.\u00b2.\u00b2'},
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+    def test_a_non_ascii_movement_choice_links_nothing(self) -> None:
+        planned = self.planned()
+
+        response = self.client.post(
+            reverse('recurring:planned_link', args=[planned.pk]),
+            {'transaction': '\u00b2'},
+        )
+
+        self.assertEqual(response.status_code, 302)
+        planned.refresh_from_db()
+        self.assertEqual(planned.status, PlannedOperationStatus.EXPECTED)
+
+
+class ArchivedRowWarningTests(LifecycleViewTestCase):
+    """The archive warns about a waiting date, never about history."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        live_account = AccountFactory.create(
+            user=self.user,
+            balance=Decimal('100.00'),
+        )
+        RecurringOperation.objects.filter(pk=self.operation.pk).update(
+            account=live_account,
+        )
+        Account.objects.filter(pk=self.account.pk).update(
+            archived_at=timezone.now(),
+        )
+
+    def a_row(self, status: str) -> PlannedOperation:
+        row = PlannedOperation.objects.filter(recurring=self.operation).first()
+        if row is None:
+            self.fail('плановых операций нет')
+        PlannedOperation.objects.filter(pk=row.pk).update(status=status)
+        row.refresh_from_db()
+        return row
+
+    def test_a_fulfilled_row_of_an_archived_account_warns_nothing(self) -> None:
+        self.a_row(PlannedOperationStatus.FULFILLED)
+
+        response = self.client.get(
+            reverse('recurring:list'),
+            {'status': 'fulfilled'},
+        )
+
+        self.assertContains(response, self.operation.name)
+        self.assertNotContains(
+            response,
+            'при подтверждении подставится действующий счёт',
+        )
+
+    def test_a_skipped_row_of_an_archived_account_warns_nothing(self) -> None:
+        self.a_row(PlannedOperationStatus.SKIPPED)
+
+        response = self.client.get(
+            reverse('recurring:list'),
+            {'status': 'skipped'},
+        )
+
+        self.assertContains(response, self.operation.name)
+        self.assertNotContains(
+            response,
+            'при подтверждении подставится действующий счёт',
+        )
+
+    def test_a_waiting_row_still_warns_about_the_archive(self) -> None:
+        response = self.client.get(reverse('recurring:list'))
+
+        self.assertContains(
+            response,
+            'Счёт в архиве — при подтверждении подставится действующий счёт.',
         )

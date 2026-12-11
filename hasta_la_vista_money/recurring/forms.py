@@ -284,6 +284,7 @@ class RecurringOperationForm(forms.ModelForm[RecurringOperation]):
     def clean(self) -> dict[str, Any]:
         cleaned = clean_stop_rule(self, super().clean() or {})
         operation_type = cleaned.get('type') or self.instance.type
+        self._refuse_income_on_a_credit_account(cleaned, operation_type)
         field_name = self.CATEGORY_FIELDS.get(str(operation_type))
         if field_name is None:
             return cleaned
@@ -302,6 +303,20 @@ class RecurringOperationForm(forms.ModelForm[RecurringOperation]):
             return cleaned
         cleaned['category'] = category
         return cleaned
+
+    def _refuse_income_on_a_credit_account(
+        self,
+        cleaned: dict[str, Any],
+        operation_type: object,
+    ) -> None:
+        """A credit account is paid down, never filled up by a schedule."""
+        account = cleaned.get('account')
+        if (
+            operation_type == TransactionType.INCOME
+            and account is not None
+            and account.type_account in constants.CREDIT_ACCOUNT_TYPES
+        ):
+            self.add_error('account', constants.CREDIT_CARD_INCOME_BAN)
 
     def clean_account(self) -> Account:
         """Refuse an account the archive hides from new movements."""

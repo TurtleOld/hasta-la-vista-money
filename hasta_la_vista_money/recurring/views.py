@@ -153,10 +153,10 @@ def _search(request: HttpRequest) -> str:
 
 def _page(request: HttpRequest) -> int:
     """The page of the movement list asked for, never a broken one."""
-    asked = request.GET.get('page', '1')
-    if not asked.isdigit() or int(asked) < 1:
+    page = positive_int(request.GET.get('page', '1'))
+    if page is None or page > constants.RECURRING_LINK_MAX_PAGE:
         return 1
-    return int(asked)
+    return page
 
 
 def _link_context(
@@ -592,15 +592,15 @@ class PlannedOperationLinkView(LoginRequiredMixin, View):
     def post(self, request: HttpRequest, pk: int) -> HttpResponse:
         _planned_date(request, pk)
         user = cast('User', request.user)
-        chosen = request.POST.get('transaction', '')
-        if not chosen.isdigit():
+        chosen = positive_int(request.POST.get('transaction', '').strip())
+        if chosen is None:
             messages.error(
                 request,
                 _('Выберите операцию для связывания.'),
             )
             return _back_to_list()
         try:
-            _actions(request).link(user, pk, int(chosen))
+            _actions(request).link(user, pk, chosen)
         except (ValidationError, PermissionDenied, ValueError) as error:
             messages.error(request, _error_text(error))
         else:

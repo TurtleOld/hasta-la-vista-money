@@ -700,6 +700,26 @@ class ComposerEndpointTests(PlannedMatchTestCase):
 
         self.assertIn(response.status_code, (401, 403))
 
+    def test_a_web_session_without_a_jwt_cookie_is_accepted(self) -> None:
+        operation = self.make_schedule()
+        planned = self.plan_at(operation)
+        self.client.force_login(self.user)
+
+        response = self.client.get(
+            reverse('recurring:matches'),
+            {
+                'type': TransactionType.EXPENSE,
+                'account': str(self.account.pk),
+                'date': planned.due_date.isoformat(),
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            [item['id'] for item in response.json()['matches']],
+            [planned.pk],
+        )
+
     def test_the_waiting_date_is_returned_for_the_composer(self) -> None:
         operation = self.make_schedule()
         planned = self.plan_at(operation)

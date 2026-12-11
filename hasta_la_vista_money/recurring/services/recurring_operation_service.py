@@ -368,11 +368,15 @@ class RecurringOperationService:
                 statuses=[PlannedOperationStatus.EXPECTED],
             ),
         )
-        shown = list(
-            self._planned_repository.list_for_users(
-                readable_users,
-                statuses=statuses,
-            ),
+        shown = (
+            planned
+            if tuple(statuses) == (PlannedOperationStatus.EXPECTED,)
+            else list(
+                self._planned_repository.list_for_users(
+                    readable_users,
+                    statuses=statuses,
+                ),
+            )
         )
         return RecurringBoard(
             active_rules=len(active),

@@ -179,6 +179,7 @@ class PlannedOperationRepository:
         return planned.select_related(
             'recurring',
             'account',
+            'category',
             'recurring__account',
             'recurring__category',
             'recurring__user',
@@ -289,8 +290,13 @@ def _as_date(query: str) -> date | None:
     an error the user should see: the search simply keeps its text terms.
     """
     parts = query.split('.')
-    if len(parts) == DATE_PARTS and all(part.isdigit() for part in parts):
-        day, month, year = (int(part) for part in parts)
+    if len(parts) == DATE_PARTS and all(
+        part.isascii() and part.isdigit() for part in parts
+    ):
+        try:
+            day, month, year = (int(part) for part in parts)
+        except ValueError:
+            return None
         try:
             return date(year, month, day)
         except ValueError:

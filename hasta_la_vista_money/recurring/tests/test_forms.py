@@ -1,16 +1,20 @@
 """The create form and the schedule preview agree on the same rules."""
 
 from datetime import date
+from decimal import Decimal
 from typing import Any
 
 from django.test import TestCase
 from django.utils import timezone
 
+from hasta_la_vista_money import constants
 from hasta_la_vista_money.finance_account.factories import AccountFactory
 from hasta_la_vista_money.recurring.forms import (
+    RecurringOperationEditForm,
     RecurringOperationForm,
     SchedulePreviewForm,
 )
+from hasta_la_vista_money.recurring.models import RecurringOperation
 from hasta_la_vista_money.transactions.models import Category, TransactionType
 from hasta_la_vista_money.users.factories import UserFactory
 
@@ -211,3 +215,94 @@ class CreateFormScheduleTests(TestCase):
 
         self.assertTrue(form.is_valid())
         self.assertEqual(form.cleaned_data['start_date'], date(2025, 1, 31))
+
+
+class CreditAccountIncomeTests(TestCase):
+    """A repeating income never fills up a credit account."""
+
+    def setUp(self) -> None:
+        self.user = UserFactory.create()
+        self.card = AccountFactory.create(
+            user=self.user,
+            type_account=constants.ACCOUNT_TYPE_CREDIT_CARD,
+        )
+        self.account = AccountFactory.create(user=self.user)
+        self.income_category = Category.objects.create(
+            user=self.user,
+            name='Зарплата',
+            type=TransactionType.INCOME,
+        )
+        self.expense_category = Category.objects.create(
+            user=self.user,
+            name='Связь',
+            type=TransactionType.EXPENSE,
+        )
+
+    def payload(self, **overrides: Any) -> dict[str, Any]:
+        values: dict[str, Any] = {
+            'name': 'Зарплата',
+            'type': TransactionType.INCOME,
+            'amount': '600',
+            'account': str(self.card.pk),
+            'income_category': str(self.income_category.pk),
+            'comment': '',
+        }
+        values.update(schedule_values())
+        values.update(overrides)
+        return values
+
+    def test_the_create_form_refuses_income_on_a_credit_account(self) -> None:
+        form = RecurringOperationForm(self.payload(), user=self.user)
+
+        self.assertFalse(form.is_valid())
+        self.assertEqual(
+            form.errors['account'],
+            [str(constants.CREDIT_CARD_INCOME_BAN)],
+        )
+
+    def test_the_create_form_accepts_income_on_a_debit_account(self) -> None:
+        form = RecurringOperationForm(
+            self.payload(account=str(self.account.pk)),
+            user=self.user,
+        )
+
+        self.assertTrue(form.is_valid())
+
+    def test_the_create_form_accepts_an_expense_from_a_credit_account(
+        self,
+    ) -> None:
+        form = RecurringOperationForm(
+            self.payload(
+                type=TransactionType.EXPENSE,
+                expense_category=str(self.expense_category.pk),
+                income_category='',
+            ),
+            user=self.user,
+        )
+
+        self.assertTrue(form.is_valid())
+
+    def test_the_edit_form_refuses_moving_the_income_to_a_credit_account(
+        self,
+    ) -> None:
+        operation = RecurringOperation.objects.create(
+            user=self.user,
+            name='Зарплата',
+            type=TransactionType.INCOME,
+            amount=Decimal('600.00'),
+            account=self.account,
+            category=self.income_category,
+            start_date=date(2026, 1, 1),
+        )
+
+        form = RecurringOperationEditForm(
+            self.payload(),
+            user=self.user,
+            instance=operation,
+        )
+
+        self.assertFalse(form.is_valid())
+        self.assertEqual(
+            form.errors['account'],
+            [str(constants.CREDIT_CARD_INCOME_BAN)],
+        )
