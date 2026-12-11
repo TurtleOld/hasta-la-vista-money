@@ -80,8 +80,8 @@
                                 <div class="finances-row-amount">{{ row.amount|floatformat:2 }} {{ row.currency }}</div>
                                 {% if row.status == 'expected' and not row.usable_account %}
                                     <p class="recurring-warning recurring-row-wide">{% blocktranslate with currency=row.snapshot_currency %}Выберите действующий счёт в {{ currency }} при подтверждении.{% endblocktranslate %}</p>
-                                {% elif row.snapshot_account.archived_at %}
-                                    <p class="recurring-warning recurring-row-wide">{% translate 'Счёт в архиве: проведение запрещено до смены счёта.' %}</p>
+                                {% elif row.status == 'expected' and row.snapshot_account.archived_at %}
+                                    <p class="recurring-warning recurring-row-wide">{% translate 'Счёт в архиве — при подтверждении подставится действующий счёт.' %}</p>
                                 {% endif %}
                                 {% if row.recurring.user_id == user.pk %}
                                     <div class="recurring-row-actions recurring-row-wide">

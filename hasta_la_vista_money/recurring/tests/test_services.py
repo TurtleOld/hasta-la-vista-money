@@ -8,6 +8,7 @@ from unittest.mock import patch
 from django.core.exceptions import ValidationError
 from django.db import connection
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 
 from hasta_la_vista_money import constants
 from hasta_la_vista_money.finance_account.factories import AccountFactory
@@ -407,6 +408,22 @@ class BoardSummaryTests(RecurringServiceTestCase):
 
         self.assertEqual(board.visible_rules, [])
         self.assertEqual(board.active_rules, 0)
+
+    def test_the_waiting_screen_reads_the_planned_rows_once(self) -> None:
+        self.make_operation(start_date=date(2026, 4, 9))
+        self.board()
+
+        with CaptureQueriesContext(connection) as queries:
+            self.board()
+
+        row_selects = [
+            query['sql']
+            for query in queries.captured_queries
+            if query['sql'].startswith(
+                'SELECT "recurring_plannedoperation"."id"',
+            )
+        ]
+        self.assertEqual(len(row_selects), 1, '\n\n'.join(row_selects))
 
 
 class PreviewTests(RecurringServiceTestCase):

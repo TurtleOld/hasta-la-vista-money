@@ -13,6 +13,7 @@ from django.utils.translation import gettext_lazy as _
 from drf_spectacular.openapi import AutoSchema
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import serializers, status
+from rest_framework.authentication import SessionAuthentication
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
@@ -136,7 +137,7 @@ class PlannedMatchAPIView(APIView):
     """The waiting planned dates the movement being typed may close."""
 
     schema = AutoSchema()
-    authentication_classes = (CookieJWTAuthentication,)
+    authentication_classes = (CookieJWTAuthentication, SessionAuthentication)
     permission_classes = (IsAuthenticated,)
     throttle_classes = (UserRateThrottle,)
 

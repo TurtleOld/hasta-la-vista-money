@@ -10,6 +10,8 @@ so a manual link or unlink is never invisible in the history.
 from datetime import date, datetime
 from decimal import Decimal
 
+from django.utils import timezone
+
 from hasta_la_vista_money.recurring.models import PlannedOperation
 from hasta_la_vista_money.system.audit_registry import PLANNED_LINK_LABEL
 from hasta_la_vista_money.system.models import AuditLog
@@ -37,7 +39,7 @@ def record_planned_link_summary(
             'linked': linked,
             'due_date': _as_date(planned.due_date),
             'amount': _as_money(planned.amount),
-            'currency': planned.recurring.account.currency,
+            'currency': planned.snapshot_currency,
             'movement_id': movement.pk if movement is not None else None,
             'movement_amount': (
                 _as_money(movement.amount) if movement is not None else None
@@ -57,5 +59,5 @@ def _as_money(amount: Decimal) -> str:
 
 def _as_date(value: date | datetime) -> str:
     if isinstance(value, datetime):
-        value = value.date()
+        return timezone.localdate(value).isoformat()
     return value.isoformat()
