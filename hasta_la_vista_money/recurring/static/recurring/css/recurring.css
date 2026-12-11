@@ -547,9 +547,6 @@ dialog.recurring-modal .flatpickr-calendar {
   justify-content: flex-start;
 }
 
-/* Proposed matches: a pairing the system thinks it recognises, waiting for
-   the user to confirm it or to say it is not the same payment. */
-
 .recurring-suggestions {
   margin-bottom: 1.25rem;
 }

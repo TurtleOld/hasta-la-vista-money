@@ -2404,7 +2404,6 @@ span.flatpickr-weekday {
   color: var(--finances-accent);
 }
 
-/* Planned dates the typed operation may close */
 .cmp-planned-hint {
   color: var(--finances-muted);
   font-size: 12px;

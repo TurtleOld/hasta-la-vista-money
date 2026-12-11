@@ -1,10 +1,3 @@
-// Planned dates the operation being typed may close.
-//
-// The composer asks the server which of the user's waiting planned dates
-// fit what is already filled in, and offers them as an optional choice.
-// Nothing is linked here: the chosen id travels with the form, and the
-// server links it under a lock in the same transaction as the movement.
-
 const MATCH_DATE_LENGTH = 10;
 
 export function buildMatchQuery({
@@ -33,10 +26,8 @@ export function buildMatchQuery({
   return params.toString();
 }
 
-// A proposal list may be asked for repeatedly while the user types, and
-// the answers need not arrive in order. Every request gets a sequence
-// number, and an answer whose number is no longer the last one is dropped:
-// a slow earlier answer can never overwrite the list a newer one produced.
+/* Answers may arrive out of order, so an older one must never replace the
+   list a newer one produced. */
 export class PlannedMatchRequests {
   constructor(fetchMatches) {
     this.fetchMatches = fetchMatches;

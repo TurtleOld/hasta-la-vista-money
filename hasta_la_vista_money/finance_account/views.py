@@ -652,9 +652,6 @@ class FinancesCreateView(LoginRequiredMixin, TemplateView):
                     else constants.SUCCESS_EXPENSE_ADDED
                 )
             else:
-                # One movement and one pairing in one transaction: the date
-                # is locked by the action service, so a repeated submit or a
-                # stale page closes the date at most once.
                 typed_request.container.recurring.planned_operation_action_service().confirm_matching(
                     request.user,
                     planned_id,
