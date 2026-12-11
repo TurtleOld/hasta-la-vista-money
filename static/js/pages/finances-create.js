@@ -292,11 +292,7 @@ document.addEventListener('alpine:init', () => {
       });
     },
     forgetPlannedChoice() {
-      /* The criteria moved, so neither the chosen date nor the list it came
-         from describes the form any more. Both go now, before the debounce
-         and before any answer: a reply asked for the previous account must
-         not paint its proposals back in the meantime, and a submit must
-         never carry an id the form no longer shows. */
+      // Clear selection and invalidate in-flight requests before debounce to avoid stale matches.
       this.plannedId = null;
       this.plannedMatches = [];
       if (this.plannedMatchRequests) {
