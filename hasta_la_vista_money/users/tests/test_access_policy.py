@@ -180,6 +180,8 @@ OWN_ONLY_SURFACES = frozenset(
         'finance_account:bank_statement_reconciliation_bulk',
         'finance_account:bank_statement_reconciliation_decide',
         'finance_account:bank_statement_reconciliation_manual_link',
+        'finance_account:bank_statement_reconciliation_planned_dismiss',
+        'finance_account:bank_statement_reconciliation_planned_link',
         'finance_account:bank_statement_reconciliation_revise',
         'finance_account:bank_statement_upload',
         'finance_account:bank_statement_upload_status',

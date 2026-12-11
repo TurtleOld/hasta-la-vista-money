@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
     from datetime import date, datetime
     from decimal import Decimal
 
@@ -113,6 +113,7 @@ class StatementMarkupServiceProtocol(Protocol):
         row_ids: list[int],
         user_id: int,
         category_id: int | None,
+        planned_links: Mapping[int, int] | None = None,
     ) -> list[BankStatementRow]: ...
 
     def remembered_categories(
@@ -130,6 +131,7 @@ class StatementMarkupServiceProtocol(Protocol):
         upload_id: int,
         user_id: int,
         deferred_ids: set[int] | None = None,
+        planned_links: Mapping[int, int] | None = None,
     ) -> tuple[int, int]: ...
 
     def decide_many(
@@ -137,6 +139,7 @@ class StatementMarkupServiceProtocol(Protocol):
         upload_id: int,
         user_id: int,
         decisions: dict[int, tuple[str, int | str | None]],
+        planned_links: Mapping[int, int] | None = None,
     ) -> tuple[int, int]: ...
 
     def close_duplicates(

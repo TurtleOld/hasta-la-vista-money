@@ -18,6 +18,7 @@ if TYPE_CHECKING:
         PlannedMatch,
         RecurringBoard,
     )
+    from hasta_la_vista_money.transactions.models import Transaction
     from hasta_la_vista_money.users.models import User
 
 
@@ -162,6 +163,19 @@ class PlannedOperationActionServiceProtocol(Protocol):
         """Close a waiting date with an existing movement."""
         ...
 
+    def link_matching(
+        self,
+        user: 'User',
+        planned_id: int,
+        movement_id: int,
+    ) -> 'PlannedOperation':
+        """Close a date a proposal was made for, if the movement still fits.
+
+        The proposal is checked again under the lock: the movement has to
+        still fit the date it was proposed for.
+        """
+        ...
+
     def unlink(self, user: 'User', planned_id: int) -> None:
         """Take the link off a closed date."""
         ...
@@ -184,6 +198,22 @@ class PlannedMatchServiceProtocol(Protocol):
         criteria: 'MovementCriteria',
     ) -> 'list[PlannedOperation]':
         """The waiting dates the movement being typed may be closing."""
+        ...
+
+    def proposals_for_criteria(
+        self,
+        user: 'User',
+        criteria: 'Mapping[int, MovementCriteria]',
+    ) -> 'dict[int, PlannedOperation]':
+        """The waiting date each movement about to be posted may close."""
+        ...
+
+    def proposals_for_movements(
+        self,
+        user: 'User',
+        movements: 'Sequence[Transaction]',
+    ) -> 'dict[int, PlannedMatch]':
+        """The waiting date each recorded movement may close."""
         ...
 
     def dismiss(

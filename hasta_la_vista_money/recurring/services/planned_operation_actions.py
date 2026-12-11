@@ -8,6 +8,8 @@ one movement to one date, never to two.
 """
 
 from collections.abc import Mapping
+from datetime import date
+from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -178,6 +180,38 @@ class PlannedOperationActionService:
         longer fits: two orders would let each request hold what the other
         waits for.
         """
+        return self._link(user, planned_id, movement_id)
+
+    def link_matching(
+        self,
+        user: 'User',
+        planned_id: int,
+        movement_id: int,
+    ) -> PlannedOperation:
+        """Close a date the matcher proposed, if the movement still fits.
+
+        The statement markup proposes a pairing from what its row will be
+        posted as; the row may have been decided differently by the moment
+        it is posted. A pairing that no longer fits would close a date with
+        money that never answered it, so the rule that proposed the pairing
+        decides again under the lock that closes the date.
+        """
+        return self._link(
+            user,
+            planned_id,
+            movement_id,
+            require_match=True,
+        )
+
+    def _link(
+        self,
+        user: 'User',
+        planned_id: int,
+        movement_id: int,
+        *,
+        require_match: bool = False,
+    ) -> PlannedOperation:
+        """Close one date with one movement, under a row lock."""
         with (
             db_transaction.atomic(),
             audit_operation(kind=AuditOperationKind.RECURRING_LINK),
@@ -186,6 +220,8 @@ class PlannedOperationActionService:
             planned = self._locked(user, planned_id)
             self._ensure_waiting(planned)
             self._ensure_linkable(planned, movement)
+            if require_match:
+                self._ensure_movement_match(planned, movement)
             planned.transaction = movement
             planned.status = PlannedOperationStatus.FULFILLED
             planned.save(update_fields=['transaction', 'status'])
@@ -243,6 +279,8 @@ class PlannedOperationActionService:
                 'recurring__account',
                 'recurring__category',
                 'recurring__user',
+                'account',
+                'category',
             )
             .first()
         )
@@ -336,8 +374,45 @@ class PlannedOperationActionService:
         and still call it the same payment. The same rule that proposed the
         pairing decides here, only under the lock.
         """
+        PlannedOperationActionService._ensure_fits(
+            planned,
+            amount=values['amount'],
+            category_id=values['category'].pk,
+            day=local_day(values['date']),
+            account_id=values['account'].pk,
+        )
+
+    @staticmethod
+    def _ensure_movement_match(
+        planned: PlannedOperation,
+        movement: Transaction,
+    ) -> None:
+        """The recorded movement must still be the one proposed for the date.
+
+        The same rule the markup proposed the pairing by, read off the
+        movement that was actually posted: an amount, a day or a category
+        that moved away from the date closes nothing.
+        """
+        PlannedOperationActionService._ensure_fits(
+            planned,
+            amount=movement.amount,
+            category_id=movement.category_id,
+            day=local_day(movement.date),
+            account_id=movement.account_id,
+        )
+
+    @staticmethod
+    def _ensure_fits(
+        planned: PlannedOperation,
+        *,
+        amount: Decimal,
+        category_id: int | None,
+        day: date,
+        account_id: int,
+    ) -> None:
+        """The money must be the payment this date is waiting for."""
         account = planned.snapshot_account
-        if account is None or account.pk != values['account'].pk:
+        if account is None or account.pk != account_id:
             raise ValidationError(
                 _(
                     'Плановая операция запланирована на другой счёт: '
@@ -345,9 +420,9 @@ class PlannedOperationActionService:
                 ),
             )
         score = score_match(
-            amount=values['amount'],
-            category_id=values['category'].pk,
-            day=local_day(values['date']),
+            amount=amount,
+            category_id=category_id,
+            day=day,
             plan_amount=planned.amount,
             plan_category_id=plan_category_id(planned),
             plan_day=planned.due_date,

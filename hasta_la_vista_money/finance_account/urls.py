@@ -28,6 +28,8 @@ from hasta_la_vista_money.finance_account.bank_statement_views import (
     BankStatementReconciliationBulkView,
     BankStatementReconciliationDecisionView,
     BankStatementReconciliationManualLinkView,
+    BankStatementReconciliationPlannedDismissView,
+    BankStatementReconciliationPlannedLinkView,
     BankStatementReconciliationRevisionView,
     BankStatementReconciliationView,
     BankStatementUploadStatusView,
@@ -214,6 +216,18 @@ urlpatterns = [
         '<int:row_id>/manual-link/',
         BankStatementReconciliationManualLinkView.as_view(),
         name='bank_statement_reconciliation_manual_link',
+    ),
+    path(
+        'bank-statement-upload/<int:upload_id>/reconciliation/'
+        '<int:row_id>/planned/<int:planned_id>/link/',
+        BankStatementReconciliationPlannedLinkView.as_view(),
+        name='bank_statement_reconciliation_planned_link',
+    ),
+    path(
+        'bank-statement-upload/<int:upload_id>/reconciliation/'
+        '<int:row_id>/planned/<int:planned_id>/dismiss/',
+        BankStatementReconciliationPlannedDismissView.as_view(),
+        name='bank_statement_reconciliation_planned_dismiss',
     ),
     path(
         'bank-statement-upload/<int:upload_id>/pending-transfer/'

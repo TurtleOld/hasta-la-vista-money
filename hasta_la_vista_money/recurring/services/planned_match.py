@@ -11,11 +11,17 @@ money, or does neither.
 The rules are exposed as :func:`score_match` so the action service can
 check a posted movement against the very rule the pairing was proposed by,
 instead of growing a second, slightly different copy of it.
+
+Two kinds of caller ask here. The recurring screen and the composer ask
+about movements that are recorded or being typed, one page at a time; the
+statement screens ask about whole pages at once — rows that will become
+movements when they are posted, and movements an import already created.
+Every one of them gets the same rule and the same one-to-one pairing.
 """
 
 from bisect import bisect_left, bisect_right
 from collections import defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -49,6 +55,23 @@ if TYPE_CHECKING:
 type Window = tuple[date, date]
 
 
+@dataclass(frozen=True, slots=True)
+class _ProposedMovement:
+    """A movement that will exist once the user posts it.
+
+    ``pk`` is the caller's own identifier — the statement row — and is only
+    used to keep the pairing one to one.
+    """
+
+    pk: int
+    amount: Decimal | None
+    category_id: int | None
+    date: date
+
+
+type Movement = Transaction | _ProposedMovement
+
+
 def local_day(moment: date | datetime) -> date:
     """The day a moment belongs to, in the timezone the user reads.
 
@@ -75,6 +98,12 @@ def window_around(day: date) -> 'Window':
     """The days a movement may lie on to still belong to a planned date."""
     width = constants.RECURRING_MATCH_WINDOW_DAYS
     return shift_day(day, -width), shift_day(day, width)
+
+
+def span_around(days: Sequence[date]) -> 'Window':
+    """The first and the last day a page of movements has to look at."""
+    width = constants.RECURRING_MATCH_WINDOW_DAYS
+    return shift_day(min(days), -width), shift_day(max(days), width)
 
 
 def score_match(
@@ -118,16 +147,17 @@ def plan_category_id(planned: PlannedOperation) -> int | None:
 
 
 @dataclass(frozen=True, slots=True)
-class _Movements:
+class _Candidates:
     """Movements of one owner, type and account, sorted by their day.
 
     Keeping the days next to the movements lets a planned date look only
     at its own window with two binary searches, instead of walking every
-    movement of the account for every date.
+    movement of the account for every date. A movement the page is still
+    about to post is paired by the same rule as a recorded one.
     """
 
     days: list[date]
-    movements: 'list[Transaction]'
+    items: list[Movement]
 
 
 def _merge_ranges(ranges: Sequence['Window']) -> 'list[Window]':
@@ -146,17 +176,15 @@ def _merge_ranges(ranges: Sequence['Window']) -> 'list[Window]':
     return merged
 
 
-def _reorder_by_day(
-    movements: 'list[Transaction]',
-) -> _Movements:
+def _reorder(movements: Iterable[Movement]) -> _Candidates:
     """Sort movements by the day they belong to, not by their timestamp."""
     pairs = sorted(
         ((local_day(movement.date), movement) for movement in movements),
         key=lambda pair: pair[0],
     )
-    return _Movements(
+    return _Candidates(
         days=[day for day, _ in pairs],
-        movements=[movement for _, movement in pairs],
+        items=[movement for _, movement in pairs],
     )
 
 
@@ -194,49 +222,21 @@ class PlannedMatchService:
         dismissed = self._match_repository.dismissed_pairs(
             planned.pk for planned in plans
         )
-        movements = self._movements_around(plans)
-        taken: set[int] = set()
-        paired: set[int] = set()
-        matches: list[PlannedMatch] = []
-        for priority in (
-            constants.RECURRING_MATCH_PRIORITY_EXACT,
-            constants.RECURRING_MATCH_PRIORITY_APPROXIMATE,
-        ):
-            for planned in plans:
-                if planned.pk in paired:
-                    continue
-                movement = self._best_for_plan(
-                    planned,
-                    movements,
-                    dismissed,
-                    taken,
-                    priority,
-                )
-                if movement is None:
-                    continue
-                taken.add(movement.pk)
-                paired.add(planned.pk)
-                matches.append(
-                    PlannedMatch(
-                        planned=planned,
-                        movement=movement,
-                        is_exact=(
-                            priority == constants.RECURRING_MATCH_PRIORITY_EXACT
-                        ),
-                    ),
-                )
-                if len(matches) >= constants.RECURRING_MATCH_SUGGESTION_LIMIT:
-                    break
-            if len(matches) >= constants.RECURRING_MATCH_SUGGESTION_LIMIT:
-                break
-        matches.sort(
-            key=lambda match: (
-                not match.is_exact,
-                match.planned.due_date,
-                match.planned.pk,
+        pairs = self._pairs(plans, self._movements_around(plans), dismissed)
+        pairs.sort(
+            key=lambda pair: (
+                not pair[2],
+                pair[0].due_date,
+                pair[0].pk,
             ),
         )
-        return matches
+        return [
+            PlannedMatch(planned=planned, movement=movement, is_exact=is_exact)
+            for planned, movement, is_exact in pairs[
+                : constants.RECURRING_MATCH_SUGGESTION_LIMIT
+            ]
+            if not isinstance(movement, _ProposedMovement)
+        ]
 
     def matches_for_movement(
         self,
@@ -257,12 +257,12 @@ class PlannedMatchService:
         """
         today = timezone.localdate()
         day = criteria.day or today
-        self._plan_the_owner_schedules(user, today, criteria)
+        shapes = {(criteria.type_value, criteria.account.pk)}
+        self._plan_shapes(user, today, shapes)
         first_day, last_day = window_around(day)
-        plans = self._match_repository.expected_for_movement(
+        plans = self._plans_around(
             user=user,
-            type_value=criteria.type_value,
-            account=criteria.account,
+            shapes=shapes,
             first_day=first_day,
             last_day=last_day,
         )
@@ -287,6 +287,120 @@ class PlannedMatchService:
                 : constants.RECURRING_MATCH_SUGGESTION_LIMIT
             ]
         ]
+
+    def proposals_for_criteria(
+        self,
+        user: 'User',
+        criteria: Mapping[int, MovementCriteria],
+    ) -> dict[int, PlannedOperation]:
+        """The waiting date each movement about to be posted probably closes.
+
+        The statement markup asks this for a whole page: every row answers
+        with the same type, account, day and sum it will be posted with, so
+        the page is paired in one pass instead of one query per row. A row
+        the page offers no category for is only offered a date of the same
+        sum, because a different sum needs an agreed category.
+
+        The dates are still only proposed. Posting the row is what closes
+        one, and the action service checks the fit again under the lock
+        that closes it.
+        """
+        if not criteria:
+            return {}
+        today = timezone.localdate()
+        days = [item.day or today for item in criteria.values()]
+        shapes = {
+            (item.type_value, item.account.pk) for item in criteria.values()
+        }
+        self._plan_shapes(user, today, shapes)
+        first_day, last_day = span_around(days)
+        plans = self._plans_around(
+            user=user,
+            shapes=shapes,
+            first_day=first_day,
+            last_day=last_day,
+        )
+        if not plans:
+            return {}
+        grouped: dict[tuple[int, str, int], list[_ProposedMovement]] = (
+            defaultdict(list)
+        )
+        for key, item in criteria.items():
+            grouped[(user.pk, item.type_value, item.account.pk)].append(
+                _ProposedMovement(
+                    pk=key,
+                    amount=item.amount,
+                    category_id=item.category_id,
+                    date=item.day or today,
+                ),
+            )
+        pairs = self._pairs(
+            plans,
+            {shape: _reorder(items) for shape, items in grouped.items()},
+            set(),
+        )
+        return {movement.pk: planned for planned, movement, _exact in pairs}
+
+    def proposals_for_movements(
+        self,
+        user: 'User',
+        movements: Sequence['Transaction'],
+    ) -> dict[int, PlannedMatch]:
+        """The waiting date each of these recorded movements probably closes.
+
+        The statement reconciliation asks this for the movements an import
+        created: the page then offers each one its own date with «Связать с
+        операцией» and «Не оно». A movement that already closes a date, or
+        a pairing its owner ruled out, is left out — the refusal is not
+        offered twice.
+        """
+        if not movements:
+            return {}
+        today = timezone.localdate()
+        shapes = {
+            (movement.type, movement.account_id) for movement in movements
+        }
+        self._plan_shapes(user, today, shapes)
+        days = [local_day(movement.date) for movement in movements]
+        first_day, last_day = span_around(days)
+        plans = self._plans_around(
+            user=user,
+            shapes=shapes,
+            first_day=first_day,
+            last_day=last_day,
+        )
+        if not plans:
+            return {}
+        dismissed = self._match_repository.dismissed_pairs(
+            planned.pk for planned in plans
+        )
+        closed = self._match_repository.closed_movements(
+            movement.pk for movement in movements
+        )
+        grouped: dict[tuple[int, str, int], list[Transaction]] = defaultdict(
+            list,
+        )
+        for movement in movements:
+            if movement.pk in closed:
+                continue
+            grouped[(user.pk, movement.type, movement.account_id)].append(
+                movement,
+            )
+        pairs = self._pairs(
+            plans,
+            {shape: _reorder(items) for shape, items in grouped.items()},
+            dismissed,
+        )
+        proposals: dict[int, PlannedMatch] = {}
+        for planned, found, is_exact in pairs:
+            if isinstance(found, _ProposedMovement):
+                continue
+            proposals[found.pk] = PlannedMatch(
+                planned=planned,
+                movement=found,
+                is_exact=is_exact,
+            )
+        return proposals
 
     def dismiss(
         self,
@@ -314,37 +428,61 @@ class PlannedMatchService:
             raise PermissionDenied(_('Операция не найдена.'))
         self._match_repository.dismiss(planned, movement)
 
-    def _plan_the_owner_schedules(
+    def _plan_shapes(
         self,
         user: 'User',
         today: date,
-        criteria: MovementCriteria,
+        shapes: set[tuple[str, int]],
     ) -> None:
-        """Materialise what the owner's schedules of this shape reached.
+        """Materialise what the owner's schedules of these shapes reached.
 
-        The composer is one of the places that asks about planned dates, so
-        it plans them the way the screen does: lazily, under its own
-        owner's rules, and only for the schedules the typed movement could
-        belong to — the same type on the same account.
+        Every place that asks about planned dates plans them lazily, under
+        its own owner's rules, and only for the schedules the movements in
+        question could belong to — the same type on the same account.
         """
         operations = self._recurring_service.get_owned(user).filter(
-            type=criteria.type_value,
-            account=criteria.account,
+            type__in={type_value for type_value, _ in shapes},
+            account_id__in={account_id for _, account_id in shapes},
         )
         for operation in operations:
             if operation.status != RecurringOperationStatus.ACTIVE:
+                continue
+            if (operation.type, operation.account_id) not in shapes:
                 continue
             try:
                 self._recurring_service.ensure_planned(operation, today)
             except ValidationError:
                 # A rule that is being edited right now is refreshed by the
-                # next visit; the composer still answers with what is saved.
+                # next visit; the caller still answers with what is saved.
                 continue
+
+    def _plans_around(
+        self,
+        *,
+        user: 'User',
+        shapes: Iterable[tuple[str, int]],
+        first_day: date,
+        last_day: date,
+    ) -> list[PlannedOperation]:
+        """The waiting dates of these shapes that lie in the given days."""
+        plans: list[PlannedOperation] = []
+        for type_value, account_id in shapes:
+            plans.extend(
+                self._match_repository.expected_for_movement(
+                    user=user,
+                    type_value=type_value,
+                    account_id=account_id,
+                    first_day=first_day,
+                    last_day=last_day,
+                ),
+            )
+        plans.sort(key=lambda planned: (planned.due_date, planned.pk))
+        return plans
 
     def _movements_around(
         self,
         plans: 'list[PlannedOperation]',
-    ) -> 'dict[tuple[int, str, int], _Movements]':
+    ) -> dict[tuple[int, str, int], _Candidates]:
         """The unlinked movements the dates may be paired with.
 
         One query per schedule owner, type and account, over the windows of
@@ -362,9 +500,9 @@ class PlannedMatchService:
                 account.pk,
             )
             ranges[key].append(window_around(planned.due_date))
-        movements: dict[tuple[int, str, int], _Movements] = {}
+        movements: dict[tuple[int, str, int], _Candidates] = {}
         for (user_id, type_value, account_id), windows in ranges.items():
-            movements[(user_id, type_value, account_id)] = _reorder_by_day(
+            movements[(user_id, type_value, account_id)] = _reorder(
                 self._match_repository.movements_between(
                     user_id=user_id,
                     type_value=type_value,
@@ -374,14 +512,57 @@ class PlannedMatchService:
             )
         return movements
 
+    def _pairs(
+        self,
+        plans: Sequence[PlannedOperation],
+        movements: Mapping[tuple[int, str, int], _Candidates],
+        dismissed: set[tuple[int, int]],
+    ) -> list[tuple[PlannedOperation, Movement, bool]]:
+        """Pair every date that fits with a movement, equal sums first.
+
+        Both sides are used at most once, so the same movement can never
+        answer two dates and two movements never answer one date. The
+        second pass only offers what the first left: an approximate sum
+        must not take a movement an equal sum is waiting for.
+        """
+        taken: set[int] = set()
+        paired: set[int] = set()
+        pairs: list[tuple[PlannedOperation, Movement, bool]] = []
+        for priority in (
+            constants.RECURRING_MATCH_PRIORITY_EXACT,
+            constants.RECURRING_MATCH_PRIORITY_APPROXIMATE,
+        ):
+            for planned in plans:
+                if planned.pk in paired:
+                    continue
+                movement = self._best_for_plan(
+                    planned,
+                    movements,
+                    dismissed,
+                    taken,
+                    priority,
+                )
+                if movement is None:
+                    continue
+                taken.add(movement.pk)
+                paired.add(planned.pk)
+                pairs.append(
+                    (
+                        planned,
+                        movement,
+                        priority == constants.RECURRING_MATCH_PRIORITY_EXACT,
+                    ),
+                )
+        return pairs
+
     def _best_for_plan(
         self,
         planned: PlannedOperation,
-        movements: 'dict[tuple[int, str, int], _Movements]',
-        dismissed: 'set[tuple[int, int]]',
-        taken: 'set[int]',
+        movements: Mapping[tuple[int, str, int], _Candidates],
+        dismissed: set[tuple[int, int]],
+        taken: set[int],
         priority: int,
-    ) -> 'Transaction | None':
+    ) -> Movement | None:
         """The movement of one priority this date would be paired with."""
         account = planned.snapshot_account
         if account is None:
@@ -395,9 +576,9 @@ class PlannedMatchService:
         start = bisect_left(window.days, first_day)
         end = bisect_right(window.days, last_day)
         plan_category = plan_category_id(planned)
-        best: Transaction | None = None
+        best: Movement | None = None
         best_key: tuple[tuple[int, int], int] | None = None
-        for movement in window.movements[start:end]:
+        for movement in window.items[start:end]:
             if movement.pk in taken:
                 continue
             if (planned.pk, movement.pk) in dismissed:

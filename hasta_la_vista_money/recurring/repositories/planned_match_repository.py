@@ -20,7 +20,6 @@ from hasta_la_vista_money.recurring.models import (
 from hasta_la_vista_money.transactions.models import Transaction
 
 if TYPE_CHECKING:
-    from hasta_la_vista_money.finance_account.models import Account
     from hasta_la_vista_money.users.models import User
 
 
@@ -102,7 +101,7 @@ class PlannedMatchRepository:
         *,
         user: 'User',
         type_value: str,
-        account: 'Account',
+        account_id: int,
         first_day: date,
         last_day: date,
     ) -> 'list[PlannedOperation]':
@@ -122,8 +121,8 @@ class PlannedMatchRepository:
                 due_date__lte=last_day,
             )
             .filter(
-                Q(account_id=account.pk)
-                | Q(account__isnull=True, recurring__account_id=account.pk),
+                Q(account_id=account_id)
+                | Q(account__isnull=True, recurring__account_id=account_id),
             )
             .select_related(
                 'recurring',
@@ -133,6 +132,17 @@ class PlannedMatchRepository:
                 'category',
             )
             .order_by('due_date', 'pk'),
+        )
+
+    def closed_movements(
+        self,
+        movement_ids: Iterable[int],
+    ) -> set[int]:
+        """The movements of this set that already close a waiting date."""
+        return set(
+            PlannedOperation.objects.filter(
+                transaction_id__in=list(movement_ids),
+            ).values_list('transaction_id', flat=True),
         )
 
     def expected_owned(

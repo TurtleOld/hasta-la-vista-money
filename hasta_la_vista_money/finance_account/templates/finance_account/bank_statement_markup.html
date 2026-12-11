@@ -90,6 +90,17 @@
                             {% if item.duplicate %}
                                 <div class="markup-duplicate">{% blocktranslate with movement=item.duplicate %}Похоже, уже учтена: {{ movement }}{% endblocktranslate %}</div>
                             {% endif %}
+                            {% if item.planned %}
+                                <div class="markup-planned">
+                                    <span>{% translate 'Похоже на плановую операцию:' %}</span>
+                                    <b>{{ item.planned.recurring.name }}</b>
+                                    <span>{{ item.planned.due_date|date:'d.m.Y' }} · {{ item.planned.amount|floatformat:2 }} {{ item.planned.snapshot_currency }}</span>
+                                    <label class="markup-check-all">
+                                        <input type="checkbox" name="planned-{{ row.pk }}" value="{{ item.planned.pk }}">
+                                        {% translate 'Связать при проведении' %}
+                                    </label>
+                                </div>
+                            {% endif %}
                         </div>
                         <div class="finances-row-amount {% if row.transaction_type == 'income' %}finances-positive{% else %}finances-negative{% endif %}">
                             {% if row.transaction_type == 'income' %}+{% else %}-{% endif %}{{ row.amount|floatformat:2 }} {{ upload.account.currency }}

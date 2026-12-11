@@ -1046,3 +1046,209 @@ class OwnedScheduleGuardTests(PlannedMatchTestCase):
                 for m in matches
             ),
         )
+
+
+class RowProposalTests(PlannedMatchTestCase):
+    """The markup asks which waiting date each statement row closes."""
+
+    def criteria(self, **overrides: Any) -> MovementCriteria:
+        values: dict[str, Any] = {
+            'type_value': TransactionType.EXPENSE,
+            'account': self.account,
+            'day': TODAY,
+            'amount': Decimal('600.00'),
+            'category_id': None,
+        }
+        values.update(overrides)
+        return MovementCriteria(**values)
+
+    def proposals(
+        self,
+        rows: dict[int, MovementCriteria],
+    ) -> dict[int, PlannedOperation]:
+        return self.match_service.proposals_for_criteria(self.user, rows)
+
+    def test_the_waiting_date_of_a_row_is_offered(self) -> None:
+        operation = self.make_schedule()
+        planned = self.plan_at(operation)
+
+        offers = self.proposals(
+            {7: self.criteria(day=planned.due_date)},
+        )
+
+        self.assertEqual(list(offers), [7])
+        self.assertEqual(offers[7].pk, planned.pk)
+
+    def test_a_row_of_another_sum_is_not_offered_without_a_category(
+        self,
+    ) -> None:
+        operation = self.make_schedule()
+        planned = self.plan_at(operation)
+
+        self.assertEqual(
+            self.proposals(
+                {
+                    7: self.criteria(
+                        day=planned.due_date,
+                        amount=Decimal(690),
+                    ),
+                },
+            ),
+            {},
+        )
+
+    def test_a_row_of_another_type_is_not_offered(self) -> None:
+        operation = self.make_schedule()
+        planned = self.plan_at(operation)
+
+        self.assertEqual(
+            self.proposals(
+                {
+                    7: self.criteria(
+                        day=planned.due_date,
+                        type_value=TransactionType.INCOME,
+                    ),
+                },
+            ),
+            {},
+        )
+
+    def test_a_closed_date_is_not_offered(self) -> None:
+        operation = self.make_schedule()
+        planned = self.plan_at(operation)
+        self.actions.skip(self.user, planned.pk)
+
+        self.assertEqual(
+            self.proposals({7: self.criteria(day=planned.due_date)}),
+            {},
+        )
+
+    def test_one_date_is_offered_for_one_row_only(self) -> None:
+        operation = self.make_schedule()
+        planned = self.plan_at(operation)
+        rows = {
+            1: self.criteria(day=planned.due_date),
+            2: self.criteria(day=planned.due_date),
+        }
+
+        offers = self.proposals(rows)
+
+        self.assertEqual(len(offers), 1)
+        self.assertEqual(next(iter(offers.values())).pk, planned.pk)
+
+    def test_the_dates_are_materialised_on_demand(self) -> None:
+        operation = self.make_schedule(planned=False)
+        self.assertFalse(
+            PlannedOperation.objects.filter(recurring=operation).exists(),
+        )
+
+        offers = self.proposals({7: self.criteria()})
+
+        self.assertTrue(offers)
+        self.assertTrue(
+            PlannedOperation.objects.filter(recurring=operation).exists(),
+        )
+
+    def test_a_row_far_from_the_date_is_not_offered(self) -> None:
+        operation = self.make_schedule()
+        planned = self.plan_at(operation)
+        far_day = planned.due_date + timedelta(
+            days=constants.RECURRING_MATCH_WINDOW_DAYS + 1,
+        )
+
+        self.assertEqual(
+            self.proposals({7: self.criteria(day=far_day)}),
+            {},
+        )
+
+
+class MovementProposalTests(PlannedMatchTestCase):
+    """The reconciliation asks which date each imported movement closes."""
+
+    def proposals(
+        self,
+        movements: list[Transaction],
+    ) -> dict[int, Any]:
+        return self.match_service.proposals_for_movements(
+            self.user,
+            movements,
+        )
+
+    def test_the_waiting_date_of_a_movement_is_offered(self) -> None:
+        operation = self.make_schedule()
+        planned = self.plan_at(operation)
+        movement = self.make_movement(
+            day=planned.due_date,
+            description='Списание за интернет',
+        )
+
+        offers = self.proposals([movement])
+
+        self.assertEqual(list(offers), [movement.pk])
+        self.assertEqual(offers[movement.pk].planned.pk, planned.pk)
+        self.assertTrue(offers[movement.pk].is_exact)
+
+    def test_a_linked_movement_is_not_offered(self) -> None:
+        operation = self.make_schedule()
+        planned = self.plan_at(operation)
+        movement = self.make_movement(day=planned.due_date)
+        self.actions.link(self.user, planned.pk, movement.pk)
+
+        self.assertEqual(self.proposals([movement]), {})
+
+    def test_a_dismissed_pairing_is_not_offered(self) -> None:
+        operation = self.make_schedule()
+        planned = self.plan_at(operation)
+        movement = self.make_movement(day=planned.due_date)
+        self.match_service.dismiss(self.user, planned.pk, movement.pk)
+
+        self.assertEqual(self.proposals([movement]), {})
+
+    def test_one_date_is_offered_for_one_movement_only(self) -> None:
+        operation = self.make_schedule()
+        planned = self.plan_at(operation)
+        movements = [
+            self.make_movement(day=planned.due_date),
+            self.make_movement(day=planned.due_date),
+        ]
+
+        offers = self.proposals(movements)
+
+        self.assertEqual(len(offers), 1)
+        self.assertEqual(
+            next(iter(offers.values())).planned.pk,
+            planned.pk,
+        )
+
+    def test_a_movement_of_another_owner_is_not_offered(self) -> None:
+        stranger = UserFactory.create()
+        stranger_account = AccountFactory.create(user=stranger)
+        stranger_category = Category.objects.create(
+            user=stranger,
+            name='Связь',
+            type=TransactionType.EXPENSE,
+        )
+        operation = self.make_schedule(
+            owner=stranger,
+            account=stranger_account,
+            category=stranger_category,
+        )
+        planned = self.plan_at(operation)
+        movement = self.make_movement(
+            day=planned.due_date,
+            owner=stranger,
+            account=stranger_account,
+            category=stranger_category,
+        )
+
+        self.assertEqual(self.proposals([movement]), {})
+
+    def test_a_movement_outside_the_window_is_not_offered(self) -> None:
+        operation = self.make_schedule()
+        planned = self.plan_at(operation)
+        movement = self.make_movement(
+            day=planned.due_date
+            + timedelta(days=constants.RECURRING_MATCH_WINDOW_DAYS + 1),
+        )
+
+        self.assertEqual(self.proposals([movement]), {})
