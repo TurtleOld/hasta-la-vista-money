@@ -113,6 +113,10 @@ class UsersContainer(containers.DeclarativeContainer):
         BalanceHistoryServiceProtocol
     ] = providers.Dependency()
 
+    recurring: providers.DependenciesContainer = (
+        providers.DependenciesContainer()
+    )
+
     statistics_repository = providers.Singleton(StatisticsRepository)
 
     user_statistics_service: providers.Factory[
@@ -191,6 +195,7 @@ class UsersContainer(containers.DeclarativeContainer):
         ),
         statement_row_repository=statement_row_repository,
         balance_verification_service=statement_balance_verification_service,
+        planned_link_service=recurring.planned_operation_action_service,
     )
 
     bank_statement_import_service: providers.Factory[

@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Any, Final, cast
 import structlog
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db import IntegrityError, transaction
 from django.db.models import QuerySet
@@ -27,13 +27,19 @@ from hasta_la_vista_money.constants import (
     PAGINATE_BY_DEFAULT,
     STATEMENT_RECONCILIATION_PAGE_SIZE,
 )
+from hasta_la_vista_money.core.ids import positive_int
 from hasta_la_vista_money.finance_account.forms import (
     BankStatementUploadForm,
     RepaymentTransferLinkForm,
 )
 from hasta_la_vista_money.finance_account.models import Account
+from hasta_la_vista_money.recurring.protocols import (
+    PlannedMatchServiceProtocol,
+    PlannedOperationActionServiceProtocol,
+)
+from hasta_la_vista_money.recurring.types import MovementCriteria
 from hasta_la_vista_money.transactions.forms import CategoryForm
-from hasta_la_vista_money.transactions.models import Category
+from hasta_la_vista_money.transactions.models import Category, Transaction
 from hasta_la_vista_money.users.models import (
     BankStatementRow,
     BankStatementUpload,
@@ -45,6 +51,9 @@ from hasta_la_vista_money.users.protocols.services import (
     BankStatementReconciliationServiceProtocol,
     StatementMarkupServiceProtocol,
     StatementRowLinkServiceProtocol,
+)
+from hasta_la_vista_money.users.repositories.transfer_matching import (
+    local_row_date,
 )
 from hasta_la_vista_money.users.services.bank_statement import (
     RosDorBankRowKind,
@@ -62,7 +71,10 @@ from hasta_la_vista_money.users.services.statement_markup import (
 from hasta_la_vista_money.users.tasks import process_bank_statement_task
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable, Mapping
+
     from hasta_la_vista_money.core.types import RequestWithContainer
+    from hasta_la_vista_money.recurring.models import PlannedOperation
 
 
 logger = structlog.get_logger(__name__)
@@ -119,6 +131,109 @@ def _link_service(request: HttpRequest) -> StatementRowLinkServiceProtocol:
         'StatementRowLinkServiceProtocol',
         request_with_container.container.users.statement_row_link_service(),
     )
+
+
+def _matches(request: HttpRequest) -> PlannedMatchServiceProtocol:
+    """Resolve the planned-operation matcher through the container."""
+    request_with_container = cast('RequestWithContainer', request)
+    return cast(
+        'PlannedMatchServiceProtocol',
+        request_with_container.container.recurring.planned_match_service(),
+    )
+
+
+def _planned_actions(
+    request: HttpRequest,
+) -> PlannedOperationActionServiceProtocol:
+    """Resolve the planned-date actions through the container."""
+    request_with_container = cast('RequestWithContainer', request)
+    return cast(
+        'PlannedOperationActionServiceProtocol',
+        request_with_container.container.recurring.planned_operation_action_service(),
+    )
+
+
+def _row_criteria(
+    row: BankStatementRow,
+    upload: BankStatementUpload,
+    remembered_category: int | None,
+) -> MovementCriteria | None:
+    """The movement a markup row will be posted as, as the matcher reads it.
+
+    The category is the one the page already offers for the row: a
+    remembered category of this merchant makes a sum within the tolerance
+    the same payment, not only an equal one.
+    """
+    if (
+        row.transaction_type not in BankStatementRow.TransactionType.values
+        or row.amount is None
+        or row.transaction_date is None
+        or row.kind == RosDorBankRowKind.OWN_C2C
+    ):
+        return None
+    return MovementCriteria(
+        type_value=row.transaction_type,
+        account=upload.account,
+        day=local_row_date(row.transaction_date),
+        amount=row.amount,
+        category_id=remembered_category,
+    )
+
+
+def _planned_hints(
+    request: HttpRequest,
+    user: 'User',
+    upload: BankStatementUpload,
+    rows: 'Iterable[BankStatementRow]',
+    recorded: 'Mapping[int, Any]',
+    *,
+    remembered: 'Mapping[int, int]',
+) -> 'dict[int, PlannedOperation]':
+    """The waiting planned date each row of the page probably closes."""
+    criteria = {}
+    for row in rows:
+        if row.pk in recorded:
+            continue
+        found = _row_criteria(row, upload, remembered.get(row.pk))
+        if found is not None:
+            criteria[row.pk] = found
+    return _matches(request).proposals_for_criteria(user, criteria)
+
+
+def _planned_offers(
+    request: HttpRequest,
+    upload: BankStatementUpload,
+) -> list[dict[str, Any]]:
+    """The pairings proposed for the movements this upload was imported as.
+
+    The block belongs to the upload, not to the page being reviewed: it is
+    read from every movement the import created, so the pairings are there
+    on the first open whatever rows the filter and the pagination show.
+    The import itself links nothing — the owner clicks.
+    """
+    rows = list(
+        BankStatementRow.objects.filter(
+            upload=upload,
+            decision=BankStatementRow.Decision.NEW,
+            transaction__isnull=False,
+        ).order_by('transaction_date', 'pk'),
+    )
+    movements = list(
+        Transaction.objects.filter(
+            pk__in=[row.transaction_id for row in rows],
+        ).select_related('account', 'category'),
+    )
+    if not movements:
+        return []
+    offers = _matches(request).proposals_for_movements(
+        cast('User', request.user),
+        movements,
+    )
+    return [
+        {'row': row, 'match': offers[row.transaction_id]}
+        for row in rows
+        if row.transaction_id in offers
+    ]
 
 
 class BankStatementUploadView(
@@ -388,6 +503,10 @@ class BankStatementReconciliationView(
         # a movement recorded later is never hidden by a stale page.
         snapshot = service.refresh_candidates(rows)
         context['page_obj'] = page
+        context['planned_offers'] = _planned_offers(
+            self.request,
+            self.object,
+        )
         context['rows'] = [
             {
                 'row': row,
@@ -464,6 +583,14 @@ class BankStatementMarkupView(
         context['exclusions'] = service.confirmed_exclusions(self.object)
         context['legacy_skips'] = service.legacy_skipped_rows(self.object)
         context['exclusion_codes'] = BankStatementRow.ExclusionCode.choices
+        planned = _planned_hints(
+            self.request,
+            user,
+            self.object,
+            page,
+            duplicates,
+            remembered=remembered,
+        )
         context['rows'] = [
             {
                 'row': row,
@@ -477,6 +604,7 @@ class BankStatementMarkupView(
                 'remembered_id': remembered.get(row.pk),
                 'duplicate': duplicate_labels.get(row.pk),
                 'kind_label': ROW_KIND_LABELS.get(row.kind, ''),
+                'planned': planned.get(row.pk),
                 'refund_default': row.kind == RosDorBankRowKind.CANCEL
                 and not any(
                     c.name == REFUND_CATEGORY_NAME
@@ -489,26 +617,75 @@ class BankStatementMarkupView(
 
 
 def _markup_message(reason: str) -> str:
-    if reason == 'selection':
-        return str(
-            _('Выберите строки одного направления, кроме своих переводов.'),
-        )
-    if reason == 'category':
-        return str(_('Выберите категорию подходящего типа.'))
-    if reason == 'account':
-        return str(_('Выберите свой счёт для перевода.'))
-    if reason == 'account_number':
-        return str(_('Номер счёта выбранного счёта не подходит.'))
-    return str(_('Строка уже размечена или срок разметки истёк.'))
+    reasons = {
+        'selection': _(
+            'Выберите строки одного направления, кроме своих переводов.',
+        ),
+        'category': _('Выберите категорию подходящего типа.'),
+        'account': _('Выберите свой счёт для перевода.'),
+        'account_number': _('Номер счёта выбранного счёта не подходит.'),
+        'planned': _(
+            'Плановая операция уже выполнена или не подходит. '
+            'Проведите строку без связывания.',
+        ),
+        'planned_id': _(
+            'Не удалось распознать плановую операцию для строки. '
+            'Строка осталась неразмеченной.',
+        ),
+    }
+    return str(
+        reasons.get(reason, _('Строка уже размечена или срок разметки истёк.')),
+    )
+
+
+def _planned_links(
+    request: HttpRequest,
+) -> tuple[dict[int, int], set[int]]:
+    """Read the planned dates the owner asked to close with each row.
+
+    An unticked box sends no key at all, and that is no choice. A key that
+    is there without a usable value — an empty one, or a superscript two,
+    which is a digit to ``str.isdigit`` but not a number — is reported back
+    with its row: such a row stays unresolved instead of being posted as if
+    the link had never been asked for.
+    """
+    links: dict[int, int] = {}
+    broken: set[int] = set()
+    for value in request.POST.getlist('row'):
+        row_id = positive_int(value)
+        if row_id is None:
+            continue
+        key = f'planned-{row_id}'
+        if key not in request.POST:
+            continue
+        planned_id = positive_int(request.POST.get(key, '').strip())
+        if planned_id is None:
+            broken.add(row_id)
+            continue
+        links[row_id] = planned_id
+    return links, broken
+
+
+def _planned_choice(
+    request: HttpRequest,
+) -> tuple[dict[int, int], set[int]]:
+    """The chosen links, and the rows whose choice cannot be read."""
+    links, broken = _planned_links(request)
+    if broken:
+        messages.error(request, _markup_message('planned_id'))
+    return links, broken
 
 
 def _deferred_rows(request: HttpRequest) -> set[int]:
     """Return rows ticked «Отложить»; they stay unresolved."""
-    return {
-        int(value)
-        for value in request.POST.getlist('row')
-        if value.isdigit() and request.POST.get(f'defer-{value}')
-    }
+    deferred: set[int] = set()
+    for value in request.POST.getlist('row'):
+        row_id = positive_int(value)
+        if row_id is None:
+            continue
+        if request.POST.get(f'defer-{row_id}'):
+            deferred.add(row_id)
+    return deferred
 
 
 def _markup_decisions(
@@ -522,26 +699,29 @@ def _markup_decisions(
     """
     decisions: dict[int, tuple[str, int | str | None]] = {}
     for value in request.POST.getlist('row'):
-        if not value.isdigit():
+        row_id = positive_int(value)
+        if row_id is None:
             continue
-        if request.POST.get(f'defer-{value}'):
+        if request.POST.get(f'defer-{row_id}'):
             continue
-        exclusion = request.POST.get(f'exclude-{value}', '')
+        exclusion = request.POST.get(f'exclude-{row_id}', '')
         if exclusion:
-            decisions[int(value)] = ('skip', exclusion)
+            decisions[row_id] = ('skip', exclusion)
             continue
-        already = request.POST.get(f'already-{value}')
+        already = request.POST.get(f'already-{row_id}')
         if already:
-            decisions[int(value)] = ('linked', already)
+            decisions[row_id] = ('linked', already)
             continue
-        account = request.POST.get(f'account-{value}', '')
-        category = request.POST.get(f'category-{value}', '')
-        if account.isdigit():
-            decisions[int(value)] = ('transfer', int(account))
-        elif category == 'refund':
-            decisions[int(value)] = ('post', None)
-        elif category.isdigit():
-            decisions[int(value)] = ('post', int(category))
+        account_id = positive_int(request.POST.get(f'account-{row_id}', ''))
+        if account_id is not None:
+            decisions[row_id] = ('transfer', account_id)
+            continue
+        category = request.POST.get(f'category-{row_id}', '')
+        category_id = positive_int(category)
+        if category == 'refund':
+            decisions[row_id] = ('post', None)
+        elif category_id is not None:
+            decisions[row_id] = ('post', category_id)
     return decisions
 
 
@@ -576,9 +756,14 @@ class BankStatementMarkupDecisionView(LoginRequiredMixin, View):
             user=user,
             account__user=user,
         )
-        decisions = _markup_decisions(request)
+        links, broken = _planned_choice(request)
+        decisions = {
+            row_id: decision
+            for row_id, decision in _markup_decisions(request).items()
+            if row_id not in broken
+        }
         deferred = _deferred_rows(request)
-        if not decisions and not deferred:
+        if not decisions and not deferred and not broken:
             messages.error(
                 request,
                 _('Выберите категорию хотя бы для одной строки.'),
@@ -588,6 +773,7 @@ class BankStatementMarkupDecisionView(LoginRequiredMixin, View):
                 upload_id,
                 user.pk,
                 decisions,
+                links,
             )
             if decided:
                 messages.success(
@@ -616,11 +802,18 @@ class BankStatementMarkupBulkView(LoginRequiredMixin, View):
             user=user,
             account__user=user,
         )
-        handled = _resolved_rows(request, upload_id) | _deferred_rows(request)
+        links, broken = _planned_choice(request)
+        handled = (
+            _resolved_rows(request, upload_id)
+            | _deferred_rows(request)
+            | broken
+        )
         row_ids = [
-            int(value)
-            for value in request.POST.getlist('rows')
-            if value.isdigit() and int(value) not in handled
+            row_id
+            for row_id in (
+                positive_int(value) for value in request.POST.getlist('rows')
+            )
+            if row_id is not None and row_id not in handled
         ]
         if handled and not row_ids:
             return redirect(
@@ -639,7 +832,8 @@ class BankStatementMarkupBulkView(LoginRequiredMixin, View):
                     ).values_list('pk', flat=True),
                 ),
                 user.pk,
-                int(category) if category.isdigit() else None,
+                positive_int(category),
+                links,
             )
         except StatementMarkupConflictError as error:
             messages.error(
@@ -664,11 +858,13 @@ class BankStatementMarkupRememberedView(LoginRequiredMixin, View):
             user=user,
             account__user=user,
         )
+        links, broken = _planned_choice(request)
         _resolved_rows(request, upload_id)
         posted, skipped = _markup_service(request).post_remembered(
             upload_id,
             user.pk,
-            _deferred_rows(request),
+            _deferred_rows(request) | broken,
+            links,
         )
         messages.success(
             request,
@@ -896,8 +1092,7 @@ class BankStatementReconciliationDecisionView(LoginRequiredMixin, View):
         )
 
     def _candidate_id(self, request: HttpRequest) -> int | None:
-        value = request.POST.get('candidate')
-        return int(value) if value and value.isdigit() else None
+        return positive_int(request.POST.get('candidate', '').strip())
 
     def _stale_response(
         self,
@@ -934,14 +1129,16 @@ class BankStatementReconciliationManualLinkView(LoginRequiredMixin, View):
         row_id: int,
     ) -> HttpResponse:
         row = self._row(request, upload_id, row_id)
-        value = request.POST.get('transaction', '')
-        if not value.isdigit():
+        movement_id = positive_int(
+            request.POST.get('transaction', '').strip(),
+        )
+        if movement_id is None:
             return HttpResponse(status=400)
         user = cast('User', request.user)
         try:
             _reconciliation_service(request).link_recorded_movement(
                 row.pk,
-                int(value),
+                movement_id,
                 user.pk,
             )
         except ReconciliationExpiredError:
@@ -991,6 +1188,121 @@ class BankStatementReconciliationManualLinkView(LoginRequiredMixin, View):
         }
 
 
+class BankStatementReconciliationPlannedLinkView(LoginRequiredMixin, View):
+    """«Связать с операцией»: close a planned date with an imported movement.
+
+    The import has already created the movement, so nothing is posted here:
+    the action service locks the date and closes it one to one, and the
+    balance of the account stays as the bank left it.
+    """
+
+    def post(
+        self,
+        request: HttpRequest,
+        upload_id: int,
+        row_id: int,
+        planned_id: int,
+    ) -> HttpResponse:
+        movement = _row_movement(request, upload_id, row_id)
+        if movement is None:
+            messages.error(
+                request,
+                _('У строки выписки пока нет операции для связывания.'),
+            )
+            return _back_to_reconciliation(upload_id)
+        try:
+            _planned_actions(request).link_matching(
+                cast('User', request.user),
+                planned_id,
+                movement,
+            )
+        except (ValidationError, PermissionDenied) as error:
+            messages.error(request, _error_text(error))
+        else:
+            messages.success(
+                request,
+                _('Плановая операция связана с операцией выписки.'),
+            )
+        return _back_to_reconciliation(upload_id)
+
+
+class BankStatementReconciliationPlannedDismissView(LoginRequiredMixin, View):
+    """«Не оно»: never offer this pairing again.
+
+    Nothing is linked and no money moves: the refusal is remembered for
+    the owner of both sides.
+    """
+
+    def post(
+        self,
+        request: HttpRequest,
+        upload_id: int,
+        row_id: int,
+        planned_id: int,
+    ) -> HttpResponse:
+        movement = _row_movement(request, upload_id, row_id)
+        if movement is None:
+            messages.error(
+                request,
+                _('У строки выписки пока нет операции для связывания.'),
+            )
+            return _back_to_reconciliation(upload_id)
+        try:
+            _matches(request).dismiss(
+                cast('User', request.user),
+                planned_id,
+                movement,
+            )
+        except (ValidationError, PermissionDenied) as error:
+            messages.error(request, _error_text(error))
+        else:
+            messages.success(
+                request,
+                constants.RECURRING_MATCH_DISMISSED_MESSAGE,
+            )
+        return _back_to_reconciliation(upload_id)
+
+
+def _row_movement(
+    request: HttpRequest,
+    upload_id: int,
+    row_id: int,
+) -> int | None:
+    """The movement of a row of an upload that is still being reviewed.
+
+    An expired or cleaned upload takes no decisions: a tab left open past
+    the deadline must not close a planned date any more.
+    """
+    user = cast('User', request.user)
+    row = get_object_or_404(
+        BankStatementRow.objects.filter(
+            upload__in=_reconciliation_service(request).available_uploads(
+                user.pk,
+            ),
+        ),
+        pk=row_id,
+        upload_id=upload_id,
+        upload__account__user=user,
+    )
+    return row.transaction_id
+
+
+def _back_to_reconciliation(upload_id: int) -> HttpResponse:
+    return redirect(
+        reverse(
+            'finance_account:bank_statement_reconciliation',
+            args=[upload_id],
+        ),
+    )
+
+
+def _error_text(error: Exception) -> str:
+    """One readable line out of a refused pairing."""
+    if isinstance(error, ValidationError):
+        return ' '.join(str(message) for message in error.messages)
+    return str(error)
+
+
 class BankStatementReconciliationBulkView(LoginRequiredMixin, View):
     """Apply one reconciliation decision to selected rows independently."""
 
@@ -1016,9 +1328,11 @@ class BankStatementReconciliationBulkView(LoginRequiredMixin, View):
                 status=400,
             )
         row_ids = [
-            int(value)
-            for value in request.POST.getlist('rows')
-            if value.isdigit()
+            row_id
+            for row_id in (
+                positive_int(value) for value in request.POST.getlist('rows')
+            )
+            if row_id is not None
         ]
         results = _reconciliation_service(request).bulk_decide(
             row_ids,

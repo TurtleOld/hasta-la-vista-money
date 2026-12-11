@@ -84,6 +84,51 @@
             </form>
         {% endif %}
 
+        {% if planned_offers %}
+            <section class="composer-card recon-planned-block" aria-label="{% translate 'Предложенные совпадения' %}">
+                <div class="composer-hd">
+                    <h2 class="recon-col-title">{% translate 'Предложенные совпадения' %}</h2>
+                    <span class="finances-muted">{% translate 'Ничего не связано без вашего решения' %}</span>
+                </div>
+                <ul class="recon-planned-list">
+                    {% for offer in planned_offers %}
+                        <li class="recon-planned">
+                            <div>
+                                <div class="finances-row-title">{{ offer.match.planned.recurring.name }}</div>
+                                <div class="finances-row-sub">
+                                    {{ offer.row.description }} · {{ offer.row.transaction_date|date:'d.m.Y' }} · {{ offer.row.amount|floatformat:2 }} {{ upload.account.currency }}
+                                </div>
+                                <div class="finances-row-sub">
+                                    {% translate 'Похоже на плановую операцию:' %}
+                                    {{ offer.match.planned.due_date|date:'d.m.Y' }} ·
+                                    {{ offer.match.planned.amount|floatformat:2 }} {{ offer.match.planned.snapshot_currency }}
+                                    {% if offer.match.is_exact %}
+                                        <span class="recon-planned-note">{% translate 'сумма совпадает' %}</span>
+                                    {% else %}
+                                        <span class="recon-planned-note">{% translate 'сумма близкая' %}</span>
+                                    {% endif %}
+                                </div>
+                            </div>
+                            <div class="recon-planned-actions">
+                                <form method="post" action="{% url 'finance_account:bank_statement_reconciliation_planned_link' upload.pk offer.row.pk offer.match.planned.pk %}">
+                                    {% csrf_token %}
+                                    <button type="submit" class="finances-button finances-button-primary">
+                                        {% translate 'Связать с операцией' %}
+                                    </button>
+                                </form>
+                                <form method="post" action="{% url 'finance_account:bank_statement_reconciliation_planned_dismiss' upload.pk offer.row.pk offer.match.planned.pk %}">
+                                    {% csrf_token %}
+                                    <button type="submit" class="finances-button finances-button-secondary">
+                                        {% translate 'Не оно' %}
+                                    </button>
+                                </form>
+                            </div>
+                        </li>
+                    {% endfor %}
+                </ul>
+            </section>
+        {% endif %}
+
         {% for item in rows %}{% with row=item.row %}
             <section class="composer-card recon-card">
                 <div class="composer-hd recon-card-hd">

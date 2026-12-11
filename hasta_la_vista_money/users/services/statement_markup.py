@@ -1,10 +1,11 @@
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from enum import StrEnum
 from typing import Final
 
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import Model, Q, QuerySet
 from django.utils import timezone
@@ -28,6 +29,9 @@ from hasta_la_vista_money.finance_account.validators import (
 from hasta_la_vista_money.receipts.models import OPERATION_TYPES, Receipt
 from hasta_la_vista_money.receipts.services.receipt_creator import (
     receipt_balance_delta,
+)
+from hasta_la_vista_money.recurring.protocols import (
+    PlannedOperationActionServiceProtocol,
 )
 from hasta_la_vista_money.system.models import AuditOperationKind
 from hasta_la_vista_money.system.services.audit_context import audit_operation
@@ -213,12 +217,15 @@ class StatementMarkupService:
         balance_verification_service: (
             StatementBalanceVerificationServiceProtocol
         ),
+        *,
+        planned_link_service: PlannedOperationActionServiceProtocol,
     ) -> None:
         self._balance_service = balance_service
         self._account_repository = account_repository
         self._transfer_log_repository = transfer_log_repository
         self._statement_row_repository = statement_row_repository
         self._balance_verification_service = balance_verification_service
+        self._planned_link_service = planned_link_service
 
     @staticmethod
     def pending_rows(upload: BankStatementUpload) -> QuerySet[BankStatementRow]:
@@ -406,8 +413,13 @@ class StatementMarkupService:
         row_ids: list[int],
         user_id: int,
         category_id: int | None,
+        planned_links: Mapping[int, int] | None = None,
     ) -> list[BankStatementRow]:
-        """Post rows of one direction with one category, all or nothing."""
+        """Post rows of one direction with one category, all or nothing.
+
+        A row the owner ticked «Связать при проведении» posts its movement
+        and closes the planned date it chose in the same block.
+        """
         rows = list(
             BankStatementRow.objects.filter(
                 pk__in=row_ids,
@@ -431,6 +443,7 @@ class StatementMarkupService:
                     category_id,
                     skip=False,
                     finalize=False,
+                    planned_id=(planned_links or {}).get(row_id),
                 )
                 for row_id in row_ids
             ]
@@ -444,6 +457,7 @@ class StatementMarkupService:
         upload_id: int,
         user_id: int,
         deferred_ids: set[int] | None = None,
+        planned_links: Mapping[int, int] | None = None,
     ) -> tuple[int, int]:
         """Post rows with a remembered category as one operation.
 
@@ -467,8 +481,12 @@ class StatementMarkupService:
                             category_id,
                             skip=False,
                             finalize=False,
+                            planned_id=(planned_links or {}).get(row_id),
                         )
-                    except StatementMarkupConflictError:
+                    except (
+                        StatementMarkupConflictError,
+                        ValidationError,
+                    ):
                         continue
                     posted += 1
             finally:
@@ -590,12 +608,14 @@ class StatementMarkupService:
         upload_id: int,
         user_id: int,
         decisions: dict[int, tuple[str, int | str | None]],
+        planned_links: Mapping[int, int] | None = None,
     ) -> tuple[int, int]:
         """Apply per-row decisions of the markup page as one operation.
 
         A decision is ``('post', category_id)``, ``('transfer', account_id)``,
-        ``('skip', exclusion_code)`` or ``('linked', None)``. Returns the
-        decided and the failed row counts.
+        ``('skip', exclusion_code)`` or ``('linked', None)``. A row that the
+        owner also asked to link posts and closes its planned date together.
+        Returns the decided and the failed row counts.
         """
         upload = BankStatementUpload.objects.get(pk=upload_id, user_id=user_id)
         pending = set(
@@ -648,6 +668,11 @@ class StatementMarkupService:
                             linked=decision == 'linked',
                             link=links.get(row_id),
                             finalize=False,
+                            planned_id=(
+                                (planned_links or {}).get(row_id)
+                                if decision == 'post'
+                                else None
+                            ),
                         )
                     except (StatementMarkupConflictError, ValidationError):
                         continue
@@ -744,10 +769,11 @@ class StatementMarkupService:
         linked: bool = False,
         link: ProbableDuplicate | None = None,
         finalize: bool = True,
+        planned_id: int | None = None,
     ) -> BankStatementRow:
         upload = (
             BankStatementUpload.objects.select_for_update(of=('self',))
-            .select_related('account')
+            .select_related('account', 'user')
             .get(
                 statement_rows__pk=row_id,
                 user_id=user_id,
@@ -787,6 +813,7 @@ class StatementMarkupService:
                 category_id,
             )
             self._remember(row, upload.user, row.transaction)
+            self._link_planned(upload, planned_id, row.transaction)
             row.decision = BankStatementRow.Decision.NEW
         if not skip:
             row.exclusion_code = ''
@@ -836,6 +863,32 @@ class StatementMarkupService:
             row.transaction_id = link.movement_id
         else:
             row.transfer_id = link.movement_id
+
+    def _link_planned(
+        self,
+        upload: BankStatementUpload,
+        planned_id: int | None,
+        movement: Transaction,
+    ) -> None:
+        """Close the planned date the owner chose for this row, if any.
+
+        The date is closed inside the block that created the movement, so
+        a row posted with a planned date either creates one movement and
+        closes that date, or leaves both untouched. The pairing is the one
+        the matcher proposed, and it is checked again under the lock: a
+        date that was closed elsewhere, or money that no longer fits it,
+        takes the whole posting down with it.
+        """
+        if planned_id is None:
+            return
+        try:
+            self._planned_link_service.link_matching(
+                upload.user,
+                planned_id,
+                movement.pk,
+            )
+        except (ValidationError, PermissionDenied) as error:
+            raise StatementMarkupConflictError('planned') from error
 
     def _finalize(self, upload: BankStatementUpload) -> None:
         BankStatementReconciliationService.refresh_outcome_counts(upload)

@@ -99,6 +99,7 @@ class ApplicationContainer(containers.DeclarativeContainer):
     users = providers.Container(
         UsersContainer,
         balance_history_service=finance_account.balance_history_service,
+        recurring=recurring,
     )
 
     transactions.users.override(users)
