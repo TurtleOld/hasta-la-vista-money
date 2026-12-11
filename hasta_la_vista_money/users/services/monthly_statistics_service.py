@@ -27,6 +27,7 @@ from hasta_la_vista_money.users.services.cache import (
 )
 from hasta_la_vista_money.users.services.groups import (
     get_family_groups,
+    readable_groups,
     readable_users,
 )
 
@@ -177,6 +178,7 @@ class StatisticsFilters:
     currency: str = ''
     category_keys: list[str] = field(default_factory=list)
     member: str = 'my'
+    group_id: str = ''
     operations_page: int = 1
     transfers_page: int = 1
     receipts_page: int = 1
@@ -192,6 +194,15 @@ class StatisticsFilters:
         period = query.get('period', '6')
         if period not in {'month', '3', '6', '12', 'range'}:
             period = '6'
+        raw_member = query.get('member')
+        member = _normalize_member_filter(raw_member or 'my')
+        direct_group = (
+            _normalize_group_filter(query.get('group_id'))
+            if raw_member is None
+            else ''
+        )
+        if direct_group:
+            member = f'{constants.GROUP_SCOPE_PREFIX}{direct_group}'
         return cls(
             period=period,
             date_from=_parse_filter_date(query.get('date_from')),
@@ -203,7 +214,8 @@ class StatisticsFilters:
             ],
             currency=query.get('currency', '').strip().upper(),
             category_keys=list(query.getlist('category')),
-            member=_normalize_member_filter(query.get('member', 'my')),
+            member=member,
+            group_id=_group_from_member(member) or direct_group,
             operations_page=_positive_int(query.get('operations_page')),
             transfers_page=_positive_int(query.get('transfers_page')),
             receipts_page=_positive_int(query.get('receipts_page')),
@@ -264,6 +276,12 @@ class StatisticsFilters:
             ),
             ('currency', self.currency, bool(self.currency)),
             ('member', self.member, self.member != 'my'),
+            (
+                'group_id',
+                self.group_id,
+                bool(self.group_id)
+                and not self.member.startswith(constants.GROUP_SCOPE_PREFIX),
+            ),
         ]
         if with_tables:
             optional_params.extend(
@@ -385,6 +403,12 @@ def _normalize_member_filter(value: str | None) -> str:
         result = value
     elif value == 'all':
         result = 'family'
+    elif value and value.startswith(constants.GROUP_SCOPE_PREFIX):
+        group_id = _normalize_group_filter(
+            value.removeprefix(constants.GROUP_SCOPE_PREFIX),
+        )
+        if group_id:
+            result = f'{constants.GROUP_SCOPE_PREFIX}{group_id}'
     elif value and value.startswith('user-'):
         user_id = value.removeprefix('user-')
         if user_id.isdigit():
@@ -392,6 +416,31 @@ def _normalize_member_filter(value: str | None) -> str:
     elif value and value.isdigit():
         result = f'user-{value}'
     return result
+
+
+def _group_from_member(member: str) -> str:
+    """Номер группы из значения селекта ``group:<id>``, иначе пусто."""
+    if not member.startswith(constants.GROUP_SCOPE_PREFIX):
+        return ''
+    return _normalize_group_filter(
+        member.removeprefix(constants.GROUP_SCOPE_PREFIX),
+    )
+
+
+def _normalize_group_filter(value: str | None) -> str:
+    """Группа, выбранная как Область чтения, либо пустая строка."""
+    if not value:
+        return ''
+    normalized = value.strip()
+    if normalized in {'my', 'family'}:
+        return normalized
+    if not normalized.isascii() or not normalized.isdigit():
+        return ''
+    try:
+        int(normalized)
+    except ValueError:
+        return ''
+    return normalized
 
 
 def _date_to_aware(value: date, *, end_of_day: bool = False) -> datetime:
@@ -431,6 +480,9 @@ def _resolve_statistics_members(
     user: User,
     stats_filter: StatisticsFilters,
 ) -> list[User]:
+    group_id = stats_filter.group_id or _group_from_member(stats_filter.member)
+    if group_id:
+        return readable_users(user, group_id)
     if stats_filter.member == 'my':
         return [user]
 
@@ -462,6 +514,13 @@ def _member_choices(
     ]
     if family_groups:
         choices.append({'value': 'family', 'label': gettext('Вся семья')})
+    choices.extend(
+        {
+            'value': f'{constants.GROUP_SCOPE_PREFIX}{group.pk}',
+            'label': gettext('Группа: %(name)s') % {'name': group.name},
+        }
+        for group in readable_groups(user)
+    )
     choices.extend(
         {'value': f'user-{member.pk}', 'label': member.username}
         for member in family_users

@@ -148,6 +148,30 @@ def user_can_manage_group(user: User, group: Group) -> bool:
     ).exists()
 
 
+def readable_groups(user: User) -> 'QuerySet[Group]':
+    """Groups whose data ``user`` may read: the ones he belongs to."""
+    return Group.objects.filter(
+        id__in=FamilyGroupMembership.objects.filter(user=user).values_list(
+            'group_id',
+            flat=True,
+        ),
+    ).order_by('name')
+
+
+def _scope_group_pk(group_id: str) -> int | None:
+    """Номер группы из Области чтения, если строка — именно он.
+
+    ``str.isdigit`` пропускает цифроподобные символы вроде ``²``, на которых
+    ``int`` падает; такая строка — не группа, а мусор в запросе.
+    """
+    if not group_id.isascii() or not group_id.isdigit():
+        return None
+    try:
+        return int(group_id)
+    except ValueError:
+        return None
+
+
 def readable_users(user: User, group_id: str | None = None) -> list[User]:
     """Return users whose data ``user`` may read for the selected scope.
 
@@ -160,9 +184,10 @@ def readable_users(user: User, group_id: str | None = None) -> list[User]:
         return [user]
     memberships = FamilyGroupMembership.objects.filter(user=user)
     if group_id != FAMILY_SCOPE:
-        if not group_id.isdigit():
+        group_pk = _scope_group_pk(group_id)
+        if group_pk is None:
             return []
-        memberships = memberships.filter(group_id=int(group_id))
+        memberships = memberships.filter(group_id=group_pk)
     members = User.objects.filter(
         family_memberships__group_id__in=memberships.values('group_id'),
     )
@@ -182,12 +207,7 @@ def get_family_groups(
 ) -> list[FamilyGroupDict]:
     """Return groups available in family UX with optional invite links."""
 
-    groups = Group.objects.filter(
-        id__in=FamilyGroupMembership.objects.filter(user=user).values_list(
-            'group_id',
-            flat=True,
-        ),
-    ).order_by('name')
+    groups = readable_groups(user)
     memberships = {
         membership.group_id: membership
         for membership in FamilyGroupMembership.objects.filter(

@@ -163,22 +163,26 @@ class PlannedOperationRepository:
         users: Iterable['User'],
         *,
         statuses: Sequence[str],
+        until: date | None = None,
     ) -> 'QuerySet[PlannedOperation]':
-        """Planned dates of the given users, in the given states."""
-        return (
-            PlannedOperation.objects.filter(
-                recurring__user__in=list(users),
-                status__in=statuses,
-            )
-            .select_related(
-                'recurring',
-                'account',
-                'recurring__account',
-                'recurring__category',
-                'recurring__user',
-            )
-            .order_by('due_date', 'pk')
+        """Planned dates of the given users, in the given states.
+
+        ``until`` keeps the dates up to one last day: the payment calendar
+        shows a horizon, not the whole history of a schedule.
+        """
+        planned = PlannedOperation.objects.filter(
+            recurring__user__in=list(users),
+            status__in=statuses,
         )
+        if until is not None:
+            planned = planned.filter(due_date__lte=until)
+        return planned.select_related(
+            'recurring',
+            'account',
+            'recurring__account',
+            'recurring__category',
+            'recurring__user',
+        ).order_by('due_date', 'pk')
 
     def get_for_update(self, planned_id: int) -> PlannedOperation:
         """Lock one planned date for the action the user is performing.

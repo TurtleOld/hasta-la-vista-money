@@ -346,7 +346,10 @@ class UserStatisticsExportView(LoginRequiredMixin, View):
                 [
                     gettext('Календарь'),
                     event['date'],
-                    event['type'],
+                    # The direction is what a waiting date of a recurring
+                    # operation says about the money; the other kinds keep
+                    # their own code.
+                    event.get('movement_type') or event['type'],
                     event['title'],
                     event['amount'],
                 ],
