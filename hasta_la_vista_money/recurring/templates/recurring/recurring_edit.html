@@ -1,12 +1,13 @@
 {% extends 'base.html' %}
 {% load i18n %}
 {% load static %}
+{% load word_hash %}
 
 {% block title %}{% translate 'Редактировать регулярную операцию' %}{% endblock %}
 
 {% block extra_head %}
     <link nonce="{{ request.csp_nonce }}" rel="stylesheet" href="{% static 'transactions/css/transactions.css' %}">
-    <link nonce="{{ request.csp_nonce }}" rel="stylesheet" href="{% static 'recurring/css/recurring.css' %}">
+    <link nonce="{{ request.csp_nonce }}" rel="stylesheet" href="{% static 'recurring/css/recurring.css' %}?v={% word_hash %}">
 {% endblock %}
 
 {% block content %}

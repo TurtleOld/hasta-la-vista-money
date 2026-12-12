@@ -79,6 +79,11 @@ RULES_CHIP_LABELS: Final[dict[str, StrOrPromise]] = {
     'active': _('Активные'),
     'paused': _('На паузе'),
 }
+TYPE_FILTERS: Final[frozenset[str]] = frozenset({'expense', 'income'})
+WINDOW_FILTERS: Final[dict[str, int]] = {
+    '30': 30,
+    '90': 90,
+}
 
 
 def _chips(
@@ -244,6 +249,14 @@ class RecurringListView(LoginRequiredMixin, TemplateView):
         rules_filter = self.request.GET.get('rules', DEFAULT_RULES_FILTER)
         if rules_filter not in RULES_FILTERS:
             rules_filter = DEFAULT_RULES_FILTER
+        search_query = _search(self.request)
+        type_filter = self.request.GET.get('type', '').strip()
+        if type_filter not in TYPE_FILTERS:
+            type_filter = ''
+        window_filter = self.request.GET.get('window', '').strip()
+        window_days = WINDOW_FILTERS.get(window_filter)
+        if window_days is None:
+            window_filter = ''
         readable = readable_users(user, group_id)
         today = _today()
         board = _service(self.request).build_board(
@@ -251,10 +264,23 @@ class RecurringListView(LoginRequiredMixin, TemplateView):
             statuses=STATUS_FILTERS[status_filter],
             rule_status=RULES_FILTERS[rules_filter],
             today=today,
+            search=search_query,
+            movement_type=type_filter,
+            window_days=window_days,
         )
-        query = {'status': status_filter, 'rules': rules_filter}
+        base_query: dict[str, str] = {
+            'status': status_filter,
+            'rules': rules_filter,
+        }
         if group_id != 'my':
-            query['group_id'] = group_id
+            base_query['group_id'] = group_id
+        query = dict(base_query)
+        if search_query:
+            query['q'] = search_query
+        if type_filter:
+            query['type'] = type_filter
+        if window_filter:
+            query['window'] = window_filter
         context.update(
             {
                 'board': board,
@@ -262,6 +288,16 @@ class RecurringListView(LoginRequiredMixin, TemplateView):
                 'archived_account_message': (
                     constants.RECURRING_ARCHIVED_ACCOUNT_MESSAGE
                 ),
+                'search_query': search_query,
+                'type_filter': type_filter,
+                'window_filter': window_filter,
+                'status_filter': status_filter,
+                'rules_filter': rules_filter,
+                'group_id': group_id,
+                'has_active_filters': bool(
+                    search_query or type_filter or window_filter,
+                ),
+                'reset_filters_url': '?' + urlencode(base_query),
                 'status_chips': _chips(
                     status_filter,
                     STATUS_CHIP_LABELS,

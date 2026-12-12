@@ -135,6 +135,8 @@ class FinancesTransaction:
     transfer_amount: Decimal | None = None
     transfer_from_account_name: str = ''
     transfer_to_account_name: str = ''
+    recurring_name: str = ''
+    recurring_url: str = ''
 
     @property
     def abs_amount(self) -> Decimal:
@@ -1332,7 +1334,12 @@ def _typed_sources(
             date_field='date',
             signed=signed,
             magnitude=Abs('amount'),
-            related=('account', 'category', 'user'),
+            related=(
+                'account',
+                'category',
+                'user',
+                'planned_operation__recurring',
+            ),
             build=lambda obj: _build_transaction_row(obj, current_user),
         ),
     ]
@@ -1345,6 +1352,14 @@ def _build_transaction_row(
     amount = transaction_obj.amount
     if transaction_obj.type == TransactionType.EXPENSE:
         amount = -amount
+    planned = getattr(transaction_obj, 'planned_operation', None)
+    recurring_name = ''
+    recurring_url = ''
+    if planned is not None:
+        recurring_name = planned.recurring.name
+        recurring_url = (
+            f'{reverse("recurring:list")}?{urlencode({"q": recurring_name})}'
+        )
     return FinancesTransaction(
         key=f'{transaction_obj.type}-{transaction_obj.pk}',
         source=transaction_obj.type,
@@ -1368,6 +1383,8 @@ def _build_transaction_row(
             kwargs={'pk': transaction_obj.pk},
         ),
         can_edit=transaction_obj.user_id == current_user.pk,
+        recurring_name=recurring_name,
+        recurring_url=recurring_url,
     )
 
 
@@ -1767,7 +1784,12 @@ def _recent_transactions(
     user_list = list(users)
     transaction_qs = (
         Transaction.objects.filter(user__in=user_list)
-        .select_related('account', 'category', 'user')
+        .select_related(
+            'account',
+            'category',
+            'user',
+            'planned_operation__recurring',
+        )
         .order_by('-date')[:limit]
     )
     transfer_qs = (

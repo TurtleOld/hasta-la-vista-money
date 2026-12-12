@@ -1,3 +1,4 @@
+{% load comma %}
 {% load i18n %}
 
 <section class="recurring-summary-card recurring-summary-{{ tone }}">
@@ -8,7 +9,7 @@
         <ul class="recurring-summary-totals">
             {% for total in totals %}
                 <li>
-                    <span class="recurring-summary-amount">{{ total.amount|floatformat:2 }}</span>
+                    <span class="recurring-summary-amount">{{ total.amount|comma }}</span>
                     <span class="finances-muted">{{ total.currency }}</span>
                 </li>
             {% endfor %}

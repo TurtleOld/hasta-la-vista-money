@@ -6,7 +6,6 @@ from typing import Any
 
 from django.contrib.auth.models import Group
 from django.db import connection
-from django.template.defaultfilters import floatformat
 from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
@@ -24,6 +23,7 @@ from hasta_la_vista_money.recurring.models import (
 from hasta_la_vista_money.system.models import AuditLog, AuditOperationKind
 from hasta_la_vista_money.transactions.models import (
     Category,
+    Transaction,
     TransactionType,
 )
 from hasta_la_vista_money.users.factories import UserFactory
@@ -925,14 +925,8 @@ class EditCategoryAndCurrencyTests(LifecycleViewTestCase):
             follow=True,
         )
 
-        self.assertContains(
-            response,
-            f'{floatformat(Decimal("600.00"), 2)} RUB',
-        )
-        self.assertContains(
-            response,
-            f'{floatformat(Decimal("750.00"), 2)} USD',
-        )
+        self.assertContains(response, '600.00 RUB')
+        self.assertContains(response, '750.00 USD')
 
 
 class ListQueryCountTests(LifecycleViewTestCase):
@@ -1083,4 +1077,120 @@ class ArchivedRowWarningTests(LifecycleViewTestCase):
         self.assertContains(
             response,
             'Счёт в архиве — при подтверждении подставится действующий счёт.',
+        )
+
+
+class ListToolbarFilterTests(RecurringViewTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        today = timezone.localdate()
+        self.internet = RecurringOperation.objects.create(
+            user=self.user,
+            name='Интернет Ростелеком',
+            type=TransactionType.EXPENSE,
+            amount=Decimal('650.00'),
+            account=self.account,
+            category=self.expense_category,
+            start_date=today,
+            interval=1,
+            frequency_unit='months',
+            roll_rule='none',
+            stop_rule='never',
+            status=RecurringOperationStatus.ACTIVE,
+        )
+        self.salary = RecurringOperation.objects.create(
+            user=self.user,
+            name='Зарплата аванс',
+            type=TransactionType.INCOME,
+            amount=Decimal('60000.00'),
+            account=self.account,
+            category=self.income_category,
+            start_date=today + timedelta(days=5),
+            interval=1,
+            frequency_unit='months',
+            roll_rule='none',
+            stop_rule='never',
+            status=RecurringOperationStatus.ACTIVE,
+        )
+
+    def test_search_filters_planned_and_rules(self) -> None:
+        response = self.client.get(
+            reverse('recurring:list'),
+            {'q': 'ростелеком'},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Интернет Ростелеком')
+        self.assertNotContains(response, 'Зарплата аванс')
+
+    def test_type_filter_narrows_to_incomes(self) -> None:
+        response = self.client.get(
+            reverse('recurring:list'),
+            {'type': TransactionType.INCOME},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Зарплата аванс')
+        self.assertNotContains(response, 'Интернет Ростелеком')
+
+    def test_window_filter_limits_future_dates(self) -> None:
+        response = self.client.get(
+            reverse('recurring:list'),
+            {'window': '30'},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        cutoff = timezone.localdate() + timedelta(days=30)
+        for group in response.context['board'].groups:
+            for row in group.rows:
+                self.assertLessEqual(row.due_date, cutoff)
+
+    def test_list_loads_cache_busted_recurring_css(self) -> None:
+        response = self.client.get(reverse('recurring:list'))
+
+        self.assertContains(response, 'recurring/css/recurring.css?v=')
+
+    def test_amounts_format_thousands_and_month_head_has_no_count(
+        self,
+    ) -> None:
+        response = self.client.get(reverse('recurring:list'))
+
+        self.assertContains(response, '60 000.00 RUB')
+        self.assertNotContains(response, 'recurring-group-count')
+
+    def test_finances_row_links_to_matched_recurring_schedule(self) -> None:
+        today = timezone.localdate()
+        linked_tx = Transaction.objects.create(
+            user=self.user,
+            account=self.account,
+            category=self.income_category,
+            type=TransactionType.INCOME,
+            amount=Decimal('60000.00'),
+            date=timezone.now(),
+        )
+        PlannedOperation.objects.create(
+            recurring=self.salary,
+            anchor_date=today,
+            due_date=today,
+            amount=Decimal('60000.00'),
+            account=self.account,
+            currency=self.account.currency,
+            category=self.income_category,
+            status=PlannedOperationStatus.FULFILLED,
+            transaction=linked_tx,
+        )
+
+        response = self.client.get(reverse('finances'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'finances-recurring-link')
+        self.assertContains(response, 'Зарплата аванс')
+
+    def test_create_page_explains_picking_planned_operation(self) -> None:
+        response = self.client.get(reverse('finances_create'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(
+            response,
+            'Чтобы связать финансовую операцию с регулярной — выберите её',
         )

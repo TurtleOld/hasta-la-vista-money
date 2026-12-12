@@ -209,7 +209,7 @@
                         {% translate 'Связать с плановой операцией' %}
                         <span class="opt">{% translate 'не обязательно' %}</span>
                     </h3>
-                    <p class="cmp-planned-hint">{% translate 'Операция закроет плановую дату без повторного расхода или дохода.' %}</p>
+                    <p class="cmp-planned-hint">{% translate 'Чтобы связать финансовую операцию с регулярной — выберите её в списке ниже. Операция закроет плановую дату без повторного расхода или дохода.' %}</p>
                     <div class="cmp-planned-list">
                         <template x-for="match in plannedMatches" x-bind:key="match.id">
                             <button type="button"
