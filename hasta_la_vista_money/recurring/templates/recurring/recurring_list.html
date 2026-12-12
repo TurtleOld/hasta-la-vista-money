@@ -7,7 +7,7 @@
 
 {% block extra_head %}
     <link nonce="{{ request.csp_nonce }}" rel="stylesheet" href="{% static 'transactions/css/transactions.css' %}">
-    <link nonce="{{ request.csp_nonce }}" rel="stylesheet" href="{% static 'recurring/css/recurring.css' %}">
+    <link nonce="{{ request.csp_nonce }}" rel="stylesheet" href="{% static 'recurring/css/recurring.css' %}?v={% word_hash %}">
 {% endblock %}
 
 {% block content %}
@@ -43,7 +43,48 @@
             {% include 'recurring/partials/_suggested_matches.html' %}
         {% endif %}
 
-        <div class="finances-grid">
+        <form method="get"
+              action="{% url 'recurring:list' %}"
+              class="recurring-toolbar"
+              hx-get="{% url 'recurring:list' %}"
+              hx-target="#recurring-board"
+              hx-select="#recurring-board"
+              hx-swap="outerHTML"
+              hx-push-url="true"
+              hx-history="false"
+              hx-trigger="input delay:250ms from:input[name=q], change from:select">
+            <input type="hidden" name="status" value="{{ status_filter }}">
+            <input type="hidden" name="rules" value="{{ rules_filter }}">
+            {% if group_id != 'my' %}
+                <input type="hidden" name="group_id" value="{{ group_id }}">
+            {% endif %}
+            <label class="recurring-search-wrap">
+                <span class="sr-only">{% translate 'Поиск регулярных операций' %}</span>
+                <input type="search"
+                       name="q"
+                       value="{{ search_query }}"
+                       placeholder="{% translate 'Поиск по названию, категории или счёту…' %}"
+                       class="recurring-input recurring-search-input"
+                       autocomplete="off">
+            </label>
+            <select name="type" aria-label="{% translate 'Тип операции' %}" class="recurring-input recurring-toolbar-select">
+                <option value=""{% if not type_filter %} selected{% endif %}>{% translate 'Все типы' %}</option>
+                <option value="expense"{% if type_filter == 'expense' %} selected{% endif %}>{% translate 'Расходы' %}</option>
+                <option value="income"{% if type_filter == 'income' %} selected{% endif %}>{% translate 'Доходы' %}</option>
+            </select>
+            <select name="window" aria-label="{% translate 'Период отображения' %}" class="recurring-input recurring-toolbar-select">
+                <option value=""{% if not window_filter %} selected{% endif %}>{% translate 'Все 6 месяцев' %}</option>
+                <option value="30"{% if window_filter == '30' %} selected{% endif %}>{% translate 'Ближайшие 30 дней' %}</option>
+                <option value="90"{% if window_filter == '90' %} selected{% endif %}>{% translate 'Ближайшие 3 месяца' %}</option>
+            </select>
+            <span id="recurring-toolbar-reset" hx-swap-oob="outerHTML">
+                {% if has_active_filters %}
+                    <a href="{{ reset_filters_url }}" class="recurring-toolbar-reset">{% translate 'Сбросить' %}</a>
+                {% endif %}
+            </span>
+        </form>
+
+        <div id="recurring-board" class="finances-grid">
             <section class="finances-panel recurring-planned">
                 <div class="recurring-panel-head">
                     <h2>{% translate 'Плановые операции' %}</h2>
@@ -56,35 +97,41 @@
 
                 {% for group in board.groups %}
                     <div class="recurring-group{% if group.is_overdue %} recurring-group-overdue{% endif %}">
-                        <div class="finances-day-head">
+                        <div class="finances-day-head recurring-group-head">
                             <span>{{ group.label }}</span>
-                            <span class="finances-muted">{{ group.rows|length }}</span>
+                            <span class="recurring-group-count">{{ group.rows|length }}</span>
                         </div>
                         {% for row in group.rows %}
                             <article class="recurring-row">
-                                <div class="finances-row-date">{{ row.due_date|date:'d.m.Y' }}</div>
-                                <div class="recurring-row-body">
-                                    <div class="finances-row-title">{{ row.recurring.name }}</div>
-                                    <div class="finances-row-sub">
-                                        {{ row.recurring.get_type_display }} · {% if row.category %}{{ row.category.name }}{% else %}{{ row.recurring.category.name }}{% endif %}{% if row.account %} · {{ row.account.name_account }}{% endif %} · {{ row.recurring.get_status_display }}
+                                <div class="recurring-row-top">
+                                    <div class="recurring-row-date">{{ row.due_date|date:'d.m.Y' }}</div>
+                                    <div class="recurring-row-body">
+                                        <div class="recurring-row-title-line">
+                                            <span class="finances-row-title">{{ row.recurring.name }}</span>
+                                            {% if row.is_rolled %}
+                                                <span class="recurring-badge">
+                                                    {% blocktranslate with anchor=row.anchor_date|date:'j E' due=row.due_date|date:'j E' %}перенос с {{ anchor }} → {{ due }}{% endblocktranslate %}
+                                                </span>
+                                            {% endif %}
+                                            {% if row.is_tentative %}
+                                                <span class="recurring-badge recurring-badge-muted">{% translate 'примерная дата' %}</span>
+                                            {% endif %}
+                                        </div>
+                                        <div class="finances-row-sub">
+                                            {{ row.recurring.get_type_display }} · {% if row.category %}{{ row.category.name }}{% else %}{{ row.recurring.category.name }}{% endif %}{% if row.account %} · {{ row.account.name_account }}{% endif %}
+                                        </div>
                                     </div>
-                                    {% if row.is_rolled %}
-                                        <span class="recurring-badge">
-                                            {% blocktranslate with anchor=row.anchor_date|date:'j E' due=row.due_date|date:'j E' %}перенос с {{ anchor }} → {{ due }}{% endblocktranslate %}
-                                        </span>
-                                    {% endif %}
-                                    {% if row.is_tentative %}
-                                        <span class="recurring-badge recurring-badge-muted">{% translate 'примерная дата' %}</span>
-                                    {% endif %}
+                                    <div class="recurring-row-amount {% if row.recurring.type == 'income' %}finances-positive{% else %}finances-negative{% endif %}">
+                                        {% if row.recurring.type == 'income' %}+{% else %}−{% endif %}{{ row.amount|floatformat:2 }} {{ row.currency }}
+                                    </div>
                                 </div>
-                                <div class="finances-row-amount">{{ row.amount|floatformat:2 }} {{ row.currency }}</div>
                                 {% if row.status == 'expected' and not row.usable_account %}
-                                    <p class="recurring-warning recurring-row-wide">{% blocktranslate with currency=row.snapshot_currency %}Выберите действующий счёт в {{ currency }} при подтверждении.{% endblocktranslate %}</p>
+                                    <p class="recurring-warning">{% blocktranslate with currency=row.snapshot_currency %}Выберите действующий счёт в {{ currency }} при подтверждении.{% endblocktranslate %}</p>
                                 {% elif row.status == 'expected' and row.snapshot_account.archived_at %}
-                                    <p class="recurring-warning recurring-row-wide">{% translate 'Счёт в архиве — при подтверждении подставится действующий счёт.' %}</p>
+                                    <p class="recurring-warning">{% translate 'Счёт в архиве — при подтверждении подставится действующий счёт.' %}</p>
                                 {% endif %}
                                 {% if row.recurring.user_id == user.pk %}
-                                    <div class="recurring-row-actions recurring-row-wide">
+                                    <div class="recurring-row-actions">
                                         {% if row.status == 'expected' %}
                                             <button type="button"
                                                     data-recurring-dialog-open
@@ -92,8 +139,8 @@
                                                     hx-target="#planned-modal"
                                                     hx-swap="innerHTML"
                                                     hx-history="false"
-                                                    class="finances-button finances-button-primary">
-                                                {% include 'partials/_icon.html' with icon='check' class='mr-1' %}
+                                                    class="recurring-btn recurring-btn-primary">
+                                                {% include 'partials/_icon.html' with icon='check' class='recurring-btn-icon' %}
                                                 {% translate 'Подтвердить' %}
                                             </button>
                                             <button type="button"
@@ -102,30 +149,30 @@
                                                     hx-target="#planned-modal"
                                                     hx-swap="innerHTML"
                                                     hx-history="false"
-                                                    class="finances-button finances-button-secondary">
-                                                {% include 'partials/_icon.html' with icon='network' class='mr-1' %}
+                                                    class="recurring-btn">
+                                                {% include 'partials/_icon.html' with icon='network' class='recurring-btn-icon' %}
                                                 {% translate 'Связать с операцией' %}
                                             </button>
                                             <form method="post" action="{% url 'recurring:planned_skip' row.pk %}">
                                                 {% csrf_token %}
-                                                <button type="submit" class="finances-button finances-button-secondary">
-                                                    {% include 'partials/_icon.html' with icon='x' class='mr-1' %}
+                                                <button type="submit" class="recurring-btn recurring-btn-ghost">
+                                                    {% include 'partials/_icon.html' with icon='x' class='recurring-btn-icon' %}
                                                     {% translate 'Пропустить' %}
                                                 </button>
                                             </form>
                                         {% elif row.status == 'fulfilled' %}
                                             <form method="post" action="{% url 'recurring:planned_unlink' row.pk %}">
                                                 {% csrf_token %}
-                                                <button type="submit" class="finances-button finances-button-secondary">
-                                                    {% include 'partials/_icon.html' with icon='x-circle' class='mr-1' %}
+                                                <button type="submit" class="recurring-btn">
+                                                    {% include 'partials/_icon.html' with icon='x-circle' class='recurring-btn-icon' %}
                                                     {% translate 'Отвязать' %}
                                                 </button>
                                             </form>
                                         {% elif row.status == 'skipped' %}
                                             <form method="post" action="{% url 'recurring:planned_restore' row.pk %}">
                                                 {% csrf_token %}
-                                                <button type="submit" class="finances-button finances-button-secondary">
-                                                    {% include 'partials/_icon.html' with icon='arrow-left' class='mr-1' %}
+                                                <button type="submit" class="recurring-btn">
+                                                    {% include 'partials/_icon.html' with icon='arrow-left' class='recurring-btn-icon' %}
                                                     {% translate 'Вернуть в ожидаемые' %}
                                                 </button>
                                             </form>
@@ -136,16 +183,22 @@
                         {% endfor %}
                     </div>
                 {% empty %}
-                    <p class="finances-empty">{% translate 'Плановых операций пока нет. Создайте регулярную операцию, и здесь появятся её даты.' %}</p>
+                    <p class="finances-empty">
+                        {% if has_active_filters %}
+                            {% translate 'По выбранным фильтрам ничего не найдено.' %}
+                        {% else %}
+                            {% translate 'Плановых операций пока нет. Создайте регулярную операцию, и здесь появятся её даты.' %}
+                        {% endif %}
+                    </p>
                 {% endfor %}
             </section>
 
             <aside class="finances-side recurring-rules">
-                <section class="finances-side-card">
+                <section class="finances-side-card recurring-rules-card">
                     <div class="recurring-panel-head">
                         <h2>{% translate 'Расписание' %} · {{ board.visible_rules|length }}</h2>
                     </div>
-                    <nav class="finances-pills recurring-chips" aria-label="{% translate 'Статус регулярных операций' %}">
+                    <nav class="finances-pills recurring-chips recurring-side-chips" aria-label="{% translate 'Статус регулярных операций' %}">
                         {% for chip in rule_chips %}
                             <a href="{{ chip.url }}" class="finances-chip{% if chip.is_active %} is-active{% endif %}"{% if chip.is_active %} aria-current="true"{% endif %}>{{ chip.label }}</a>
                         {% endfor %}
@@ -154,12 +207,27 @@
                         {% for rule in board.visible_rules %}
                             <article class="recurring-rule">
                                 <div class="recurring-rule-head">
-                                    <span class="finances-row-title">{{ rule.name }}</span>
+                                    <span class="recurring-rule-name">
+                                        <span class="recurring-status-dot recurring-status-dot-{{ rule.status }}" aria-hidden="true"></span>
+                                        <span class="finances-row-title">{{ rule.name }}</span>
+                                    </span>
+                                    <span class="recurring-rule-amount {% if rule.type == 'income' %}finances-positive{% else %}finances-negative{% endif %}">
+                                        {% if rule.type == 'income' %}+{% else %}−{% endif %}{{ rule.amount|floatformat:2 }} {{ rule.account.currency }}
+                                    </span>
+                                </div>
+                                <div class="recurring-rule-meta">
+                                    <span>{{ rule.frequency_label }}</span>
+                                    <span>·</span>
+                                    <span>{{ rule.account.name_account }}</span>
+                                    <span>·</span>
+                                    <span>{{ rule.category.name }}</span>
+                                </div>
+                                <div class="recurring-rule-meta">
+                                    <span>{{ rule.get_roll_rule_display }}</span>
+                                    <span>·</span>
+                                    <span>{{ rule.stop_label }}</span>
                                     <span class="recurring-status">{{ rule.get_status_display }}</span>
                                 </div>
-                                <div class="finances-row-sub">{{ rule.frequency_label }} · {{ rule.amount|floatformat:2 }} {{ rule.account.currency }}</div>
-                                <div class="finances-row-sub">{{ rule.account.name_account }} · {{ rule.category.name }}</div>
-                                <div class="finances-row-sub">{{ rule.get_roll_rule_display }} · {{ rule.stop_label }}</div>
                                 {% if rule.comment %}
                                     <p class="recurring-rule-note">{{ rule.comment }}</p>
                                 {% endif %}
@@ -182,14 +250,20 @@
                                         {% if rule.status != 'completed' %}
                                             <form method="post" action="{% url 'recurring:complete' rule.pk %}" class="recurring-action-form">
                                                 {% csrf_token %}
-                                                <button type="submit" class="recurring-action">{% translate 'Завершить' %}</button>
+                                                <button type="submit" class="recurring-action recurring-action-danger">{% translate 'Завершить' %}</button>
                                             </form>
                                         {% endif %}
                                     </div>
                                 {% endif %}
                             </article>
                         {% empty %}
-                            <p class="finances-muted">{% translate 'Регулярных операций пока нет.' %}</p>
+                            <p class="finances-muted recurring-empty-side">
+                                {% if has_active_filters %}
+                                    {% translate 'Подходящих расписаний нет.' %}
+                                {% else %}
+                                    {% translate 'Регулярных операций пока нет.' %}
+                                {% endif %}
+                            </p>
                         {% endfor %}
                     </div>
                 </section>

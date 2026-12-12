@@ -1084,3 +1084,74 @@ class ArchivedRowWarningTests(LifecycleViewTestCase):
             response,
             'Счёт в архиве — при подтверждении подставится действующий счёт.',
         )
+
+
+class ListToolbarFilterTests(RecurringViewTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        today = timezone.localdate()
+        self.internet = RecurringOperation.objects.create(
+            user=self.user,
+            name='Интернет Ростелеком',
+            type=TransactionType.EXPENSE,
+            amount=Decimal('650.00'),
+            account=self.account,
+            category=self.expense_category,
+            start_date=today,
+            interval=1,
+            frequency_unit='months',
+            roll_rule='none',
+            stop_rule='never',
+            status=RecurringOperationStatus.ACTIVE,
+        )
+        self.salary = RecurringOperation.objects.create(
+            user=self.user,
+            name='Зарплата аванс',
+            type=TransactionType.INCOME,
+            amount=Decimal('60000.00'),
+            account=self.account,
+            category=self.income_category,
+            start_date=today + timedelta(days=5),
+            interval=1,
+            frequency_unit='months',
+            roll_rule='none',
+            stop_rule='never',
+            status=RecurringOperationStatus.ACTIVE,
+        )
+
+    def test_search_filters_planned_and_rules(self) -> None:
+        response = self.client.get(
+            reverse('recurring:list'),
+            {'q': 'ростелеком'},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Интернет Ростелеком')
+        self.assertNotContains(response, 'Зарплата аванс')
+
+    def test_type_filter_narrows_to_incomes(self) -> None:
+        response = self.client.get(
+            reverse('recurring:list'),
+            {'type': TransactionType.INCOME},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Зарплата аванс')
+        self.assertNotContains(response, 'Интернет Ростелеком')
+
+    def test_window_filter_limits_future_dates(self) -> None:
+        response = self.client.get(
+            reverse('recurring:list'),
+            {'window': '30'},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        cutoff = timezone.localdate() + timedelta(days=30)
+        for group in response.context['board'].groups:
+            for row in group.rows:
+                self.assertLessEqual(row.due_date, cutoff)
+
+    def test_list_loads_cache_busted_recurring_css(self) -> None:
+        response = self.client.get(reverse('recurring:list'))
+
+        self.assertContains(response, 'recurring/css/recurring.css?v=')
