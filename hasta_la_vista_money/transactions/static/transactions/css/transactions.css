@@ -2465,3 +2465,13 @@ span.flatpickr-weekday {
   grid-row: 1 / span 2;
   white-space: nowrap;
 }
+
+.finances-recurring-link {
+  color: var(--finances-accent);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.finances-recurring-link:hover {
+  text-decoration: underline;
+}

@@ -74,6 +74,10 @@
             <div class="finances-row-sub">
                 {% if tx.is_transfer %}<span>{% translate 'Перевод между счетами' %}</span>{% elif tx.is_receipt %}<span>{% translate 'Чеки' %}</span>{% else %}<span>{% if tx.amount > 0 %}{% translate 'Доход' %}{% else %}{% translate 'Расход' %}{% endif %}</span>{% endif %}
                 <span> · {{ tx.user_name }}</span>
+                {% if tx.recurring_name %}
+                    <span> · </span>
+                    <a href="{{ tx.recurring_url }}" class="finances-recurring-link" title="{% translate 'Открыть регулярную операцию' %}">↻ {{ tx.recurring_name }}</a>
+                {% endif %}
             </div>
         </div>
         <div class="finances-row-account finances-muted" title="{% if tx.is_transfer %}{{ tx.transfer_from_account_name }} → {{ tx.transfer_to_account_name }}{% else %}{{ tx.account_name }}{% endif %}">

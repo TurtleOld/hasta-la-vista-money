@@ -23,6 +23,7 @@ from hasta_la_vista_money.recurring.models import (
 from hasta_la_vista_money.system.models import AuditLog, AuditOperationKind
 from hasta_la_vista_money.transactions.models import (
     Category,
+    Transaction,
     TransactionType,
 )
 from hasta_la_vista_money.users.factories import UserFactory
@@ -1156,3 +1157,40 @@ class ListToolbarFilterTests(RecurringViewTestCase):
 
         self.assertContains(response, '60 000.00 RUB')
         self.assertNotContains(response, 'recurring-group-count')
+
+    def test_finances_row_links_to_matched_recurring_schedule(self) -> None:
+        today = timezone.localdate()
+        linked_tx = Transaction.objects.create(
+            user=self.user,
+            account=self.account,
+            category=self.income_category,
+            type=TransactionType.INCOME,
+            amount=Decimal('60000.00'),
+            date=timezone.now(),
+        )
+        PlannedOperation.objects.create(
+            recurring=self.salary,
+            anchor_date=today,
+            due_date=today,
+            amount=Decimal('60000.00'),
+            account=self.account,
+            currency=self.account.currency,
+            category=self.income_category,
+            status=PlannedOperationStatus.FULFILLED,
+            transaction=linked_tx,
+        )
+
+        response = self.client.get(reverse('finances'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'finances-recurring-link')
+        self.assertContains(response, 'Зарплата аванс')
+
+    def test_create_page_explains_picking_planned_operation(self) -> None:
+        response = self.client.get(reverse('finances_create'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(
+            response,
+            'Чтобы связать финансовую операцию с регулярной — выберите её',
+        )
