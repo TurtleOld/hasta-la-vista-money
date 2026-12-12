@@ -1,3 +1,4 @@
+{% load comma %}
 {% load i18n %}
 <section class="finances-panel recurring-suggestions" aria-label="{% translate 'Предложенные совпадения' %}">
     <div class="recurring-panel-head">
@@ -22,9 +23,9 @@
                     </div>
                 </div>
                 <div class="recurring-suggestion-amounts">
-                    <span class="recurring-suggestion-amount">{{ suggestion.planned.amount|floatformat:2 }} {{ suggestion.planned.snapshot_currency }}</span>
+                    <span class="recurring-suggestion-amount">{{ suggestion.planned.amount|comma }} {{ suggestion.planned.snapshot_currency }}</span>
                     <span class="recurring-suggestion-arrow" aria-hidden="true">↔</span>
-                    <span class="recurring-suggestion-amount">{{ suggestion.movement.amount|floatformat:2 }} {{ suggestion.movement.account.currency }}</span>
+                    <span class="recurring-suggestion-amount">{{ suggestion.movement.amount|comma }} {{ suggestion.movement.account.currency }}</span>
                 </div>
                 {% if suggestion.planned.recurring.user_id == user.pk %}
                     <div class="recurring-suggestion-actions">

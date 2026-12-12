@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load comma %}
 {% load i18n %}
 {% load static %}
 {% load word_hash %}
@@ -59,7 +60,7 @@
                         <h2>{% translate 'Расписание' %}</h2>
                     </div>
                     <div class="recurring-preview">
-                        <p class="finances-row-sub">{{ operation.amount|floatformat:2 }} {{ operation.account.currency }} · {{ operation.account.name_account }}</p>
+                        <p class="finances-row-sub">{{ operation.amount|comma }} {{ operation.account.currency }} · {{ operation.account.name_account }}</p>
                         <p class="finances-row-sub">{{ operation.get_roll_rule_display }} · {{ operation.stop_label }}</p>
                         <p class="recurring-hint">{% translate 'Просроченные плановые операции остались в списке и ждут решения.' %}</p>
                     </div>

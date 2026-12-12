@@ -6,7 +6,6 @@ from typing import Any
 
 from django.contrib.auth.models import Group
 from django.db import connection
-from django.template.defaultfilters import floatformat
 from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
@@ -925,14 +924,8 @@ class EditCategoryAndCurrencyTests(LifecycleViewTestCase):
             follow=True,
         )
 
-        self.assertContains(
-            response,
-            f'{floatformat(Decimal("600.00"), 2)} RUB',
-        )
-        self.assertContains(
-            response,
-            f'{floatformat(Decimal("750.00"), 2)} USD',
-        )
+        self.assertContains(response, '600.00 RUB')
+        self.assertContains(response, '750.00 USD')
 
 
 class ListQueryCountTests(LifecycleViewTestCase):
@@ -1155,3 +1148,11 @@ class ListToolbarFilterTests(RecurringViewTestCase):
         response = self.client.get(reverse('recurring:list'))
 
         self.assertContains(response, 'recurring/css/recurring.css?v=')
+
+    def test_amounts_format_thousands_and_month_head_has_no_count(
+        self,
+    ) -> None:
+        response = self.client.get(reverse('recurring:list'))
+
+        self.assertContains(response, '60 000.00 RUB')
+        self.assertNotContains(response, 'recurring-group-count')

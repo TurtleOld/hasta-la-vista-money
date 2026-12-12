@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load comma %}
 {% load i18n %}
 {% load static %}
 {% load word_hash %}
@@ -99,85 +100,80 @@
                     <div class="recurring-group{% if group.is_overdue %} recurring-group-overdue{% endif %}">
                         <div class="finances-day-head recurring-group-head">
                             <span>{{ group.label }}</span>
-                            <span class="recurring-group-count">{{ group.rows|length }}</span>
                         </div>
                         {% for row in group.rows %}
                             <article class="recurring-row">
                                 <div class="recurring-row-top">
                                     <div class="recurring-row-date">{{ row.due_date|date:'d.m.Y' }}</div>
-                                    <div class="recurring-row-body">
-                                        <div class="recurring-row-title-line">
-                                            <span class="finances-row-title">{{ row.recurring.name }}</span>
-                                            {% if row.is_rolled %}
-                                                <span class="recurring-badge">
-                                                    {% blocktranslate with anchor=row.anchor_date|date:'j E' due=row.due_date|date:'j E' %}перенос с {{ anchor }} → {{ due }}{% endblocktranslate %}
-                                                </span>
-                                            {% endif %}
-                                            {% if row.is_tentative %}
-                                                <span class="recurring-badge recurring-badge-muted">{% translate 'примерная дата' %}</span>
-                                            {% endif %}
-                                        </div>
-                                        <div class="finances-row-sub">
-                                            {{ row.recurring.get_type_display }} · {% if row.category %}{{ row.category.name }}{% else %}{{ row.recurring.category.name }}{% endif %}{% if row.account %} · {{ row.account.name_account }}{% endif %}
-                                        </div>
-                                    </div>
-                                    <div class="recurring-row-amount {% if row.recurring.type == 'income' %}finances-positive{% else %}finances-negative{% endif %}">
-                                        {% if row.recurring.type == 'income' %}+{% else %}−{% endif %}{{ row.amount|floatformat:2 }} {{ row.currency }}
-                                    </div>
-                                </div>
-                                {% if row.status == 'expected' and not row.usable_account %}
-                                    <p class="recurring-warning">{% blocktranslate with currency=row.snapshot_currency %}Выберите действующий счёт в {{ currency }} при подтверждении.{% endblocktranslate %}</p>
-                                {% elif row.status == 'expected' and row.snapshot_account.archived_at %}
-                                    <p class="recurring-warning">{% translate 'Счёт в архиве — при подтверждении подставится действующий счёт.' %}</p>
-                                {% endif %}
-                                {% if row.recurring.user_id == user.pk %}
-                                    <div class="recurring-row-actions">
-                                        {% if row.status == 'expected' %}
-                                            <button type="button"
-                                                    data-recurring-dialog-open
-                                                    hx-get="{% url 'recurring:planned_confirm' row.pk %}"
-                                                    hx-target="#planned-modal"
-                                                    hx-swap="innerHTML"
-                                                    hx-history="false"
-                                                    class="recurring-btn recurring-btn-primary">
-                                                {% include 'partials/_icon.html' with icon='check' class='recurring-btn-icon' %}
-                                                {% translate 'Подтвердить' %}
-                                            </button>
-                                            <button type="button"
-                                                    data-recurring-dialog-open
-                                                    hx-get="{% url 'recurring:planned_link' row.pk %}"
-                                                    hx-target="#planned-modal"
-                                                    hx-swap="innerHTML"
-                                                    hx-history="false"
-                                                    class="recurring-btn">
-                                                {% include 'partials/_icon.html' with icon='network' class='recurring-btn-icon' %}
-                                                {% translate 'Связать с операцией' %}
-                                            </button>
-                                            <form method="post" action="{% url 'recurring:planned_skip' row.pk %}">
-                                                {% csrf_token %}
-                                                <button type="submit" class="recurring-btn recurring-btn-ghost">
-                                                    {% include 'partials/_icon.html' with icon='x' class='recurring-btn-icon' %}
-                                                    {% translate 'Пропустить' %}
-                                                </button>
-                                            </form>
-                                        {% elif row.status == 'fulfilled' %}
-                                            <form method="post" action="{% url 'recurring:planned_unlink' row.pk %}">
-                                                {% csrf_token %}
-                                                <button type="submit" class="recurring-btn">
-                                                    {% include 'partials/_icon.html' with icon='x-circle' class='recurring-btn-icon' %}
-                                                    {% translate 'Отвязать' %}
-                                                </button>
-                                            </form>
-                                        {% elif row.status == 'skipped' %}
-                                            <form method="post" action="{% url 'recurring:planned_restore' row.pk %}">
-                                                {% csrf_token %}
-                                                <button type="submit" class="recurring-btn">
-                                                    {% include 'partials/_icon.html' with icon='arrow-left' class='recurring-btn-icon' %}
-                                                    {% translate 'Вернуть в ожидаемые' %}
-                                                </button>
-                                            </form>
+                                    <div class="recurring-row-title-line">
+                                        <span class="finances-row-title">{{ row.recurring.name }}</span>
+                                        {% if row.is_rolled %}
+                                            <span class="recurring-badge">
+                                                {% blocktranslate with anchor=row.anchor_date|date:'j E' due=row.due_date|date:'j E' %}перенос с {{ anchor }} → {{ due }}{% endblocktranslate %}
+                                            </span>
+                                        {% endif %}
+                                        {% if row.is_tentative %}
+                                            <span class="recurring-badge recurring-badge-muted">{% translate 'примерная дата' %}</span>
                                         {% endif %}
                                     </div>
+                                    <div class="recurring-row-amount {% if row.recurring.type == 'income' %}finances-positive{% else %}finances-negative{% endif %}">
+                                        {% if row.recurring.type == 'income' %}+{% else %}−{% endif %}{{ row.amount|comma }} {{ row.currency }}
+                                    </div>
+                                </div>
+                                <div class="recurring-row-bot">
+                                    <div class="recurring-row-meta">
+                                        {% if row.category %}{{ row.category.name }}{% else %}{{ row.recurring.category.name }}{% endif %}{% if row.account %} · {{ row.account.name_account }}{% endif %}
+                                    </div>
+                                    {% if row.recurring.user_id == user.pk %}
+                                        <div class="recurring-row-actions">
+                                            {% if row.status == 'expected' %}
+                                                <button type="button"
+                                                        data-recurring-dialog-open
+                                                        hx-get="{% url 'recurring:planned_confirm' row.pk %}"
+                                                        hx-target="#planned-modal"
+                                                        hx-swap="innerHTML"
+                                                        hx-history="false"
+                                                        class="recurring-btn recurring-btn-primary">
+                                                    {% include 'partials/_icon.html' with icon='check' class='recurring-btn-icon' %}
+                                                    {% translate 'Подтвердить' %}
+                                                </button>
+                                                <button type="button"
+                                                        data-recurring-dialog-open
+                                                        hx-get="{% url 'recurring:planned_link' row.pk %}"
+                                                        hx-target="#planned-modal"
+                                                        hx-swap="innerHTML"
+                                                        hx-history="false"
+                                                        class="recurring-btn">
+                                                    {% translate 'Связать с операцией' %}
+                                                </button>
+                                                <form method="post" action="{% url 'recurring:planned_skip' row.pk %}">
+                                                    {% csrf_token %}
+                                                    <button type="submit" class="recurring-btn recurring-btn-ghost">
+                                                        {% translate 'Пропустить' %}
+                                                    </button>
+                                                </form>
+                                            {% elif row.status == 'fulfilled' %}
+                                                <form method="post" action="{% url 'recurring:planned_unlink' row.pk %}">
+                                                    {% csrf_token %}
+                                                    <button type="submit" class="recurring-btn">
+                                                        {% translate 'Отвязать' %}
+                                                    </button>
+                                                </form>
+                                            {% elif row.status == 'skipped' %}
+                                                <form method="post" action="{% url 'recurring:planned_restore' row.pk %}">
+                                                    {% csrf_token %}
+                                                    <button type="submit" class="recurring-btn">
+                                                        {% translate 'Вернуть в ожидаемые' %}
+                                                    </button>
+                                                </form>
+                                            {% endif %}
+                                        </div>
+                                    {% endif %}
+                                </div>
+                                {% if row.status == 'expected' and not row.usable_account %}
+                                    <p class="recurring-warning recurring-row-warning">{% blocktranslate with currency=row.snapshot_currency %}Выберите действующий счёт в {{ currency }} при подтверждении.{% endblocktranslate %}</p>
+                                {% elif row.status == 'expected' and row.snapshot_account.archived_at %}
+                                    <p class="recurring-warning recurring-row-warning">{% translate 'Счёт в архиве — при подтверждении подставится действующий счёт.' %}</p>
                                 {% endif %}
                             </article>
                         {% endfor %}
@@ -212,7 +208,7 @@
                                         <span class="finances-row-title">{{ rule.name }}</span>
                                     </span>
                                     <span class="recurring-rule-amount {% if rule.type == 'income' %}finances-positive{% else %}finances-negative{% endif %}">
-                                        {% if rule.type == 'income' %}+{% else %}−{% endif %}{{ rule.amount|floatformat:2 }} {{ rule.account.currency }}
+                                        {% if rule.type == 'income' %}+{% else %}−{% endif %}{{ rule.amount|comma }} {{ rule.account.currency }}
                                     </span>
                                 </div>
                                 <div class="recurring-rule-meta">

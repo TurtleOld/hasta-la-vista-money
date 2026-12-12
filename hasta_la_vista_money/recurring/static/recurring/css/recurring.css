@@ -123,7 +123,7 @@
 }
 
 .recurring-group {
-  padding: 0.85rem 1.25rem 0.65rem;
+  padding: 0.7rem 1.1rem 0.35rem;
 }
 
 .recurring-group + .recurring-group {
@@ -132,73 +132,82 @@
 
 .recurring-group-head {
   align-items: center;
-  margin-bottom: 0.25rem;
-}
-
-.recurring-group-count {
-  background: color-mix(in oklab, var(--finances-muted) 14%, transparent);
-  border-radius: 999px;
-  color: var(--finances-muted);
-  font-size: 0.72rem;
-  font-weight: 600;
-  padding: 0.1rem 0.5rem;
+  margin-bottom: 0.2rem;
 }
 
 .recurring-group-overdue .finances-day-head {
   color: var(--finances-negative);
 }
 
-.recurring-group-overdue .recurring-group-count {
-  background: color-mix(in oklab, var(--finances-negative) 14%, transparent);
-  color: var(--finances-negative);
-}
-
 .recurring-row {
-  border-bottom: 1px solid var(--finances-border);
+  border-bottom: 1px solid color-mix(in oklab, var(--finances-border) 75%, transparent);
+  border-radius: 0.5rem;
   display: flex;
   flex-direction: column;
-  gap: 0.55rem;
-  padding: 0.85rem 0;
+  gap: 0.3rem;
+  margin: 0 -0.5rem;
+  padding: 0.55rem 0.5rem;
+  transition: background 0.12s ease;
+}
+
+.recurring-row:hover {
+  background: color-mix(in oklab, var(--finances-surface-2) 45%, transparent);
 }
 
 .recurring-row:last-child {
   border-bottom: none;
-  padding-bottom: 0.25rem;
 }
 
 .recurring-row-top {
   align-items: baseline;
   display: grid;
-  gap: 0.85rem;
-  grid-template-columns: 5.75rem minmax(0, 1fr) auto;
+  gap: 0.75rem;
+  grid-template-columns: 5.5rem minmax(0, 1fr) auto;
 }
 
 .recurring-row-date {
   color: var(--finances-muted);
   font-family: 'IBM Plex Mono', ui-monospace, monospace;
-  font-size: 0.82rem;
+  font-size: 0.78rem;
   font-weight: 500;
   white-space: nowrap;
-}
-
-.recurring-row-body {
-  min-width: 0;
 }
 
 .recurring-row-title-line {
   align-items: center;
   display: flex;
   flex-wrap: wrap;
-  gap: 0.45rem;
+  gap: 0.4rem;
+  min-width: 0;
 }
 
 .recurring-row-amount {
   font-family: 'IBM Plex Mono', ui-monospace, monospace;
-  font-size: 0.95rem;
+  font-size: 0.88rem;
+  font-variant-numeric: tabular-nums;
   font-weight: 600;
   letter-spacing: -0.02em;
   text-align: right;
   white-space: nowrap;
+}
+
+.recurring-row-bot {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  justify-content: space-between;
+  padding-left: 6.25rem;
+}
+
+.recurring-row-meta {
+  color: var(--finances-muted);
+  font-size: 0.76rem;
+  min-width: 0;
+}
+
+.recurring-row-warning {
+  margin-left: 6.25rem;
 }
 
 .recurring-badge {
@@ -544,8 +553,12 @@ select.recurring-input {
     grid-column: 1 / -1;
   }
 
-  .recurring-row-actions {
+  .recurring-row-bot {
     padding-left: 0;
+  }
+
+  .recurring-row-warning {
+    margin-left: 0;
   }
 
   .recurring-rule-list {
@@ -634,8 +647,7 @@ select.recurring-input {
   align-items: center;
   display: flex;
   flex-wrap: wrap;
-  gap: 0.4rem;
-  padding-left: 6.6rem;
+  gap: 0.35rem;
 }
 
 .recurring-row-actions form {
@@ -644,38 +656,40 @@ select.recurring-input {
 
 .recurring-btn {
   align-items: center;
-  background: var(--finances-surface);
+  background: transparent;
   border: 1px solid var(--finances-border);
-  border-radius: 0.6rem;
+  border-radius: 0.45rem;
   color: var(--finances-text);
   cursor: pointer;
   display: inline-flex;
   font-family: inherit;
-  font-size: 0.76rem;
+  font-size: 0.72rem;
   font-weight: 500;
-  gap: 0.35rem;
-  line-height: 1.25;
-  padding: 0.36rem 0.7rem;
+  gap: 0.28rem;
+  line-height: 1.2;
+  padding: 0.2rem 0.55rem;
   text-decoration: none;
   transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
   white-space: nowrap;
 }
 
 .recurring-btn:hover {
+  background: color-mix(in oklab, var(--finances-surface-2) 70%, transparent);
   border-color: var(--finances-accent);
   color: var(--finances-accent);
 }
 
 .recurring-btn-primary {
-  background: color-mix(in oklab, var(--finances-positive) 14%, var(--finances-surface));
+  background: color-mix(in oklab, var(--finances-positive) 14%, transparent);
   border-color: color-mix(in oklab, var(--finances-positive) 40%, var(--finances-border));
   color: var(--finances-positive);
+  font-weight: 600;
 }
 
 .recurring-btn-primary:hover {
-  background: color-mix(in oklab, var(--finances-positive) 22%, var(--finances-surface));
+  background: var(--finances-positive);
   border-color: var(--finances-positive);
-  color: var(--finances-positive);
+  color: #042f2e;
 }
 
 .recurring-btn-ghost {
