@@ -1,5 +1,29 @@
 # История изменений
 
+## [2.29.0](https://github.com/TurtleOld/hasta-la-vista-money/compare/v2.28.1...v2.29.0) (2026-12-12)
+
+
+### ✨ Новые возможности
+
+* **core:** add russian production calendar ([#1299](https://github.com/TurtleOld/hasta-la-vista-money/issues/1299)) ([7e5d134](https://github.com/TurtleOld/hasta-la-vista-money/commit/7e5d134464e1ffee04a819d1696b863f6c032434))
+* **recurring:** add planned operation actions and linking ([#1302](https://github.com/TurtleOld/hasta-la-vista-money/issues/1302)) ([96642f1](https://github.com/TurtleOld/hasta-la-vista-money/commit/96642f1c3cdab4e1dbdfb64e82e2532c9fa95e59))
+* **recurring:** add recurring schedules to finances ([#1301](https://github.com/TurtleOld/hasta-la-vista-money/issues/1301)) ([2814f87](https://github.com/TurtleOld/hasta-la-vista-money/commit/2814f87fe6fa7cad825253444d29ebc864775231))
+* **recurring:** add schedule lifecycle management ([#1303](https://github.com/TurtleOld/hasta-la-vista-money/issues/1303)) ([4060d9c](https://github.com/TurtleOld/hasta-la-vista-money/commit/4060d9c4bfd27708275a633943a2689c9e951781))
+* **recurring:** match planned operations to bank statements ([#1306](https://github.com/TurtleOld/hasta-la-vista-money/issues/1306)) ([d632837](https://github.com/TurtleOld/hasta-la-vista-money/commit/d6328373793d6d0e7b07b36bfa4af2715ec27707))
+* **recurring:** polish list layout and add search filters ([#1308](https://github.com/TurtleOld/hasta-la-vista-money/issues/1308)) ([4b475cb](https://github.com/TurtleOld/hasta-la-vista-money/commit/4b475cbbc381d83f18cfe2a31168b8f67ae34b53))
+* **recurring:** show planned operations in payment calendar ([#1304](https://github.com/TurtleOld/hasta-la-vista-money/issues/1304)) ([e7f58f1](https://github.com/TurtleOld/hasta-la-vista-money/commit/e7f58f1409c796983acc08e69e05a3bbcff8e4b3))
+* **recurring:** suggest matches and link planned operations ([#1305](https://github.com/TurtleOld/hasta-la-vista-money/issues/1305)) ([64a23d9](https://github.com/TurtleOld/hasta-la-vista-money/commit/64a23d9568c1ecbf403384522941447f99ad3f40))
+
+
+### 🐛 Исправления
+
+* **recurring:** address audit findings for recurring operations ([#1307](https://github.com/TurtleOld/hasta-la-vista-money/issues/1307)) ([2234973](https://github.com/TurtleOld/hasta-la-vista-money/commit/22349733f862500f7078e980d1868e8b2bf941cb))
+
+
+### 📚 Документация
+
+* **agents:** document comments, i18n, money formatting, HTMX, and DB lock rules ([#1309](https://github.com/TurtleOld/hasta-la-vista-money/issues/1309)) ([d5019c8](https://github.com/TurtleOld/hasta-la-vista-money/commit/d5019c82f53afa67b2726b1d7a71b45091e8ce99))
+
 ## [2.28.1](https://github.com/TurtleOld/hasta-la-vista-money/compare/v2.28.0...v2.28.1) (2026-12-08)
 
 
