@@ -56,6 +56,7 @@ test('sanitizes typed input without dropping thousands separators', () => {
   assert.equal(sanitizeAmountInput('12a3'), '123');
   assert.equal(sanitizeAmountInput('1.2.3'), '1.23');
   assert.equal(sanitizeAmountInput('  1  000 '), '1 000');
+  assert.equal(sanitizeAmountInput('115000'), '115 000');
 });
 
 test('quick amounts are already in the format the input formatter keeps', () => {

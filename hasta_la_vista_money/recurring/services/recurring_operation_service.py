@@ -343,6 +343,9 @@ class RecurringOperationService:
         statuses: Sequence[str],
         rule_status: str | None,
         today: date,
+        search: str = '',
+        movement_type: str = '',
+        window_days: int | None = None,
     ) -> RecurringBoard:
         """Refresh every active schedule, then assemble the screen."""
         readable_users = list(users)
@@ -358,8 +361,6 @@ class RecurringOperationService:
             try:
                 self.ensure_planned(operation, today)
             except ValidationError:
-                # The rule changed under this read. Its dates are refreshed
-                # on the next visit, and the screen still shows the rest.
                 continue
 
         planned = list(
@@ -378,14 +379,25 @@ class RecurringOperationService:
                 ),
             )
         )
+        needle = search.strip().lower()
+        filtered_shown = self._filter_planned(
+            shown,
+            needle=needle,
+            movement_type=movement_type,
+            window_days=window_days,
+            today=today,
+        )
+        visible_rules = [
+            operation
+            for operation in operations
+            if (rule_status is None or operation.status == rule_status)
+            and (not movement_type or operation.type == movement_type)
+            and self._rule_matches_search(operation, needle)
+        ]
         return RecurringBoard(
             active_rules=len(active),
-            visible_rules=[
-                operation
-                for operation in operations
-                if rule_status is None or operation.status == rule_status
-            ],
-            groups=self._group(shown, today),
+            visible_rules=visible_rules,
+            groups=self._group(filtered_shown, today),
             overdue=self._totals(
                 [row for row in planned if row.due_date < today],
             ),
@@ -406,6 +418,67 @@ class RecurringOperationService:
                 ],
             ),
         )
+
+    @staticmethod
+    def _rule_matches_search(
+        operation: RecurringOperation,
+        needle: str,
+    ) -> bool:
+        if not needle:
+            return True
+        haystack = (
+            f'{operation.name} {operation.category.name} '
+            f'{operation.account.name_account} {operation.comment}'
+        ).lower()
+        return needle in haystack
+
+    @staticmethod
+    def _planned_matches_search(
+        row: PlannedOperation,
+        needle: str,
+    ) -> bool:
+        if not needle:
+            return True
+        category_name = (
+            row.category.name
+            if row.category is not None
+            else row.recurring.category.name
+        )
+        account_name = (
+            row.account.name_account
+            if row.account is not None
+            else row.recurring.account.name_account
+        )
+        haystack = (
+            f'{row.recurring.name} {category_name} '
+            f'{account_name} {row.recurring.comment}'
+        ).lower()
+        return needle in haystack
+
+    def _filter_planned(
+        self,
+        rows: Sequence[PlannedOperation],
+        *,
+        needle: str,
+        movement_type: str,
+        window_days: int | None,
+        today: date,
+    ) -> list[PlannedOperation]:
+        cutoff = (
+            today + timedelta(days=window_days)
+            if window_days is not None
+            else None
+        )
+        result: list[PlannedOperation] = []
+        for row in rows:
+            if movement_type and row.recurring.type != movement_type:
+                continue
+            if cutoff is not None and row.due_date > cutoff:
+                continue
+            if not self._planned_matches_search(row, needle):
+                continue
+            result.append(row)
+        return result
 
     def calendar_events(
         self,

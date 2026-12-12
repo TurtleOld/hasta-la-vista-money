@@ -19,18 +19,17 @@ export function addQuickAmount(current, delta) {
 }
 
 export function sanitizeAmountInput(value) {
-  // shortcut: typed grouping is kept as-is, upgrade to live re-grouping if
-  // hand-typed spaces must never reach the server.
   const text = String(value ?? '')
     .replace(AMOUNT_JUNK, '')
     .replace(WHITESPACE, ' ')
     .trim();
   const separatorAt = text.search(SEPARATOR);
-  if (separatorAt === -1) return text;
-  return (
-    text.slice(0, separatorAt + 1) +
-    text.slice(separatorAt + 1).replace(SEPARATORS, '')
-  );
+  const cleaned =
+    separatorAt === -1
+      ? text
+      : text.slice(0, separatorAt + 1) +
+        text.slice(separatorAt + 1).replace(SEPARATORS, '');
+  return formatMoneyValue(cleaned) ?? cleaned;
 }
 
 export const composerAmountMethods = {

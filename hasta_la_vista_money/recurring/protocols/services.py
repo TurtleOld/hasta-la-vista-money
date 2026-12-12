@@ -88,6 +88,9 @@ class RecurringOperationServiceProtocol(Protocol):
         statuses: Sequence[str],
         rule_status: str | None,
         today: date,
+        search: str = '',
+        movement_type: str = '',
+        window_days: int | None = None,
     ) -> 'RecurringBoard':
         """Materialise what is missing and assemble the screen."""
         ...
