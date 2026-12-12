@@ -132,7 +132,9 @@
 
 .recurring-group-head {
   align-items: center;
+  font-weight: 800;
   margin-bottom: 0.2rem;
+  padding: 0;
 }
 
 .recurring-group-overdue .finances-day-head {
