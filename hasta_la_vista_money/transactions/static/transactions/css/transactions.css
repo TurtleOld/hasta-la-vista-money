@@ -2475,3 +2475,114 @@ span.flatpickr-weekday {
 .finances-recurring-link:hover {
   text-decoration: underline;
 }
+
+/* ── Правила продавцов из выписок ────────────────────────────────────── */
+
+.finance-merchant-rules-section {
+  border-top: 1px solid
+    color-mix(in oklab, var(--finances-border) 60%, transparent);
+  padding: 18px 24px 20px;
+}
+
+.finance-merchant-rules-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0 14px;
+}
+
+.finance-merchant-rules-filter input[type='search'],
+.finance-merchant-rules-filter select,
+.finance-merchant-rule-form select {
+  background: var(--finances-surface-2);
+  border: 1px solid var(--finances-border);
+  border-radius: 10px;
+  color: var(--finances-text);
+  font-size: 13px;
+  min-height: 34px;
+  padding: 6px 10px;
+}
+
+.finance-merchant-rules-filter input[type='search'] {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.finance-merchant-rules {
+  display: grid;
+  gap: 8px;
+}
+
+.finance-merchant-rules-error {
+  background: color-mix(in oklab, var(--finances-negative) 12%, transparent);
+  border-radius: 10px;
+  color: var(--finances-negative);
+  font-size: 12.5px;
+  margin: 0 0 10px;
+  padding: 8px 12px;
+}
+
+.finance-merchant-rule {
+  align-items: center;
+  background: var(--finances-surface-2);
+  border: 1px solid var(--finances-border);
+  border-radius: 13px;
+  display: grid;
+  gap: 4px 12px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: 10px 12px;
+}
+
+.finance-merchant-rule-head {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+
+.finance-merchant-rule-head strong {
+  font-size: 13.5px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.finance-merchant-rule-state {
+  color: var(--finances-muted);
+  font-size: 12px;
+  grid-column: 1;
+}
+
+.finance-merchant-rule-actions {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  justify-content: flex-end;
+}
+
+.finance-merchant-rule-form {
+  align-items: center;
+  display: flex;
+  gap: 6px;
+  margin: 0;
+}
+
+.finance-rule-toggle-label {
+  align-items: center;
+  cursor: pointer;
+  display: flex;
+  gap: 10px;
+  font-size: 13px;
+}
+
+@media (max-width: 720px) {
+  .finance-merchant-rule-actions {
+    grid-column: 1;
+    grid-row: auto;
+    justify-content: flex-start;
+  }
+}

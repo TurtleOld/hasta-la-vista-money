@@ -8,7 +8,7 @@ from decimal import Decimal
 
 from django.contrib.auth.models import Group
 from django.contrib.messages.storage.fallback import FallbackStorage
-from django.test import RequestFactory, TestCase
+from django.test import Client, RequestFactory, TestCase
 from django.urls import URLPattern, URLResolver, get_resolver, reverse
 from django.utils import timezone
 from rest_framework import status
@@ -25,7 +25,11 @@ from hasta_la_vista_money.transactions.models import (
     Transaction,
     TransactionType,
 )
-from hasta_la_vista_money.users.models import FamilyGroupMembership, User
+from hasta_la_vista_money.users.models import (
+    FamilyGroupMembership,
+    MerchantCategory,
+    User,
+)
 from hasta_la_vista_money.users.services.groups import (
     can_write,
     readable_users,
@@ -101,6 +105,9 @@ OWN_ONLY_SURFACES = frozenset(
         'finance_account:change',
         'finance_account:create',
         'finance_account:delete_account',
+        'finance_account:merchant_rule_delete',
+        'finance_account:merchant_rule_update',
+        'finance_account:merchant_rules',
         'finance_account:quick_bank',
         'finance_account:quick_category',
         'finance_account:transaction_change',
@@ -437,6 +444,54 @@ class AccessPolicyTest(TestCase):
                     self.client.post(url).status_code,
                     status.HTTP_404_NOT_FOUND,
                 )
+
+    def test_merchant_rules_are_owner_only(self) -> None:
+        category = Category.objects.create(
+            user=self.owner,
+            name='food',
+            type=TransactionType.EXPENSE,
+        )
+        rule = MerchantCategory.objects.create(
+            user=self.owner,
+            merchant_key='PYATEROCHKA',
+            transaction_type=TransactionType.EXPENSE,
+            category=category,
+        )
+        update_url = reverse(
+            'finance_account:merchant_rule_update',
+            args=[rule.pk],
+        )
+        delete_url = reverse(
+            'finance_account:merchant_rule_delete',
+            args=[rule.pk],
+        )
+        for user in (self.viewer, self.outsider, self.excluded):
+            with self.subTest(user=user.username):
+                client = Client()
+                client.force_login(user)
+                self.assertNotContains(
+                    client.get(reverse('finances_categories')),
+                    'PYATEROCHKA',
+                )
+                for name, url, data in (
+                    ('update_remember', update_url, {'mode': 'remember'}),
+                    (
+                        'update_always_ask',
+                        update_url,
+                        {'mode': 'always_ask'},
+                    ),
+                    ('delete', delete_url, {}),
+                ):
+                    with self.subTest(action=name):
+                        self.assertEqual(
+                            client.post(url, data).status_code,
+                            status.HTTP_404_NOT_FOUND,
+                        )
+        self.assertTrue(
+            MerchantCategory.objects.filter(pk=rule.pk)
+            .filter(mode=MerchantCategory.Mode.REMEMBER)
+            .exists(),
+        )
 
     def test_every_view_is_in_policy_table(self) -> None:
         self.assertFalse(GROUP_READ_SURFACES & OWN_ONLY_SURFACES)

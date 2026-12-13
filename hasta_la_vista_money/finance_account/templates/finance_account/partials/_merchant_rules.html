@@ -1,0 +1,59 @@
+{% load i18n %}
+
+<div id="merchant-rules" class="finance-merchant-rules" hx-history="false">
+    {% if merchant_rules_error %}
+        <p class="finance-merchant-rules-error" role="alert">{{ merchant_rules_error }}</p>
+    {% endif %}
+
+    {% for row in merchant_rules %}
+        <article class="finance-merchant-rule">
+            <div class="finance-merchant-rule-head">
+                <strong>{{ row.rule.merchant_key }}</strong>
+                <span class="opt">{{ row.rule.get_transaction_type_display }}</span>
+            </div>
+            <div class="finance-merchant-rule-state">
+                {% if row.rule.mode == 'always_ask' %}
+                    {% translate 'Всегда спрашивать' %}
+                {% else %}
+                    {{ row.rule.category.name }}
+                {% endif %}
+            </div>
+            <div class="finance-merchant-rule-actions">
+                <form method="post"
+                      class="finance-merchant-rule-form"
+                      action="{% url 'finance_account:merchant_rule_update' row.rule.pk %}?q={{ merchant_rules_query|urlencode }}&type={{ merchant_rules_type }}"
+                      hx-post="{% url 'finance_account:merchant_rule_update' row.rule.pk %}?q={{ merchant_rules_query|urlencode }}&type={{ merchant_rules_type }}"
+                      hx-target="#merchant-rules"
+                      hx-swap="outerHTML"
+                      hx-history="false">
+                    {% csrf_token %}
+                    <select name="category" aria-label="{% translate 'Категория правила' %}">
+                        {% for value, label in row.categories %}
+                            <option value="{{ value }}"{% if value == row.rule.category_id %} selected{% endif %}>{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                    <button type="submit" name="mode" value="remember" class="finances-button finances-button-secondary">
+                        {% translate 'Сохранить' %}
+                    </button>
+                    <button type="submit" name="mode" value="always_ask" class="finances-button finances-button-secondary">
+                        {% translate 'Всегда спрашивать' %}
+                    </button>
+                </form>
+                <form method="post"
+                      class="finance-merchant-rule-form"
+                      action="{% url 'finance_account:merchant_rule_delete' row.rule.pk %}?q={{ merchant_rules_query|urlencode }}&type={{ merchant_rules_type }}"
+                      hx-post="{% url 'finance_account:merchant_rule_delete' row.rule.pk %}?q={{ merchant_rules_query|urlencode }}&type={{ merchant_rules_type }}"
+                      hx-target="#merchant-rules"
+                      hx-swap="outerHTML"
+                      hx-history="false">
+                    {% csrf_token %}
+                    <button type="submit" class="finances-button finances-button-danger">
+                        {% translate 'Удалить правило' %}
+                    </button>
+                </form>
+            </div>
+        </article>
+    {% empty %}
+        <p class="finances-muted">{% translate 'Правил пока нет' %}</p>
+    {% endfor %}
+</div>

@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, NamedTuple
 from django.contrib.postgres.search import TrigramSimilarity
 from django.db.models import Q
 from django.db.models.functions import Lower
+from django.utils import timezone
 
 from hasta_la_vista_money.transactions.models import Category
 from hasta_la_vista_money.users.models import MerchantCategory
@@ -164,13 +165,62 @@ class MerchantCategoryRepository:
             for category_id, name, transaction_type, lowered_name in rows
         }
 
-    def list_for_user(self, *, user_id: int) -> QuerySet[MerchantCategory]:
-        """Return every rule of the user ordered by merchant key."""
-        return (
-            MerchantCategory.objects.filter(user_id=user_id)
-            .select_related('category')
-            .order_by('merchant_key')
+    def list_for_user(
+        self,
+        *,
+        user_id: int,
+        search: str = '',
+        transaction_type: str = '',
+    ) -> QuerySet[MerchantCategory]:
+        """Return the rules of the user ordered by merchant key.
+
+        Args:
+            user_id: Owner of the rules.
+            search: Part of a merchant key to keep; empty keeps every key.
+            transaction_type: Direction to keep; empty keeps both.
+
+        Returns:
+            Rules matching every given filter.
+        """
+        rules = MerchantCategory.objects.filter(user_id=user_id)
+        if search:
+            rules = rules.filter(merchant_key__icontains=search)
+        if transaction_type:
+            rules = rules.filter(transaction_type=transaction_type)
+        return rules.select_related('category').order_by('merchant_key')
+
+    def categories_by_type(
+        self,
+        *,
+        user_id: int,
+        transaction_types: Collection[str],
+    ) -> dict[str, list[tuple[int, str]]]:
+        """Return own regular categories grouped by transaction type.
+
+        Args:
+            user_id: Owner of the categories.
+            transaction_types: Directions to offer categories for.
+
+        Returns:
+            ``(id, name)`` pairs of every requested type, one query total.
+        """
+        options: dict[str, list[tuple[int, str]]] = {
+            transaction_type: [] for transaction_type in transaction_types
+        }
+        if not options:
+            return options
+        rows = (
+            Category.objects.filter(
+                user_id=user_id,
+                type__in=options,
+                system_kind='',
+            )
+            .order_by('name')
+            .values_list('type', 'id', 'name')
         )
+        for transaction_type, category_id, name in rows:
+            options[str(transaction_type)].append((int(category_id), str(name)))
+        return options
 
     def get_rule(self, *, user_id: int, rule_id: int) -> MerchantCategory:
         """Return one rule of the user.
@@ -207,16 +257,29 @@ class MerchantCategoryRepository:
 
     def update_rule(
         self,
-        rule: MerchantCategory,
         *,
+        user_id: int,
+        rule_id: int,
         mode: str,
         category_id: int | None,
     ) -> MerchantCategory:
-        """Rewrite the policy of an existing rule."""
-        rule.mode = mode
-        rule.category_id = category_id
-        rule.save(update_fields=['mode', 'category', 'updated_at'])
-        return rule
+        """Rewrite the policy of an existing rule.
+
+        Raises:
+            MerchantCategory.DoesNotExist: The rule disappeared meanwhile,
+                so the update neither recreates it nor leaves a stale row.
+        """
+        updated = MerchantCategory.objects.filter(
+            pk=rule_id,
+            user_id=user_id,
+        ).update(
+            mode=mode,
+            category_id=category_id,
+            updated_at=timezone.now(),
+        )
+        if not updated:
+            raise MerchantCategory.DoesNotExist
+        return self.get_rule(user_id=user_id, rule_id=rule_id)
 
     def delete_rule(self, rule: MerchantCategory) -> None:
         """Delete one rule."""

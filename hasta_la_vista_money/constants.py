@@ -697,6 +697,9 @@ MERCHANT_KEY_MARKETPLACES: Final[frozenset[str]] = frozenset(
     },
 )
 MERCHANT_KEY_MIN_LETTERS: Final = 4
+BANK_STATEMENT_ROW_KINDS_WITHOUT_MERCHANT: Final = frozenset(
+    {'c2c', 'own_c2c'},
+)
 
 MERCHANT_SIMILARITY_MINIMUM: Final = 0.4
 MERCHANT_SIMILARITY_CONFIDENT: Final = 0.7
