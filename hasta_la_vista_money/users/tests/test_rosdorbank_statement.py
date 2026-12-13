@@ -11,8 +11,8 @@ from hasta_la_vista_money.users.services.bank_statement import (
     _create_parser,
     _PdfLine,
     _RosDorBankParser,
-    rosdorbank_merchant_key,
 )
+from hasta_la_vista_money.users.services.merchant_key import merchant_key
 
 FIXTURE = Path(__file__).parent / 'fixtures' / 'rosdorbank_statement.pdf'
 
@@ -22,14 +22,14 @@ class RosDorBankMerchantKeyTest(SimpleTestCase):
         cases = {
             'PMP STRELKACARD13.': 'STRELKACARD',
             'PMP STRELKACARD1_1': 'STRELKACARD',
-            '3DI2 NALOG. RU': 'NALOGRU',
-            'PMP CPPK- 2000753- BPA20': 'CPPK',
+            '3DI2 NALOG. RU': 'NALOG',
+            'PMP CPPK- 2000753- BPA20': 'CPPK BPA',
             'PMP CH50103': 'CH50103',
             'АПТЕКА 77-278_SBP': 'АПТЕКА',
         }
         for text, key in cases.items():
             with self.subTest(text=text):
-                self.assertEqual(rosdorbank_merchant_key(text), key)
+                self.assertEqual(merchant_key(text), key)
 
 
 class RosDorBankParserTest(SimpleTestCase):
@@ -81,7 +81,7 @@ class RosDorBankParserTest(SimpleTestCase):
                     Decimal('-120.00'),
                     kind.CARD,
                     '3DI2 NALOG. RU',
-                    'NALOGRU',
+                    'NALOG',
                     card_acc,
                 ),
                 (
@@ -90,7 +90,7 @@ class RosDorBankParserTest(SimpleTestCase):
                     Decimal('120.00'),
                     kind.CANCEL,
                     '3DI2 NALOG. RU',
-                    'NALOGRU',
+                    'NALOG',
                     card_acc,
                 ),
                 (

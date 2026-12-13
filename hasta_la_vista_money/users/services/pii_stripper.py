@@ -1,6 +1,6 @@
 import re
 
-_CARD_MASK = re.compile(r'\*\d{2,6}')
+_CARD_MASK = re.compile(r'(?<!\*)\*+[\s\xa0]*\d{2,6}')
 _AUTH_CODE = re.compile(r'\b\d{5,7}\b')
 _DATE_FRAGMENT = re.compile(r'\b\d{2}\.\d{2}\.\d{4}\b')
 _MULTI_SPACE = re.compile(r' {2,}')

@@ -543,6 +543,161 @@ OZON_CLOSING_PATTERN: Final[re.Pattern[str]] = re.compile(
     r'Исходящий остаток:\s*([+-]?\s*\d[\d\s\xa0]*[.,]\d{2})',
 )
 
+MERCHANT_KEY_WRAPPER_PATTERNS: Final[tuple[re.Pattern[str], ...]] = (
+    re.compile(r'\bоплата покупки(?: по карте)?\b', re.IGNORECASE),
+    re.compile(r'\bоплата по карте\b', re.IGNORECASE),
+    re.compile(r'\bоперация по карте\b', re.IGNORECASE),
+    re.compile(r'\bсо сч[её]та\s*:\s*\S*', re.IGNORECASE),
+    re.compile(r'\bосуществл[её]н\s+через\s+сбп\b', re.IGNORECASE),
+    re.compile(r'\bчерез\s+сбп\b', re.IGNORECASE),
+    re.compile(r'\bбез\s+ндс\b', re.IGNORECASE),
+)
+MERCHANT_KEY_TECHNICAL_TOKENS: Final[frozenset[str]] = frozenset(
+    {'PMP', '3DI2', 'SBP', 'NO3DS', 'NOCVC'},
+)
+MERCHANT_KEY_CURRENCY_TOKENS: Final[frozenset[str]] = frozenset(
+    {'RUB', 'RUR', 'USD', 'EUR', 'KZT', 'BYN', 'UAH', 'РУБ', 'Р'},
+)
+MERCHANT_KEY_STORE_TYPE_TOKENS: Final[frozenset[str]] = frozenset(
+    {
+        'SUPERMARKET',
+        'MINIMARKET',
+        'ГИПЕРМАРКЕТ',
+        'СУПЕРМАРКЕТ',
+        'МИНИМАРКЕТ',
+        'УНИВЕРСАМ',
+    },
+)
+MERCHANT_KEY_CITY_TOKENS: Final[frozenset[str]] = frozenset(
+    {
+        'MOSCOW',
+        'MOSKVA',
+        'МОСКВА',
+        'SPB',
+        'SANKT',
+        'PETERSBURG',
+        'САНКТ',
+        'ПЕТЕРБУРГ',
+        'NOVOSIBIRSK',
+        'НОВОСИБИРСК',
+        'EKATERINBURG',
+        'ЕКАТЕРИНБУРГ',
+        'KAZAN',
+        'КАЗАНЬ',
+        'NIZHNY',
+        'NOVGOROD',
+        'НИЖНИЙ',
+        'НОВГОРОД',
+        'SAMARA',
+        'САМАРА',
+        'OMSK',
+        'ОМСК',
+        'ROSTOV',
+        'РОСТОВ',
+        'UFA',
+        'УФА',
+        'KRASNOYARSK',
+        'КРАСНОЯРСК',
+        'VORONEZH',
+        'ВОРОНЕЖ',
+        'PERM',
+        'ПЕРМЬ',
+        'VOLGOGRAD',
+        'ВОЛГОГРАД',
+        'CHELYABINSK',
+        'ЧЕЛЯБИНСК',
+        'KOROLYOV',
+        'KOROLEV',
+        'КОРОЛЁВ',
+        'KRASNODAR',
+        'КРАСНОДАР',
+        'SOCHI',
+        'СОЧИ',
+        'TYUMEN',
+        'ТЮМЕНЬ',
+        'IRKUTSK',
+        'ИРКУТСК',
+        'SARATOV',
+        'САРАТОВ',
+        'TOLYATTI',
+        'ТОЛЬЯТТИ',
+        'IZHEVSK',
+        'ИЖЕВСК',
+        'ULYANOVSK',
+        'УЛЬЯНОВСК',
+        'TVER',
+        'ТВЕРЬ',
+        'YAROSLAVL',
+        'ЯРОСЛАВЛЬ',
+        'VLADIVOSTOK',
+        'ВЛАДИВОСТОК',
+        'KHABAROVSK',
+        'ХАБАРОВСК',
+    },
+)
+MERCHANT_KEY_COUNTRY_TOKENS: Final[frozenset[str]] = frozenset(
+    {
+        'RU',
+        'RUS',
+        'RUSSIA',
+        'РФ',
+        'РОССИЯ',
+        'USA',
+        'US',
+        'UAE',
+        'ОАЭ',
+        'TURKEY',
+        'TUR',
+        'KAZAKHSTAN',
+        'KZ',
+        'BELARUS',
+        'BY',
+        'CYPRUS',
+        'GERMANY',
+        'DE',
+        'GEORGIA',
+        'ARMENIA',
+    },
+)
+MERCHANT_KEY_PERSON_TRANSFER_PATTERNS: Final[tuple[re.Pattern[str], ...]] = (
+    re.compile(r'\bc2c\b', re.IGNORECASE),
+    re.compile(r'\bown_c2c\b', re.IGNORECASE),
+    re.compile(r'^\s*перевод', re.IGNORECASE),
+    re.compile(r'\bперевод\w*\s+от\b', re.IGNORECASE),
+    re.compile(r'\bвходящ\w*\s+перевод\b', re.IGNORECASE),
+    re.compile(r'\bперевод\w*\s+по\s+номеру\b', re.IGNORECASE),
+    re.compile(
+        r'\bперевод\w*\s+(?:с|на|между)\s+(?:своего\s+)?(?:сч[её]т|карт)',
+        re.IGNORECASE,
+    ),
+    re.compile(r'\bмежду\s+(?:своими\s+)?сч[её]тами\b', re.IGNORECASE),
+    re.compile(
+        r'(?<!\d)(?:\+7|8)[\s\-()]*\d{3}[\s\-()]*\d{3}[\s\-()]*\d{2}'
+        r'[\s\-()]*\d{2}(?!\d)',
+    ),
+)
+MERCHANT_KEY_MARKETPLACE_ALIASES: Final[dict[str, str]] = {
+    'OZONRU': 'OZON',
+}
+MERCHANT_KEY_MARKETPLACES: Final[frozenset[str]] = frozenset(
+    {
+        'OZON',
+        'OZONRU',
+        'WILDBERRIES',
+        'WB',
+        'YANDEX MARKET',
+        'YANDEXMARKET',
+        'ALIEXPRESS',
+        'KUPERVIP',
+        'SAMOKAT',
+        'MEGAMARKET',
+        'SBERMARKET',
+        'AVITO',
+        'DETMIR',
+    },
+)
+MERCHANT_KEY_MIN_LETTERS: Final = 4
+
 PRODUCTION_CALENDAR_MAX_PAYLOAD_BYTES: Final = 1 << 20
 PRODUCTION_CALENDAR_DNS_WORKERS: Final = 2
 WEEKEND_DAYS: Final[frozenset[int]] = frozenset({5, 6})

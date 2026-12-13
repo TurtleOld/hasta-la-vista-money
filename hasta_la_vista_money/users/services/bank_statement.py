@@ -18,7 +18,7 @@ from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from enum import StrEnum
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Final, cast
 
 import camelot
 import structlog
@@ -39,6 +39,9 @@ from hasta_la_vista_money.constants import (
     STATEMENT_CURRENCY_LABEL,
     STATEMENT_CURRENCY_NAMES,
     STATEMENT_CURRENCY_WINDOW,
+)
+from hasta_la_vista_money.users.services.merchant_key import (
+    row_merchant_key,
 )
 
 if TYPE_CHECKING:
@@ -297,6 +300,11 @@ def raiffeisen_local_category(
 SBERBANK_DATE_COL = 0
 SBERBANK_CATEGORY_COL = 1
 SBERBANK_AMOUNT_COL = 2
+# Row B repeats the bank wording of the card operation around the merchant.
+SBERBANK_CARD_OPERATION: Final = re.compile(
+    r'операция по карте(?:\s*\*+)?\s*\d*',
+    re.IGNORECASE,
+)
 SBERBANK_PERIOD_PATTERN = re.compile(
     r'За период\s+(\d{2}\.\d{2}\.\d{4})\s*[—–-]\s*(\d{2}\.\d{2}\.\d{4})',
 )
@@ -364,6 +372,11 @@ OZON_TABLE_HEADERS = frozenset(
 OZON_PURCHASE_CATEGORY = 'Покупки Ozon'
 OZON_REFUND_CATEGORY = 'Возвраты Ozon'
 OZON_TIP_CATEGORY = 'Чаевые Ozon'
+OZON_MERCHANT_KEY = 'OZON'
+OZON_PLATFORM_CATEGORIES = (
+    OZON_PURCHASE_CATEGORY,
+    OZON_REFUND_CATEGORY,
+)
 
 # RosDorBank table headers; their x positions locate the columns.
 ROSDORBANK_NUMBER_HEADER = '№'
@@ -383,8 +396,6 @@ ROSDORBANK_TOTAL_LABELS = (
     'Обороты',
     ROSDORBANK_CLOSING_LABEL,
 )
-ROSDORBANK_MERCHANT_PREFIXES = ('PMP', '3DI2')
-ROSDORBANK_MIN_MERCHANT_KEY_LETTERS = 4
 ROSDORBANK_C2C_FALLBACK_DESCRIPTION = 'Перевод СБП'
 # Lines at the same baseline differ by rounding only.
 ROSDORBANK_SAME_LINE_TOLERANCE = 2.0
@@ -396,6 +407,32 @@ class BankStatementParseError(Exception):
 
 class StatementFormatError(BankStatementParseError):
     """The parser could not read the document format."""
+
+
+def _attach_merchant_keys(transactions: list[dict[str, Any]]) -> None:
+    """Derive the merchant key of rows built from free description text.
+
+    A parser that already knows the merchant of a structured row sets the
+    key itself, so only missing keys are filled here.
+
+    Args:
+        transactions: Parsed rows of one statement, modified in place.
+    """
+    for trans in transactions:
+        if 'merchant_key' in trans:
+            continue
+        trans['merchant_key'] = row_merchant_key(
+            str(trans.get('description') or ''),
+        )
+
+
+def _row_cells_text(row: pd.Series) -> str:
+    """Return the non-empty cells of one table row joined by a space."""
+    return ' '.join(
+        text
+        for text in (str(cell).strip() for cell in row)
+        if text and text != 'nan'
+    )
 
 
 def _dedup_transactions(
@@ -789,6 +826,7 @@ class _GenericBankParser(BaseBankStatementParser):
                 transactions,
                 merge_repeated_refs=self.bank_code != 'raiffeisen',
             )
+            _attach_merchant_keys(transactions)
             closing_balance = self._extract_closing_balance(full_text)
 
             logger.info(
@@ -1721,10 +1759,9 @@ class _SberbankParser(BaseBankStatementParser):
     """
 
     bank_code = 'sberbank'
-    # Version 2 keeps every potential row visible, treats the auth code as a
-    # weak hint and adds closed local categories. A row imported by the
-    # previous mapping must be reassigned manually.
-    format_version = 2
+    # Version 3 builds the description and the merchant key from row B and
+    # keeps the row A label as the category hint (ADR-0018).
+    format_version = 3
 
     def parse(self) -> StatementParseResult:
         """Разобрать PDF-выписку Сбербанка (кредитная карта).
@@ -1843,7 +1880,7 @@ class _SberbankParser(BaseBankStatementParser):
                 return True
         return False
 
-    def _find_data_start_row(self, df: pd.DataFrame) -> int:
+    def _find_data_start_row(self, df: pd.DataFrame, merged_col: bool) -> int:
         """Return the first row that can start a bank operation.
 
         A malformed bank date must not hide the row before the first
@@ -1859,31 +1896,35 @@ class _SberbankParser(BaseBankStatementParser):
             )
             if self._extract_date(cell) is not None or self._looks_like_row_a(
                 row,
+                merged_col,
             ):
                 return i
         return 0
 
-    def _looks_like_row_a(self, row: pd.Series | None) -> bool:
+    def _looks_like_row_a(
+        self,
+        row: pd.Series | None,
+        merged_col: bool,
+    ) -> bool:
         """Return whether a row starts an operation instead of continuing it.
 
         Row A carries the bank time and amount. Row B only carries the
-        processing date, auth code hint and description.
+        processing date, auth code hint and description, so only the
+        amount cell of the layout decides, never the description cell.
         """
         if row is None or len(row) <= SBERBANK_DATE_COL:
             return False
         first_cell = str(row.iloc[SBERBANK_DATE_COL])
         if re.search(r'\b\d{2}:\d{2}\b', first_cell):
             return True
-        for col in (SBERBANK_CATEGORY_COL, SBERBANK_AMOUNT_COL):
-            if (
-                len(row) > col
-                and self._extract_sberbank_amount(
-                    str(row.iloc[col]),
-                )
-                is not None
-            ):
-                return True
-        return False
+        amount_col = (
+            SBERBANK_CATEGORY_COL if merged_col else SBERBANK_AMOUNT_COL
+        )
+        if len(row) <= amount_col:
+            return False
+        return (
+            self._extract_sberbank_amount(str(row.iloc[amount_col])) is not None
+        )
 
     def _parse_table(self, df: pd.DataFrame) -> list[dict[str, Any]]:
         """Parse Sberbank table with paired-row (A+B) structure.
@@ -1898,7 +1939,7 @@ class _SberbankParser(BaseBankStatementParser):
         transactions: list[dict[str, Any]] = []
         num_cols = len(df.columns)
         merged_col = num_cols == MIN_SBERBANK_COLUMNS
-        data_start = self._find_data_start_row(df)
+        data_start = self._find_data_start_row(df, merged_col)
         logger.debug(
             'bank_statement_table_layout',
             data_start=data_start,
@@ -1937,8 +1978,20 @@ class _SberbankParser(BaseBankStatementParser):
         # carries a bank time or an amount starts its own operation.
         row_b = (
             next_row
-            if next_row is not None and not self._looks_like_row_a(next_row)
+            if next_row is not None
+            and not self._looks_like_row_a(next_row, merged_col)
             else None
+        )
+        continuations = (
+            self._row_b_wrapped_tail(df, i + 2, merged_col)
+            if row_b is not None
+            else []
+        )
+        next_index = i + 2 + len(continuations) if row_b is not None else i + 1
+        merchant_text = self._row_b_merchant_text(
+            row_b,
+            merged_col,
+            continuations,
         )
 
         date = self._extract_date(
@@ -1947,23 +2000,119 @@ class _SberbankParser(BaseBankStatementParser):
             else '',
         )
         if date is None:
-            consumed_continuation = self._append_missing_date_fragment(
+            self._append_missing_date_fragment(
                 row_a,
                 row_b,
                 merged_col,
                 transactions,
+                merchant_text=merchant_text,
             )
-            return i + 2 if consumed_continuation else i + 1
+            return next_index
 
         if merged_col:
             return self._parse_merged_layout(
                 row_a,
                 row_b,
-                i,
                 date,
                 transactions,
+                merchant_text=merchant_text,
+                next_index=next_index,
             )
-        return self._parse_standard_layout(row_a, row_b, i, date, transactions)
+        return self._parse_standard_layout(
+            row_a,
+            row_b,
+            date,
+            transactions,
+            merchant_text=merchant_text,
+            next_index=next_index,
+        )
+
+    def _row_b_wrapped_tail(
+        self,
+        df: pd.DataFrame,
+        start: int,
+        merged_col: bool,
+    ) -> list[pd.Series]:
+        """Return the rows that only wrap the text of row B.
+
+        The scan starts below row B and stops at the first row that can
+        start its own operation, so no row is read twice.
+        """
+        rows: list[pd.Series] = []
+        index = start
+        while index < len(df) and self._is_row_b_continuation(
+            df.iloc[index],
+            merged_col,
+        ):
+            rows.append(df.iloc[index])
+            index += 1
+        return rows
+
+    def _is_row_b_continuation(
+        self,
+        row: pd.Series,
+        merged_col: bool,
+    ) -> bool:
+        """Return whether a row only wraps the text of the row B above.
+
+        A wrapped merchant line carries one text cell and neither a bank
+        date nor an amount, so it never starts its own operation.
+        """
+        cells = [
+            text
+            for text in (str(value).strip() for value in row)
+            if text and text != 'nan'
+        ]
+        if len(cells) != 1:
+            return False
+        if self._extract_date(cells[0]) is not None:
+            return False
+        amount_col = (
+            SBERBANK_CATEGORY_COL if merged_col else SBERBANK_AMOUNT_COL
+        )
+        amount_text = str(row.iloc[amount_col]) if len(row) > amount_col else ''
+        return self._extract_sberbank_amount(amount_text) is None
+
+    def _row_b_merchant_text(
+        self,
+        row_b: pd.Series | None,
+        merged_col: bool,
+        continuations: list[pd.Series],
+    ) -> str:
+        """Return the merchant text of row B with its wrapped tail.
+
+        Args:
+            row_b: Continuation row of the operation, if the bank printed
+                one.
+            merged_col: Whether the table uses the 3-column layout.
+            continuations: Rows that only wrap the row B text.
+
+        Returns:
+            Merchant text without the bank card wording, or an empty
+            string when row B carries no text.
+        """
+        if row_b is None:
+            return ''
+        parts = [self._row_b_text(row_b, merged_col)]
+        parts.extend(_row_cells_text(row) for row in continuations)
+        return self._clean_row_b_text(' '.join(part for part in parts if part))
+
+    def _row_b_text(self, row_b: pd.Series, merged_col: bool) -> str:
+        """Return the text of one row B cell without its date and code."""
+        if merged_col:
+            if len(row_b) <= SBERBANK_DATE_COL:
+                return ''
+            text = str(row_b.iloc[SBERBANK_DATE_COL])
+            text = re.sub(r'^\s*\d{2}\.\d{2}\.\d{4}', ' ', text)
+            text = re.sub(r'^\s*\d{3,7}\b', ' ', text)
+            stripped = ' '.join(text.split())
+            return '' if stripped == 'nan' else stripped
+        return _row_cells_text(row_b.iloc[SBERBANK_CATEGORY_COL:])
+
+    def _clean_row_b_text(self, text: str) -> str:
+        """Remove the bank card wording around the merchant of row B."""
+        normalized = ' '.join(text.split())
+        return ' '.join(SBERBANK_CARD_OPERATION.sub(' ', normalized).split())
 
     def _extract_authcode(self, row: pd.Series | None) -> str | None:
         """Extract Sberbank authorization code from a row B-like cell.
@@ -1992,16 +2141,14 @@ class _SberbankParser(BaseBankStatementParser):
         row_b: pd.Series | None,
         merged_col: bool,
         transactions: list[dict[str, Any]],
-    ) -> bool:
+        *,
+        merchant_text: str,
+    ) -> None:
         """Keep a broken-date potential operation visible without money.
 
         Headers, totals and page titles carry neither a readable amount nor
         an auth code, so they stay skipped. A broken operation and its
         continuation produce one fragment instead of two rows.
-
-        Returns:
-            ``True`` when ``row_b`` was consumed as the continuation of the
-            broken pair, ``False`` when it is a separate row.
         """
         if merged_col:
             amount_text = (
@@ -2028,23 +2175,25 @@ class _SberbankParser(BaseBankStatementParser):
         amount = self._extract_sberbank_amount(amount_text)
         source_ref = self._extract_authcode(row_b)
         if amount is None and source_ref is None:
-            return False
+            return
         self._append_sberbank_row(
             transactions,
             None,
             amount,
             category,
             source_ref,
+            merchant_text=merchant_text,
         )
-        return row_b is not None
 
     def _parse_merged_layout(
         self,
         row_a: pd.Series,
         row_b: pd.Series | None,
-        i: int,
         date: datetime,
         transactions: list[dict[str, Any]],
+        *,
+        merchant_text: str,
+        next_index: int,
     ) -> int:
         """Parse 3-column merged layout used on the last PDF page.
 
@@ -2080,8 +2229,9 @@ class _SberbankParser(BaseBankStatementParser):
                 self._extract_sberbank_amount(amount_text),
                 category,
                 None,
+                merchant_text='',
             )
-            return i + 1
+            return next_index
 
         source_ref = self._extract_authcode(row_b)
         self._append_sberbank_row(
@@ -2090,8 +2240,9 @@ class _SberbankParser(BaseBankStatementParser):
             self._extract_sberbank_amount(amount_text),
             category,
             source_ref,
+            merchant_text=merchant_text,
         )
-        return i + 2
+        return next_index
 
     def _extract_category_from_merged_col0(self, text: str) -> str:
         """Return the category line from a merged col[0] cell.
@@ -2110,9 +2261,11 @@ class _SberbankParser(BaseBankStatementParser):
         self,
         row_a: pd.Series,
         row_b: pd.Series | None,
-        i: int,
         date: datetime,
         transactions: list[dict[str, Any]],
+        *,
+        merchant_text: str,
+        next_index: int,
     ) -> int:
         """Parse 4-column standard layout.
 
@@ -2140,8 +2293,9 @@ class _SberbankParser(BaseBankStatementParser):
             self._extract_sberbank_amount(amount_text),
             category,
             source_ref,
+            merchant_text=merchant_text,
         )
-        return i + 2 if row_b is not None else i + 1
+        return next_index
 
     def _append_sberbank_row(
         self,
@@ -2150,22 +2304,27 @@ class _SberbankParser(BaseBankStatementParser):
         amount: Decimal | None,
         category: str,
         source_ref: str | None,
+        *,
+        merchant_text: str,
     ) -> None:
         """Append every potential Sberbank row with a traceable outcome.
 
         A row whose bank date cannot be read, whose amount cannot be read,
         or which reads as zero is kept as a visible parse fragment without
-        money. The auth code is only a weak hint and the category label is
-        mapped through closed local rules.
+        money. The auth code is only a weak hint. The merchant text of row
+        B becomes the description and the merchant key, while the row A
+        label is only a category hint mapped through closed local rules.
 
         Args:
             transactions: Accumulated statement rows.
             date: Bank operation date, or ``None`` when it cannot be read.
             amount: Signed amount, or ``None`` when it cannot be read.
-            category: Bank category label used as the description.
+            category: Bank category label of row A.
             source_ref: Auth code hint, never a global identity.
+            merchant_text: Cleaned merchant text of row B, if printed.
         """
-        description = (category or 'Операция')[:250]
+        label = (category or '').strip()
+        description = (merchant_text or label or 'Операция')[:250]
         parse_issue: str | None = None
         if date is None:
             parse_issue = 'missing_date'
@@ -2180,9 +2339,15 @@ class _SberbankParser(BaseBankStatementParser):
             'source_ref': source_ref,
             'source_ref_strength': 'weak',
             'category_name': (
-                sberbank_local_category(description, 'expense')
+                sberbank_local_category(label, 'expense')
                 if amount is not None and amount < 0
                 else None
+            ),
+            'suggested_category': label[:250],
+            'merchant_key': (
+                row_merchant_key(merchant_text, bank_hint=label)
+                if merchant_text
+                else ''
             ),
         }
         if parse_issue is not None:
@@ -2512,6 +2677,11 @@ class _OzonBankParser(BaseBankStatementParser):
             'amount': amount,
             'description': category or purpose or 'Операция Ozon',
             'category_name': category,
+            'merchant_key': (
+                OZON_MERCHANT_KEY
+                if category in OZON_PLATFORM_CATEGORIES
+                else row_merchant_key(purpose)
+            ),
             'source_ref': source_ref or None,
             'source_ref_strength': 'weak',
             'source': 'ozon',
@@ -2593,18 +2763,6 @@ class RosDorBankRowKind(StrEnum):
     C2C = 'c2c'
     C2B = 'c2b'
     UNKNOWN = 'unknown'
-
-
-def rosdorbank_merchant_key(text: str) -> str:
-    """Ключ продавца: имя без префиксов, номеров терминалов и пунктуации."""
-    prefixes = '|'.join(ROSDORBANK_MERCHANT_PREFIXES)
-    name = re.sub(rf'^(?:{prefixes})\s+', '', text.strip())
-    letters = ''.join(
-        char for char in re.split(r'\d', name, maxsplit=1)[0] if char.isalpha()
-    )
-    if len(letters) < ROSDORBANK_MIN_MERCHANT_KEY_LETTERS:
-        return ''.join(char for char in name if char.isalnum()).upper()
-    return letters.upper()
 
 
 @dataclass(frozen=True)
@@ -2915,7 +3073,7 @@ class _RosDorBankParser(BaseBankStatementParser):
                 if operation.startswith('Отмена.')
                 else RosDorBankRowKind.CARD
             )
-            return kind, device_owner, rosdorbank_merchant_key(device_owner)
+            return kind, device_owner, row_merchant_key(device_owner)
 
         if re.match(r'СБП- C2c\.', operation, re.IGNORECASE):
             payer = re.search(r'тел c:\s*(\+\d+)', operation)
@@ -2947,7 +3105,7 @@ class _RosDorBankParser(BaseBankStatementParser):
             return (
                 RosDorBankRowKind.C2B,
                 description,
-                rosdorbank_merchant_key(merchant),
+                row_merchant_key(merchant),
             )
 
         return RosDorBankRowKind.UNKNOWN, self._strip_phones(operation), None

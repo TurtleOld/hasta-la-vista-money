@@ -7,6 +7,16 @@ class TestStripPii(TestCase):
     def test_removes_masked_card(self):
         self.assertEqual(strip_pii('Оплата *4321 MAGNIT'), 'Оплата MAGNIT')
 
+    def test_removes_masked_card_with_space(self):
+        self.assertEqual(
+            strip_pii('Операция по карте **** 1234 MAGNIT'),
+            'Операция по карте MAGNIT',
+        )
+        self.assertEqual(
+            strip_pii('Оплата ** 1234 MAGNIT'),
+            'Оплата MAGNIT',
+        )
+
     def test_removes_auth_code(self):
         self.assertEqual(strip_pii('NETFLIX.COM 123456'), 'NETFLIX.COM')
 
