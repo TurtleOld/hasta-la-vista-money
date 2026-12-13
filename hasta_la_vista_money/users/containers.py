@@ -19,11 +19,15 @@ from hasta_la_vista_money.users.protocols.services import (
     BankStatementImportServiceProtocol,
     BankStatementReconciliationServiceProtocol,
     BankStatementRetentionServiceProtocol,
+    MerchantCategorizationServiceProtocol,
     StatementBalanceVerificationServiceProtocol,
     StatementCoverageServiceProtocol,
     StatementMarkupServiceProtocol,
     StatementRowLinkServiceProtocol,
     UserStatisticsServiceProtocol,
+)
+from hasta_la_vista_money.users.repositories.merchant_category_repository import (  # noqa: E501
+    MerchantCategoryRepository,
 )
 from hasta_la_vista_money.users.repositories.statement_coverage_repository import (  # noqa: E501
     StatementCoverageRepository,
@@ -50,6 +54,9 @@ from hasta_la_vista_money.users.services.category_classifier import (
     CategoryClassifier,
     ExternalModelCategoryClassifier,
     NoopClassifier,
+)
+from hasta_la_vista_money.users.services.merchant_categorization import (
+    MerchantCategorizationService,
 )
 from hasta_la_vista_money.users.services.statement_balance_verification import (
     StatementBalanceVerificationService,
@@ -133,6 +140,16 @@ class UsersContainer(containers.DeclarativeContainer):
     statement_row_repository = providers.Singleton(StatementRowRepository)
     statement_coverage_repository = providers.Singleton(
         StatementCoverageRepository,
+    )
+    merchant_category_repository = providers.Singleton(
+        MerchantCategoryRepository,
+    )
+
+    merchant_categorization_service: providers.Factory[
+        MerchantCategorizationServiceProtocol
+    ] = providers.Factory(
+        MerchantCategorizationService,
+        category_repository=merchant_category_repository,
     )
 
     statement_coverage_service: providers.Factory[

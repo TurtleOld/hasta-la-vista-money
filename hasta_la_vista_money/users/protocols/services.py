@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from hasta_la_vista_money.users.models import (
         BankStatementRow,
         BankStatementUpload,
+        MerchantCategory,
         User,
     )
     from hasta_la_vista_money.users.services import (
@@ -32,6 +33,10 @@ if TYPE_CHECKING:
     )
     from hasta_la_vista_money.users.services.bank_statement_import import (
         StatementImportResult,
+    )
+    from hasta_la_vista_money.users.services.merchant_categorization import (
+        MerchantRowQuery,
+        MerchantSuggestion,
     )
     from hasta_la_vista_money.users.services.monthly_statistics_service import (
         DashboardSummaryStatisticsDict,
@@ -421,3 +426,61 @@ class AccountingControlServiceProtocol(Protocol):
         period_start: date,
         period_end: date,
     ) -> AccountingControlSummary: ...
+
+
+@runtime_checkable
+class MerchantCategorizationServiceProtocol(Protocol):
+    """Protocol for merchant category memory and statement suggestions."""
+
+    def suggest(
+        self,
+        *,
+        user_id: int,
+        rows: Sequence[MerchantRowQuery],
+    ) -> dict[int, MerchantSuggestion]: ...
+
+    def remember_category(
+        self,
+        *,
+        user_id: int,
+        merchant_key: str,
+        transaction_type: str,
+        category_id: int,
+    ) -> MerchantCategory: ...
+
+    def ask_always(
+        self,
+        *,
+        user_id: int,
+        merchant_key: str,
+        transaction_type: str,
+    ) -> MerchantCategory: ...
+
+    def skip(
+        self,
+        *,
+        user_id: int,
+        merchant_key: str,
+        transaction_type: str,
+    ) -> MerchantCategory | None: ...
+
+    def forget_rule(
+        self,
+        *,
+        user_id: int,
+        merchant_key: str,
+        transaction_type: str,
+    ) -> bool: ...
+
+    def list_rules(self, *, user_id: int) -> QuerySet[MerchantCategory]: ...
+
+    def update_rule(
+        self,
+        *,
+        user_id: int,
+        rule_id: int,
+        category_id: int | None = None,
+        mode: str | None = None,
+    ) -> MerchantCategory: ...
+
+    def delete_rule(self, *, user_id: int, rule_id: int) -> None: ...
