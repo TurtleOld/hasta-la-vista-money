@@ -4854,7 +4854,11 @@ class TestBankStatementParserAdvanced(TestCase):
         )
 
     def test_valid_table_keeps_rows_and_local_categories(self) -> None:
-        """A readable table yields rows with closed local categories."""
+        """A readable table yields rows with closed local categories.
+
+        A broad purchase wording has no closed local category, so the row
+        stays unresolved for the user.
+        """
         parser = self._make_generic_parser()
         df = self._make_generic_df(
             [
@@ -4876,7 +4880,7 @@ class TestBankStatementParserAdvanced(TestCase):
 
         self.assertEqual(len(transactions), 2)
         self.assertEqual(transactions[0]['amount'], Decimal('-1500.00'))
-        self.assertEqual(transactions[0]['category_name'], 'Покупки')
+        self.assertIsNone(transactions[0]['category_name'])
         self.assertEqual(transactions[1]['amount'], Decimal('50000.00'))
         self.assertEqual(
             transactions[1]['category_name'],
@@ -5090,7 +5094,7 @@ class TestBankStatementProcessIntegration(TestCase):
                 2: ['', '', '', ''],
                 3: ['', '', '', ''],
                 4: ['', '', '', ''],
-                5: ['', '', 'Зарплата', 'Покупка'],
+                5: ['', '', 'Зарплата', 'Снятие наличных'],
                 6: ['', '', '+50000,00 ₽', '-1500,00 ₽'],
             },
         )
@@ -5145,7 +5149,7 @@ class TestBankStatementProcessIntegration(TestCase):
             {
                 0: ['', '01.01.2024 10:00', '1', '2'],
                 1: ['', '', '', ''],
-                2: ['', '', 'Зарплата Январь', 'Покупка в магазине'],
+                2: ['', '', 'Зарплата Январь', 'Снятие наличных'],
                 3: ['', '', '', ''],
                 4: ['', '', '+50000,00 ₽', '-1500,00 ₽'],
             },
@@ -5169,7 +5173,7 @@ class TestBankStatementProcessIntegration(TestCase):
         self.assertTrue(
             Category.objects.filter(
                 user=self.user,
-                name='Покупки',
+                name='Наличные',
                 type=TransactionType.EXPENSE,
             ).exists(),
         )
@@ -5469,12 +5473,21 @@ class TestBankStatementProcessIntegration(TestCase):
             args=[second_upload.pk],
         ).get()
         self.assertEqual(second['skipped_count'], 1)
-        self.assertEqual(second['expense_count'], 1)
+        self.assertEqual(second['expense_count'], 0)
         self.assertEqual(second['income_count'], 0)
         self.assertEqual(
             Transaction.objects.filter(account=self.account).count(),
-            2,
+            1,
         )
+        marked = BankStatementRow.objects.get(
+            upload=second_upload,
+            source_row_position=2,
+        )
+        self.assertEqual(
+            marked.decision,
+            BankStatementRow.Decision.AWAITING_MARKUP,
+        )
+        self.assertEqual(marked.merchant_key, 'ALIEXPRESS')
 
 
 class TestBankStatementEdgeCases(TestCase):
@@ -6412,6 +6425,24 @@ class TestParserMerchantKeys(TestCase):
             ['PYATEROCHKA', ''],
         )
 
+    def test_generic_purchase_without_a_store_keeps_no_key(self) -> None:
+        """A purchase wrapper alone names no merchant, so no key appears."""
+        df = pd.DataFrame(
+            {
+                0: ['01.01.2026 10:00', '1'],
+                1: ['', ''],
+                2: ['', 'Оплата покупки'],
+                3: ['', '-1500,00 ₽'],
+                4: ['', ''],
+            },
+        )
+
+        transactions = self._parse(_GenericBankParser, df)
+
+        self.assertEqual(len(transactions), 1)
+        self.assertEqual(transactions[0]['merchant_key'], '')
+        self.assertIsNone(transactions[0]['category_name'])
+
     def test_raiffeisen_rows_keep_merchant_keys(self) -> None:
         """Raiffeisen purchases and person transfers are kept apart."""
         df = pd.DataFrame(
@@ -6920,6 +6951,62 @@ class TestSberbankParser(TestCase):
             transactions[0]['merchant_key'],
             'ALIEXPRESS',
         )
+        self.assertIsNone(transactions[0]['category_name'])
+
+    def test_other_expenses_label_waits_for_markup(self) -> None:
+        """A broad bank label gives no category, the merchant text does."""
+        parser = self._make_parser()
+        df = self._make_df(
+            [
+                [
+                    '01.04.2026\n16:51\nПрочие расходы',
+                    '2 958,00',
+                    '12 851,05',
+                ],
+                [
+                    (
+                        '03.04.2026\n311925\n'
+                        'Moscow Aliexpress. Операция по карте ****1234'
+                    ),
+                    '',
+                    '',
+                ],
+            ],
+        )
+
+        transactions = parser._parse_table(df)
+
+        self.assertEqual(len(transactions), 1)
+        self.assertIsNone(transactions[0]['category_name'])
+        self.assertEqual(
+            transactions[0]['description'],
+            'Moscow Aliexpress.',
+        )
+        self.assertEqual(transactions[0]['merchant_key'], 'ALIEXPRESS')
+        self.assertEqual(
+            transactions[0]['suggested_category'],
+            'Прочие расходы',
+        )
+
+    def test_other_expenses_without_row_b_keeps_no_merchant_key(self) -> None:
+        """A broad label without merchant text names nobody."""
+        parser = self._make_parser()
+        df = self._make_df(
+            [
+                [
+                    '01.04.2026\n16:51\nПрочие расходы',
+                    '2 958,00',
+                    '12 851,05',
+                ],
+            ],
+        )
+
+        transactions = parser._parse_table(df)
+
+        self.assertEqual(len(transactions), 1)
+        self.assertIsNone(transactions[0]['category_name'])
+        self.assertEqual(transactions[0]['description'], 'Прочие расходы')
+        self.assertEqual(transactions[0]['merchant_key'], '')
 
     def test_extract_authcode_from_newline_separated(self) -> None:
         """Authcode is extracted from 'DD.MM.YYYY\\nAUTHCODE\\n...' cells."""
@@ -7131,11 +7218,11 @@ class TestSberbankParser(TestCase):
             [t.get('category_name') for t in result.transactions],
             [
                 None,
-                'Прочие расходы',
+                None,
                 'Коммунальные платежи, связь, интернет',
                 'Коммунальные платежи, связь, интернет',
                 None,
-                'Прочие расходы',
+                None,
             ],
         )
         self.assertEqual(
@@ -7219,19 +7306,10 @@ class TestProcessBankStatementTaskIntegration(TestCase):
         'hasta_la_vista_money.users.services.bank_statement_import.'
         'BankStatementParser',
     )
-    def test_category_uses_classifier_output(
+    def test_closed_rule_category_posts_the_movement(
         self,
         mock_parser_cls: MagicMock,
     ) -> None:
-        mock_classifier = MagicMock()
-        mock_classifier.classify.return_value = 'Продукты'
-        ApplicationContainer.users.category_classifier.override(
-            mock_classifier,
-        )
-        self.addCleanup(
-            ApplicationContainer.users.category_classifier.reset_override,
-        )
-
         mock_parser = MagicMock()
         mock_parser.parse.return_value = StatementParseResult(
             bank='testbank',
@@ -7240,6 +7318,7 @@ class TestProcessBankStatementTaskIntegration(TestCase):
                     'date': timezone.now(),
                     'amount': Decimal('-500.00'),
                     'description': 'MAGNIT 1234',
+                    'category_name': 'Продукты',
                     'source_ref': 'ref-001',
                 },
             ],
@@ -7278,15 +7357,6 @@ class TestProcessBankStatementTaskIntegration(TestCase):
         mock_parser_cls: MagicMock,
     ) -> None:
         """A multi-row run shares one operation_id, set outside the loop."""
-        mock_classifier = MagicMock()
-        mock_classifier.classify.return_value = 'Такси'
-        ApplicationContainer.users.category_classifier.override(
-            mock_classifier,
-        )
-        self.addCleanup(
-            ApplicationContainer.users.category_classifier.reset_override,
-        )
-
         base_date = timezone.now()
         mock_parser = MagicMock()
         mock_parser.parse.return_value = StatementParseResult(
@@ -7296,6 +7366,7 @@ class TestProcessBankStatementTaskIntegration(TestCase):
                     'date': base_date - timedelta(days=2 - i),
                     'amount': Decimal(f'-{500 + i}.00'),
                     'description': f'Такси {i}',
+                    'category_name': 'Такси',
                     'source_ref': f'ref-{i}',
                 }
                 for i in range(3)
@@ -7357,6 +7428,7 @@ class TestProcessBankStatementTaskIntegration(TestCase):
                     'date': existing.date,
                     'amount': Decimal('-500.00'),
                     'description': 'Такси',
+                    'category_name': 'Такси',
                     'source_ref': 'dup-ref',
                 },
             ],
@@ -7386,15 +7458,6 @@ class TestProcessBankStatementTaskIntegration(TestCase):
         self,
         mock_parser_cls: MagicMock,
     ) -> None:
-        mock_classifier = MagicMock()
-        mock_classifier.classify.return_value = 'Прочее'
-        ApplicationContainer.users.category_classifier.override(
-            mock_classifier,
-        )
-        self.addCleanup(
-            ApplicationContainer.users.category_classifier.reset_override,
-        )
-
         mock_parser = MagicMock()
         mock_parser.parse.return_value = StatementParseResult(
             bank='testbank',
@@ -7451,14 +7514,6 @@ class TestProcessBankStatementTaskIntegration(TestCase):
             amount=Decimal('500.00'),
             date=transaction_date,
         )
-        classifier = MagicMock()
-        classifier.classify.return_value = 'Такси'
-        ApplicationContainer.users.category_classifier.override(
-            classifier,
-        )
-        self.addCleanup(
-            ApplicationContainer.users.category_classifier.reset_override,
-        )
         mock_parser_cls.return_value.parse.return_value = StatementParseResult(
             bank='testbank',
             transactions=[
@@ -7466,6 +7521,7 @@ class TestProcessBankStatementTaskIntegration(TestCase):
                     'date': transaction_date,
                     'amount': Decimal('-500.00'),
                     'description': 'Такси 123456 Иван Иванов',
+                    'category_name': 'Такси',
                     'source_ref': 'statement-ref',
                 },
             ],
@@ -7504,6 +7560,65 @@ class TestProcessBankStatementTaskIntegration(TestCase):
         'hasta_la_vista_money.users.services.bank_statement_import.'
         'BankStatementParser',
     )
+    def test_probable_duplicate_suggests_the_proven_category(
+        self,
+        mock_parser_cls: MagicMock,
+    ) -> None:
+        """A probable row suggests the proven category, not the bank label.
+
+        The reconciliation `new` decision turns the suggestion into a
+        category, so the bank label must never stand there: only the
+        closed local rule or an explicit user choice may become one.
+        """
+        transaction_date = timezone.now()
+        category = Category.objects.create(
+            user=self.user,
+            name='Комиссия банка',
+            type=TransactionType.EXPENSE,
+        )
+        Transaction.objects.create(
+            user=self.user,
+            account=self.account,
+            category=category,
+            type=TransactionType.EXPENSE,
+            amount=Decimal('13.20'),
+            date=transaction_date,
+        )
+        mock_parser_cls.return_value.parse.return_value = StatementParseResult(
+            bank='sberbank',
+            transactions=[
+                {
+                    'date': transaction_date,
+                    'amount': Decimal('-13.20'),
+                    'description': 'Комиссия за обслуживание',
+                    'category_name': 'Комиссия банка',
+                    'suggested_category': 'Комиссия за обслуживание',
+                    'source_ref': 'КОМИССИЯ-1',
+                    'source_ref_strength': 'weak',
+                },
+            ],
+        )
+        upload = BankStatementUpload.objects.create(
+            user=self.user,
+            account=self.account,
+            pdf_file='bank_statements/fee-duplicate.pdf',
+            file_hash='fee-duplicate-file',
+        )
+
+        process_bank_statement_task.apply(args=[upload.pk])
+
+        statement_row = BankStatementRow.objects.get(upload=upload)
+        self.assertEqual(
+            statement_row.decision,
+            BankStatementRow.Decision.PENDING,
+        )
+        self.assertEqual(statement_row.suggested_category, 'Комиссия банка')
+        self.assertEqual(statement_row.description, 'Комиссия за обслуживание')
+
+    @patch(
+        'hasta_la_vista_money.users.services.bank_statement_import.'
+        'BankStatementParser',
+    )
     def test_probable_duplicate_truncates_long_description(
         self,
         mock_parser_cls: MagicMock,
@@ -7523,14 +7638,6 @@ class TestProcessBankStatementTaskIntegration(TestCase):
             amount=Decimal('500.00'),
             date=transaction_date,
         )
-        classifier = MagicMock()
-        classifier.classify.return_value = 'Такси'
-        ApplicationContainer.users.category_classifier.override(
-            classifier,
-        )
-        self.addCleanup(
-            ApplicationContainer.users.category_classifier.reset_override,
-        )
         long_description = 'Назначение платежа ' + 'Я' * 300
         mock_parser_cls.return_value.parse.return_value = StatementParseResult(
             bank='testbank',
@@ -7540,6 +7647,7 @@ class TestProcessBankStatementTaskIntegration(TestCase):
                     'date': transaction_date,
                     'amount': Decimal('-500.00'),
                     'description': long_description,
+                    'category_name': 'Такси',
                     'source_ref': 'long-statement-ref',
                 },
             ],
@@ -7566,7 +7674,7 @@ class TestProcessBankStatementTaskIntegration(TestCase):
         'hasta_la_vista_money.users.services.bank_statement_import.'
         'BankStatementParser',
     )
-    def test_classifier_failure_uses_fallback_for_probable_duplicate(
+    def test_unknown_merchant_keeps_the_upload_awaiting_confirmation(
         self,
         mock_parser_cls: MagicMock,
     ) -> None:
@@ -7583,14 +7691,6 @@ class TestProcessBankStatementTaskIntegration(TestCase):
             type=TransactionType.EXPENSE,
             amount=Decimal('50.00'),
             date=transaction_date,
-        )
-        classifier = MagicMock()
-        classifier.classify.side_effect = RuntimeError('offline')
-        ApplicationContainer.users.category_classifier.override(
-            classifier,
-        )
-        self.addCleanup(
-            ApplicationContainer.users.category_classifier.reset_override,
         )
         mock_parser_cls.return_value.parse.return_value = StatementParseResult(
             bank='testbank',
@@ -7629,18 +7729,11 @@ class TestProcessBankStatementTaskIntegration(TestCase):
         'hasta_la_vista_money.users.services.bank_statement_import.'
         'BankStatementParser',
     )
-    def test_classifier_failure_uses_fallback_for_new_row(
+    def test_unknown_merchant_never_creates_a_fallback_category(
         self,
         mock_parser_cls: MagicMock,
     ) -> None:
-        classifier = MagicMock()
-        classifier.classify.side_effect = RuntimeError('offline')
-        ApplicationContainer.users.category_classifier.override(
-            classifier,
-        )
-        self.addCleanup(
-            ApplicationContainer.users.category_classifier.reset_override,
-        )
+        """A row without a closed category waits instead of posting."""
         mock_parser_cls.return_value.parse.return_value = StatementParseResult(
             bank='testbank',
             transactions=[
@@ -7648,6 +7741,7 @@ class TestProcessBankStatementTaskIntegration(TestCase):
                     'date': timezone.now(),
                     'amount': Decimal('-25.00'),
                     'description': 'Кофе',
+                    'merchant_key': 'КОФЕ',
                     'source_ref': 'new-coffee-ref',
                 },
             ],
@@ -7661,13 +7755,19 @@ class TestProcessBankStatementTaskIntegration(TestCase):
         process_bank_statement_task.apply(args=[upload.pk])
 
         upload.refresh_from_db()
-        self.assertEqual(upload.status, BankStatementUpload.Status.COMPLETED)
-        self.assertTrue(
-            Category.objects.filter(
-                user=self.user,
-                name='Без категории',
-                type=TransactionType.EXPENSE,
-            ).exists(),
+        statement_row = BankStatementRow.objects.get(upload=upload)
+        self.assertEqual(
+            upload.status,
+            BankStatementUpload.Status.AWAITING_CONFIRMATION,
+        )
+        self.assertEqual(
+            statement_row.decision,
+            BankStatementRow.Decision.AWAITING_MARKUP,
+        )
+        self.assertEqual(statement_row.merchant_key, 'КОФЕ')
+        self.assertFalse(Category.objects.filter(user=self.user).exists())
+        self.assertFalse(
+            Transaction.objects.filter(account=self.account).exists(),
         )
 
     @patch(
@@ -7705,11 +7805,6 @@ class TestProcessBankStatementTaskIntegration(TestCase):
             source_fingerprint_key_version=fingerprint.key_version,
             source_fingerprint_format_version=fingerprint.format_version,
         )
-        classifier = MagicMock()
-        ApplicationContainer.users.category_classifier.override(classifier)
-        self.addCleanup(
-            ApplicationContainer.users.category_classifier.reset_override,
-        )
         mock_parser_cls.return_value.parse.return_value = StatementParseResult(
             bank='testbank',
             transactions=[
@@ -7738,7 +7833,6 @@ class TestProcessBankStatementTaskIntegration(TestCase):
             BankStatementRow.Decision.LINKED,
         )
         self.assertIsNotNone(duplicate.transaction_id)
-        classifier.classify.assert_not_called()
 
     @patch(
         'hasta_la_vista_money.users.services.bank_statement_import.'
@@ -7768,14 +7862,6 @@ class TestProcessBankStatementTaskIntegration(TestCase):
             amount=Decimal('100.00'),
             date=transaction_date,
         )
-        classifier = MagicMock()
-        classifier.classify.return_value = 'Продукты'
-        ApplicationContainer.users.category_classifier.override(
-            classifier,
-        )
-        self.addCleanup(
-            ApplicationContainer.users.category_classifier.reset_override,
-        )
         mock_parser_cls.return_value.parse.return_value = StatementParseResult(
             bank='testbank',
             transactions=[
@@ -7783,6 +7869,7 @@ class TestProcessBankStatementTaskIntegration(TestCase):
                     'date': transaction_date,
                     'amount': Decimal('-100.00'),
                     'description': 'Магазин',
+                    'category_name': 'Продукты',
                     'source_ref': 'different-movement',
                 },
             ],
@@ -7797,9 +7884,9 @@ class TestProcessBankStatementTaskIntegration(TestCase):
 
         upload.refresh_from_db()
         self.assertEqual(upload.status, BankStatementUpload.Status.COMPLETED)
-        self.assertFalse(
-            BankStatementRow.objects.filter(upload=upload).exists(),
-        )
+        row = BankStatementRow.objects.get(upload=upload)
+        self.assertEqual(row.decision, BankStatementRow.Decision.NEW)
+        self.assertIsNotNone(row.transaction_id)
         self.account.refresh_from_db()
         self.assertEqual(self.account.balance, Decimal('9900.00'))
 
@@ -7840,14 +7927,6 @@ class TestProcessBankStatementTaskIntegration(TestCase):
             date=transaction_date,
             description='Транспорт',
         )
-        classifier = MagicMock()
-        classifier.classify.return_value = 'Поездки'
-        ApplicationContainer.users.category_classifier.override(
-            classifier,
-        )
-        self.addCleanup(
-            ApplicationContainer.users.category_classifier.reset_override,
-        )
         mock_parser_cls.return_value.parse.return_value = StatementParseResult(
             bank='testbank',
             transactions=[
@@ -7855,6 +7934,7 @@ class TestProcessBankStatementTaskIntegration(TestCase):
                     'date': transaction_date,
                     'amount': Decimal('-300.00'),
                     'description': 'Такси',
+                    'category_name': 'Поездки',
                     'source_ref': 'ambiguous-ref',
                 },
             ],
@@ -7918,14 +7998,6 @@ class TestProcessBankStatementTaskIntegration(TestCase):
             date=transaction_date,
             description='Такси',
         )
-        classifier = MagicMock()
-        classifier.classify.return_value = 'Поездки'
-        ApplicationContainer.users.category_classifier.override(
-            classifier,
-        )
-        self.addCleanup(
-            ApplicationContainer.users.category_classifier.reset_override,
-        )
         mock_parser_cls.return_value.parse.return_value = StatementParseResult(
             bank='testbank',
             transactions=[
@@ -7933,6 +8005,7 @@ class TestProcessBankStatementTaskIntegration(TestCase):
                     'date': transaction_date,
                     'amount': Decimal('-200.00'),
                     'description': 'Такси',
+                    'category_name': 'Поездки',
                     'source_ref': 'ranked-ref',
                 },
             ],
@@ -7973,14 +8046,6 @@ class TestProcessBankStatementTaskIntegration(TestCase):
             amount=Decimal('300.00'),
             date=duplicate_date,
         )
-        classifier = MagicMock()
-        classifier.classify.side_effect = ['Поездки', 'Продукты']
-        ApplicationContainer.users.category_classifier.override(
-            classifier,
-        )
-        self.addCleanup(
-            ApplicationContainer.users.category_classifier.reset_override,
-        )
         mock_parser_cls.return_value.parse.return_value = StatementParseResult(
             bank='testbank',
             transactions=[
@@ -7988,12 +8053,14 @@ class TestProcessBankStatementTaskIntegration(TestCase):
                     'date': duplicate_date,
                     'amount': Decimal('-300.00'),
                     'description': 'Такси',
+                    'category_name': 'Поездки',
                     'source_ref': 'duplicate-row',
                 },
                 {
                     'date': duplicate_date + timedelta(hours=1),
                     'amount': Decimal('-125.00'),
                     'description': 'Магазин',
+                    'category_name': 'Продукты',
                     'source_ref': 'clear-row',
                 },
             ],
@@ -8020,8 +8087,14 @@ class TestProcessBankStatementTaskIntegration(TestCase):
         self.assertEqual(upload.failed_count, 0)
         self.assertEqual(self.account.balance, Decimal('9875.00'))
         self.assertEqual(Transaction.objects.count(), 2)
+        rows = BankStatementRow.objects.filter(upload=upload)
+        self.assertEqual(rows.count(), 2)
         self.assertEqual(
-            BankStatementRow.objects.filter(upload=upload).count(),
+            rows.filter(decision=BankStatementRow.Decision.NEW).count(),
+            1,
+        )
+        self.assertEqual(
+            rows.filter(decision=BankStatementRow.Decision.PENDING).count(),
             1,
         )
 
@@ -8034,14 +8107,6 @@ class TestProcessBankStatementTaskIntegration(TestCase):
         mock_parser_cls: MagicMock,
     ) -> None:
         transaction_date = timezone.now()
-        classifier = MagicMock()
-        classifier.classify.return_value = 'Кофе'
-        ApplicationContainer.users.category_classifier.override(
-            classifier,
-        )
-        self.addCleanup(
-            ApplicationContainer.users.category_classifier.reset_override,
-        )
         mock_parser_cls.return_value.parse.return_value = StatementParseResult(
             bank='testbank',
             transactions=[
@@ -8049,12 +8114,14 @@ class TestProcessBankStatementTaskIntegration(TestCase):
                     'date': transaction_date,
                     'amount': Decimal('-100.00'),
                     'description': 'Кофе',
+                    'category_name': 'Кафе',
                     'row_position': 0,
                 },
                 {
                     'date': transaction_date,
                     'amount': Decimal('-100.00'),
                     'description': 'Кофе',
+                    'category_name': 'Кафе',
                     'row_position': 1,
                 },
             ],
@@ -8074,9 +8141,13 @@ class TestProcessBankStatementTaskIntegration(TestCase):
         self.assertEqual(upload.imported_count, 2)
         self.assertEqual(self.account.balance, Decimal('9800.00'))
         self.assertEqual(Transaction.objects.count(), 2)
-        self.assertFalse(
-            BankStatementRow.objects.filter(upload=upload).exists(),
+        rows = BankStatementRow.objects.filter(upload=upload)
+        self.assertEqual(rows.count(), 2)
+        self.assertEqual(
+            set(rows.values_list('decision', flat=True)),
+            {BankStatementRow.Decision.NEW},
         )
+        self.assertFalse(rows.exclude(transaction__isnull=False).exists())
 
     @patch(
         'hasta_la_vista_money.users.services.bank_statement_import.'
@@ -8086,14 +8157,6 @@ class TestProcessBankStatementTaskIntegration(TestCase):
         self,
         mock_parser_cls: MagicMock,
     ) -> None:
-        classifier = MagicMock()
-        classifier.classify.return_value = 'Продукты'
-        ApplicationContainer.users.category_classifier.override(
-            classifier,
-        )
-        self.addCleanup(
-            ApplicationContainer.users.category_classifier.reset_override,
-        )
         mock_parser_cls.return_value.parse.return_value = StatementParseResult(
             bank='testbank',
             transactions=[
@@ -8101,6 +8164,7 @@ class TestProcessBankStatementTaskIntegration(TestCase):
                     'date': timezone.now(),
                     'amount': Decimal('-250.00'),
                     'description': 'Магазин',
+                    'category_name': 'Продукты',
                     'source_ref': 'clear-only',
                 },
             ],
@@ -8381,6 +8445,245 @@ class StatementCalendarDateRuleTest(TestCase):
             BankStatementRow.Decision.NEEDS_TRANSFER,
         )
 
+    def test_replay_of_a_broad_row_reopens_it_for_markup(self) -> None:
+        """An expired row without a closed category waits for markup."""
+        upload = BankStatementUpload.objects.create(
+            user=self.user,
+            account=self.account,
+            pdf_file='bank_statements/broad-replay.pdf',
+        )
+        row = BankStatementRow.objects.create(
+            upload=upload,
+            source_row_position=0,
+            source_format_version=1,
+            source_ref='S-4',
+            source_ref_strength='weak',
+            decision=BankStatementRow.Decision.EXPIRED,
+        )
+
+        restored = self.service._restore_existing_row(
+            upload=upload,
+            trans={
+                'date': self.moment,
+                'amount': Decimal('-2561.00'),
+                'description': 'Оплата товаров/услуг на Платформе Ozon',
+                'merchant_key': 'OZON',
+                'source_ref': 'S-4',
+                'row_position': 0,
+            },
+            row_position=0,
+            bank='sberbank',
+            fingerprint=None,
+            format_version=1,
+            source_ref_strength='weak',
+        )
+
+        if restored is None:
+            self.fail('The existing row was not restored.')
+        stored = BankStatementRow.objects.get(pk=row.pk)
+        self.assertEqual(
+            stored.decision,
+            BankStatementRow.Decision.AWAITING_MARKUP,
+        )
+        self.assertEqual(stored.merchant_key, 'OZON')
+        self.assertFalse(stored.candidate)
+        self.assertFalse(Category.objects.filter(user=self.user).exists())
+
+    def test_replay_of_a_closed_rule_row_reopens_it_for_reconciliation(
+        self,
+    ) -> None:
+        """A closed local category keeps the reconciliation workflow."""
+        upload = BankStatementUpload.objects.create(
+            user=self.user,
+            account=self.account,
+            pdf_file='bank_statements/closed-replay.pdf',
+        )
+        row = BankStatementRow.objects.create(
+            upload=upload,
+            source_row_position=0,
+            source_format_version=1,
+            source_ref='S-5',
+            source_ref_strength='weak',
+            decision=BankStatementRow.Decision.EXPIRED,
+        )
+
+        restored = self.service._restore_existing_row(
+            upload=upload,
+            trans={
+                'date': self.moment,
+                'amount': Decimal('-100.00'),
+                'description': 'PYATEROCHKA 1234',
+                'category_name': 'Продукты',
+                'source_ref': 'S-5',
+                'row_position': 0,
+            },
+            row_position=0,
+            bank='sberbank',
+            fingerprint=None,
+            format_version=1,
+            source_ref_strength='weak',
+        )
+
+        if restored is None:
+            self.fail('The existing row was not restored.')
+        stored = BankStatementRow.objects.get(pk=row.pk)
+        self.assertEqual(
+            stored.decision,
+            BankStatementRow.Decision.PENDING,
+        )
+
+    def test_replay_demotes_an_active_pending_row_without_a_category(
+        self,
+    ) -> None:
+        """A pending row without a closed category moves to markup."""
+        upload = BankStatementUpload.objects.create(
+            user=self.user,
+            account=self.account,
+            pdf_file='bank_statements/pending-demote.pdf',
+        )
+        row = BankStatementRow.objects.create(
+            upload=upload,
+            source_row_position=0,
+            source_format_version=1,
+            source_ref='S-6',
+            source_ref_strength='weak',
+            transaction_type=BankStatementRow.TransactionType.EXPENSE,
+            transaction_date=self.moment,
+            amount=Decimal('2958.00'),
+            description='Прочие расходы',
+            suggested_category='Прочие расходы',
+            decision=BankStatementRow.Decision.PENDING,
+        )
+        BankStatementCandidate.objects.create(
+            row=row,
+            description='Кандидат',
+            rank=0,
+        )
+
+        restored = self.service._restore_existing_row(
+            upload=upload,
+            trans={
+                'date': self.moment,
+                'amount': Decimal('-2958.00'),
+                'description': 'Moscow Aliexpress.',
+                'source_ref': 'S-6',
+                'row_position': 0,
+            },
+            row_position=0,
+            bank='sberbank',
+            fingerprint=None,
+            format_version=1,
+            source_ref_strength='weak',
+        )
+
+        if restored is None:
+            self.fail('The existing row was not restored.')
+        stored = BankStatementRow.objects.get(pk=row.pk)
+        self.assertEqual(
+            stored.decision,
+            BankStatementRow.Decision.AWAITING_MARKUP,
+        )
+        self.assertIsNone(stored.decided_at)
+        self.assertIsNone(stored.candidate)
+        self.assertFalse(stored.candidates.exists())
+
+    def test_replay_refreshes_a_stale_suggestion_of_a_pending_row(
+        self,
+    ) -> None:
+        """A proven category replaces the stale bank label as suggestion."""
+        upload = BankStatementUpload.objects.create(
+            user=self.user,
+            account=self.account,
+            pdf_file='bank_statements/pending-suggestion.pdf',
+        )
+        row = BankStatementRow.objects.create(
+            upload=upload,
+            source_row_position=0,
+            source_format_version=1,
+            source_ref='S-8',
+            source_ref_strength='weak',
+            transaction_type=BankStatementRow.TransactionType.EXPENSE,
+            transaction_date=self.moment,
+            amount=Decimal('13.20'),
+            description='Комиссия за обслуживание',
+            suggested_category='Комиссия за обслуживание',
+            decision=BankStatementRow.Decision.PENDING,
+        )
+
+        restored = self.service._restore_existing_row(
+            upload=upload,
+            trans={
+                'date': self.moment,
+                'amount': Decimal('-13.20'),
+                'description': 'Комиссия за обслуживание',
+                'category_name': 'Комиссия банка',
+                'source_ref': 'S-8',
+                'row_position': 0,
+            },
+            row_position=0,
+            bank='sberbank',
+            fingerprint=None,
+            format_version=1,
+            source_ref_strength='weak',
+        )
+
+        if restored is None:
+            self.fail('The existing row was not restored.')
+        stored = BankStatementRow.objects.get(pk=row.pk)
+        self.assertEqual(
+            stored.decision,
+            BankStatementRow.Decision.PENDING,
+        )
+        self.assertEqual(stored.suggested_category, 'Комиссия банка')
+
+    def test_expired_pending_row_without_a_category_reopens_for_markup(
+        self,
+    ) -> None:
+        """The retention audit keeps PENDING only when a rule proves it."""
+        upload = BankStatementUpload.objects.create(
+            user=self.user,
+            account=self.account,
+            pdf_file='bank_statements/pending-audit.pdf',
+        )
+        row = BankStatementRow.objects.create(
+            upload=upload,
+            source_row_position=0,
+            source_format_version=1,
+            source_ref='S-7',
+            source_ref_strength='weak',
+            decision=BankStatementRow.Decision.EXPIRED,
+        )
+        BankStatementDecisionAudit.objects.create(
+            row=row,
+            previous_decision=BankStatementRow.Decision.PENDING,
+            decision=BankStatementRow.Decision.EXPIRED,
+        )
+
+        restored = self.service._restore_existing_row(
+            upload=upload,
+            trans={
+                'date': self.moment,
+                'amount': Decimal('-2958.00'),
+                'description': 'Moscow Aliexpress.',
+                'source_ref': 'S-7',
+                'row_position': 0,
+            },
+            row_position=0,
+            bank='sberbank',
+            fingerprint=None,
+            format_version=1,
+            source_ref_strength='weak',
+        )
+
+        if restored is None:
+            self.fail('The existing row was not restored.')
+        stored = BankStatementRow.objects.get(pk=row.pk)
+        self.assertEqual(
+            stored.decision,
+            BankStatementRow.Decision.AWAITING_MARKUP,
+        )
+        self.assertFalse(Category.objects.filter(user=self.user).exists())
+
 
 class TestOzonBankStatement(TestCase):
     """Tests for the Ozon Bank cash-flow statement format."""
@@ -8490,29 +8793,17 @@ class TestOzonBankStatement(TestCase):
         self.assertEqual(
             {name: len(values) for name, values in by_category.items()},
             {
-                'Покупки Ozon': 24,
                 'Возвраты Ozon': 9,
                 'Чаевые Ozon': 5,
-                None: 18,
+                None: 42,
             },
-        )
-        self.assertEqual(
-            sum(by_category['Покупки Ozon']),
-            Decimal('-31035.03'),
         )
         self.assertEqual(
             sum(by_category['Возвраты Ozon']),
             Decimal('7000.83'),
         )
         self.assertEqual(sum(by_category['Чаевые Ozon']), Decimal('-396.00'))
-        self.assertEqual(sum(by_category[None]), Decimal('24337.00'))
-        self.assertTrue(
-            all(
-                item['description'].startswith('Перевод')
-                for item in transactions
-                if item['category_name'] is None
-            ),
-        )
+        self.assertEqual(sum(by_category[None]), Decimal('-6698.03'))
         self.assertEqual(
             len({item['source_ref'] for item in transactions}),
             56,
@@ -8554,7 +8845,52 @@ class TestOzonBankStatement(TestCase):
 
         self.assertEqual(
             [item['category_name'] for item in result.transactions],
-            ['Возвраты Ozon', 'Покупки Ozon'],
+            ['Возвраты Ozon', None],
+        )
+        self.assertEqual(
+            [item['merchant_key'] for item in result.transactions],
+            ['OZON', 'OZON'],
+        )
+
+    @patch('hasta_la_vista_money.users.services.bank_statement.camelot')
+    def test_platform_purchase_waits_for_markup(
+        self,
+        mock_camelot: MagicMock,
+    ) -> None:
+        """A platform purchase names no category but keys the platform."""
+        mock_table = MagicMock()
+        mock_table.df = pd.DataFrame(
+            [
+                [
+                    '25.07.2026 17:57:47',
+                    '12110154130',
+                    'Оплата товаров/услуг\nна Платформе Ozon, заказ № 0814.',
+                    '- 2 561.00 ₽',
+                    '- 2 561.00 ₽',
+                ],
+                [
+                    '25.07.2026 17:00:00',
+                    '12110154131',
+                    'Ozon',
+                    '- 499.00 ₽',
+                    '- 499.00 ₽',
+                ],
+            ],
+        )
+        mock_camelot.read_pdf.return_value = [mock_table]
+
+        result = _OzonBankParser(self.pdf_path).parse()
+
+        self.assertEqual(
+            [item['category_name'] for item in result.transactions],
+            [None, None],
+        )
+        self.assertEqual(
+            [item['description'] for item in result.transactions],
+            [
+                'Оплата товаров/услуг на Платформе Ozon, заказ № 0814.',
+                'Ozon',
+            ],
         )
         self.assertEqual(
             [item['merchant_key'] for item in result.transactions],
@@ -8580,13 +8916,13 @@ class TestOzonBankStatement(TestCase):
         self.assertEqual(result.format_version, 3)
         self.assertEqual(
             [item['category_name'] for item in result.transactions],
-            ['Возвраты Ozon', 'Покупки Ozon', None, 'Чаевые Ozon'],
+            ['Возвраты Ozon', None, None, 'Чаевые Ozon'],
         )
         self.assertEqual(
             [item['description'] for item in result.transactions],
             [
                 'Возвраты Ozon',
-                'Покупки Ozon',
+                'Оплата товаров/услуг на Платформе Ozon, заказ № 0814.',
                 'Перевод через СБП. Отправитель: А. П.',
                 'Чаевые Ozon',
             ],
@@ -8680,7 +9016,7 @@ class TestOzonBankStatement(TestCase):
             ],
             [
                 (
-                    'Покупки Ozon',
+                    None,
                     Decimal('-500.00'),
                     'aaaa1111-bbbb-2222-cccc3333',
                 ),
@@ -8694,7 +9030,7 @@ class TestOzonBankStatement(TestCase):
         self.assertEqual(
             [item['description'] for item in result.transactions],
             [
-                'Покупки Ozon',
+                'Ozon',
                 'Иван',
                 'Иванович',
                 'Чаевые Ozon',
@@ -8796,7 +9132,7 @@ class TestOzonBankStatement(TestCase):
         first, middle, last = result.transactions
         self.assertEqual(first['amount'], Decimal('-100.00'))
         self.assertEqual(first['source_ref'], 'DOC-A')
-        self.assertEqual(first['description'], 'Покупки Ozon')
+        self.assertEqual(first['description'], 'Ozon')
         self.assertNotIn('parse_issue', first)
         self.assertIsNone(middle['date'])
         self.assertIsNone(middle['amount'])
@@ -8893,7 +9229,7 @@ class TestOzonBankStatement(TestCase):
         self.assertEqual(len(result.transactions), 3)
         first, broken, last = result.transactions
         self.assertEqual(first['source_ref'], 'DOC-A')
-        self.assertEqual(first['description'], 'Покупки Ozon')
+        self.assertEqual(first['description'], 'Ozon')
         self.assertEqual(first['amount'], Decimal('-100.00'))
         self.assertEqual(broken['parse_issue'], 'unparsed')
         self.assertIsNone(broken['source_ref'])
@@ -9001,14 +9337,14 @@ class TestOzonBankStatement(TestCase):
                 [
                     '25.07.2026 17:00:00',
                     '12110154131',
-                    'Оплата товаров/услуг на Платформе Ozon, заказ № 1.',
+                    'Чаевые по заказу № tips-1.',
                     '- 499.00 ₽',
                     '- 499.00 ₽',
                 ],
                 [
                     '25.07.2026 18:00:00',
                     '12110154132',
-                    'Оплата товаров/услуг на Платформе Ozon, заказ № 2.',
+                    'Чаевые по заказу № tips-2.',
                     '- 499.00 ₽',
                     '- 499.00 ₽',
                 ],
@@ -9050,7 +9386,7 @@ class TestOzonBankStatement(TestCase):
                     candidate=existing,
                 ).values_list('merchant_key', flat=True),
             ),
-            {'OZON'},
+            {'ЧАЕВЫЕ ПО ЗАКАЗУ TIPS'},
         )
 
     @patch(
@@ -9061,18 +9397,15 @@ class TestOzonBankStatement(TestCase):
         self,
         mock_parser_cls: MagicMock,
     ) -> None:
-        classifier = MagicMock()
-        ApplicationContainer.users.category_classifier.override(classifier)
-        self.addCleanup(
-            ApplicationContainer.users.category_classifier.reset_override,
-        )
+        """Only a category the parser proves posts the movement."""
         mock_parser_cls.return_value.parse.return_value = StatementParseResult(
             transactions=[
                 {
                     'date': timezone.now(),
-                    'amount': Decimal('-100.00'),
-                    'description': 'Покупки Ozon',
-                    'category_name': 'Покупки Ozon',
+                    'amount': Decimal('100.00'),
+                    'description': 'Возвраты Ozon',
+                    'category_name': 'Возвраты Ozon',
+                    'merchant_key': 'OZON',
                     'source_ref': 'ozon-1',
                     'source': 'ozon',
                 },
@@ -9086,12 +9419,11 @@ class TestOzonBankStatement(TestCase):
 
         process_bank_statement_task.apply(args=[upload.pk])
 
-        classifier.classify.assert_not_called()
         self.assertTrue(
             Category.objects.filter(
                 user=self.user,
-                name='Покупки Ozon',
-                type=TransactionType.EXPENSE,
+                name='Возвраты Ozon',
+                type=TransactionType.INCOME,
             ).exists(),
         )
 
@@ -9132,7 +9464,7 @@ class TestBankStatementImportReliability(TestCase):
                 2: ['', '', '', ''],
                 3: ['', '', '', ''],
                 4: ['', '', '', ''],
-                5: ['', '', 'Большая покупка', 'Зарплата'],
+                5: ['', '', 'Снятие наличных', 'Зарплата'],
                 6: ['', '', '-5000,00 ₽', '+50000,00 ₽'],
             },
         )
@@ -9379,11 +9711,6 @@ class TestBankStatementImportReliability(TestCase):
 
     def test_sberbank_real_statement_imports_and_keeps_repayments(self) -> None:
         """Import the real anonymized Sberbank statement without AI guesses."""
-        classifier = MagicMock()
-        ApplicationContainer.users.category_classifier.override(classifier)
-        self.addCleanup(
-            ApplicationContainer.users.category_classifier.reset_override,
-        )
         credit_account = Account.objects.create(
             user=self.user,
             name_account='Кредитная карта Сбербанка',
@@ -9416,12 +9743,15 @@ class TestBankStatementImportReliability(TestCase):
         )
         self.assertEqual(
             rows.filter(decision=BankStatementRow.Decision.NEW).count(),
-            4,
+            2,
         )
-        self.assertFalse(
-            rows.filter(
-                decision=BankStatementRow.Decision.AWAITING_MARKUP,
-            ).exists(),
+        self.assertEqual(
+            set(
+                rows.filter(
+                    decision=BankStatementRow.Decision.AWAITING_MARKUP,
+                ).values_list('source_ref', flat=True),
+            ),
+            {'188529', '588469'},
         )
         self.assertEqual(
             set(rows.values_list('source_ref', flat=True)),
@@ -9451,14 +9781,14 @@ class TestBankStatementImportReliability(TestCase):
             {'Прочие расходы', 'Коммунальные платежи, связь, интернет.'},
         )
         movements = Transaction.objects.filter(account=credit_account)
-        self.assertEqual(movements.count(), 4)
+        self.assertEqual(movements.count(), 2)
         self.assertFalse(movements.filter(type=TransactionType.INCOME).exists())
         self.assertEqual(
             sum(movements.values_list('amount', flat=True)),
-            Decimal('18669.57'),
+            Decimal('18385.44'),
         )
         self.assertEqual(upload.income_count, 0)
-        self.assertEqual(upload.expense_count, 4)
+        self.assertEqual(upload.expense_count, 2)
         self.assertEqual(upload.needs_transfer_count, 2)
         self.assertEqual(
             upload.status,
@@ -9473,20 +9803,13 @@ class TestBankStatementImportReliability(TestCase):
         self.assertEqual(
             status.json()['reconciliation_url'],
             reverse(
-                'finance_account:bank_statement_reconciliation',
+                'finance_account:bank_statement_markup',
                 args=[upload.pk],
             ),
         )
-        classifier.classify.assert_not_called()
 
     def test_raiffeisen_known_category_posts_row_and_movement(self) -> None:
         """A known local category posts exactly one linked movement."""
-        classifier = MagicMock()
-        ApplicationContainer.users.category_classifier.override(classifier)
-        self.addCleanup(
-            ApplicationContainer.users.category_classifier.reset_override,
-        )
-
         upload = self._raiffeisen_upload(
             [
                 {
@@ -9511,7 +9834,6 @@ class TestBankStatementImportReliability(TestCase):
         self.assertEqual(self.account.balance, Decimal('2500.00'))
         self.assertEqual(upload.imported_count, 1)
         self.assertEqual(upload.status, BankStatementUpload.Status.COMPLETED)
-        classifier.classify.assert_not_called()
 
     def test_raiffeisen_unknown_category_awaits_markup(self) -> None:
         """An unknown category keeps the row unresolved and moves no money."""
@@ -9583,11 +9905,6 @@ class TestBankStatementImportReliability(TestCase):
 
     def test_raiffeisen_row_error_does_not_block_other_rows(self) -> None:
         """A recoverable row error stays visible and other rows still post."""
-        classifier = MagicMock()
-        ApplicationContainer.users.category_classifier.override(classifier)
-        self.addCleanup(
-            ApplicationContainer.users.category_classifier.reset_override,
-        )
         upload = self._raiffeisen_upload(
             [
                 {
@@ -9630,15 +9947,9 @@ class TestBankStatementImportReliability(TestCase):
             upload.status,
             BankStatementUpload.Status.AWAITING_CONFIRMATION,
         )
-        classifier.classify.assert_not_called()
 
     def test_sberbank_known_category_posts_row_and_movement(self) -> None:
         """A known local category posts one linked movement, once."""
-        classifier = MagicMock()
-        ApplicationContainer.users.category_classifier.override(classifier)
-        self.addCleanup(
-            ApplicationContainer.users.category_classifier.reset_override,
-        )
         moment = timezone.now()
         row_data = {
             'date': moment,
@@ -9659,7 +9970,6 @@ class TestBankStatementImportReliability(TestCase):
         self.assertEqual(Transaction.objects.count(), 1)
         self.assertEqual(self.account.balance, Decimal('927.00'))
         self.assertEqual(upload.imported_count, 1)
-        classifier.classify.assert_not_called()
 
         BankStatementUpload.objects.filter(pk=upload.pk).update(
             processed_transactions=0,
@@ -10531,11 +10841,6 @@ class TestBankStatementImportReliability(TestCase):
 
     def test_ozon_known_category_posts_row_and_movement_once(self) -> None:
         """A known local Ozon purpose posts one linked movement, once."""
-        classifier = MagicMock()
-        ApplicationContainer.users.category_classifier.override(classifier)
-        self.addCleanup(
-            ApplicationContainer.users.category_classifier.reset_override,
-        )
         row_data = {
             'date': timezone.now(),
             'amount': Decimal('-100.00'),
@@ -10557,7 +10862,6 @@ class TestBankStatementImportReliability(TestCase):
         self.assertEqual(self.account.balance, Decimal('900.00'))
         self.assertEqual(upload.imported_count, 1)
         self.assertEqual(upload.status, BankStatementUpload.Status.COMPLETED)
-        classifier.classify.assert_not_called()
 
         BankStatementUpload.objects.filter(pk=upload.pk).update(
             processed_transactions=0,
@@ -10588,11 +10892,6 @@ class TestBankStatementImportReliability(TestCase):
 
     def test_ozon_unknown_purpose_and_transfer_need_decision(self) -> None:
         """Unknown purposes and transfers stay visible and move no money."""
-        classifier = MagicMock()
-        ApplicationContainer.users.category_classifier.override(classifier)
-        self.addCleanup(
-            ApplicationContainer.users.category_classifier.reset_override,
-        )
         upload = self._ozon_upload(
             [
                 {
@@ -10640,7 +10939,6 @@ class TestBankStatementImportReliability(TestCase):
                 'Перевод через СБП. Отправитель: А. П.',
             },
         )
-        classifier.classify.assert_not_called()
 
     def test_ozon_repeated_document_number_keeps_both_unresolved(self) -> None:
         """A reused document number neither merges nor posts either row."""
@@ -10973,10 +11271,11 @@ class TestBankStatementImportReliability(TestCase):
                 {
                     'date': timezone.now(),
                     'amount': Decimal('-100.00'),
-                    'description': 'Покупки Ozon',
+                    'description': 'Ozon',
                     'source_ref': 'OZ-5',
                     'source_ref_strength': 'weak',
-                    'category_name': 'Покупки Ozon',
+                    'category_name': None,
+                    'merchant_key': 'OZON',
                     'source': 'ozon',
                     'row_position': 0,
                 },
@@ -11004,18 +11303,15 @@ class TestBankStatementImportReliability(TestCase):
     def test_ozon_real_statement_imports_known_and_keeps_transfers(
         self,
     ) -> None:
-        """Real PDF: known rows post, 4 real twins and 18 transfers wait.
+        """Real PDF: refunds and tips post, purchases and transfers wait.
 
-        Four same-day pairs share amount and purpose but have different
-        times and documents (two purchases, one tip, one refund), so the
-        policy leaves them unresolved instead of merging two real
-        operations. The printed totals are not used to force a post.
+        Platform purchases name no closed category, so they stay for markup
+        together with the 18 transfers. Two same-day pairs (a tip and a
+        refund) share amount and purpose but have different times and
+        documents, so the policy leaves them unresolved instead of merging
+        two real operations. The printed totals are not used to force a
+        post.
         """
-        classifier = MagicMock()
-        ApplicationContainer.users.category_classifier.override(classifier)
-        self.addCleanup(
-            ApplicationContainer.users.category_classifier.reset_override,
-        )
         upload = BankStatementUpload.objects.create(
             user=self.user,
             account=self.account,
@@ -11032,18 +11328,18 @@ class TestBankStatementImportReliability(TestCase):
         self.account.refresh_from_db()
         self.assertEqual(upload.total_transactions, 56)
         self.assertEqual(upload.income_count, 8)
-        self.assertEqual(upload.expense_count, 26)
-        self.assertEqual(upload.skipped_count, 4)
-        self.assertEqual(Transaction.objects.count(), 34)
+        self.assertEqual(upload.expense_count, 4)
+        self.assertEqual(upload.skipped_count, 2)
+        self.assertEqual(Transaction.objects.count(), 12)
         rows = BankStatementRow.objects.filter(upload=upload)
         self.assertEqual(rows.count(), 56)
         self.assertEqual(
             rows.filter(decision=BankStatementRow.Decision.NEW).count(),
-            34,
+            12,
         )
         self.assertEqual(
             rows.filter(decision=BankStatementRow.Decision.PENDING).count(),
-            4,
+            2,
         )
         self.assertFalse(
             rows.filter(
@@ -11051,20 +11347,26 @@ class TestBankStatementImportReliability(TestCase):
                 candidate__isnull=True,
             ).exists(),
         )
+        markup_rows = rows.filter(
+            decision=BankStatementRow.Decision.AWAITING_MARKUP,
+        )
+        self.assertEqual(markup_rows.count(), 42)
+        purchases = markup_rows.filter(merchant_key='OZON')
+        self.assertEqual(purchases.count(), 24)
         self.assertEqual(
-            rows.filter(
-                decision=BankStatementRow.Decision.AWAITING_MARKUP,
-            ).count(),
-            18,
+            sum(purchases.values_list('amount', flat=True)),
+            Decimal('31035.03'),
+        )
+        transfers = markup_rows.filter(merchant_key='')
+        self.assertEqual(transfers.count(), 18)
+        self.assertEqual(
+            sum(transfers.values_list('amount', flat=True)),
+            Decimal('24337.00'),
         )
         self.assertFalse(
-            rows.filter(
-                decision=BankStatementRow.Decision.AWAITING_MARKUP,
-            )
-            .exclude(description__startswith='Перевод')
-            .exists(),
+            transfers.exclude(description__startswith='Перевод').exists(),
         )
-        self.assertEqual(self.account.balance, Decimal('-21025.20'))
+        self.assertEqual(self.account.balance, Decimal('5916.83'))
         self.assertEqual(
             upload.status,
             BankStatementUpload.Status.AWAITING_CONFIRMATION,
@@ -11079,7 +11381,6 @@ class TestBankStatementImportReliability(TestCase):
             BankStatementUpload.BalanceType.CLOSING_DAY,
         )
         self.assertEqual(upload.balance_bank_date, date(2026, 10, 28))
-        classifier.classify.assert_not_called()
 
     def _generic_upload(
         self,
@@ -11108,11 +11409,6 @@ class TestBankStatementImportReliability(TestCase):
 
     def test_generic_known_category_posts_row_and_movement(self) -> None:
         """A closed local category posts one linked movement without AI."""
-        classifier = MagicMock()
-        ApplicationContainer.users.category_classifier.override(classifier)
-        self.addCleanup(
-            ApplicationContainer.users.category_classifier.reset_override,
-        )
         upload = self._generic_upload(
             [
                 {
@@ -11134,7 +11430,6 @@ class TestBankStatementImportReliability(TestCase):
         self.assertEqual(Transaction.objects.count(), 1)
         self.assertEqual(self.account.balance, Decimal('986.80'))
         self.assertEqual(upload.status, BankStatementUpload.Status.COMPLETED)
-        classifier.classify.assert_not_called()
 
     def test_generic_malformed_reference_has_no_bank_fingerprint(self) -> None:
         """A generic ref never becomes an HMAC identity or a strong hint."""
@@ -11405,7 +11700,7 @@ class TestBankStatementImportReliability(TestCase):
                 position: (
                     row_pk,
                     (
-                        BankStatementRow.Decision.PENDING
+                        before[position][1]
                         if decision == BankStatementRow.Decision.EXPIRED
                         else decision
                     ),
@@ -11658,6 +11953,7 @@ class TestBankStatementImportReliability(TestCase):
                     'date': moment,
                     'amount': Decimal('-13.20'),
                     'description': 'Комиссия за обслуживание',
+                    'category_name': 'Комиссия банка',
                     'source_ref': 'G-REOPEN',
                     'source_ref_strength': 'weak',
                     'row_position': 0,

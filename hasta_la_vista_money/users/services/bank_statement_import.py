@@ -10,7 +10,7 @@ Celery-задачей ``process_bank_statement_task``, которая остаё
 from __future__ import annotations
 
 from collections import Counter
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from difflib import SequenceMatcher
@@ -62,9 +62,6 @@ from hasta_la_vista_money.users.services.bank_statement import (
     BankStatementParser,
     StatementParseResult,
 )
-from hasta_la_vista_money.users.services.category_classifier import (
-    is_external_classifier,
-)
 from hasta_la_vista_money.users.services.pii_stripper import strip_pii
 from hasta_la_vista_money.users.services.statement_identity import (
     StatementFingerprint,
@@ -85,16 +82,9 @@ if TYPE_CHECKING:
     from hasta_la_vista_money.users.repositories.statement_row_repository import (  # noqa: E501
         StatementRowRepository,
     )
-    from hasta_la_vista_money.users.services.category_classifier import (
-        CategoryClassifier,
-    )
 
 logger = structlog.get_logger(__name__)
 FALLBACK_CATEGORY = 'Без категории'
-# Banks whose parsed rows may be posted only by a closed local category rule.
-# A generic statement has no bank identity, so only table structure and a
-# locally known category can post it.
-LOCAL_CATEGORY_BANKS = frozenset({'raiffeisen', 'sberbank', 'ozon', 'generic'})
 # Banks whose reference is a hint: only file hash, stable format and
 # matching operation fields can prove an exact repeat.
 WEAK_REFERENCE_BANKS = frozenset({'raiffeisen', 'sberbank', 'ozon', 'generic'})
@@ -325,7 +315,6 @@ class _PreparedRow:
     type_value: str
     balance_change: Decimal
     category_name: str | None
-    needs_classifier: bool
 
 
 @dataclass(frozen=True)
@@ -356,7 +345,6 @@ class BankStatementImportService:
 
     def __init__(
         self,
-        classifier: CategoryClassifier,
         account_repository: AccountRepository,
         statement_row_repository: StatementRowRepository,
         identity_service: StatementIdentityService,
@@ -367,14 +355,12 @@ class BankStatementImportService:
         """Инициализировать сервис зависимостями импорта.
 
         Args:
-            classifier: Категоризатор операций.
             account_repository: Репозиторий счетов.
             statement_row_repository: Репозиторий строк выписки.
             identity_service: Сервис безопасной идентичности строк.
             coverage_service: Сервис покрытия периода выписки.
             balance_service: Сервис обновления остатков счетов.
         """
-        self.classifier = classifier
         self.account_repository = account_repository
         self.statement_row_repository = statement_row_repository
         self.identity_service = identity_service
@@ -669,12 +655,6 @@ class BankStatementImportService:
                 closing_balance_parse=parse_result.closing_balance_parse,
             )
 
-        existing_categories = list(
-            Category.objects.filter(user=upload.user)
-            .values_list('name', flat=True)
-            .distinct(),
-        )
-
         with audit_operation(kind=AuditOperationKind.STATEMENT_IMPORT):
             (
                 income_count,
@@ -685,7 +665,6 @@ class BankStatementImportService:
             ) = self._process_transactions(
                 upload=upload,
                 transactions=transactions,
-                existing_categories=existing_categories,
                 parse_result=parse_result,
                 run_id=run_id,
             )
@@ -721,7 +700,6 @@ class BankStatementImportService:
         self,
         upload: BankStatementUpload,
         transactions: list[dict[str, Any]],
-        existing_categories: list[str],
         parse_result: StatementParseResult | None = None,
         run_id: str | None = None,
     ) -> tuple[int, int, int, int, bool]:
@@ -736,14 +714,11 @@ class BankStatementImportService:
 
         Строки проводятся батчами, а прогресс и счётчики сохраняются в
         той же транзакции, что и движения батча: сбой внутри батча
-        откатывает и его операции, и его счётчики. Строка, которую
-        размечает внешняя модель, сначала коммитит накопленный батч,
-        чтобы модель видела его категории.
+        откатывает и его операции, и его счётчики.
 
         Args:
             upload: Запись загрузки для сохранения прогресса.
             transactions: Список разобранных операций.
-            existing_categories: Актуальный список категорий пользователя.
             parse_result: Результат разбора с банком и версией формата.
             run_id: Идентификатор активного прогона; по умолчанию берётся
                 из загрузки.
@@ -775,9 +750,6 @@ class BankStatementImportService:
         format_version = (
             parse_result.format_version if parse_result is not None else 1
         )
-        # Only the external model picks a category from the ones it sees,
-        # so only it needs the pending rows committed before its call.
-        external_classifier = is_external_classifier(self.classifier)
         if ambiguous_refs:
             with transaction.atomic():
                 active = self._lock_current_run(upload.pk, run_id)
@@ -813,37 +785,8 @@ class BankStatementImportService:
                 trans=trans,
                 index=idx,
                 bank=bank,
-                format_version=format_version,
                 ambiguous_refs=ambiguous_refs,
             )
-            if row.needs_classifier and external_classifier and prepared:
-                # The classifier must see the categories the pending rows
-                # created, so commit them before the network call.
-                posting = self._post_batch(
-                    upload=upload,
-                    rows=prepared,
-                    run_id=run_id,
-                    bank=bank,
-                    format_version=format_version,
-                    ambiguous_refs=ambiguous_refs,
-                    existing_categories=existing_categories,
-                    total=total,
-                    period_from=period_from,
-                    period_to=period_to,
-                )
-                prepared.clear()
-                if posting.stopped:
-                    stopped = True
-                    break
-                upload = posting.upload
-                income_count = posting.income_count
-                expense_count = posting.expense_count
-                skipped_count = posting.skipped_count
-                needs_transfer_count = posting.needs_transfer_count
-                period_from = posting.period_from
-                period_to = posting.period_to
-            if row.needs_classifier:
-                row = self._classify_row(row, existing_categories)
             prepared.append(row)
             if len(prepared) < batch_size and idx + 1 != total:
                 continue
@@ -854,7 +797,6 @@ class BankStatementImportService:
                 bank=bank,
                 format_version=format_version,
                 ambiguous_refs=ambiguous_refs,
-                existing_categories=existing_categories,
                 total=total,
                 period_from=period_from,
                 period_to=period_to,
@@ -903,15 +845,9 @@ class BankStatementImportService:
         trans: dict[str, Any],
         index: int,
         bank: str,
-        format_version: int,
         ambiguous_refs: set[str],
     ) -> _PreparedRow:
-        """Compute one row before any lock or network call is taken.
-
-        The category classifier runs later, in ``_classify_row``, after
-        the pending batch is committed.
-        """
-        uses_local_categories = bank in LOCAL_CATEGORY_BANKS
+        """Compute one row before any lock or network call is taken."""
         amount = trans.get('amount')
         description = str(trans.get('description') or '')
         trans_date = trans.get('date')
@@ -949,37 +885,6 @@ class BankStatementImportService:
         trans_date = cast('datetime', trans_date)
         abs_amount = cast('Decimal', abs_amount)
 
-        exact = None
-        if (
-            not uses_local_categories
-            and not unparsed
-            and source_ref not in ambiguous_refs
-        ):
-            exact = self._find_exact_observation(
-                upload=upload,
-                bank=bank,
-                source_ref=source_ref,
-                row_position=row_position,
-                type_value=type_value,
-                amount=abs_amount,
-                trans_date=trans_date,
-                match_calendar_date=match_calendar_date,
-                format_version=format_version,
-                source_ref_strength=source_ref_strength,
-            )
-
-        # The classifier is a network call: it runs outside the batch
-        # transaction, right after the pending rows are committed, so it
-        # sees their categories and never holds the account locked. A
-        # Raiffeisen row is only posted by a closed local rule.
-        category_name = trans.get('category_name')
-        needs_classifier = (
-            category_name is None
-            and not unparsed
-            and not is_credit_income
-            and not uses_local_categories
-            and not (exact is not None and not exact.conflict)
-        )
         return _PreparedRow(
             index=index,
             trans=trans,
@@ -995,23 +900,7 @@ class BankStatementImportService:
             is_credit_income=is_credit_income,
             type_value=type_value,
             balance_change=balance_change,
-            category_name=category_name,
-            needs_classifier=needs_classifier,
-        )
-
-    def _classify_row(
-        self,
-        row: _PreparedRow,
-        existing_categories: list[str],
-    ) -> _PreparedRow:
-        """Classify one row once the pending batch is committed."""
-        return replace(
-            row,
-            category_name=self._classify_category(
-                strip_pii(str(row.description)),
-                row.type_value,
-                existing_categories,
-            ),
+            category_name=trans.get('category_name'),
         )
 
     def _post_batch(
@@ -1023,7 +912,6 @@ class BankStatementImportService:
         bank: str,
         format_version: int,
         ambiguous_refs: set[str],
-        existing_categories: list[str],
         total: int,
         period_from: date | None,
         period_to: date | None,
@@ -1035,7 +923,6 @@ class BankStatementImportService:
         where every committed movement is already counted. Another worker
         that already claimed part of the batch keeps its counters.
         """
-        uses_local_categories = bank in LOCAL_CATEGORY_BANKS
         backfills: list[_LegacyBackfill] = []
         deferred_duplicates: list[tuple[_PreparedRow, ExactObservation]] = []
         deferred_probables: list[
@@ -1088,11 +975,7 @@ class BankStatementImportService:
                             format_version=format_version,
                             source_ref_strength=row.source_ref_strength,
                         )
-                    if (
-                        uses_local_categories
-                        and not row.unparsed
-                        and exact is None
-                    ):
+                    if not row.unparsed and exact is None:
                         existing_row = BankStatementRow.objects.filter(
                             upload=upload,
                             source_row_position=row.row_position,
@@ -1145,12 +1028,9 @@ class BankStatementImportService:
                     elif exact is not None:
                         deferred_duplicates.append((row, exact))
                     else:
-                        row_category = str(
-                            row.category_name or FALLBACK_CATEGORY,
-                        )
-                        if uses_local_categories and (
-                            row.category_name is None
-                            or row.source_ref in ambiguous_refs
+                        row_category = row.category_name
+                        if row_category is None or (
+                            row.source_ref in ambiguous_refs
                             or self._has_unresolved_observation(
                                 upload=upload,
                                 bank=bank,
@@ -1177,7 +1057,7 @@ class BankStatementImportService:
                                 ),
                                 suggested_category=(
                                     _suggested_category(row.trans)
-                                    or row_category
+                                    or FALLBACK_CATEGORY
                                 ),
                                 source_ref_strength=(row.source_ref_strength),
                             )
@@ -1199,8 +1079,6 @@ class BankStatementImportService:
                                     (row, candidates, row_category),
                                 )
                             else:
-                                if row_category not in existing_categories:
-                                    existing_categories.append(row_category)
                                 category, _created_category = (
                                     Category.objects.get_or_create(
                                         user=upload.user,
@@ -1259,24 +1137,23 @@ class BankStatementImportService:
                                         else 0
                                     ),
                                 )
-                                if uses_local_categories:
-                                    self._save_autopost_row(
-                                        upload=upload,
-                                        trans=row.trans,
-                                        row_position=row.row_position,
-                                        bank=bank,
-                                        type_value=row.type_value,
-                                        fingerprint=fingerprint,
-                                        format_version=format_version,
-                                        transaction=created,
-                                        suggested_category=(
-                                            _suggested_category(row.trans)
-                                            or row_category
-                                        ),
-                                        source_ref_strength=(
-                                            row.source_ref_strength
-                                        ),
-                                    )
+                                self._save_autopost_row(
+                                    upload=upload,
+                                    trans=row.trans,
+                                    row_position=row.row_position,
+                                    bank=bank,
+                                    type_value=row.type_value,
+                                    fingerprint=fingerprint,
+                                    format_version=format_version,
+                                    transaction=created,
+                                    suggested_category=(
+                                        _suggested_category(row.trans)
+                                        or row_category
+                                    ),
+                                    source_ref_strength=(
+                                        row.source_ref_strength
+                                    ),
+                                )
                                 batch_delta += row.balance_change
                                 if row.type_value == TransactionType.INCOME:
                                     income_count += 1
@@ -1348,9 +1225,7 @@ class BankStatementImportService:
                         candidates=candidates,
                         type_value=row.type_value,
                         row_position=row.row_position,
-                        category_name=(
-                            _suggested_category(row.trans) or row_category
-                        ),
+                        category_name=row_category,
                         match_calendar_date=row.match_calendar_date,
                         bank=bank,
                         format_version=format_version,
@@ -2417,9 +2292,11 @@ class BankStatementImportService:
         A row expired by retention has no user decision behind it, so
         restoring its bank data reopens it for manual resolution in the
         appropriate workflow (markup, credit repayment transfer, or
-        reconciliation with refreshed probable candidates). The transition
-        is written to the decision history without posting money. Every
-        real decision is kept as is.
+        reconciliation with refreshed probable candidates). A row the
+        parser cannot name by a closed local category reopens for markup,
+        so a replay never mints a category from the bank text. The
+        transition is written to the decision history without posting
+        money. Every real decision is kept as is.
         """
         rows = BankStatementRow.objects.select_for_update().filter(
             upload=upload,
@@ -2486,6 +2363,29 @@ class BankStatementImportService:
             ]
             if 'merchant_key' in trans and row.merchant_key != merchant_key:
                 update_fields['merchant_key'] = merchant_key
+            if (
+                row.decision == BankStatementRow.Decision.PENDING
+                and trans.get('category_name') is None
+            ):
+                # The parser no longer proves a category for this row, so
+                # the reconciliation `new` decision must not make one up
+                # from the bank hint: the row waits for markup instead.
+                BankStatementCandidate.objects.filter(row=row).delete()
+                update_fields['decision'] = (
+                    BankStatementRow.Decision.AWAITING_MARKUP
+                )
+                update_fields['decided_at'] = None
+                update_fields['candidate'] = None
+            proven_category = trans.get('category_name')
+            if (
+                row.decision == BankStatementRow.Decision.PENDING
+                and proven_category is not None
+            ):
+                # `new` turns the suggestion into a category, so a stale
+                # bank label must give way to the closed local rule.
+                suggestion = str(proven_category)[: constants.TWO_HUNDRED_FIFTY]
+                if row.suggested_category != suggestion:
+                    update_fields['suggested_category'] = suggestion
             if update_fields:
                 BankStatementRow.objects.filter(pk=row.pk).update(
                     **update_fields,
@@ -2508,13 +2408,33 @@ class BankStatementImportService:
         reopen = row.decision == BankStatementRow.Decision.EXPIRED
         reopen_decision = ''
         if reopen:
-            if is_unparsed or requires_markup:
+            expired_workflow = (
+                BankStatementDecisionAudit.objects.filter(
+                    row=row,
+                    decision=BankStatementRow.Decision.EXPIRED,
+                )
+                .order_by('-pk')
+                .values_list('previous_decision', flat=True)
+                .first()
+            )
+            if (
+                is_unparsed
+                or requires_markup
+                or expired_workflow == BankStatementRow.Decision.AWAITING_MARKUP
+            ):
                 reopen_decision = BankStatementRow.Decision.AWAITING_MARKUP
             elif is_credit_income:
                 reopen_decision = BankStatementRow.Decision.NEEDS_TRANSFER
+            elif trans.get('category_name') is None:
+                reopen_decision = BankStatementRow.Decision.AWAITING_MARKUP
             else:
                 reopen_decision = BankStatementRow.Decision.PENDING
+        trusted_category = trans.get('category_name')
         raw_category = _suggested_category(trans)
+        if trusted_category is not None and reopen_decision == (
+            BankStatementRow.Decision.PENDING
+        ):
+            raw_category = str(trusted_category)
         if not raw_category and reopen_decision == (
             BankStatementRow.Decision.PENDING
         ):
@@ -2784,24 +2704,6 @@ class BankStatementImportService:
             },
         )
         self._bulk_create_candidates(row, candidates)
-
-    def _classify_category(
-        self,
-        description: str,
-        type_value: str,
-        existing_categories: list[str],
-    ) -> str:
-        try:
-            return str(
-                self.classifier.classify(
-                    description=description,
-                    transaction_type=type_value,
-                    existing_categories=existing_categories,
-                ),
-            )
-        except Exception:
-            logger.warning('category_classifier_failed', exc_info=True)
-            return FALLBACK_CATEGORY
 
     def _rank_probable_candidates(
         self,

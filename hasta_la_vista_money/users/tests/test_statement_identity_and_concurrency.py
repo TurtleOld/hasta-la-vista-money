@@ -418,6 +418,7 @@ class StatementIdentityImportTest(TestCase):
     ) -> object:
         for entry in transactions:
             entry.setdefault('source_ref_strength', strength)
+            entry.setdefault('category_name', 'Продукты')
         with patch(
             'hasta_la_vista_money.users.services.bank_statement_import.'
             'BankStatementParser',
@@ -539,12 +540,17 @@ class StatementIdentityImportTest(TestCase):
             ],
         )
 
+        rows = BankStatementRow.objects.filter(upload=upload)
+        self.assertEqual(rows.count(), 2)
         self.assertEqual(
-            Transaction.objects.filter(account=self.account).count(),
-            2,
+            set(rows.values_list('decision', flat=True)),
+            {BankStatementRow.Decision.AWAITING_MARKUP},
+        )
+        self.assertFalse(
+            Transaction.objects.filter(account=self.account).exists(),
         )
         self.account.refresh_from_db()
-        self.assertEqual(self.account.balance, Decimal('850.00'))
+        self.assertEqual(self.account.balance, Decimal('1000.00'))
 
     def test_legacy_raw_reference_is_matched_and_backfilled_once(self) -> None:
         category = Category.objects.create(
@@ -1394,6 +1400,7 @@ class StaleRunAfterRetentionTest(TestCase):
                 'date': WHEN + timedelta(minutes=position),
                 'amount': Decimal('-100.00'),
                 'description': f'Продукты {position}',
+                'category_name': 'Продукты',
                 'source_ref': f'row-{position}',
                 'row_position': position,
             }
@@ -1406,19 +1413,15 @@ class StaleRunAfterRetentionTest(TestCase):
         pause: Callable[[], None],
     ) -> StatementImportResult:
         """Import two rows and act once the first row is already posted."""
-        calls = 0
+        prepare: Callable[..., Any] = BankStatementImportService._prepare_row
 
-        def classify(
-            _service: object,
-            _description: str,
-            _type_value: str,
-            _existing_categories: list[str],
-        ) -> str:
-            nonlocal calls
-            calls += 1
-            if calls == PAUSE_BEFORE_SECOND_BATCH:
+        def paused_prepare(
+            service: BankStatementImportService,
+            **kwargs: Any,
+        ) -> Any:
+            if kwargs.get('index') == PAUSE_BEFORE_SECOND_BATCH - 1:
                 pause()
-            return FALLBACK_CATEGORY
+            return prepare(service, **kwargs)
 
         with (
             patch(
@@ -1427,8 +1430,8 @@ class StaleRunAfterRetentionTest(TestCase):
             ) as parser,
             patch.object(
                 BankStatementImportService,
-                '_classify_category',
-                new=classify,
+                '_prepare_row',
+                new=paused_prepare,
             ),
         ):
             parser.return_value.parse.return_value = StatementParseResult(
@@ -1572,7 +1575,6 @@ class StaleRunAfterRetentionTest(TestCase):
         result = self.service._process_transactions(
             upload,
             self._ambiguous_transactions(),
-            [],
             StatementParseResult(
                 transactions=self._ambiguous_transactions(),
                 bank='sberbank',
@@ -1604,7 +1606,6 @@ class StaleRunAfterRetentionTest(TestCase):
         result = self.service._process_transactions(
             upload,
             self._ambiguous_transactions(),
-            [],
             StatementParseResult(
                 transactions=self._ambiguous_transactions(),
                 bank='sberbank',
@@ -2760,6 +2761,7 @@ class ConcurrentStatementActionsTest(TransactionTestCase):
                         'date': WHEN,
                         'amount': Decimal('-100.00'),
                         'description': 'Продукты',
+                        'category_name': 'Продукты',
                         'source_ref': 'shared-ref',
                         'row_position': 0,
                     },
@@ -3881,6 +3883,7 @@ class RunOwnershipTest(TransactionTestCase):
                     'date': WHEN,
                     'amount': Decimal('-100.00'),
                     'description': 'Продукты',
+                    'category_name': 'Продукты',
                     'source_ref': 'row-1',
                     'row_position': 0,
                 },
@@ -4791,6 +4794,7 @@ class TransferAuditProvenanceRetentionTest(TestCase):
                     'date': when,
                     'amount': Decimal('-500.00'),
                     'description': 'Магазин',
+                    'category_name': 'Продукты',
                     'source_ref': 'dup-1',
                     'source_ref_strength': 'weak',
                     'row_position': 0,

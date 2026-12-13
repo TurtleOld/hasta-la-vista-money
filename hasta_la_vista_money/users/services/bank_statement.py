@@ -322,7 +322,6 @@ SBERBANK_LOCAL_CATEGORY_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
     ),
     (re.compile(r'^наличные$'), 'Наличные'),
     (re.compile(r'^комисси'), 'Комиссия банка'),
-    (re.compile(r'^прочие расходы$'), 'Прочие расходы'),
 )
 
 
@@ -368,14 +367,9 @@ OZON_TABLE_HEADERS = frozenset(
     },
 )
 
-OZON_PURCHASE_CATEGORY = 'Покупки Ozon'
 OZON_REFUND_CATEGORY = 'Возвраты Ozon'
 OZON_TIP_CATEGORY = 'Чаевые Ozon'
 OZON_MERCHANT_KEY = 'OZON'
-OZON_PLATFORM_CATEGORIES = (
-    OZON_PURCHASE_CATEGORY,
-    OZON_REFUND_CATEGORY,
-)
 
 # RosDorBank table headers; their x positions locate the columns.
 ROSDORBANK_NUMBER_HEADER = '№'
@@ -708,7 +702,8 @@ class BaseBankStatementParser(ABC):
 
 # Closed local category rules for a statement with no bank identity. Only a
 # rule in its own direction is locally known; everything else stays
-# unresolved for the user.
+# unresolved for the user. A purchase wording is deliberately absent: it
+# names no merchant, so the row waits for markup.
 GENERIC_LOCAL_CATEGORY_RULES: tuple[
     tuple[re.Pattern[str], str, str],
     ...,
@@ -728,11 +723,6 @@ GENERIC_LOCAL_CATEGORY_RULES: tuple[
             r'снятие наличных|выдача наличных|банкомат|\batm\b',
         ),
         'Наличные',
-        'expense',
-    ),
-    (
-        re.compile(r'покупк'),
-        'Покупки',
         'expense',
     ),
 )
@@ -2676,7 +2666,7 @@ class _OzonBankParser(BaseBankStatementParser):
             'category_name': category,
             'merchant_key': (
                 OZON_MERCHANT_KEY
-                if category in OZON_PLATFORM_CATEGORIES
+                if category == OZON_REFUND_CATEGORY
                 else row_merchant_key(purpose)
             ),
             'source_ref': source_ref or None,
@@ -2736,16 +2726,12 @@ class _OzonBankParser(BaseBankStatementParser):
 
     def _category_for_description(self, description: str) -> str | None:
         # Since 2026 Ozon writes short purposes: 'Ozon', 'Возврат средств',
-        # 'Чаевые курьеру Ozon'.
+        # 'Чаевые курьеру Ozon'. A purchase names no closed category: the
+        # purpose of one order says nothing about the next one.
         if description.startswith(
             ('Возврат оплаты за товары/услуги', 'Возврат средств'),
         ):
             return OZON_REFUND_CATEGORY
-        if (
-            description.startswith('Оплата товаров/услуг на Платформе Ozon')
-            or description == 'Ozon'
-        ):
-            return OZON_PURCHASE_CATEGORY
         if description.startswith(('Чаевые по заказу', 'Чаевые курьеру')):
             return OZON_TIP_CATEGORY
         return None

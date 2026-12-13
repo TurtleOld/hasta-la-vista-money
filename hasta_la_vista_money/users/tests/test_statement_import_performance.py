@@ -106,7 +106,9 @@ class StatementImportPerformanceTest(TestCase):
         )
 
     def test_crash_mid_batch_keeps_counters_consistent(self) -> None:
-        transactions = _transactions(25)
+        transactions = [
+            {**row, 'category_name': 'Продукты'} for row in _transactions(25)
+        ]
         parse_result = StatementParseResult(
             transactions=transactions,
             bank='synthetic-test',
@@ -143,7 +145,6 @@ class StatementImportPerformanceTest(TestCase):
             self.service._process_transactions(
                 upload=self.upload,
                 transactions=transactions,
-                existing_categories=[],
                 parse_result=parse_result,
                 run_id='run-1',
             )
@@ -163,7 +164,6 @@ class StatementImportPerformanceTest(TestCase):
         result = self.service._process_transactions(
             upload=self.upload,
             transactions=transactions,
-            existing_categories=[],
             parse_result=parse_result,
             run_id='run-1',
         )
@@ -197,7 +197,6 @@ class StatementImportPerformanceTest(TestCase):
             self.service._process_transactions(
                 upload=self.upload,
                 transactions=transactions,
-                existing_categories=[],
                 parse_result=parse_result,
                 run_id='run-1',
             )
@@ -230,7 +229,6 @@ class StatementImportPerformanceTest(TestCase):
             self.service._process_transactions(
                 upload=self.upload,
                 transactions=transactions,
-                existing_categories=[],
                 parse_result=parse_result,
                 run_id='run-1',
             )
@@ -566,7 +564,6 @@ class LegacyBackfillOrderTest(TransactionTestCase):
             self.service._process_transactions(
                 upload=autoimport_upload,
                 transactions=self._reversed_rows(),
-                existing_categories=[],
                 parse_result=StatementParseResult(
                     transactions=self._reversed_rows(),
                     bank='synthetic-test',
@@ -627,7 +624,6 @@ class LegacyBackfillOrderTest(TransactionTestCase):
             self.service._process_transactions(
                 upload=upload,
                 transactions=self._reversed_rows(),
-                existing_categories=[],
                 parse_result=StatementParseResult(
                     transactions=self._reversed_rows(),
                     bank='synthetic-test',

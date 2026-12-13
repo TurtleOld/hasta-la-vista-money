@@ -83,11 +83,17 @@ class RecordedMovement(StrEnum):
 
 @dataclass(frozen=True)
 class ProbableDuplicate:
-    """Record the user already made for a pending statement row."""
+    """Record the user already made for a pending statement row.
+
+    A ``claimed`` movement already closes a row of another statement: the
+    same purchase can arrive in two files, so it is evidence here but
+    keeps its own row and never gets a second link.
+    """
 
     label: str
     kind: RecordedMovement
     movement_id: int
+    claimed: bool = False
 
 
 def _claimed(
@@ -117,6 +123,34 @@ def _transaction_key(movement: Transaction) -> MatchKey:
         day=local_row_date(movement.date),
         window=timedelta(0),
         account_id=movement.account_id,
+    )
+
+
+def _transaction_movement(
+    movement: Transaction,
+    *,
+    claimed: bool,
+) -> tuple[MatchKey, ProbableDuplicate]:
+    """Describe a transaction as a candidate for a pending row."""
+    return (
+        _transaction_key(movement),
+        ProbableDuplicate(
+            label=str(movement.category.name),
+            kind=RecordedMovement.TRANSACTION,
+            movement_id=movement.pk,
+            claimed=claimed,
+        ),
+    )
+
+
+def _other_statement(upload: BankStatementUpload) -> Q:
+    """Match movements another statement produced."""
+    if not upload.file_hash:
+        return Q(pk__in=[])
+    return (
+        Q(source_file_hash__isnull=False)
+        & ~Q(source_file_hash='')
+        & ~Q(source_file_hash=upload.file_hash)
     )
 
 
@@ -287,6 +321,9 @@ class StatementMarkupService:
         A movement is a transaction without ``source_ref`` or a receipt of
         the same day, type and amount, or a free mirroring transfer; each
         one matches at most one row and is never reused by another row.
+        A movement another statement produced counts as already recorded
+        even with a filled ``source_ref``: that file's row keeps it, so the
+        row closes without a second link.
         """
         rows = [
             (row, local_row_date(row.transaction_date))
@@ -301,25 +338,33 @@ class StatementMarkupService:
         taken_transactions, taken_transfers, taken_receipts = _taken_movements(
             account_id,
         )
-        movements: list[tuple[MatchKey, ProbableDuplicate]] = [
-            (
-                _transaction_key(movement),
-                ProbableDuplicate(
-                    label=str(movement.category.name),
-                    kind=RecordedMovement.TRANSACTION,
-                    movement_id=movement.pk,
-                ),
+        claimed = list(
+            Transaction.objects.without_adjustments()
+            .filter(
+                account_id=account_id,
+                date__date__range=(start, end),
             )
+            .filter(_other_statement(upload))
+            .select_related('category')
+            .order_by('date', 'pk'),
+        )
+        claimed_ids = {movement.pk for movement in claimed}
+        movements: list[tuple[MatchKey, ProbableDuplicate]] = [
+            _transaction_movement(movement, claimed=False)
             for movement in Transaction.objects.without_adjustments()
             .filter(
                 account_id=account_id,
                 source_ref__isnull=True,
                 date__date__range=(start, end),
             )
-            .exclude(pk__in=taken_transactions)
+            .exclude(pk__in=taken_transactions | claimed_ids)
             .select_related('category')
             .order_by('date', 'pk')
         ]
+        movements.extend(
+            _transaction_movement(movement, claimed=True)
+            for movement in claimed
+        )
         movements.extend(
             (
                 _transfer_key(transfer, account_id),
@@ -598,7 +643,8 @@ class StatementMarkupService:
             row_id: found
             for row_id, found in links.items()
             if row_id in rows
-            and found.movement_id in free[found.kind]
+            and found.movement_id in keys[found.kind]
+            and (found.claimed or found.movement_id in free[found.kind])
             and _key_closes_row(
                 keys[found.kind][found.movement_id],
                 rows[row_id][0],
@@ -855,11 +901,15 @@ class StatementMarkupService:
         """Point the row at the record that already carries it.
 
         A transaction or a transfer proves the row is recorded; a receipt
-        only supports the owner's own claim.
+        only supports the owner's own claim. A movement another statement
+        already carries closes the row without a second link, so one
+        movement keeps one row.
         """
         row.decision = BankStatementRow.Decision.ALREADY_RECORDED
-        if link is None or link.kind == RecordedMovement.RECEIPT:
-            if link is not None:
+        if link is None:
+            return
+        if link.claimed or link.kind == RecordedMovement.RECEIPT:
+            if link.kind == RecordedMovement.RECEIPT:
                 row.receipt_id = link.movement_id
             return
         row.decision = BankStatementRow.Decision.LINKED
