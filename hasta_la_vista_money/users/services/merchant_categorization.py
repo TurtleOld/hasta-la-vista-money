@@ -26,7 +26,7 @@ from hasta_la_vista_money.users.services.merchant_key import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Collection, Mapping, Sequence
 
     from django.db.models import QuerySet
 
@@ -385,9 +385,48 @@ class MerchantCategorizationService:
             transaction_type=transaction_type,
         )
 
-    def list_rules(self, *, user_id: int) -> QuerySet[MerchantCategory]:
-        """Return every merchant rule of the user, ordered by key."""
-        return self._category_repository.list_for_user(user_id=user_id)
+    def list_rules(
+        self,
+        *,
+        user_id: int,
+        search: str = '',
+        transaction_type: str = '',
+    ) -> QuerySet[MerchantCategory]:
+        """Return the merchant rules of the user, ordered by key.
+
+        Args:
+            user_id: Owner of the rules.
+            search: Part of a merchant key to keep.
+            transaction_type: Direction to keep; empty keeps both.
+
+        Returns:
+            Rules matching every given filter.
+        """
+        return self._category_repository.list_for_user(
+            user_id=user_id,
+            search=search.strip(),
+            transaction_type=transaction_type,
+        )
+
+    def category_options(
+        self,
+        *,
+        user_id: int,
+        transaction_types: Collection[str],
+    ) -> dict[str, list[tuple[int, str]]]:
+        """Return own regular categories grouped by transaction type.
+
+        Args:
+            user_id: Owner of the categories.
+            transaction_types: Directions to offer categories for.
+
+        Returns:
+            ``(id, name)`` pairs of every requested type.
+        """
+        return self._category_repository.categories_by_type(
+            user_id=user_id,
+            transaction_types=transaction_types,
+        )
 
     def update_rule(
         self,
@@ -422,7 +461,8 @@ class MerchantCategorizationService:
             raise ValidationError(_('Неизвестный режим правила продавца.'))
         if target_mode == MerchantCategory.Mode.ALWAYS_ASK:
             return self._category_repository.update_rule(
-                rule,
+                user_id=user_id,
+                rule_id=rule.pk,
                 mode=target_mode,
                 category_id=None,
             )
@@ -439,7 +479,8 @@ class MerchantCategorizationService:
             rule.transaction_type,
         )
         return self._category_repository.update_rule(
-            rule,
+            user_id=user_id,
+            rule_id=rule.pk,
             mode=target_mode,
             category_id=category.pk,
         )
@@ -568,6 +609,10 @@ def _owned_category(
     ).first()
     if category is None:
         raise ValidationError(_('Категория не найдена'))
+    if category.system_kind:
+        raise ValidationError(
+            _('Системную категорию нельзя назначить правилу продавца.'),
+        )
     if category.type != transaction_type:
         raise ValidationError(
             _('Категория не соответствует типу операции.'),

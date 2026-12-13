@@ -14,6 +14,7 @@ from typing import Any, cast
 from django.core.exceptions import ValidationError
 from django.db.models import Q
 from django.forms import (
+    BooleanField,
     CharField,
     ChoiceField,
     DateField,
@@ -48,6 +49,7 @@ from hasta_la_vista_money.finance_account.validators import (
     validate_different_accounts,
     validate_same_currency,
 )
+from hasta_la_vista_money.transactions.forms import TransactionForm
 from hasta_la_vista_money.transactions.models import (
     Transaction,
     TransactionType,
@@ -626,3 +628,32 @@ class RepaymentTransferLinkForm(Form):
     """The transfer an owner picked to close a repayment row."""
 
     transfer = IntegerField(min_value=1)
+
+
+class TransactionUpdateForm(TransactionForm):
+    """Operation edit form offering to update the merchant rule.
+
+    The rule checkbox appears only when the edited operation belongs to a
+    merchant, and stays off by default: the categories of the operations
+    already posted never follow a rule change.
+    """
+
+    update_merchant_rule = BooleanField(
+        required=False,
+        label=_('Обновить правило для будущих операций этого продавца'),
+        help_text=_(
+            'Правило изменится только для будущих операций, проведённые '
+            'операции останутся как есть.',
+        ),
+    )
+
+    def __init__(
+        self,
+        *args: Any,
+        offer_merchant_rule: bool = False,
+        **kwargs: Any,
+    ) -> None:
+        """Hide the rule checkbox for operations without a merchant."""
+        super().__init__(*args, **kwargs)
+        if not offer_merchant_rule:
+            self.fields.pop('update_merchant_rule')

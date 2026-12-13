@@ -19,7 +19,7 @@ from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.messages.views import SuccessMessageMixin
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
-from django.db import models
+from django.db import models, transaction
 from django.db.models import Model, QuerySet
 from django.db.models.functions import Abs, Coalesce, TruncDate
 from django.http import (
@@ -66,7 +66,11 @@ from hasta_la_vista_money.finance_account.analytics_currency import (
 from hasta_la_vista_money.finance_account.forms import (
     AddAccountForm,
     BalanceAdjustmentForm,
+    TransactionUpdateForm,
     TransferMoneyAccountForm,
+)
+from hasta_la_vista_money.finance_account.merchant_rule_views import (
+    merchant_rules_context,
 )
 from hasta_la_vista_money.finance_account.mixins import GroupAccountMixin
 from hasta_la_vista_money.finance_account.models import (
@@ -92,6 +96,10 @@ from hasta_la_vista_money.users.services.bank_statement_reconciliation import (
     ReconciliationExpiredError,
 )
 from hasta_la_vista_money.users.services.groups import readable_users
+from hasta_la_vista_money.users.services.merchant_key import (
+    is_person_transfer,
+    row_merchant_key,
+)
 
 if TYPE_CHECKING:
     from django.forms import ModelChoiceField
@@ -733,12 +741,12 @@ def _finances_return_url(request: HttpRequest) -> str:
 
 class TransactionUpdateView(
     LoginRequiredMixin,
-    UpdateView[Transaction, TransactionForm],
+    UpdateView[Transaction, TransactionUpdateForm],
 ):
     """Update a unified transaction from the finances list."""
 
     model = Transaction
-    form_class = TransactionForm
+    form_class = TransactionUpdateForm
     template_name = 'finance_account/update_transaction.html'
 
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
@@ -782,9 +790,30 @@ class TransactionUpdateView(
             .exclude(type_account=constants.ACCOUNT_TYPE_DEPOSIT)
         )
         kwargs.setdefault('initial', {})['type'] = transaction_obj.type
+        kwargs['offer_merchant_rule'] = bool(self.get_merchant_key())
         return kwargs
 
-    def get_form(self, form_class: Any = None) -> TransactionForm:
+    def get_merchant_key(self) -> str:
+        """Return the merchant key the edited operation belongs to."""
+        transaction_obj = self.get_object()
+        row = transaction_obj.statement_rows.values_list(
+            'merchant_key',
+            'description',
+            'kind',
+            'suggested_category',
+        ).first()
+        if row is None:
+            return row_merchant_key(transaction_obj.description)
+        stored_key, description, kind, bank_hint = row
+        if kind in constants.BANK_STATEMENT_ROW_KINDS_WITHOUT_MERCHANT:
+            return ''
+        if is_person_transfer(description) or is_person_transfer(bank_hint):
+            return ''
+        if stored_key:
+            return str(stored_key)
+        return row_merchant_key(description, bank_hint=bank_hint)
+
+    def get_form(self, form_class: Any = None) -> TransactionUpdateForm:
         """Group category choices by type."""
         form = super().get_form(form_class)
         field = cast('ModelChoiceField[Category]', form.fields['category'])
@@ -805,24 +834,36 @@ class TransactionUpdateView(
         ]
         return form
 
-    def form_valid(self, form: TransactionForm) -> HttpResponse:
+    def form_valid(self, form: TransactionUpdateForm) -> HttpResponse:
         """Persist changes through TransactionService for balance safety."""
         request = cast('RequestWithContainer', self.request)
         if not isinstance(request.user, User):
             raise TypeError('User must be authenticated')
         cd = form.cleaned_data
+        transaction_obj = self.get_object()
         try:
-            request.container.transactions.transaction_service().update_transaction(
-                UpdateTransactionCommand(
-                    user=request.user,
-                    transaction_obj=self.get_object(),
-                    account=cd['account'],
-                    category=cd['category'],
-                    amount=cd['amount'],
-                    transaction_date=cd['date'],
-                    type_value=cd['type'],
-                ),
-            )
+            with transaction.atomic():
+                previous_category_id = (
+                    Transaction.objects.select_for_update(of=('self',))
+                    .values_list('category_id', flat=True)
+                    .get(pk=transaction_obj.pk)
+                )
+                request.container.transactions.transaction_service().update_transaction(
+                    UpdateTransactionCommand(
+                        user=request.user,
+                        transaction_obj=transaction_obj,
+                        account=cd['account'],
+                        category=cd['category'],
+                        amount=cd['amount'],
+                        transaction_date=cd['date'],
+                        type_value=cd['type'],
+                    ),
+                )
+                self._remember_merchant_rule(
+                    request,
+                    form,
+                    previous_category_id=previous_category_id,
+                )
             messages.success(request, _('Операция успешно обновлена.'))
             return HttpResponseRedirect(_finances_return_url(request))
         except (
@@ -837,6 +878,34 @@ class TransactionUpdateView(
                 error if isinstance(error, ValidationError) else str(error),
             )
             return self.form_invalid(form)
+
+    def _remember_merchant_rule(
+        self,
+        request: 'RequestWithContainer',
+        form: TransactionUpdateForm,
+        *,
+        previous_category_id: int,
+    ) -> None:
+        """Store the chosen category as the future rule of the merchant.
+
+        Only the memory of the merchant changes here, so the operations
+        already posted keep their own categories and the account balances
+        stay untouched.
+        """
+        category = form.cleaned_data['category']
+        if not form.cleaned_data.get('update_merchant_rule'):
+            return
+        if category is None or category.pk == previous_category_id:
+            return
+        merchant = self.get_merchant_key()
+        if not merchant:
+            return
+        request.container.users.merchant_categorization_service().remember_category(
+            user_id=request.user.pk,
+            merchant_key=merchant,
+            transaction_type=form.cleaned_data['type'],
+            category_id=category.pk,
+        )
 
 
 class TransactionCopyView(LoginRequiredMixin, View):
@@ -964,6 +1033,7 @@ class FinancesCategoryView(LoginRequiredMixin, TemplateView):
                     ],
                     depth=self.depth,
                 ),
+                **merchant_rules_context(self.request),
             },
         )
         return context

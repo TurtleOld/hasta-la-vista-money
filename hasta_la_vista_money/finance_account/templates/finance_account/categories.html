@@ -70,6 +70,40 @@
                 </section>
             </div>
 
+            <section class="cmp-section finance-merchant-rules-section" hx-history="false">
+                <div class="finance-category-panel-head">
+                    <h3>
+                        <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h16M4 17h10"/></svg>
+                        {% translate 'Правила продавцов из выписок' %}
+                    </h3>
+                </div>
+                <p class="finances-muted">{% translate 'Категории, которые запоминаются для продавцов из банковских выписок.' %}</p>
+
+                <form id="merchant-rules-filter"
+                      class="finance-merchant-rules-filter"
+                      method="get"
+                      action="{% url 'finances_categories' %}"
+                      hx-get="{% url 'finance_account:merchant_rules' %}"
+                      hx-target="#merchant-rules"
+                      hx-swap="outerHTML"
+                      hx-trigger="input delay:350ms, change, submit"
+                      hx-history="false">
+                    <input type="search"
+                           name="q"
+                           value="{{ merchant_rules_query }}"
+                           placeholder="{% translate 'Поиск по продавцу' %}"
+                           autocomplete="off">
+                    <select name="type" aria-label="{% translate 'Тип операции' %}">
+                        <option value="">{% translate 'Все операции' %}</option>
+                        {% for value, label in merchant_rules_types %}
+                            <option value="{{ value }}"{% if value == merchant_rules_type %} selected{% endif %}>{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                </form>
+
+                {% include 'finance_account/partials/_merchant_rules.html' %}
+            </section>
+
             <div class="composer-ft">
                 <div class="hint">{% translate 'Категории остаются раздельными по типу операции, но управляются из одного места.' %}</div>
                 <div class="ft-actions">

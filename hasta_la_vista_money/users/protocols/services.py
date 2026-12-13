@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping, Sequence
+    from collections.abc import Collection, Iterable, Mapping, Sequence
     from datetime import date, datetime
     from decimal import Decimal
 
@@ -501,7 +501,20 @@ class MerchantCategorizationServiceProtocol(Protocol):
         transaction_type: str,
     ) -> bool: ...
 
-    def list_rules(self, *, user_id: int) -> QuerySet[MerchantCategory]: ...
+    def list_rules(
+        self,
+        *,
+        user_id: int,
+        search: str = '',
+        transaction_type: str = '',
+    ) -> QuerySet[MerchantCategory]: ...
+
+    def category_options(
+        self,
+        *,
+        user_id: int,
+        transaction_types: Collection[str],
+    ) -> dict[str, list[tuple[int, str]]]: ...
 
     def update_rule(
         self,

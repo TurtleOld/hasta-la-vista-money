@@ -28,6 +28,17 @@
             {% for field in form %}
                 {% if field.is_hidden %}
                     {{ field }}
+                {% elif field.field.widget.input_type == 'checkbox' %}
+                    <section class="cmp-section finance-rule-toggle">
+                        <label class="finance-rule-toggle-label">
+                            {{ field }}
+                            <span>{{ field.label }}</span>
+                        </label>
+                        {{ field.errors }}
+                        {% if field.help_text %}
+                            <p class="finances-muted">{{ field.help_text }}</p>
+                        {% endif %}
+                    </section>
                 {% else %}
                     <section class="cmp-section">
                         <h3>{{ field.label }}</h3>

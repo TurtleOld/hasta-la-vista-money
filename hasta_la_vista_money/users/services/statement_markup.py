@@ -75,9 +75,7 @@ from hasta_la_vista_money.users.services.merchant_key import merchant_key
 
 AUTO_LINK: Final = 'auto'
 REFUND_CATEGORY_NAME: Final = 'Возвраты'
-_NO_MERCHANT_KINDS: Final = frozenset(
-    {RosDorBankRowKind.C2C, RosDorBankRowKind.OWN_C2C},
-)
+_NO_MERCHANT_KINDS: Final = constants.BANK_STATEMENT_ROW_KINDS_WITHOUT_MERCHANT
 
 
 class RecordedMovement(StrEnum):

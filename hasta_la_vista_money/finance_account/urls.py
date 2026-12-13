@@ -35,6 +35,11 @@ from hasta_la_vista_money.finance_account.bank_statement_views import (
     BankStatementUploadStatusView,
     BankStatementUploadView,
 )
+from hasta_la_vista_money.finance_account.merchant_rule_views import (
+    MerchantRuleDeleteView,
+    MerchantRulesView,
+    MerchantRuleUpdateView,
+)
 from hasta_la_vista_money.finance_account.views import (
     AccountArchiveView,
     AccountCreateView,
@@ -142,6 +147,21 @@ urlpatterns = [
         'accounting-control/',
         AccountingControlView.as_view(),
         name='accounting_control',
+    ),
+    path(
+        'merchant-rules/',
+        MerchantRulesView.as_view(),
+        name='merchant_rules',
+    ),
+    path(
+        'merchant-rules/<int:pk>/update/',
+        MerchantRuleUpdateView.as_view(),
+        name='merchant_rule_update',
+    ),
+    path(
+        'merchant-rules/<int:pk>/delete/',
+        MerchantRuleDeleteView.as_view(),
+        name='merchant_rule_delete',
     ),
     path(
         'bank-statement-upload/',

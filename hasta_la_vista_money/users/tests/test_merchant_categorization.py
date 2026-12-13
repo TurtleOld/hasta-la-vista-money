@@ -11,7 +11,10 @@ from django.test.utils import CaptureQueriesContext
 
 from config.containers import ApplicationContainer
 from hasta_la_vista_money.receipts.models import ProductCategory
-from hasta_la_vista_money.transactions.models import Category
+from hasta_la_vista_money.transactions.models import (
+    Category,
+    SystemCategoryKind,
+)
 from hasta_la_vista_money.users.models import (
     FamilyGroupMembership,
     MerchantCategory,
@@ -696,6 +699,62 @@ class MerchantRuleManagementTest(MerchantCategorizationFixture):
             ['OZON', 'PYATEROCHKA'],
         )
 
+    def test_list_rules_filters_by_key_and_transaction_type(self) -> None:
+        self._rule('PYATEROCHKA')
+        self._ask_always_rule('OZON')
+        self._rule(
+            'SBERBANK',
+            transaction_type='income',
+            category=self.cashback,
+        )
+
+        searched = self.service.list_rules(
+            user_id=self.user.pk,
+            search='pya',
+        )
+        of_one_type = self.service.list_rules(
+            user_id=self.user.pk,
+            transaction_type='income',
+        )
+
+        self.assertEqual(
+            [rule.merchant_key for rule in searched],
+            ['PYATEROCHKA'],
+        )
+        self.assertEqual(
+            [rule.merchant_key for rule in of_one_type],
+            ['SBERBANK'],
+        )
+
+    def test_category_options_offer_own_regular_categories_of_a_type(
+        self,
+    ) -> None:
+        Category.objects.get_or_create(
+            user=self.user,
+            type='expense',
+            system_kind=SystemCategoryKind.BALANCE_ADJUSTMENT,
+            defaults={'name': 'Корректировка'},
+        )
+        Category.objects.create(
+            user=self.other_user,
+            name='Чужие продукты',
+            type='expense',
+        )
+
+        options = self.service.category_options(
+            user_id=self.user.pk,
+            transaction_types={'expense', 'income'},
+        )
+
+        self.assertEqual(
+            sorted(name for _, name in options['expense']),
+            ['Аптека', 'Продукты'],
+        )
+        self.assertEqual(
+            [name for _, name in options['income']],
+            ['Кэшбэк'],
+        )
+
     def test_update_rule_switches_to_always_ask(self) -> None:
         rule = self._rule('PYATEROCHKA')
 
@@ -755,6 +814,57 @@ class MerchantRuleManagementTest(MerchantCategorizationFixture):
             self.service.delete_rule(user_id=self.user.pk, rule_id=rule.pk)
 
         self.assertTrue(MerchantCategory.objects.exists())
+
+    def _system_category(self) -> Category:
+        system, _ = Category.objects.get_or_create(
+            user=self.user,
+            type='expense',
+            system_kind=SystemCategoryKind.BALANCE_ADJUSTMENT,
+            defaults={'name': 'Корректировка'},
+        )
+        return system
+
+    def test_remember_category_refuses_a_system_category(self) -> None:
+        system = self._system_category()
+
+        with self.assertRaises(ValidationError):
+            self.service.remember_category(
+                user_id=self.user.pk,
+                merchant_key='PYATEROCHKA',
+                transaction_type='expense',
+                category_id=system.pk,
+            )
+
+        self.assertFalse(MerchantCategory.objects.exists())
+
+    def test_update_rule_refuses_a_system_category(self) -> None:
+        rule = self._rule('PYATEROCHKA')
+        system = self._system_category()
+
+        with self.assertRaises(ValidationError):
+            self.service.update_rule(
+                user_id=self.user.pk,
+                rule_id=rule.pk,
+                category_id=system.pk,
+            )
+
+        stored = MerchantCategory.objects.get(pk=rule.pk)
+        self.assertEqual(stored.category_id, self.groceries.pk)
+
+    def test_update_rule_of_a_vanished_rule_is_not_found(self) -> None:
+        rule = self._rule('PYATEROCHKA')
+        repository = ApplicationContainer().users.merchant_category_repository()
+        MerchantCategory.objects.filter(pk=rule.pk).delete()
+
+        with self.assertRaises(MerchantCategory.DoesNotExist):
+            repository.update_rule(
+                user_id=self.user.pk,
+                rule_id=rule.pk,
+                mode=MerchantCategory.Mode.ALWAYS_ASK,
+                category_id=None,
+            )
+
+        self.assertFalse(MerchantCategory.objects.exists())
 
 
 class MerchantCategoryKeyMigrationTest(TransactionTestCase):

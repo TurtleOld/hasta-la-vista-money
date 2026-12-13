@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Hasta La Vista Money\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-13 16:04+0300\n"
+"POT-Creation-Date: 2026-12-13 17:07+0300\n"
 "PO-Revision-Date: 2026-12-05 11:06+0300\n"
 "Last-Translator: \n"
 "Language-Team: English\n"
@@ -418,7 +418,7 @@ msgstr "Add months"
 #: hasta_la_vista_money/finance_account/templates/finance_account/finances.html:18
 #: hasta_la_vista_money/finance_account/templates/finance_account/partials/_finances_summary.html:5
 #: hasta_la_vista_money/finance_account/templates/finance_account/partials/_finances_toolbar.html:6
-#: hasta_la_vista_money/finance_account/views.py:802
+#: hasta_la_vista_money/finance_account/views.py:831
 #: hasta_la_vista_money/recurring/templates/recurring/recurring_list.html:74
 #: hasta_la_vista_money/users/templates/users/statistics.html:200
 #: hasta_la_vista_money/users/templates/users/statistics.html:816
@@ -432,7 +432,7 @@ msgstr "Income"
 #: hasta_la_vista_money/finance_account/templates/finance_account/finances.html:18
 #: hasta_la_vista_money/finance_account/templates/finance_account/partials/_finances_summary.html:13
 #: hasta_la_vista_money/finance_account/templates/finance_account/partials/_finances_toolbar.html:7
-#: hasta_la_vista_money/finance_account/views.py:801
+#: hasta_la_vista_money/finance_account/views.py:830
 #: hasta_la_vista_money/recurring/templates/recurring/recurring_list.html:73
 #: hasta_la_vista_money/users/templates/users/statistics.html:201
 #: hasta_la_vista_money/users/templates/users/statistics.html:817
@@ -845,68 +845,68 @@ msgstr "November"
 msgid "Декабрь"
 msgstr "December"
 
-#: hasta_la_vista_money/constants.py:725
+#: hasta_la_vista_money/constants.py:728
 msgid "Счёт в архиве — выберите другой счёт"
 msgstr "Account is archived — choose another account"
 
-#: hasta_la_vista_money/constants.py:728
+#: hasta_la_vista_money/constants.py:731
 msgid "Поставить на паузу можно только активную регулярную операцию."
 msgstr "Only an active recurring transaction can be paused."
 
-#: hasta_la_vista_money/constants.py:731
+#: hasta_la_vista_money/constants.py:734
 msgid "Возобновить можно только регулярную операцию на паузе."
 msgstr "Only a paused recurring transaction can be resumed."
 
-#: hasta_la_vista_money/constants.py:734
+#: hasta_la_vista_money/constants.py:737
 msgid "Дата следующего исполнения позже даты остановки расписания."
 msgstr "The next occurrence date is after the schedule end date."
 
-#: hasta_la_vista_money/constants.py:737
+#: hasta_la_vista_money/constants.py:740
 msgid "Все повторения этой регулярной операции уже запланированы."
 msgstr "All occurrences of this recurring transaction are already scheduled."
 
-#: hasta_la_vista_money/constants.py:740
+#: hasta_la_vista_money/constants.py:743
 msgid "Эта регулярная операция уже завершена."
 msgstr "This recurring transaction is already completed."
 
-#: hasta_la_vista_money/constants.py:743
+#: hasta_la_vista_money/constants.py:746
 msgid "Завершённую регулярную операцию нельзя изменить."
 msgstr "A completed recurring transaction cannot be edited."
 
-#: hasta_la_vista_money/constants.py:746
+#: hasta_la_vista_money/constants.py:749
 msgid "Расписание изменилось во время операции. Повторите попытку."
 msgstr "The schedule changed during the operation. Please try again."
 
-#: hasta_la_vista_money/constants.py:749
+#: hasta_la_vista_money/constants.py:752
 msgid "Регулярная операция изменена."
 msgstr "Recurring transaction updated."
 
-#: hasta_la_vista_money/constants.py:752
+#: hasta_la_vista_money/constants.py:755
 msgid "Регулярная операция поставлена на паузу."
 msgstr "Recurring transaction paused."
 
-#: hasta_la_vista_money/constants.py:755
+#: hasta_la_vista_money/constants.py:758
 msgid "Регулярная операция возобновлена."
 msgstr "Recurring transaction resumed."
 
-#: hasta_la_vista_money/constants.py:758
+#: hasta_la_vista_money/constants.py:761
 msgid "Регулярная операция завершена."
 msgstr "Recurring transaction completed."
 
-#: hasta_la_vista_money/constants.py:771
+#: hasta_la_vista_money/constants.py:774
 msgid "Операция добавлена и связана с плановой операцией."
 msgstr "Transaction added and linked to the planned transaction."
 
-#: hasta_la_vista_money/constants.py:774
+#: hasta_la_vista_money/constants.py:777
 msgid "Предложение скрыто: эта операция не относится к плановой."
 msgstr "Suggestion dismissed: this transaction does not match the planned one."
 
-#: hasta_la_vista_money/constants.py:777
+#: hasta_la_vista_money/constants.py:780
 msgid "Аннулирование события тела вклада."
 msgstr "Deposit principal event voided."
 
 #: hasta_la_vista_money/core/models.py:12
-#: hasta_la_vista_money/finance_account/views.py:343
+#: hasta_la_vista_money/finance_account/views.py:351
 #: hasta_la_vista_money/receipts/templates/receipts/filter.html:48
 #: hasta_la_vista_money/users/templates/users/dashboard.html:61
 msgid "Год"
@@ -1231,7 +1231,7 @@ msgstr "The name shown for this deposit in the app."
 
 #: hasta_la_vista_money/deposits/forms.py:343
 #: hasta_la_vista_money/deposits/models.py:46
-#: hasta_la_vista_money/finance_account/forms.py:87
+#: hasta_la_vista_money/finance_account/forms.py:89
 #: hasta_la_vista_money/finance_account/models.py:49
 #: hasta_la_vista_money/finance_account/models.py:214
 #: hasta_la_vista_money/system/audit_registry.py:110
@@ -1704,7 +1704,7 @@ msgid "Часть тела вклада, которую вы снимаете."
 msgstr "The amount of principal you are withdrawing."
 
 #: hasta_la_vista_money/deposits/forms.py:1539
-#: hasta_la_vista_money/finance_account/forms.py:495
+#: hasta_la_vista_money/finance_account/forms.py:497
 #: hasta_la_vista_money/system/audit_registry.py:222
 msgid "Дата перевода"
 msgstr "Transfer date"
@@ -2064,6 +2064,7 @@ msgid "Исправление расписания выплат"
 msgstr "Payment schedule correction"
 
 #: hasta_la_vista_money/deposits/models.py:1015
+#: hasta_la_vista_money/finance_account/templates/finance_account/categories.html:96
 #: hasta_la_vista_money/receipts/forms.py:475
 #: hasta_la_vista_money/recurring/templates/recurring/recurring_list.html:71
 #: hasta_la_vista_money/system/audit_registry.py:149
@@ -3331,7 +3332,7 @@ msgstr "Card payment"
 #: hasta_la_vista_money/finance_account/templates/finance_account/partials/statement_category_modal.html:15
 #: hasta_la_vista_money/finance_account/templates/finance_account/partials/statement_manual_link_modal.html:21
 #: hasta_la_vista_money/finance_account/templates/finance_account/transfer_money.html:142
-#: hasta_la_vista_money/finance_account/templates/finance_account/update_transaction.html:54
+#: hasta_la_vista_money/finance_account/templates/finance_account/update_transaction.html:65
 #: hasta_la_vista_money/loan/templates/loan/add_loan.html:44
 #: hasta_la_vista_money/loan/templates/loan/components/_loan_results.html:321
 #: hasta_la_vista_money/receipts/templates/receipts/receipt_form.html:86
@@ -3387,25 +3388,25 @@ msgstr ""
 msgid "Произошла ошибка при загрузке файла: %(error)s"
 msgstr "Could not upload the file: %(error)s"
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:627
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:623
 msgid "Выберите строки одного направления, кроме своих переводов."
 msgstr ""
 "Select rows with the same direction of funds and exclude transfers between "
 "your accounts."
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:629
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:625
 msgid "Выберите категорию подходящего типа."
 msgstr "Select a category of the appropriate type."
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:630
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:626
 msgid "Выберите свой счёт для перевода."
 msgstr "Select one of your accounts for the transfer."
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:631
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:627
 msgid "Номер счёта выбранного счёта не подходит."
 msgstr "The selected account number does not match."
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:633
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:629
 msgid ""
 "Плановая операция уже выполнена или не подходит. Проведите строку без "
 "связывания."
@@ -3413,7 +3414,7 @@ msgstr ""
 "The planned transaction is already completed or no longer matches. Post the "
 "row without linking."
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:637
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:633
 msgid ""
 "Не удалось распознать плановую операцию для строки. Строка осталась "
 "неразмеченной."
@@ -3421,84 +3422,84 @@ msgstr ""
 "Could not recognize the planned transaction for this row. The row remains "
 "unmarked."
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:642
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:638
 msgid "Строка уже размечена или срок разметки истёк."
 msgstr ""
 "This row has already been categorized or its categorization deadline has "
 "passed."
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:791
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:787
 msgid "Выберите категорию хотя бы для одной строки."
 msgstr "Select a category for at least one row."
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:804
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:800
 #, python-format
 msgid "Размечено строк: %(count)s"
 msgstr "Rows categorized: %(count)s"
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:809
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:805
 #, python-format
 msgid "Не удалось разметить строк: %(count)s"
 msgstr "Rows that could not be categorized: %(count)s"
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:867
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:864
 msgid "Не удалось провести строки."
 msgstr "Could not post the selected rows."
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:894
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:891
 #, python-format
 msgid "Проведено строк: %(count)s"
 msgstr "Rows posted: %(count)s"
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:899
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:896
 #, python-format
 msgid "Не удалось провести строк: %(count)s"
 msgstr "Rows that could not be posted: %(count)s"
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:924
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:921
 #, python-format
 msgid "Отмечено уже учтённых строк: %(count)s"
 msgstr "Already recorded rows marked: %(count)s"
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:961
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:958
 msgid "Строка уже вернулась в обработку или срок истёк."
 msgstr ""
 "This row has already returned to processing or its deadline has passed."
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:1023
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:1020
 msgid "Такая категория уже существует."
 msgstr "This category already exists."
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:1096
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:1093
 msgid "Выберите учтённую операцию перед подтверждением."
 msgstr "Select a recorded transaction before confirming."
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:1168
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:1165
 msgid "Срок сверки выписки истёк."
 msgstr "The statement reconciliation deadline has passed."
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:1173
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:1170
 msgid "Выбранная операция больше не подходит."
 msgstr "The chosen transaction no longer fits."
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:1177
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:1174
 msgid "Строка выписки связана с выбранной операцией."
 msgstr "The statement row is linked to the chosen transaction."
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:1233
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:1270
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:1230
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:1267
 msgid "У строки выписки пока нет операции для связывания."
 msgstr "This statement row has no transaction to link yet."
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:1247
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:1244
 msgid "Плановая операция связана с операцией выписки."
 msgstr "Planned transaction linked to the statement transaction."
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:1488
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:1485
 msgid "Погашение связано с переводом."
 msgstr "The repayment is linked to a transfer."
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:1495
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:1492
 msgid "Перевод не подходит для этой строки выписки."
 msgstr "The transfer does not match this statement row."
 
@@ -3515,59 +3516,59 @@ msgstr "Enter transfer amount"
 msgid "Заметка"
 msgstr "Note"
 
-#: hasta_la_vista_money/finance_account/forms.py:68
+#: hasta_la_vista_money/finance_account/forms.py:70
 msgid "Наименование счёта"
 msgstr "Account name"
 
-#: hasta_la_vista_money/finance_account/forms.py:70
+#: hasta_la_vista_money/finance_account/forms.py:72
 msgid "Введите наименование счёта. Максимальная длина 250 символов."
 msgstr "Enter account name. Maximum length 250 characters."
 
-#: hasta_la_vista_money/finance_account/forms.py:81
+#: hasta_la_vista_money/finance_account/forms.py:83
 #: hasta_la_vista_money/finance_account/models.py:209
 #: hasta_la_vista_money/system/audit_registry.py:108
 msgid "Тип счёта"
 msgstr "Account type"
 
-#: hasta_la_vista_money/finance_account/forms.py:82
+#: hasta_la_vista_money/finance_account/forms.py:84
 msgid "Выберите из списка тип счёта"
 msgstr "Select account type from the list"
 
-#: hasta_la_vista_money/finance_account/forms.py:88
+#: hasta_la_vista_money/finance_account/forms.py:90
 msgid "Выберите банк, выпустивший карту или обслуживающий счёт"
 msgstr "Select the bank that issued the card or services the account"
 
-#: hasta_la_vista_money/finance_account/forms.py:93
+#: hasta_la_vista_money/finance_account/forms.py:95
 #: hasta_la_vista_money/finance_account/models.py:251
 #: hasta_la_vista_money/system/audit_registry.py:125
 msgid "Кредитный лимит"
 msgstr "Credit limit"
 
-#: hasta_la_vista_money/finance_account/forms.py:94
+#: hasta_la_vista_money/finance_account/forms.py:96
 msgid "Введите кредитный лимит"
 msgstr "Enter credit limit"
 
-#: hasta_la_vista_money/finance_account/forms.py:101
+#: hasta_la_vista_money/finance_account/forms.py:103
 #: hasta_la_vista_money/finance_account/models.py:257
 #: hasta_la_vista_money/loan/forms.py:156
 #: hasta_la_vista_money/system/audit_registry.py:130
 msgid "Дата платежа"
 msgstr "Payment date"
 
-#: hasta_la_vista_money/finance_account/forms.py:102
+#: hasta_la_vista_money/finance_account/forms.py:104
 msgid "Введите дату платежа"
 msgstr "Enter payment date"
 
-#: hasta_la_vista_money/finance_account/forms.py:108
+#: hasta_la_vista_money/finance_account/forms.py:110
 #: hasta_la_vista_money/finance_account/models.py:265
 msgid "Длительность льготного периода (дней)"
 msgstr "Grace period duration (days)"
 
-#: hasta_la_vista_money/finance_account/forms.py:115
+#: hasta_la_vista_money/finance_account/forms.py:117
 msgid "Баланс"
 msgstr "Balance"
 
-#: hasta_la_vista_money/finance_account/forms.py:117
+#: hasta_la_vista_money/finance_account/forms.py:119
 msgid ""
 "Введите начальный баланс, который есть сейчас на счёту в банке\\в наличной "
 "валюте.\n"
@@ -3577,55 +3578,55 @@ msgstr ""
 "currency.\n"
 "Maximum length 20 characters."
 
-#: hasta_la_vista_money/finance_account/forms.py:126
+#: hasta_la_vista_money/finance_account/forms.py:128
 msgid "Валюта счёта"
 msgstr "Account currency"
 
-#: hasta_la_vista_money/finance_account/forms.py:127
+#: hasta_la_vista_money/finance_account/forms.py:129
 msgid "Выберите из списка валюту счёта"
 msgstr "Select account currency from the list"
 
-#: hasta_la_vista_money/finance_account/forms.py:179
+#: hasta_la_vista_money/finance_account/forms.py:181
 msgid "Баланс не может быть отрицательным для данного типа счёта"
 msgstr "Balance cannot be negative for this account type"
 
-#: hasta_la_vista_money/finance_account/forms.py:277
+#: hasta_la_vista_money/finance_account/forms.py:279
 msgid "Строка выписки не найдена."
 msgstr "The statement row could not be found."
 
-#: hasta_la_vista_money/finance_account/forms.py:342
+#: hasta_la_vista_money/finance_account/forms.py:344
 msgid "Со счёта:"
 msgstr "From account:"
 
-#: hasta_la_vista_money/finance_account/forms.py:344
+#: hasta_la_vista_money/finance_account/forms.py:346
 msgid "Выберите счёт, с которого будет списана сумма"
 msgstr "Select the account from which the amount will be debited"
 
-#: hasta_la_vista_money/finance_account/forms.py:349
+#: hasta_la_vista_money/finance_account/forms.py:351
 msgid "На счёт:"
 msgstr "To account:"
 
-#: hasta_la_vista_money/finance_account/forms.py:351
+#: hasta_la_vista_money/finance_account/forms.py:353
 msgid "Выберите счёт, на который будет зачислена сумма"
 msgstr "Select the account to which the amount will be credited"
 
-#: hasta_la_vista_money/finance_account/forms.py:503
+#: hasta_la_vista_money/finance_account/forms.py:505
 msgid "Фактический остаток"
 msgstr "Actual balance"
 
-#: hasta_la_vista_money/finance_account/forms.py:514
+#: hasta_la_vista_money/finance_account/forms.py:516
 msgid "PDF файл выписки"
 msgstr "PDF statement file"
 
-#: hasta_la_vista_money/finance_account/forms.py:516
+#: hasta_la_vista_money/finance_account/forms.py:518
 msgid "Загрузите банковскую выписку в формате PDF"
 msgstr "Upload bank statement in PDF format"
 
-#: hasta_la_vista_money/finance_account/forms.py:518
+#: hasta_la_vista_money/finance_account/forms.py:520
 msgid "Пожалуйста, выберите файл для загрузки."
 msgstr "Please select a file to upload."
 
-#: hasta_la_vista_money/finance_account/forms.py:531
+#: hasta_la_vista_money/finance_account/forms.py:533
 #: hasta_la_vista_money/finance_account/models.py:287
 #: hasta_la_vista_money/finance_account/templates/finance_account/account.html:180
 #: hasta_la_vista_money/finance_account/templates/finance_account/accounting_control.html:37
@@ -3655,46 +3656,58 @@ msgstr "Please select a file to upload."
 msgid "Счёт"
 msgstr "Account"
 
-#: hasta_la_vista_money/finance_account/forms.py:533
+#: hasta_la_vista_money/finance_account/forms.py:535
 msgid "Выберите счёт, на который будут записаны операции"
 msgstr "Select the account to record the transactions in"
 
-#: hasta_la_vista_money/finance_account/forms.py:535
+#: hasta_la_vista_money/finance_account/forms.py:537
 msgid "Пожалуйста, выберите счёт."
 msgstr "Please select an account."
 
-#: hasta_la_vista_money/finance_account/forms.py:545
+#: hasta_la_vista_money/finance_account/forms.py:547
 msgid "Разрешены только PDF файлы."
 msgstr "Only PDF files are allowed."
 
-#: hasta_la_vista_money/finance_account/forms.py:549
+#: hasta_la_vista_money/finance_account/forms.py:551
 msgid "Размер файла не должен превышать 10 МБ."
 msgstr "File size must not exceed 10 MB."
 
-#: hasta_la_vista_money/finance_account/forms.py:554
+#: hasta_la_vista_money/finance_account/forms.py:556
 msgid "Файл не является корректным PDF."
 msgstr "The file is not a valid PDF."
 
-#: hasta_la_vista_money/finance_account/forms.py:571
+#: hasta_la_vista_money/finance_account/forms.py:573
 #: hasta_la_vista_money/finance_account/models.py:369
 #: hasta_la_vista_money/finance_account/templates/finance_account/accounting_control.html:46
 msgid "Начало периода"
 msgstr "Period start"
 
-#: hasta_la_vista_money/finance_account/forms.py:584
+#: hasta_la_vista_money/finance_account/forms.py:586
 #: hasta_la_vista_money/finance_account/models.py:370
 #: hasta_la_vista_money/finance_account/templates/finance_account/accounting_control.html:50
 msgid "Конец периода"
 msgstr "Period end"
 
-#: hasta_la_vista_money/finance_account/forms.py:611
+#: hasta_la_vista_money/finance_account/forms.py:613
 msgid "Конец периода не может быть раньше начала."
 msgstr "The end date cannot be before the start date."
 
-#: hasta_la_vista_money/finance_account/forms.py:620
+#: hasta_la_vista_money/finance_account/forms.py:622
 #: hasta_la_vista_money/finance_account/templates/finance_account/accounting_control.html:273
 msgid "Объяснение расхождения"
 msgstr "Explanation for the discrepancy"
+
+#: hasta_la_vista_money/finance_account/forms.py:643
+msgid "Обновить правило для будущих операций этого продавца"
+msgstr "Update the rule for future operations of this merchant"
+
+#: hasta_la_vista_money/finance_account/forms.py:645
+msgid ""
+"Правило изменится только для будущих операций, проведённые операции "
+"останутся как есть."
+msgstr ""
+"The rule changes only for future operations, already posted operations stay "
+"as they are."
 
 #: hasta_la_vista_money/finance_account/models.py:24
 msgid "Код банка"
@@ -3954,7 +3967,8 @@ msgstr "Deposits:"
 #: hasta_la_vista_money/finance_account/templates/finance_account/_account_form_partial.html:28
 #: hasta_la_vista_money/finance_account/templates/finance_account/change_account.html:54
 #: hasta_la_vista_money/finance_account/templates/finance_account/create.html:263
-#: hasta_la_vista_money/finance_account/templates/finance_account/update_transaction.html:55
+#: hasta_la_vista_money/finance_account/templates/finance_account/partials/_merchant_rules.html:36
+#: hasta_la_vista_money/finance_account/templates/finance_account/update_transaction.html:66
 #: hasta_la_vista_money/receipts/templates/receipts/receipt_update.html:89
 #: hasta_la_vista_money/receipts/templates/receipts/seller_update.html:64
 #: hasta_la_vista_money/transactions/templates/transactions/category_form.html:49
@@ -3987,9 +4001,9 @@ msgstr "My"
 #: hasta_la_vista_money/finance_account/templates/finance_account/_account_row.html:10
 #: hasta_la_vista_money/finance_account/templates/finance_account/account.html:117
 #: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_reconciliation.html:194
-#: hasta_la_vista_money/finance_account/views.py:997
-#: hasta_la_vista_money/finance_account/views.py:1408
-#: hasta_la_vista_money/finance_account/views.py:1464
+#: hasta_la_vista_money/finance_account/views.py:1063
+#: hasta_la_vista_money/finance_account/views.py:1474
+#: hasta_la_vista_money/finance_account/views.py:1530
 #: hasta_la_vista_money/system/audit_registry.py:93
 #: hasta_la_vista_money/system/models.py:20
 #: hasta_la_vista_money/system/services/audit_feed.py:85
@@ -4037,7 +4051,7 @@ msgstr "Archive"
 #: hasta_la_vista_money/finance_account/templates/finance_account/partials/_finances_row.html:40
 #: hasta_la_vista_money/finance_account/templates/finance_account/partials/_finances_row.html:101
 #: hasta_la_vista_money/finance_account/templates/finance_account/partials/_finances_row.html:122
-#: hasta_la_vista_money/finance_account/templates/finance_account/update_transaction.html:59
+#: hasta_la_vista_money/finance_account/templates/finance_account/update_transaction.html:70
 #: hasta_la_vista_money/loan/templates/loan/components/_loan_results.html:47
 #: hasta_la_vista_money/loan/templates/loan/components/_loan_results.html:260
 #: hasta_la_vista_money/receipts/templates/receipts/_processing_log_card.html:44
@@ -4843,6 +4857,8 @@ msgid "Только для этой операции"
 msgstr "Only for this transaction"
 
 #: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_markup.html:132
+#: hasta_la_vista_money/finance_account/templates/finance_account/partials/_merchant_rules.html:16
+#: hasta_la_vista_money/finance_account/templates/finance_account/partials/_merchant_rules.html:39
 #: hasta_la_vista_money/users/models.py:598
 msgid "Всегда спрашивать"
 msgstr "Always ask"
@@ -5352,14 +5368,31 @@ msgstr ""
 msgid "Добавить"
 msgstr "Add"
 
-#: hasta_la_vista_money/finance_account/templates/finance_account/categories.html:74
+#: hasta_la_vista_money/finance_account/templates/finance_account/categories.html:77
+msgid "Правила продавцов из выписок"
+msgstr "Statement merchant rules"
+
+#: hasta_la_vista_money/finance_account/templates/finance_account/categories.html:80
+msgid "Категории, которые запоминаются для продавцов из банковских выписок."
+msgstr "Categories remembered for merchants from bank statements."
+
+#: hasta_la_vista_money/finance_account/templates/finance_account/categories.html:94
+msgid "Поиск по продавцу"
+msgstr "Search by merchant"
+
+#: hasta_la_vista_money/finance_account/templates/finance_account/categories.html:97
+#: hasta_la_vista_money/finance_account/templates/finance_account/finances.html:18
+msgid "Все операции"
+msgstr "All transactions"
+
+#: hasta_la_vista_money/finance_account/templates/finance_account/categories.html:108
 msgid ""
 "Категории остаются раздельными по типу операции, но управляются из одного "
 "места."
 msgstr ""
 "Income and expense categories stay separate and can both be managed here."
 
-#: hasta_la_vista_money/finance_account/templates/finance_account/categories.html:76
+#: hasta_la_vista_money/finance_account/templates/finance_account/categories.html:110
 msgid "Вернуться к финансам"
 msgstr "Back to finances"
 
@@ -5425,16 +5458,16 @@ msgid "ДД.ММ.ГГГГ ЧЧ:ММ"
 msgstr "DD.MM.YYYY HH:MM"
 
 #: hasta_la_vista_money/finance_account/templates/finance_account/create.html:198
-#: hasta_la_vista_money/finance_account/views.py:338
-#: hasta_la_vista_money/finance_account/views.py:356
-#: hasta_la_vista_money/finance_account/views.py:1768
+#: hasta_la_vista_money/finance_account/views.py:346
+#: hasta_la_vista_money/finance_account/views.py:364
+#: hasta_la_vista_money/finance_account/views.py:1834
 #: hasta_la_vista_money/receipts/templates/receipts/filter.html:43
 #: hasta_la_vista_money/system/templates/system/auditlog.html:110
 msgid "Сегодня"
 msgstr "Today"
 
 #: hasta_la_vista_money/finance_account/templates/finance_account/create.html:199
-#: hasta_la_vista_money/finance_account/views.py:1770
+#: hasta_la_vista_money/finance_account/views.py:1836
 msgid "Вчера"
 msgstr "Yesterday"
 
@@ -5517,10 +5550,6 @@ msgstr "To"
 #: hasta_la_vista_money/finance_account/templates/finance_account/create.html:321
 msgid "Откуда"
 msgstr "From"
-
-#: hasta_la_vista_money/finance_account/templates/finance_account/finances.html:18
-msgid "Все операции"
-msgstr "All transactions"
 
 #: hasta_la_vista_money/finance_account/templates/finance_account/finances.html:20
 #: hasta_la_vista_money/finance_account/templates/finance_account/partials/_finances_list.html:40
@@ -5728,6 +5757,18 @@ msgstr "No limit"
 msgid "Сбросить"
 msgstr "Reset"
 
+#: hasta_la_vista_money/finance_account/templates/finance_account/partials/_merchant_rules.html:30
+msgid "Категория правила"
+msgstr "Rule category"
+
+#: hasta_la_vista_money/finance_account/templates/finance_account/partials/_merchant_rules.html:51
+msgid "Удалить правило"
+msgstr "Delete rule"
+
+#: hasta_la_vista_money/finance_account/templates/finance_account/partials/_merchant_rules.html:57
+msgid "Правил пока нет"
+msgstr "No rules yet"
+
 #: hasta_la_vista_money/finance_account/templates/finance_account/partials/_statement_exclusions.html:7
 msgid ""
 "Исключённые строки не являются открытыми проблемами, но не доказывают "
@@ -5813,12 +5854,12 @@ msgstr "Edit transaction"
 msgid "доход или расход"
 msgstr "Income or expense"
 
-#: hasta_la_vista_money/finance_account/templates/finance_account/update_transaction.html:47
-#: hasta_la_vista_money/finance_account/views.py:625
+#: hasta_la_vista_money/finance_account/templates/finance_account/update_transaction.html:58
+#: hasta_la_vista_money/finance_account/views.py:633
 msgid "Сделать перевод"
 msgstr "Make a transfer"
 
-#: hasta_la_vista_money/finance_account/templates/finance_account/update_transaction.html:52
+#: hasta_la_vista_money/finance_account/templates/finance_account/update_transaction.html:63
 msgid "Изменение пересчитает баланс счёта."
 msgstr "The account balance will be recalculated after the change."
 
@@ -5859,39 +5900,39 @@ msgstr "Payment date must be specified for credit account"
 msgid "Для кредитного счёта необходимо указать льготный период"
 msgstr "Enter the grace period for the credit account"
 
-#: hasta_la_vista_money/finance_account/views.py:339
-#: hasta_la_vista_money/finance_account/views.py:357
+#: hasta_la_vista_money/finance_account/views.py:347
+#: hasta_la_vista_money/finance_account/views.py:365
 msgid "Неделя"
 msgstr "Week"
 
-#: hasta_la_vista_money/finance_account/views.py:340
+#: hasta_la_vista_money/finance_account/views.py:348
 #: hasta_la_vista_money/receipts/services/receipt_analytics.py:53
 #: hasta_la_vista_money/users/services/monthly_statistics_service.py:471
 msgid "Текущий месяц"
 msgstr "Current month"
 
-#: hasta_la_vista_money/finance_account/views.py:341
-#: hasta_la_vista_money/finance_account/views.py:361
+#: hasta_la_vista_money/finance_account/views.py:349
+#: hasta_la_vista_money/finance_account/views.py:369
 msgid "Прошлый"
 msgstr "Last"
 
-#: hasta_la_vista_money/finance_account/views.py:342
+#: hasta_la_vista_money/finance_account/views.py:350
 #: hasta_la_vista_money/receipts/templates/receipts/filter.html:47
 #: hasta_la_vista_money/users/templates/users/dashboard.html:60
 msgid "Квартал"
 msgstr "Quarter"
 
-#: hasta_la_vista_money/finance_account/views.py:344
-#: hasta_la_vista_money/finance_account/views.py:370
+#: hasta_la_vista_money/finance_account/views.py:352
+#: hasta_la_vista_money/finance_account/views.py:378
 #: hasta_la_vista_money/receipts/services/receipt_analytics.py:59
 msgid "Всё время"
 msgstr "All time"
 
-#: hasta_la_vista_money/finance_account/views.py:357
+#: hasta_la_vista_money/finance_account/views.py:365
 msgid "пн-вс"
 msgstr "Mon–Sun"
 
-#: hasta_la_vista_money/finance_account/views.py:358
+#: hasta_la_vista_money/finance_account/views.py:366
 #: hasta_la_vista_money/loan/templates/loan/components/_loan_results.html:236
 #: hasta_la_vista_money/users/templates/users/dashboard.html:59
 #: hasta_la_vista_money/users/templates/users/statistics.html:199
@@ -5899,81 +5940,81 @@ msgstr "Mon–Sun"
 msgid "Месяц"
 msgstr "Month"
 
-#: hasta_la_vista_money/finance_account/views.py:366
+#: hasta_la_vista_money/finance_account/views.py:374
 #, python-brace-format
 msgid "{quarter} квартал"
 msgstr "Q{quarter}"
 
-#: hasta_la_vista_money/finance_account/views.py:367
+#: hasta_la_vista_money/finance_account/views.py:375
 msgid "3 мес."
 msgstr "3 months"
 
-#: hasta_la_vista_money/finance_account/views.py:369
+#: hasta_la_vista_money/finance_account/views.py:377
 msgid "год"
 msgstr "year"
 
-#: hasta_la_vista_money/finance_account/views.py:370
+#: hasta_la_vista_money/finance_account/views.py:378
 msgid "архив"
 msgstr "archive"
 
-#: hasta_la_vista_money/finance_account/views.py:631
+#: hasta_la_vista_money/finance_account/views.py:639
 #: hasta_la_vista_money/receipts/views/receipt.py:318
 msgid "Пожалуйста, исправьте ошибки в форме."
 msgstr "Please correct the errors in the form."
 
-#: hasta_la_vista_money/finance_account/views.py:682
+#: hasta_la_vista_money/finance_account/views.py:690
 msgid "Ошибка при создании дохода."
 msgstr "Could not create the income transaction."
 
-#: hasta_la_vista_money/finance_account/views.py:684
+#: hasta_la_vista_money/finance_account/views.py:692
 msgid "Ошибка при создании расхода."
 msgstr "Could not create the expense transaction."
 
-#: hasta_la_vista_money/finance_account/views.py:708
+#: hasta_la_vista_money/finance_account/views.py:716
 msgid "Выберите плановую операцию из предложенных или снимите выбор."
 msgstr ""
 "Choose a planned transaction from the suggestions or clear the selection."
 
-#: hasta_la_vista_money/finance_account/views.py:826
+#: hasta_la_vista_money/finance_account/views.py:863
 msgid "Операция успешно обновлена."
 msgstr "Transaction updated."
 
-#: hasta_la_vista_money/finance_account/views.py:878
+#: hasta_la_vista_money/finance_account/views.py:943
 msgid "Некорректный идентификатор операции."
 msgstr "Invalid transaction ID."
 
-#: hasta_la_vista_money/finance_account/views.py:890
+#: hasta_la_vista_money/finance_account/views.py:955
 msgid "Операция успешно удалена."
 msgstr "Transaction deleted."
 
-#: hasta_la_vista_money/finance_account/views.py:907
+#: hasta_la_vista_money/finance_account/views.py:972
 msgid "Некорректный идентификатор перевода."
 msgstr "Invalid transfer ID."
 
-#: hasta_la_vista_money/finance_account/views.py:916
+#: hasta_la_vista_money/finance_account/views.py:981
 msgid "Перевод успешно удалён."
 msgstr "Transfer deleted."
 
-#: hasta_la_vista_money/finance_account/views.py:1002
-#: hasta_la_vista_money/finance_account/views.py:1561
+#: hasta_la_vista_money/finance_account/views.py:1068
+#: hasta_la_vista_money/finance_account/views.py:1627
 msgid "Проценты по вкладу"
 msgstr "Deposit interest"
 
-#: hasta_la_vista_money/finance_account/views.py:1395
-#: hasta_la_vista_money/finance_account/views.py:1396
+#: hasta_la_vista_money/finance_account/views.py:1461
+#: hasta_la_vista_money/finance_account/views.py:1462
 msgid "Удалённый счёт"
 msgstr "Deleted account"
 
-#: hasta_la_vista_money/finance_account/views.py:1559
+#: hasta_la_vista_money/finance_account/views.py:1625
 msgid "Аннулирование выплаты процентов"
 msgstr "Interest payment voided"
 
-#: hasta_la_vista_money/finance_account/views.py:2095
-#: hasta_la_vista_money/finance_account/views.py:2099
+#: hasta_la_vista_money/finance_account/views.py:2161
+#: hasta_la_vista_money/finance_account/views.py:2165
 msgid "Не удалось создать счет. Пожалуйста, попробуйте позже."
 msgstr "Failed to create account. Please try again later."
 
-#: hasta_la_vista_money/finance_account/views.py:2163
+#: hasta_la_vista_money/finance_account/views.py:2229
 msgid ""
 "Произошла ошибка при загрузке формы изменения счета. Пожалуйста, попробуйте "
 "позже."
@@ -5983,37 +6024,37 @@ msgstr ""
 "later.An error occurred while loading the account edit form. Please try "
 "again later."
 
-#: hasta_la_vista_money/finance_account/views.py:2197
-#: hasta_la_vista_money/finance_account/views.py:2201
+#: hasta_la_vista_money/finance_account/views.py:2263
+#: hasta_la_vista_money/finance_account/views.py:2267
 msgid "Не удалось изменить счет. Пожалуйста, попробуйте позже."
 msgstr "Failed to update account. Please try again later."
 
-#: hasta_la_vista_money/finance_account/views.py:2247
+#: hasta_la_vista_money/finance_account/views.py:2313
 msgid "Остаток уже совпадает с введённым."
 msgstr "The balance already matches the amount entered."
 
-#: hasta_la_vista_money/finance_account/views.py:2249
+#: hasta_la_vista_money/finance_account/views.py:2315
 msgid "Остаток счёта скорректирован."
 msgstr "Account balance adjusted."
 
-#: hasta_la_vista_money/finance_account/views.py:2390
+#: hasta_la_vista_money/finance_account/views.py:2456
 msgid "Срок хранения выписки истёк."
 msgstr "The statement retention period has expired."
 
-#: hasta_la_vista_money/finance_account/views.py:2404
+#: hasta_la_vista_money/finance_account/views.py:2470
 msgid "Произошла ошибка при переводе средств. Пожалуйста, попробуйте позже."
 msgstr "An error occurred while transferring funds. Please try again later."
 
-#: hasta_la_vista_money/finance_account/views.py:2482
+#: hasta_la_vista_money/finance_account/views.py:2548
 #: hasta_la_vista_money/transactions/forms.py:200
 msgid "Введите название категории"
 msgstr "Enter a category name"
 
-#: hasta_la_vista_money/finance_account/views.py:2497
+#: hasta_la_vista_money/finance_account/views.py:2563
 msgid "Слишком длинное название"
 msgstr "The name is too long"
 
-#: hasta_la_vista_money/finance_account/views.py:2510
+#: hasta_la_vista_money/finance_account/views.py:2576
 msgid "Это название зарезервировано системой"
 msgstr "This name is reserved by the system"
 
@@ -8373,7 +8414,7 @@ msgstr "Select a transaction category."
 
 #: hasta_la_vista_money/recurring/forms.py:301
 #: hasta_la_vista_money/recurring/forms.py:554
-#: hasta_la_vista_money/users/services/merchant_categorization.py:531
+#: hasta_la_vista_money/users/services/merchant_categorization.py:618
 msgid "Категория не соответствует типу операции."
 msgstr "The category does not match the transaction type."
 
@@ -10280,14 +10321,14 @@ msgstr "This statement has already been uploaded."
 
 #: hasta_la_vista_money/users/services/bank_statement_import.py:2795
 #: hasta_la_vista_money/users/services/bank_statement_reconciliation.py:1328
-#: hasta_la_vista_money/users/services/statement_markup.py:448
+#: hasta_la_vista_money/users/services/statement_markup.py:456
 #, python-brace-format
 msgid "Перевод: {source} → {target}"
 msgstr "Transfer: {source} → {target}"
 
 #: hasta_la_vista_money/users/services/dashboard_analytics.py:346
 #: hasta_la_vista_money/users/services/dashboard_analytics.py:356
-#: hasta_la_vista_money/users/services/merchant_categorization.py:528
+#: hasta_la_vista_money/users/services/merchant_categorization.py:611
 msgid "Категория не найдена"
 msgstr "Category not found"
 
@@ -10313,21 +10354,25 @@ msgstr "The last group owner cannot be removed."
 msgid "Пользователь успешно удалён из группы."
 msgstr "User successfully removed from group."
 
-#: hasta_la_vista_money/users/services/merchant_categorization.py:380
+#: hasta_la_vista_money/users/services/merchant_categorization.py:461
 msgid "Неизвестный режим правила продавца."
 msgstr "Unknown merchant rule mode."
 
-#: hasta_la_vista_money/users/services/merchant_categorization.py:392
+#: hasta_la_vista_money/users/services/merchant_categorization.py:474
 msgid "Укажите категорию для запоминания продавца."
 msgstr "Specify a category to remember the merchant."
 
-#: hasta_la_vista_money/users/services/merchant_categorization.py:505
+#: hasta_la_vista_money/users/services/merchant_categorization.py:588
 msgid "Неизвестный тип операции."
 msgstr "Unknown transaction type."
 
-#: hasta_la_vista_money/users/services/merchant_categorization.py:513
+#: hasta_la_vista_money/users/services/merchant_categorization.py:596
 msgid "Не удалось определить продавца по этой записи."
 msgstr "Could not identify a merchant in this entry."
+
+#: hasta_la_vista_money/users/services/merchant_categorization.py:614
+msgid "Системную категорию нельзя назначить правилу продавца."
+msgstr "A system category cannot be assigned to a merchant rule."
 
 #: hasta_la_vista_money/users/services/monthly_statistics_service.py:508
 #: hasta_la_vista_money/users/services/monthly_statistics_service.py:513
@@ -10481,34 +10526,34 @@ msgstr "Partial coverage — dates are missing"
 msgid "Покрыт"
 msgstr "Covered"
 
-#: hasta_la_vista_money/users/services/statement_markup.py:159
+#: hasta_la_vista_money/users/services/statement_markup.py:162
 #, python-format
 msgid "Запомнено для %(merchant)s"
 msgstr "Remembered for %(merchant)s"
 
-#: hasta_la_vista_money/users/services/statement_markup.py:164
+#: hasta_la_vista_money/users/services/statement_markup.py:167
 msgid "Несколько похожих вариантов — выберите вручную"
 msgstr "Several similar matches — choose manually"
 
-#: hasta_la_vista_money/users/services/statement_markup.py:165
+#: hasta_la_vista_money/users/services/statement_markup.py:168
 #, python-format
 msgid "Похоже на %(merchant)s — проверьте категорию"
 msgstr "Similar to %(merchant)s — check the category"
 
-#: hasta_la_vista_money/users/services/statement_markup.py:169
+#: hasta_la_vista_money/users/services/statement_markup.py:174
 msgid "По подсказке банка"
 msgstr "From the bank hint"
 
-#: hasta_la_vista_money/users/services/statement_markup.py:171
-msgid "Универсальный магазин — выберите категорию вручную"
-msgstr "Universal marketplace — choose the category manually"
-
-#: hasta_la_vista_money/users/services/statement_markup.py:174
+#: hasta_la_vista_money/users/services/statement_markup.py:182
 #, python-format
 msgid "Вы просили всегда спрашивать категорию для %(merchant)s"
 msgstr "You asked to always pick the category for %(merchant)s"
 
-#: hasta_la_vista_money/users/services/statement_markup.py:479
+#: hasta_la_vista_money/users/services/statement_markup.py:184
+msgid "Универсальный магазин — выберите категорию вручную"
+msgstr "Universal marketplace — choose the category manually"
+
+#: hasta_la_vista_money/users/services/statement_markup.py:487
 #, python-brace-format
 msgid "Чек: {seller}"
 msgstr "Receipt: {seller}"
