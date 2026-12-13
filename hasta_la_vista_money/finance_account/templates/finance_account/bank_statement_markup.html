@@ -11,7 +11,7 @@
 {% endblock %}
 
 {% block content %}
-<div class="finances-app statement-markup">
+<div class="finances-app statement-markup" hx-history="false">
     <div class="composer-crumb">
         <a href="{% url 'finance_account:bank_statement_upload' %}">
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg>
@@ -81,6 +81,9 @@
                         <div class="min-w-0">
                             <div class="finances-row-title">{{ row.description }}</div>
                             <div class="finances-row-sub">{{ row.transaction_date|date:'d.m.Y' }} · {{ row.get_transaction_type_display }}{% if item.kind_label %} · {{ item.kind_label }}{% endif %}</div>
+                            {% if item.suggestion.reason %}
+                                <div class="markup-suggestion markup-suggestion-{{ item.suggestion.source }}">{{ item.suggestion.reason }}</div>
+                            {% endif %}
                             {% if row.transaction_type == 'income' %}
                                 <div class="finances-row-sub">{% blocktranslate with account=upload.account.name_account %}Деньги поступят на счёт: {{ account }}{% endblocktranslate %}</div>
                                 {% if row.kind != 'own_c2c' %}
@@ -112,9 +115,23 @@
                                     <option value="refund">{% translate 'Возвраты' %}</option>
                                 {% endif %}
                                 {% for category in item.categories %}
-                                    <option value="{{ category.pk }}"{% if category.pk == item.remembered_id %} selected{% endif %}>{{ category.name }}</option>
+                                    <option value="{{ category.pk }}"{% if category.pk == item.suggestion.category_id %} selected{% endif %}>{{ category.name }}</option>
                                 {% endfor %}
                             </select>
+                            {% if item.suggestion.candidates %}
+                                <div class="markup-candidates">
+                                    {% for candidate in item.suggestion.candidates %}
+                                        <button type="button" class="markup-candidate" data-category-select="category-{{ row.pk }}" data-category-value="{{ candidate.category_id }}" title="{{ candidate.merchant_key }}">{{ candidate.category_name }}</button>
+                                    {% endfor %}
+                                </div>
+                            {% endif %}
+                            {% if item.suggestion.policy %}
+                                <select name="memory-{{ row.pk }}" class="markup-select" aria-label="{% translate 'Что запомнить для продавца' %}">
+                                    <option value="remember"{% if item.suggestion.policy == 'remember' %} selected{% endif %}>{% translate 'Запомнить' %}</option>
+                                    <option value="once"{% if item.suggestion.policy == 'once' %} selected{% endif %}>{% translate 'Только для этой операции' %}</option>
+                                    <option value="always_ask"{% if item.suggestion.policy == 'always_ask' %} selected{% endif %}>{% translate 'Всегда спрашивать' %}</option>
+                                </select>
+                            {% endif %}
                             <button type="button" hx-get="{% url 'finance_account:bank_statement_markup_category' upload.pk row.pk %}" hx-target="#category-modal" class="finances-button finances-button-secondary">{% translate 'Новая категория' %}</button>
                             {% if item.can_transfer %}
                                 {% if row.transaction_type == 'income' %}{% translate 'Со своего счёта…' as transfer_label %}{% else %}{% translate 'На свой счёт…' as transfer_label %}{% endif %}
@@ -163,31 +180,9 @@
         {% include 'finance_account/partials/_statement_exclusions.html' %}
     </div>
     <div id="category-modal"></div>
-    <script nonce="{{ request.csp_nonce }}">
-        document.getElementById('select-all-rows').addEventListener('change', function (event) {
-            document.querySelectorAll('.bulk-row').forEach(function (box) { box.checked = event.target.checked; });
-        });
-        var markupForm = document.getElementById('markup-form');
-        markupForm.addEventListener('change', function (event) {
-            var box = event.target;
-            var match = /^(already|defer|exclude)-(\d+)$/.exec(box.name || '');
-            if (!match) return;
-            var suffix = '-' + match[2];
-            var already = markupForm.querySelector('[name="already' + suffix + '"]');
-            var deferred = markupForm.querySelector('[name="defer' + suffix + '"]');
-            var reason = markupForm.querySelector('[name="exclude' + suffix + '"]');
-            if (!already || !deferred || !reason) return;
-            if (match[1] === 'defer') {
-                if (!box.checked) return;
-                already.checked = false;
-                reason.value = '';
-                return;
-            }
-            if (match[1] === 'already' ? !box.checked : box.value === '') return;
-            deferred.checked = false;
-            if (match[1] === 'already') reason.value = '';
-            else already.checked = false;
-        });
-    </script>
 </div>
+{% endblock %}
+
+{% block extra_js %}
+<script nonce="{{ request.csp_nonce }}" src="{% static 'js/dist/pages/bank-statement-markup.js' %}?v={% word_hash %}" defer></script>
 {% endblock %}

@@ -168,6 +168,7 @@ class UsersContainer(containers.DeclarativeContainer):
         ),
         statement_row_repository=statement_row_repository,
         balance_verification_service=statement_balance_verification_service,
+        merchant_categorization_service=merchant_categorization_service,
         planned_link_service=recurring.planned_operation_action_service,
     )
 

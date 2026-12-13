@@ -562,7 +562,6 @@ class BankStatementMarkupView(
             .order_by('name_account'),
         )
         by_number = {a.account_number: a for a in accounts if a.account_number}
-        remembered = service.remembered_categories(self.object)
         duplicates = service.probable_duplicates(self.object)
         duplicate_labels = {
             row_id: found.label for row_id, found in duplicates.items()
@@ -571,6 +570,8 @@ class BankStatementMarkupView(
             service.pending_rows(self.object),
             STATEMENT_RECONCILIATION_PAGE_SIZE,
         ).get_page(self.request.GET.get('page'))
+        suggestions = service.suggestions(self.object, page)
+        remembered = service.remembered_categories(self.object, duplicates)
         context['page_obj'] = page
         context['accounts'] = accounts
         context['bulk_categories'] = [
@@ -601,7 +602,7 @@ class BankStatementMarkupView(
                     else None
                 ),
                 'categories': categories.get(row.transaction_type or '', []),
-                'remembered_id': remembered.get(row.pk),
+                'suggestion': suggestions.get(row.pk),
                 'duplicate': duplicate_labels.get(row.pk),
                 'kind_label': ROW_KIND_LABELS.get(row.kind, ''),
                 'planned': planned.get(row.pk),
@@ -686,6 +687,23 @@ def _deferred_rows(request: HttpRequest) -> set[int]:
         if request.POST.get(f'defer-{row_id}'):
             deferred.add(row_id)
     return deferred
+
+
+def _memory_policies(request: HttpRequest) -> dict[int, str]:
+    """Read what posting each row does with the memory of its merchant.
+
+    A value the page cannot have offered is passed on as it came: the
+    service keeps the stored rule of the merchant untouched then.
+    """
+    policies: dict[int, str] = {}
+    for value in request.POST.getlist('row'):
+        row_id = positive_int(value)
+        if row_id is None:
+            continue
+        policy = request.POST.get(f'memory-{row_id}', '').strip()
+        if policy:
+            policies[row_id] = policy
+    return policies
 
 
 def _markup_decisions(
@@ -774,6 +792,7 @@ class BankStatementMarkupDecisionView(LoginRequiredMixin, View):
                 user.pk,
                 decisions,
                 links,
+                policies=_memory_policies(request),
             )
             if decided:
                 messages.success(
@@ -834,6 +853,7 @@ class BankStatementMarkupBulkView(LoginRequiredMixin, View):
                 user.pk,
                 positive_int(category),
                 links,
+                _memory_policies(request),
             )
         except StatementMarkupConflictError as error:
             messages.error(

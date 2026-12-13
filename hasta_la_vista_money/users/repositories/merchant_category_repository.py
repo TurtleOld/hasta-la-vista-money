@@ -35,17 +35,31 @@ class MerchantCategoryRepository:
         user_id: int,
         keys: Collection[str],
         transaction_types: Collection[str],
+        for_update: bool = False,
     ) -> dict[tuple[str, str], MerchantCategory]:
-        """Return the exact rules of the requested keys, one query total."""
+        """Return the exact rules of the requested keys, one query total.
+
+        Args:
+            user_id: Owner of the rules.
+            keys: Merchant keys to read.
+            transaction_types: Directions of the operations.
+            for_update: Lock the rules for the rest of the transaction, so
+                a decision taken on them cannot race their own change.
+
+        Returns:
+            Rules keyed by merchant key and transaction type.
+        """
         if not keys or not transaction_types:
             return {}
+        rules = MerchantCategory.objects.filter(
+            user_id=user_id,
+            merchant_key__in=keys,
+            transaction_type__in=transaction_types,
+        ).select_related('category')
+        if for_update:
+            rules = rules.select_for_update(of=('self',)).order_by('pk')
         return {
-            (rule.merchant_key, rule.transaction_type): rule
-            for rule in MerchantCategory.objects.filter(
-                user_id=user_id,
-                merchant_key__in=keys,
-                transaction_type__in=transaction_types,
-            ).select_related('category')
+            (rule.merchant_key, rule.transaction_type): rule for rule in rules
         }
 
     def find_similar(
