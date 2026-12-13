@@ -180,6 +180,17 @@ def _is_unparsed(trans: dict[str, Any]) -> bool:
     )
 
 
+def _suggested_category(trans: dict[str, Any]) -> str:
+    """Return the category hint of a parsed row.
+
+    A parser may print the bank its own label in ``suggested_category``
+    while ``category_name`` carries the category mapped from closed local
+    rules, so the hint prefers the label of the bank.
+    """
+    hint = trans.get('suggested_category') or trans.get('category_name')
+    return str(hint or '').strip()
+
+
 def _match_calendar_date(bank: str, trans: dict[str, Any]) -> bool:
     """Return whether the row's date compares by calendar day.
 
@@ -1165,7 +1176,8 @@ class BankStatementImportService:
                                     BankStatementRow.Decision.AWAITING_MARKUP
                                 ),
                                 suggested_category=(
-                                    row_category if row.category_name else ''
+                                    _suggested_category(row.trans)
+                                    or row_category
                                 ),
                                 source_ref_strength=(row.source_ref_strength),
                             )
@@ -1257,7 +1269,10 @@ class BankStatementImportService:
                                         fingerprint=fingerprint,
                                         format_version=format_version,
                                         transaction=created,
-                                        suggested_category=row_category,
+                                        suggested_category=(
+                                            _suggested_category(row.trans)
+                                            or row_category
+                                        ),
                                         source_ref_strength=(
                                             row.source_ref_strength
                                         ),
@@ -1333,7 +1348,9 @@ class BankStatementImportService:
                         candidates=candidates,
                         type_value=row.type_value,
                         row_position=row.row_position,
-                        category_name=row_category,
+                        category_name=(
+                            _suggested_category(row.trans) or row_category
+                        ),
                         match_calendar_date=row.match_calendar_date,
                         bank=bank,
                         format_version=format_version,
@@ -1906,6 +1923,7 @@ class BankStatementImportService:
             ),
             format_version=format_version,
             decision=BankStatementRow.Decision.AWAITING_MARKUP,
+            suggested_category=_suggested_category(trans),
             source_ref_strength=(
                 source_ref_strength
                 if source_ref_strength is not None
@@ -1945,6 +1963,9 @@ class BankStatementImportService:
                     : constants.TWO_HUNDRED_FIFTY
                 ],
                 'suggested_category': suggested_category[
+                    : constants.TWO_HUNDRED_FIFTY
+                ],
+                'merchant_key': str(trans.get('merchant_key') or '')[
                     : constants.TWO_HUNDRED_FIFTY
                 ],
                 'source_ref': trans.get('source_ref') or None,
@@ -2068,6 +2089,9 @@ class BankStatementImportService:
                 fingerprint.format_version if fingerprint else 0
             ),
             suggested_category=suggested_category[
+                : constants.TWO_HUNDRED_FIFTY
+            ],
+            merchant_key=str(trans.get('merchant_key') or '')[
                 : constants.TWO_HUNDRED_FIFTY
             ],
         )
@@ -2287,9 +2311,9 @@ class BankStatementImportService:
                         description=strip_pii(str(trans['description']))[
                             : constants.TWO_HUNDRED_FIFTY
                         ],
-                        suggested_category=str(
-                            trans.get('category_name') or '',
-                        )[: constants.TWO_HUNDRED_FIFTY],
+                        suggested_category=_suggested_category(trans)[
+                            : constants.TWO_HUNDRED_FIFTY
+                        ],
                         source_ref=trans.get('source_ref'),
                         source_ref_strength=_effective_reference_strength(
                             bank,
@@ -2457,6 +2481,11 @@ class BankStatementImportService:
             match_calendar_date = _match_calendar_date(bank, trans)
             if row.match_calendar_date != match_calendar_date:
                 update_fields['match_calendar_date'] = match_calendar_date
+            merchant_key = str(trans.get('merchant_key') or '')[
+                : constants.TWO_HUNDRED_FIFTY
+            ]
+            if 'merchant_key' in trans and row.merchant_key != merchant_key:
+                update_fields['merchant_key'] = merchant_key
             if update_fields:
                 BankStatementRow.objects.filter(pk=row.pk).update(
                     **update_fields,
@@ -2485,7 +2514,7 @@ class BankStatementImportService:
                 reopen_decision = BankStatementRow.Decision.NEEDS_TRANSFER
             else:
                 reopen_decision = BankStatementRow.Decision.PENDING
-        raw_category = str(trans.get('category_name') or '').strip()
+        raw_category = _suggested_category(trans)
         if not raw_category and reopen_decision == (
             BankStatementRow.Decision.PENDING
         ):
@@ -2733,6 +2762,9 @@ class BankStatementImportService:
                     : constants.TWO_HUNDRED_FIFTY
                 ],
                 'suggested_category': category_name[
+                    : constants.TWO_HUNDRED_FIFTY
+                ],
+                'merchant_key': str(trans.get('merchant_key') or '')[
                     : constants.TWO_HUNDRED_FIFTY
                 ],
                 'source_ref': trans.get('source_ref') or None,

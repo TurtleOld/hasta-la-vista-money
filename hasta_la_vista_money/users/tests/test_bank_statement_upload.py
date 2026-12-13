@@ -61,6 +61,7 @@ from hasta_la_vista_money.users.services.bank_statement import (
     RAIFFEISEN_FALLBACK_POSITION_BASE,
     BankStatementParseError,
     BankStatementParser,
+    BaseBankStatementParser,
     StatementParseResult,
     _create_parser,
     _dedup_transactions,
@@ -6354,6 +6355,95 @@ class TestRaiffeisenBankParser(TestCase):
         )
 
 
+class TestParserMerchantKeys(TestCase):
+    """Merchant keys extracted by the text-driven statement parsers."""
+
+    def _make_pdf(self) -> Path:
+        with tempfile.NamedTemporaryFile(
+            mode='wb',
+            suffix='.pdf',
+            delete=False,
+        ) as f:
+            f.write(b'%PDF-1.4 mock')
+            return Path(f.name)
+
+    def _parse(
+        self,
+        parser_class: type[BaseBankStatementParser],
+        df: pd.DataFrame,
+    ) -> list[dict[str, Any]]:
+        pdf_path = self._make_pdf()
+        self.addCleanup(pdf_path.unlink)
+        table = MagicMock()
+        table.df = df
+        with (
+            patch(
+                'hasta_la_vista_money.users.services.bank_statement.camelot',
+            ) as camelot_mock,
+            patch(
+                'hasta_la_vista_money.users.services.bank_statement.'
+                'extract_text',
+                return_value='',
+            ),
+        ):
+            camelot_mock.read_pdf.return_value = [table]
+            return parser_class(pdf_path).parse().transactions
+
+    def test_generic_purchase_keeps_merchant_key(self) -> None:
+        """A generic purchase gets a merchant key, a transfer keeps none."""
+        df = pd.DataFrame(
+            {
+                0: ['01.01.2026 10:00', '1', '2'],
+                1: ['', '', ''],
+                2: [
+                    '',
+                    'Оплата покупки по карте ****1234 PYATEROCHKA',
+                    'Перевод на номер +79001234567',
+                ],
+                3: ['', '-1500,00 ₽', '-500,00 ₽'],
+                4: ['', '', ''],
+            },
+        )
+
+        transactions = self._parse(_GenericBankParser, df)
+
+        self.assertEqual(
+            [t['merchant_key'] for t in transactions],
+            ['PYATEROCHKA', ''],
+        )
+
+    def test_raiffeisen_rows_keep_merchant_keys(self) -> None:
+        """Raiffeisen purchases and person transfers are kept apart."""
+        df = pd.DataFrame(
+            {
+                0: ['01.01.2026 10:00', '1', '2'],
+                1: ['', '', ''],
+                2: ['', 'DOC1', 'DOC2'],
+                3: ['', '', ''],
+                4: ['', '- 1 500,00 ₽', '- 500,00 ₽'],
+                5: [
+                    '',
+                    (
+                        'Оплата покупки 734.00 RUB 66340 PYATEROCHKA. '
+                        'Осуществлен через СБП'
+                    ),
+                    (
+                        'Перевод на номер 1616811426188. Получатель: И. И. '
+                        'Осуществлен через СБП'
+                    ),
+                ],
+                6: ['', '*6008', '*6008'],
+            },
+        )
+
+        transactions = self._parse(_RaiffeisenBankParser, df)
+
+        self.assertEqual(
+            [t['merchant_key'] for t in transactions],
+            ['PYATEROCHKA', ''],
+        )
+
+
 class TestSberbankParser(TestCase):
     """Unit tests for the Sberbank credit card statement parser."""
 
@@ -6413,10 +6503,12 @@ class TestSberbankParser(TestCase):
         transactions = parser._parse_table(df)
         self.assertEqual(len(transactions), 1)
         t = transactions[0]
-        self.assertEqual(t['description'], 'Транспорт')
+        self.assertEqual(t['description'], 'MOSCOW STRELKACARD')
         self.assertEqual(t['amount'], Decimal('-73.00'))
         self.assertEqual(t['source_ref_strength'], 'weak')
         self.assertEqual(t['category_name'], 'Транспорт')
+        self.assertEqual(t['suggested_category'], 'Транспорт')
+        self.assertEqual(t['merchant_key'], 'STRELKACARD')
 
     def test_parse_table_income_with_plus_sign(self) -> None:
         """Top-ups (income) prefixed with '+' are positive."""
@@ -6490,8 +6582,12 @@ class TestSberbankParser(TestCase):
         )
         transactions = parser._parse_table(df)
         self.assertEqual(len(transactions), 2)
-        self.assertEqual(transactions[0]['description'], 'Транспорт')
-        self.assertEqual(transactions[1]['description'], 'Рестораны и кафе')
+        self.assertEqual(transactions[0]['description'], 'MOSCOW STRELKA')
+        self.assertEqual(transactions[1]['description'], 'Korolyov SUSHI VOK')
+        self.assertEqual(
+            [t['suggested_category'] for t in transactions],
+            ['Транспорт', 'Рестораны и кафе'],
+        )
 
     def test_extract_sberbank_amount_negative(self) -> None:
         """Amount without '+' prefix is treated as an expense (negative)."""
@@ -6535,10 +6631,10 @@ class TestSberbankParser(TestCase):
                 ['18.02.2026 17:11', 'Транспорт', '73,00 ₽', '59 016,93 ₽'],
             ],
         )
-        self.assertEqual(parser._find_data_start_row(df), 2)
+        self.assertEqual(parser._find_data_start_row(df, merged_col=False), 2)
 
-    def test_category_used_as_description(self) -> None:
-        """The Sberbank category name becomes the transaction description."""
+    def test_row_b_text_becomes_description_with_label_as_hint(self) -> None:
+        """The merchant text of row B is shown; row A stays a category hint."""
         parser = self._make_parser()
         df = self._make_df(
             [
@@ -6553,10 +6649,163 @@ class TestSberbankParser(TestCase):
         )
         transactions = parser._parse_table(df)
         self.assertEqual(len(transactions), 1)
+        self.assertEqual(transactions[0]['description'], 'MOSCOW OOO VISP')
         self.assertEqual(
-            transactions[0]['description'],
+            transactions[0]['suggested_category'],
             'Коммунальные платежи, связь, интернет.',
         )
+        self.assertEqual(transactions[0]['merchant_key'], 'OOO VISP')
+
+    def test_row_b_card_operation_wrapper_is_cleaned(self) -> None:
+        """The bank wrapper and the card mask leave the merchant text."""
+        parser = self._make_parser()
+        df = self._make_df(
+            [
+                ['18.02.2026 17:11', 'Транспорт', '73,00 ₽', '59 016,93 ₽'],
+                [
+                    '18.02.2026 / 869838',
+                    'PYATEROCHKA 1234. Операция по карте ****8707',
+                    '',
+                    '',
+                ],
+            ],
+        )
+
+        transactions = parser._parse_table(df)
+
+        self.assertEqual(
+            transactions[0]['description'],
+            'PYATEROCHKA 1234.',
+        )
+        self.assertEqual(transactions[0]['merchant_key'], 'PYATEROCHKA')
+
+    def test_wrapped_row_b_text_is_joined_from_continuation_rows(self) -> None:
+        """A row B whose text wraps to the next row is read whole."""
+        parser = self._make_parser()
+        df = self._make_df(
+            [
+                ['18.02.2026 17:11', 'Транспорт', '73,00 ₽', '59 016,93 ₽'],
+                [
+                    '18.02.2026 / 869838',
+                    'PYATEROCHKA 1234. Операция по',
+                    '',
+                    '',
+                ],
+                ['', 'карте ****8707', '', ''],
+                [
+                    '18.02.2026 20:20',
+                    'Рестораны и кафе',
+                    '3 276,00 ₽',
+                    '53 534,93 ₽',
+                ],
+                ['18.02.2026 / 098646', 'Korolyov SUSHI VOK', '', ''],
+            ],
+        )
+
+        transactions = parser._parse_table(df)
+
+        self.assertEqual(len(transactions), 2)
+        self.assertEqual(
+            transactions[0]['description'],
+            'PYATEROCHKA 1234.',
+        )
+        self.assertEqual(transactions[0]['merchant_key'], 'PYATEROCHKA')
+        self.assertEqual(
+            transactions[1]['description'],
+            'Korolyov SUSHI VOK',
+        )
+
+    def test_row_b_person_transfer_keeps_no_merchant_key(self) -> None:
+        """A transfer to a person never becomes a merchant rule."""
+        parser = self._make_parser()
+        df = self._make_df(
+            [
+                [
+                    '27.09.2026 11:37',
+                    'Перевод на карту',
+                    '+18 470,57 ₽',
+                    '100 000,00 ₽',
+                ],
+                [
+                    '27.09.2026 / 676887',
+                    'Перевод от С. Цмзкжмтсп Тцнрщхмдвндс. Операция по',
+                    '',
+                    '',
+                ],
+                ['', 'карте ****8707', '', ''],
+            ],
+        )
+
+        transactions = parser._parse_table(df)
+
+        self.assertEqual(
+            transactions[0]['description'],
+            'Перевод от С. Цмзкжмтсп Тцнрщхмдвндс.',
+        )
+        self.assertEqual(transactions[0]['merchant_key'], '')
+
+    def test_row_a_transfer_label_blocks_a_person_name_row_b(self) -> None:
+        """A row labelled as a transfer keeps no key from a person name."""
+        parser = self._make_parser()
+        df = self._make_df(
+            [
+                [
+                    '27.09.2026 11:37',
+                    'Перевод на карту',
+                    '+18 470,57 ₽',
+                    '100 000,00 ₽',
+                ],
+                ['27.09.2026 / 676887', 'ИВАНОВ ИВАН ИВАНОВИЧ', '', ''],
+            ],
+        )
+
+        transactions = parser._parse_table(df)
+
+        self.assertEqual(
+            transactions[0]['description'],
+            'ИВАНОВ ИВАН ИВАНОВИЧ',
+        )
+        self.assertEqual(transactions[0]['merchant_key'], '')
+
+    def test_row_b_text_with_an_amount_is_still_a_continuation(self) -> None:
+        """An amount inside the description never starts a new operation."""
+        parser = self._make_parser()
+        df = self._make_df(
+            [
+                ['18.02.2026 17:11', 'Транспорт', '73,00 ₽', '59 016,93 ₽'],
+                ['18.02.2026 / 869838', 'Магазин SPAR 100,00', '', ''],
+            ],
+        )
+
+        transactions = parser._parse_table(df)
+
+        self.assertEqual(len(transactions), 1)
+        self.assertEqual(transactions[0]['description'], 'Магазин SPAR 100,00')
+        self.assertEqual(transactions[0]['merchant_key'], 'МАГАЗИН SPAR')
+        self.assertEqual(transactions[0]['amount'], Decimal('-73.00'))
+
+    def test_row_b_wrapper_wrapped_inside_one_cell_is_cleaned(self) -> None:
+        """A line break inside the bank wrapper does not keep it."""
+        parser = self._make_parser()
+        df = self._make_df(
+            [
+                ['18.02.2026 17:11', 'Транспорт', '73,00 ₽', '59 016,93 ₽'],
+                [
+                    '18.02.2026 / 869838',
+                    'PYATEROCHKA 1234. Операция по\nкарте ****8707',
+                    '',
+                    '',
+                ],
+            ],
+        )
+
+        transactions = parser._parse_table(df)
+
+        self.assertEqual(
+            transactions[0]['description'],
+            'PYATEROCHKA 1234.',
+        )
+        self.assertEqual(transactions[0]['merchant_key'], 'PYATEROCHKA')
 
     def test_parse_table_trailing_single_row_transaction(self) -> None:
         """Last transaction with no row B (cut at page end) is not dropped.
@@ -6657,9 +6906,20 @@ class TestSberbankParser(TestCase):
         )
         transactions = parser._parse_table(df)
         self.assertEqual(len(transactions), 1)
-        self.assertEqual(transactions[0]['description'], 'Прочие расходы')
+        self.assertEqual(
+            transactions[0]['description'],
+            'Moscow Aliexpress.',
+        )
+        self.assertEqual(
+            transactions[0]['suggested_category'],
+            'Прочие расходы',
+        )
         self.assertEqual(transactions[0]['amount'], Decimal('-2958.00'))
         self.assertEqual(transactions[0]['source_ref'], '311925')
+        self.assertEqual(
+            transactions[0]['merchant_key'],
+            'ALIEXPRESS',
+        )
 
     def test_extract_authcode_from_newline_separated(self) -> None:
         """Authcode is extracted from 'DD.MM.YYYY\\nAUTHCODE\\n...' cells."""
@@ -6826,7 +7086,7 @@ class TestSberbankParser(TestCase):
         result = _SberbankParser(SBERBANK_FIXTURE).parse()
 
         self.assertEqual(result.bank, 'sberbank')
-        self.assertEqual(result.format_version, 2)
+        self.assertEqual(result.format_version, 3)
         self.assertEqual(result.period_start, date(2026, 7, 1))
         self.assertEqual(result.period_end, date(2026, 11, 19))
         self.assertEqual(len(result.transactions), 6)
@@ -6859,12 +7119,12 @@ class TestSberbankParser(TestCase):
         self.assertEqual(
             [t['description'] for t in result.transactions],
             [
-                'Перевод на карту',
-                'Прочие расходы',
-                'Коммунальные платежи, связь, интернет.',
-                'Коммунальные платежи, связь, интернет.',
-                'Перевод на карту',
-                'Прочие расходы',
+                'Перевод от С. Цмзкжмтсп Тцнрщхмдвндс.',
+                'SZQBSQ KGRLVJ*XRBFDV.',
+                'TLCSNYPN SWH_DDKWT_WVH_9087.',
+                'TLCSNYPN SWH_DDKWT_WVH_9087.',
+                'Перевод от С. Цмзкжмтсп Тцнрщхмдвндс.',
+                'SZQBSQ BX*OZON.',
             ],
         )
         self.assertEqual(
@@ -6876,6 +7136,28 @@ class TestSberbankParser(TestCase):
                 'Коммунальные платежи, связь, интернет',
                 None,
                 'Прочие расходы',
+            ],
+        )
+        self.assertEqual(
+            [t.get('suggested_category') for t in result.transactions],
+            [
+                'Перевод на карту',
+                'Прочие расходы',
+                'Коммунальные платежи, связь, интернет.',
+                'Коммунальные платежи, связь, интернет.',
+                'Перевод на карту',
+                'Прочие расходы',
+            ],
+        )
+        self.assertEqual(
+            [t.get('merchant_key') for t in result.transactions],
+            [
+                '',
+                'SZQBSQ KGRLVJ XRBFDV',
+                'TLCSNYPN SWH DDKWT WVH',
+                'TLCSNYPN SWH DDKWT WVH',
+                '',
+                'OZON',
             ],
         )
         self.assertFalse(any(t.get('parse_issue') for t in result.transactions))
@@ -7981,6 +8263,48 @@ class StatementCalendarDateRuleTest(TestCase):
             self.fail('The existing row was not restored.')
         self.assertFalse(restored.match_calendar_date)
 
+    def test_restore_refreshes_the_merchant_key_of_a_complete_row(
+        self,
+    ) -> None:
+        """A replay fills the derived key of an already stored row."""
+        upload = BankStatementUpload.objects.create(
+            user=self.user,
+            account=self.account,
+            pdf_file='bank_statements/key-restore.pdf',
+        )
+        BankStatementRow.objects.create(
+            upload=upload,
+            source_row_position=0,
+            source_format_version=3,
+            source_ref='K-1',
+            source_ref_strength='weak',
+            decision=BankStatementRow.Decision.AWAITING_MARKUP,
+            transaction_date=self.moment,
+            amount=Decimal('10.00'),
+            description='Оплата покупки 10.00 RUB PYATEROCHKA',
+        )
+
+        restored = self.service._restore_existing_row(
+            upload=upload,
+            trans={
+                'date': self.moment,
+                'amount': Decimal('-10.00'),
+                'description': 'Оплата покупки 10.00 RUB PYATEROCHKA',
+                'source_ref': 'K-1',
+                'merchant_key': 'PYATEROCHKA',
+                'row_position': 0,
+            },
+            row_position=0,
+            bank='sberbank',
+            fingerprint=None,
+            format_version=3,
+            source_ref_strength='weak',
+        )
+
+        if restored is None:
+            self.fail('The existing row was not restored.')
+        self.assertEqual(restored.merchant_key, 'PYATEROCHKA')
+
     def test_generic_repayment_uses_calendar_date(self) -> None:
         """A first-import repayment without time compares by day."""
         card = Account.objects.create(
@@ -8200,6 +8524,44 @@ class TestOzonBankStatement(TestCase):
         self.assertEqual(first['source_ref'], '11721043560')
 
     @patch('hasta_la_vista_money.users.services.bank_statement.camelot')
+    def test_short_refund_purpose_keeps_the_platform_key(
+        self,
+        mock_camelot: MagicMock,
+    ) -> None:
+        """A recognised Ozon refund keys the platform, not its wording."""
+        mock_table = MagicMock()
+        mock_table.df = pd.DataFrame(
+            [
+                [
+                    '25.07.2026 18:04:10',
+                    '12110294722',
+                    'Возврат средств',
+                    '+ 101.00 ₽',
+                    '+ 101.00 ₽',
+                ],
+                [
+                    '25.07.2026 17:57:47',
+                    '12110154130',
+                    'Ozon',
+                    '- 2 561.00 ₽',
+                    '- 2 561.00 ₽',
+                ],
+            ],
+        )
+        mock_camelot.read_pdf.return_value = [mock_table]
+
+        result = _OzonBankParser(self.pdf_path).parse()
+
+        self.assertEqual(
+            [item['category_name'] for item in result.transactions],
+            ['Возвраты Ozon', 'Покупки Ozon'],
+        )
+        self.assertEqual(
+            [item['merchant_key'] for item in result.transactions],
+            ['OZON', 'OZON'],
+        )
+
+    @patch('hasta_la_vista_money.users.services.bank_statement.camelot')
     def test_parses_known_operations_and_keeps_transfer_visible(
         self,
         mock_camelot: MagicMock,
@@ -8237,6 +8599,10 @@ class TestOzonBankStatement(TestCase):
                 Decimal('2600.00'),
                 Decimal('-49.00'),
             ],
+        )
+        self.assertEqual(
+            [item['merchant_key'] for item in result.transactions],
+            ['OZON', 'OZON', '', 'ЧАЕВЫЕ ПО ЗАКАЗУ TIPS'],
         )
         self.assertTrue(
             all(item['source'] == 'ozon' for item in result.transactions),
@@ -8677,6 +9043,15 @@ class TestOzonBankStatement(TestCase):
             ).count(),
             2,
         )
+        self.assertEqual(
+            set(
+                BankStatementRow.objects.filter(
+                    upload=upload,
+                    candidate=existing,
+                ).values_list('merchant_key', flat=True),
+            ),
+            {'OZON'},
+        )
 
     @patch(
         'hasta_la_vista_money.users.services.bank_statement_import.'
@@ -9051,6 +9426,29 @@ class TestBankStatementImportReliability(TestCase):
         self.assertEqual(
             set(rows.values_list('source_ref', flat=True)),
             {'676887', '188529', '360456', '356063', '700037', '588469'},
+        )
+        self.assertEqual(
+            dict(rows.values_list('source_ref', 'merchant_key')),
+            {
+                '676887': '',
+                '188529': 'SZQBSQ KGRLVJ XRBFDV',
+                '360456': 'TLCSNYPN SWH DDKWT WVH',
+                '356063': 'TLCSNYPN SWH DDKWT WVH',
+                '700037': '',
+                '588469': 'OZON',
+            },
+        )
+        self.assertEqual(
+            rows.get(source_ref='676887').description,
+            'Перевод от С. Цмзкжмтсп Тцнрщхмдвндс.',
+        )
+        self.assertEqual(
+            set(
+                rows.exclude(
+                    decision=BankStatementRow.Decision.NEEDS_TRANSFER,
+                ).values_list('suggested_category', flat=True),
+            ),
+            {'Прочие расходы', 'Коммунальные платежи, связь, интернет.'},
         )
         movements = Transaction.objects.filter(account=credit_account)
         self.assertEqual(movements.count(), 4)
@@ -11036,6 +11434,78 @@ class TestBankStatementImportReliability(TestCase):
                     source_row_position=4,
                 ).description,
             )
+            purchases = upload.statement_rows.filter(
+                description__startswith='Оплата покупки',
+            ).exclude(description__icontains='перевод')
+            self.assertTrue(purchases.exists())
+            self.assertFalse(purchases.filter(merchant_key='').exists())
+            card_transfer = upload.statement_rows.filter(
+                description__icontains='между картами',
+            )
+            self.assertTrue(card_transfer.exists())
+            self.assertFalse(card_transfer.exclude(merchant_key='').exists())
+            transfers = upload.statement_rows.filter(
+                description__startswith='Перевод',
+            )
+            self.assertTrue(transfers.exists())
+            self.assertFalse(transfers.exclude(merchant_key='').exists())
+
+    def test_autopost_keeps_the_bank_category_hint(self) -> None:
+        """The bank label stays the hint; the local category posts."""
+        upload = self._sberbank_upload(
+            [
+                {
+                    'date': timezone.now(),
+                    'amount': Decimal('-100.00'),
+                    'description': 'PYATEROCHKA 1234',
+                    'source_ref': 'HINT-1',
+                    'source_ref_strength': 'weak',
+                    'category_name': 'Продукты',
+                    'suggested_category': 'Супермаркеты',
+                    'merchant_key': 'PYATEROCHKA',
+                    'row_position': 0,
+                },
+            ],
+        )
+
+        row = BankStatementRow.objects.get(upload=upload)
+        self.assertEqual(row.decision, BankStatementRow.Decision.NEW)
+        self.assertEqual(row.suggested_category, 'Супермаркеты')
+        if row.transaction is None:
+            self.fail('The row was not posted.')
+        self.assertEqual(row.transaction.category.name, 'Продукты')
+
+    def test_purchase_rows_keep_merchant_key_in_every_bank(self) -> None:
+        """An observation row of any bank stores the parser's merchant key."""
+        moment = timezone.now()
+
+        def purchase(bank: str) -> dict[str, Any]:
+            return {
+                'date': moment,
+                'amount': Decimal('-100.00'),
+                'description': 'Оплата покупки 100.00 RUB PYATEROCHKA',
+                'source_ref': f'KEY-{bank}',
+                'source_ref_strength': 'weak',
+                'category_name': None,
+                'merchant_key': 'PYATEROCHKA',
+                'row_position': 0,
+            }
+
+        uploads = {
+            'raiffeisen': self._raiffeisen_upload([purchase('raiffeisen')]),
+            'sberbank': self._sberbank_upload([purchase('sberbank')]),
+            'ozon': self._ozon_upload([purchase('ozon')]),
+            'generic': self._generic_upload([purchase('generic')]),
+        }
+
+        for bank, upload in uploads.items():
+            with self.subTest(bank=bank):
+                row = BankStatementRow.objects.get(upload=upload)
+                self.assertEqual(row.merchant_key, 'PYATEROCHKA')
+                self.assertEqual(
+                    row.decision,
+                    BankStatementRow.Decision.AWAITING_MARKUP,
+                )
 
     def test_cleaned_partial_fragment_is_restored_by_replay(self) -> None:
         """A replay restores a cleaned fragment and reopens it for markup."""
@@ -11046,6 +11516,7 @@ class TestBankStatementImportReliability(TestCase):
                     'amount': None,
                     'description': 'Неизвестная операция',
                     'parse_issue': 'unsupported',
+                    'merchant_key': 'НЕИЗВЕСТНАЯ ОПЕРАЦИЯ',
                     'row_position': 7,
                 },
             ],
@@ -11068,6 +11539,7 @@ class TestBankStatementImportReliability(TestCase):
         row_pk = row.pk
         self.assertEqual(row.source_row_position, 7)
         self.assertEqual(row.description, 'Неизвестная операция')
+        self.assertEqual(row.merchant_key, 'НЕИЗВЕСТНАЯ ОПЕРАЦИЯ')
 
         BankStatementUpload.objects.filter(pk=upload.pk).update(
             expires_at=timezone.now(),
@@ -11077,6 +11549,7 @@ class TestBankStatementImportReliability(TestCase):
         row.refresh_from_db()
         self.assertEqual(row.decision, BankStatementRow.Decision.EXPIRED)
         self.assertEqual(row.description, '')
+        self.assertEqual(row.merchant_key, '')
 
         service = ApplicationContainer().users.bank_statement_import_service()
         self.assertTrue(
@@ -11109,6 +11582,7 @@ class TestBankStatementImportReliability(TestCase):
         )
         self.assertIsNone(row.decided_at)
         self.assertEqual(row.description, 'Неизвестная операция')
+        self.assertEqual(row.merchant_key, 'НЕИЗВЕСТНАЯ ОПЕРАЦИЯ')
         self.assertIsNone(row.amount)
         self.assertIsNone(row.transaction_date)
         self.assertFalse(Transaction.objects.exists())
