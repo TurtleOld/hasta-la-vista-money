@@ -64,6 +64,7 @@ from hasta_la_vista_money.users.services.bank_statement_reconciliation import (
     BankStatementReconciliationService,
     row_uses_calendar_date,
 )
+from hasta_la_vista_money.users.services.merchant_key import merchant_key
 
 AUTO_LINK: Final = 'auto'
 REFUND_CATEGORY_NAME: Final = 'Возвраты'
@@ -392,20 +393,23 @@ class StatementMarkupService:
             .exclude(merchant_key='')
             .values_list('pk', 'merchant_key', 'transaction_type'),
         )
+        keys = {raw_key: merchant_key(raw_key) for _, raw_key, _ in rows}
         remembered: dict[tuple[str, str | None], int] = {
             (key, transaction_type): category_id
             for key, transaction_type, category_id in (
                 MerchantCategory.objects.filter(
                     user_id=upload.user_id,
-                    merchant_key__in={key for _, key, _ in rows},
+                    merchant_key__in={key for key in keys.values() if key},
+                    mode=MerchantCategory.Mode.REMEMBER,
                 ).values_list('merchant_key', 'transaction_type', 'category_id')
             )
         }
-        return {
-            pk: remembered[key, transaction_type]
-            for pk, key, transaction_type in rows
-            if (key, transaction_type) in remembered
-        }
+        known: dict[int, int] = {}
+        for pk, raw_key, transaction_type in rows:
+            found = remembered.get((keys[raw_key], transaction_type))
+            if found is not None:
+                known[pk] = found
+        return known
 
     @transaction.atomic
     def post_many(
@@ -997,11 +1001,17 @@ class StatementMarkupService:
         # A transfer to a person has no merchant key: nothing to remember.
         if not row.merchant_key or row.kind in _NO_MERCHANT_KINDS:
             return
+        key = merchant_key(row.merchant_key)
+        if not key:
+            return
         MerchantCategory.objects.update_or_create(
             user=user,
-            merchant_key=row.merchant_key,
+            merchant_key=key,
             transaction_type=movement.type,
-            defaults={'category': movement.category},
+            defaults={
+                'category': movement.category,
+                'mode': MerchantCategory.Mode.REMEMBER,
+            },
         )
 
     @staticmethod

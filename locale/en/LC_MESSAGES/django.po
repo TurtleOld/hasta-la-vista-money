@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Hasta La Vista Money\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-12 10:28+0300\n"
+"POT-Creation-Date: 2026-12-13 14:25+0300\n"
 "PO-Revision-Date: 2026-12-05 11:06+0300\n"
 "Last-Translator: \n"
 "Language-Team: English\n"
@@ -845,63 +845,63 @@ msgstr "November"
 msgid "Декабрь"
 msgstr "December"
 
-#: hasta_la_vista_money/constants.py:565
+#: hasta_la_vista_money/constants.py:725
 msgid "Счёт в архиве — выберите другой счёт"
 msgstr "Account is archived — choose another account"
 
-#: hasta_la_vista_money/constants.py:568
+#: hasta_la_vista_money/constants.py:728
 msgid "Поставить на паузу можно только активную регулярную операцию."
 msgstr "Only an active recurring transaction can be paused."
 
-#: hasta_la_vista_money/constants.py:571
+#: hasta_la_vista_money/constants.py:731
 msgid "Возобновить можно только регулярную операцию на паузе."
 msgstr "Only a paused recurring transaction can be resumed."
 
-#: hasta_la_vista_money/constants.py:574
+#: hasta_la_vista_money/constants.py:734
 msgid "Дата следующего исполнения позже даты остановки расписания."
 msgstr "The next occurrence date is after the schedule end date."
 
-#: hasta_la_vista_money/constants.py:577
+#: hasta_la_vista_money/constants.py:737
 msgid "Все повторения этой регулярной операции уже запланированы."
 msgstr "All occurrences of this recurring transaction are already scheduled."
 
-#: hasta_la_vista_money/constants.py:580
+#: hasta_la_vista_money/constants.py:740
 msgid "Эта регулярная операция уже завершена."
 msgstr "This recurring transaction is already completed."
 
-#: hasta_la_vista_money/constants.py:583
+#: hasta_la_vista_money/constants.py:743
 msgid "Завершённую регулярную операцию нельзя изменить."
 msgstr "A completed recurring transaction cannot be edited."
 
-#: hasta_la_vista_money/constants.py:586
+#: hasta_la_vista_money/constants.py:746
 msgid "Расписание изменилось во время операции. Повторите попытку."
 msgstr "The schedule changed during the operation. Please try again."
 
-#: hasta_la_vista_money/constants.py:589
+#: hasta_la_vista_money/constants.py:749
 msgid "Регулярная операция изменена."
 msgstr "Recurring transaction updated."
 
-#: hasta_la_vista_money/constants.py:592
+#: hasta_la_vista_money/constants.py:752
 msgid "Регулярная операция поставлена на паузу."
 msgstr "Recurring transaction paused."
 
-#: hasta_la_vista_money/constants.py:595
+#: hasta_la_vista_money/constants.py:755
 msgid "Регулярная операция возобновлена."
 msgstr "Recurring transaction resumed."
 
-#: hasta_la_vista_money/constants.py:598
+#: hasta_la_vista_money/constants.py:758
 msgid "Регулярная операция завершена."
 msgstr "Recurring transaction completed."
 
-#: hasta_la_vista_money/constants.py:611
+#: hasta_la_vista_money/constants.py:771
 msgid "Операция добавлена и связана с плановой операцией."
 msgstr "Transaction added and linked to the planned transaction."
 
-#: hasta_la_vista_money/constants.py:614
+#: hasta_la_vista_money/constants.py:774
 msgid "Предложение скрыто: эта операция не относится к плановой."
 msgstr "Suggestion dismissed: this transaction does not match the planned one."
 
-#: hasta_la_vista_money/constants.py:617
+#: hasta_la_vista_money/constants.py:777
 msgid "Аннулирование события тела вклада."
 msgstr "Deposit principal event voided."
 
@@ -2959,7 +2959,7 @@ msgstr "No discrepancy"
 #: hasta_la_vista_money/finance_account/templates/finance_account/accounting_control.html:251
 #: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_upload.html:134
 #: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_upload.html:208
-#: hasta_la_vista_money/users/models.py:176
+#: hasta_la_vista_money/users/models.py:179
 #: hasta_la_vista_money/users/services/accounting_control.py:393
 #: hasta_la_vista_money/users/services/statement_balance_verification.py:605
 msgid "Расхождение"
@@ -3409,13 +3409,17 @@ msgstr "The selected account number does not match."
 msgid ""
 "Плановая операция уже выполнена или не подходит. Проведите строку без "
 "связывания."
-msgstr "The planned transaction is already completed or no longer matches. Post the row without linking."
+msgstr ""
+"The planned transaction is already completed or no longer matches. Post the "
+"row without linking."
 
 #: hasta_la_vista_money/finance_account/bank_statement_views.py:632
 msgid ""
 "Не удалось распознать плановую операцию для строки. Строка осталась "
 "неразмеченной."
-msgstr "Could not recognize the planned transaction for this row. The row remains unmarked."
+msgstr ""
+"Could not recognize the planned transaction for this row. The row remains "
+"unmarked."
 
 #: hasta_la_vista_money/finance_account/bank_statement_views.py:637
 msgid "Строка уже размечена или срок разметки истёк."
@@ -3703,7 +3707,7 @@ msgstr "Built-in bank"
 #: hasta_la_vista_money/finance_account/models.py:40
 #: hasta_la_vista_money/finance_account/templates/finance_account/_account_row.html:68
 #: hasta_la_vista_money/recurring/models.py:86
-#: hasta_la_vista_money/users/models.py:697
+#: hasta_la_vista_money/users/models.py:726
 msgid "Владелец"
 msgstr "Owner"
 
@@ -3741,7 +3745,7 @@ msgid "Номер счёта должен состоять из 20 цифр"
 msgstr "The account number must contain 20 digits"
 
 #: hasta_la_vista_money/finance_account/models.py:229
-#: hasta_la_vista_money/users/services/bank_statement_import.py:2137
+#: hasta_la_vista_money/users/services/bank_statement_import.py:2161
 msgid "Номер счёта уже используется"
 msgstr "This account number is already in use"
 
@@ -4275,7 +4279,7 @@ msgid "Уже проведено"
 msgstr "Already posted"
 
 #: hasta_la_vista_money/finance_account/templates/finance_account/account.html:127
-#: hasta_la_vista_money/users/models.py:400
+#: hasta_la_vista_money/users/models.py:403
 msgid "Не погашение"
 msgstr "Not a repayment"
 
@@ -4294,7 +4298,7 @@ msgstr "Recent transactions"
 #: hasta_la_vista_money/recurring/templates/recurring/recurring_list.html:32
 #: hasta_la_vista_money/templates/_bottom_nav.html:19
 #: hasta_la_vista_money/templates/partials/_site_tour_texts.html:49
-#: hasta_la_vista_money/users/models.py:397
+#: hasta_la_vista_money/users/models.py:400
 msgid "Новая операция"
 msgstr "New transaction"
 
@@ -4315,7 +4319,7 @@ msgstr "Transaction"
 #: hasta_la_vista_money/system/models.py:23
 #: hasta_la_vista_money/system/services/audit_feed.py:88
 #: hasta_la_vista_money/transactions/models.py:26
-#: hasta_la_vista_money/users/models.py:410
+#: hasta_la_vista_money/users/models.py:413
 #: hasta_la_vista_money/users/templates/users/statistics.html:293
 #: hasta_la_vista_money/users/templates/users/statistics.html:794
 msgid "Расход"
@@ -4329,7 +4333,7 @@ msgstr "Expense"
 #: hasta_la_vista_money/system/models.py:22
 #: hasta_la_vista_money/system/services/audit_feed.py:87
 #: hasta_la_vista_money/transactions/models.py:25
-#: hasta_la_vista_money/users/models.py:409
+#: hasta_la_vista_money/users/models.py:412
 #: hasta_la_vista_money/users/templates/users/statistics.html:291
 #: hasta_la_vista_money/users/templates/users/statistics.html:794
 msgid "Доход"
@@ -4537,7 +4541,7 @@ msgid "Ожидают решения"
 msgstr "Awaiting resolution"
 
 #: hasta_la_vista_money/finance_account/templates/finance_account/accounting_control.html:172
-#: hasta_la_vista_money/users/models.py:398
+#: hasta_la_vista_money/users/models.py:401
 msgid "Нужен перевод"
 msgstr "Transfer required"
 
@@ -4554,7 +4558,7 @@ msgid "Требует проверки (легаси-пропуски)"
 msgstr "Review required (unresolved legacy rows)"
 
 #: hasta_la_vista_money/finance_account/templates/finance_account/accounting_control.html:184
-#: hasta_la_vista_money/users/models.py:401
+#: hasta_la_vista_money/users/models.py:404
 msgid "Срок решения истёк"
 msgstr "Resolution deadline passed"
 
@@ -4632,7 +4636,7 @@ msgstr ""
 
 #: hasta_la_vista_money/finance_account/templates/finance_account/accounting_control.html:249
 #: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_upload.html:126
-#: hasta_la_vista_money/users/models.py:285
+#: hasta_la_vista_money/users/models.py:288
 msgid "Остаток по выписке"
 msgstr "Statement balance"
 
@@ -4852,9 +4856,9 @@ msgstr "Keep in records…"
 #: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_markup.html:136
 #: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_reconciliation.html:223
 #: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_reconciliation.html:228
-#: hasta_la_vista_money/users/models.py:396
 #: hasta_la_vista_money/users/models.py:399
-#: hasta_la_vista_money/users/models.py:406
+#: hasta_la_vista_money/users/models.py:402
+#: hasta_la_vista_money/users/models.py:409
 msgid "Уже учтена"
 msgstr "Already recorded"
 
@@ -5111,7 +5115,7 @@ msgstr "Next"
 
 #: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_upload.html:6
 #: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_upload.html:19
-#: hasta_la_vista_money/users/models.py:372
+#: hasta_la_vista_money/users/models.py:375
 msgid "Загрузка банковской выписки"
 msgstr "Bank statement upload"
 
@@ -5274,7 +5278,7 @@ msgid "Не удалось обработать выписку"
 msgstr "Could not process the statement"
 
 #: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_upload.html:207
-#: hasta_la_vista_money/users/models.py:175
+#: hasta_la_vista_money/users/models.py:178
 #: hasta_la_vista_money/users/services/accounting_control.py:420
 #: hasta_la_vista_money/users/services/statement_balance_verification.py:601
 msgid "Совпадает"
@@ -5433,7 +5437,10 @@ msgstr "optional"
 msgid ""
 "Чтобы связать финансовую операцию с регулярной — выберите её в списке ниже. "
 "Операция закроет плановую дату без повторного расхода или дохода."
-msgstr "To link this transaction to a recurring one, select it from the list below. It will close the planned date without creating a duplicate expense or income."
+msgstr ""
+"To link this transaction to a recurring one, select it from the list below. "
+"It will close the planned date without creating a duplicate expense or "
+"income."
 
 #: hasta_la_vista_money/finance_account/templates/finance_account/create.html:232
 msgid "необязательно"
@@ -5721,7 +5728,7 @@ msgid "Отменить исключение"
 msgstr "Undo exclusion"
 
 #: hasta_la_vista_money/finance_account/templates/finance_account/partials/_statement_exclusions.html:29
-#: hasta_la_vista_money/users/models.py:235
+#: hasta_la_vista_money/users/models.py:238
 msgid "Требует проверки"
 msgstr "Review required"
 
@@ -5907,7 +5914,8 @@ msgstr "Could not create the expense transaction."
 
 #: hasta_la_vista_money/finance_account/views.py:708
 msgid "Выберите плановую операцию из предложенных или снимите выбор."
-msgstr "Choose a planned transaction from the suggestions or clear the selection."
+msgstr ""
+"Choose a planned transaction from the suggestions or clear the selection."
 
 #: hasta_la_vista_money/finance_account/views.py:826
 msgid "Операция успешно обновлена."
@@ -6261,7 +6269,7 @@ msgstr "By term (ascending)"
 #: hasta_la_vista_money/receipts/templates/receipts/receipts_block.html:15
 #: hasta_la_vista_money/receipts/templates/receipts/receipts_block.html:16
 #: hasta_la_vista_money/receipts/templates/receipts/receipts_block.html:82
-#: hasta_la_vista_money/users/models.py:698
+#: hasta_la_vista_money/users/models.py:727
 msgid "Просмотр"
 msgstr "View"
 
@@ -7011,7 +7019,7 @@ msgid "Поставлено человеком"
 msgstr "Assigned manually"
 
 #: hasta_la_vista_money/receipts/models.py:297
-#: hasta_la_vista_money/users/models.py:395
+#: hasta_la_vista_money/users/models.py:398
 msgid "Ожидает решения"
 msgstr "Awaiting review"
 
@@ -8348,6 +8356,7 @@ msgstr "Select a transaction category."
 
 #: hasta_la_vista_money/recurring/forms.py:301
 #: hasta_la_vista_money/recurring/forms.py:554
+#: hasta_la_vista_money/users/services/merchant_categorization.py:472
 msgid "Категория не соответствует типу операции."
 msgstr "The category does not match the transaction type."
 
@@ -8363,7 +8372,9 @@ msgstr "The next occurrence date cannot be in the past."
 #: hasta_la_vista_money/recurring/services/planned_operation_actions.py:335
 msgid ""
 "Счёт в архиве. Выберите действующий счёт, чтобы провести плановую операцию."
-msgstr "The account is archived. Choose an active account to confirm the planned transaction."
+msgstr ""
+"The account is archived. Choose an active account to confirm the planned "
+"transaction."
 
 #: hasta_la_vista_money/recurring/forms.py:544
 #: hasta_la_vista_money/recurring/services/planned_operation_actions.py:342
@@ -8555,12 +8566,16 @@ msgstr "The category must match the recurring transaction type."
 msgid ""
 "Плановая операция запланирована на другой счёт: выберите её снова на счёте "
 "плана."
-msgstr "This planned transaction belongs to another account: select it again on that account."
+msgstr ""
+"This planned transaction belongs to another account: select it again on that "
+"account."
 
 #: hasta_la_vista_money/recurring/services/planned_operation_actions.py:433
 msgid ""
 "Операция больше не подходит к плановой: проверьте сумму, дату и категорию."
-msgstr "The transaction no longer matches the planned one: check the amount, date, and category."
+msgstr ""
+"The transaction no longer matches the planned one: check the amount, date, "
+"and category."
 
 #: hasta_la_vista_money/recurring/services/planned_operation_actions.py:447
 msgid "Операция должна быть того же типа, что и регулярная операция."
@@ -8568,7 +8583,9 @@ msgstr "The transaction must have the same type as the recurring transaction."
 
 #: hasta_la_vista_money/recurring/services/planned_operation_actions.py:454
 msgid "Валюта счёта операции не совпадает с валютой плановой операции."
-msgstr "The transaction account currency does not match the planned transaction currency."
+msgstr ""
+"The transaction account currency does not match the planned transaction "
+"currency."
 
 #: hasta_la_vista_money/recurring/services/planned_operation_actions.py:465
 msgid "Эта операция уже связана с другой плановой операцией."
@@ -8593,13 +8610,16 @@ msgstr "Confirm planned transaction"
 msgid ""
 "«%(name)s» на %(date)s. Подтверждение создаст операцию и изменит остаток "
 "счёта."
-msgstr "\"%(name)s\" on %(date)s. Confirming will create a transaction and update the account balance."
+msgstr ""
+"\"%(name)s\" on %(date)s. Confirming will create a transaction and update "
+"the account balance."
 
 #: hasta_la_vista_money/recurring/templates/recurring/partials/_confirm_modal.html:10
 #, python-format
 msgid ""
 "Выберите действующий счёт в %(currency)s, чтобы провести плановую операцию."
-msgstr "Choose an active %(currency)s account to confirm the planned transaction."
+msgstr ""
+"Choose an active %(currency)s account to confirm the planned transaction."
 
 #: hasta_la_vista_money/recurring/templates/recurring/partials/_confirm_modal.html:12
 msgid "Счёт плановой операции в архиве. Выберите действующий счёт."
@@ -8610,7 +8630,9 @@ msgstr "The planned transaction account is archived. Choose an active account."
 msgid ""
 "Страница %(page)s. Если нужной операции не видно — уточните поиск или "
 "откройте следующую страницу."
-msgstr "Page %(page)s. If the transaction is not listed, refine your search or open the next page."
+msgstr ""
+"Page %(page)s. If the transaction is not listed, refine your search or open "
+"the next page."
 
 #: hasta_la_vista_money/recurring/templates/recurring/partials/_link_candidates.html:30
 msgid "Показать ещё"
@@ -8629,7 +8651,9 @@ msgstr "Link to transaction"
 msgid ""
 "«%(name)s» на %(date)s. Связывание не меняет деньги: выбранная операция уже "
 "учтена."
-msgstr "\"%(name)s\" on %(date)s. Linking does not change balances: the selected transaction is already recorded."
+msgstr ""
+"\"%(name)s\" on %(date)s. Linking does not change balances: the selected "
+"transaction is already recorded."
 
 #: hasta_la_vista_money/recurring/templates/recurring/partials/_link_modal.html:11
 msgid "Поиск по описанию, категории, счёту, сумме или дате"
@@ -8648,7 +8672,9 @@ msgstr "First occurrence date"
 msgid ""
 "Дата не меняется при редактировании. Чтобы начать расписание с другой даты, "
 "поставьте операцию на паузу и возобновите её."
-msgstr "This date cannot be changed when editing. To restart the schedule from another date, pause and resume the recurring transaction."
+msgstr ""
+"This date cannot be changed when editing. To restart the schedule from "
+"another date, pause and resume the recurring transaction."
 
 #: hasta_la_vista_money/recurring/templates/recurring/partials/_rule_fields.html:76
 msgid "Каждые"
@@ -8674,13 +8700,17 @@ msgstr "tentative date"
 msgid ""
 "Даты рассчитаны по производственному календарю России: выходные и праздники "
 "учтены."
-msgstr "Dates are calculated using the Russian production calendar, accounting for weekends and public holidays."
+msgstr ""
+"Dates are calculated using the Russian production calendar, accounting for "
+"weekends and public holidays."
 
 #: hasta_la_vista_money/recurring/templates/recurring/partials/_schedule_preview.html:31
 msgid ""
 "Даты примерные: официальный календарь на эти дни ещё не загружен, поэтому "
 "праздники в них не учтены."
-msgstr "Dates are tentative: the official calendar for these days is not yet loaded, so public holidays are not accounted for."
+msgstr ""
+"Dates are tentative: the official calendar for these days is not yet loaded, "
+"so public holidays are not accounted for."
 
 #: hasta_la_vista_money/recurring/templates/recurring/partials/_schedule_preview.html:35
 msgid "По этому правилу нет плановых дат."
@@ -8711,7 +8741,9 @@ msgstr "New recurring transaction"
 #: hasta_la_vista_money/recurring/templates/recurring/recurring_create.html:20
 msgid ""
 "Расписание повторяющегося расхода или дохода. Остаток счёта оно не меняет."
-msgstr "A schedule for a repeating expense or income. It does not change the account balance."
+msgstr ""
+"A schedule for a repeating expense or income. It does not change the account "
+"balance."
 
 #: hasta_la_vista_money/recurring/templates/recurring/recurring_create.html:25
 #: hasta_la_vista_money/recurring/templates/recurring/recurring_edit.html:25
@@ -8732,7 +8764,9 @@ msgstr "Edit recurring transaction"
 msgid ""
 "Изменения коснутся только будущих плановых операций. Исполненные, "
 "пропущенные и просроченные остаются как есть."
-msgstr "Changes apply only to future planned transactions. Fulfilled, skipped, and overdue ones remain unchanged."
+msgstr ""
+"Changes apply only to future planned transactions. Fulfilled, skipped, and "
+"overdue ones remain unchanged."
 
 #: hasta_la_vista_money/recurring/templates/recurring/recurring_edit.html:54
 msgid "Будущие плановые операции"
@@ -8803,7 +8837,8 @@ msgstr "Choose an active %(currency)s account when confirming."
 
 #: hasta_la_vista_money/recurring/templates/recurring/recurring_list.html:176
 msgid "Счёт в архиве — при подтверждении подставится действующий счёт."
-msgstr "Account is archived — an active account will be selected when confirming."
+msgstr ""
+"Account is archived — an active account will be selected when confirming."
 
 #: hasta_la_vista_money/recurring/templates/recurring/recurring_list.html:184
 msgid "По выбранным фильтрам ничего не найдено."
@@ -8813,7 +8848,9 @@ msgstr "No matching items found for the selected filters."
 msgid ""
 "Плановых операций пока нет. Создайте регулярную операцию, и здесь появятся "
 "её даты."
-msgstr "No planned transactions yet. Create a recurring transaction to see its dates here."
+msgstr ""
+"No planned transactions yet. Create a recurring transaction to see its dates "
+"here."
 
 #: hasta_la_vista_money/recurring/templates/recurring/recurring_list.html:195
 #: hasta_la_vista_money/recurring/templates/recurring/recurring_resume.html:60
@@ -8853,11 +8890,14 @@ msgstr "Resume recurring transaction"
 #: hasta_la_vista_money/recurring/templates/recurring/recurring_resume.html:44
 msgid ""
 "С этой даты расписание продолжит считать плановые операции в прежнем ритме."
-msgstr "From this date, the schedule will continue generating planned transactions at the same pace."
+msgstr ""
+"From this date, the schedule will continue generating planned transactions "
+"at the same pace."
 
 #: hasta_la_vista_money/recurring/templates/recurring/recurring_resume.html:65
 msgid "Просроченные плановые операции остались в списке и ждут решения."
-msgstr "Overdue planned transactions remain in the list awaiting your decision."
+msgstr ""
+"Overdue planned transactions remain in the list awaiting your decision."
 
 #: hasta_la_vista_money/recurring/views.py:67
 msgid "Ожидаемые"
@@ -9896,43 +9936,43 @@ msgstr "Please select a user."
 msgid "Выберите группу."
 msgstr "Select group."
 
-#: hasta_la_vista_money/users/models.py:85
+#: hasta_la_vista_money/users/models.py:88
 msgid "Срок хранения банковских данных, дни"
 msgstr "Bank data retention, days"
 
-#: hasta_la_vista_money/users/models.py:127
+#: hasta_la_vista_money/users/models.py:130
 msgid "Виджет дашборда"
 msgstr "Dashboard widget"
 
-#: hasta_la_vista_money/users/models.py:128
+#: hasta_la_vista_money/users/models.py:131
 msgid "Виджеты дашборда"
 msgstr "Dashboard widgets"
 
-#: hasta_la_vista_money/users/models.py:160
+#: hasta_la_vista_money/users/models.py:163
 msgid "В очереди"
 msgstr "In queue"
 
-#: hasta_la_vista_money/users/models.py:161
+#: hasta_la_vista_money/users/models.py:164
 msgid "Обрабатывается"
 msgstr "Processing"
 
-#: hasta_la_vista_money/users/models.py:164
+#: hasta_la_vista_money/users/models.py:167
 msgid "Ожидает подтверждения"
 msgstr "Awaiting confirmation"
 
-#: hasta_la_vista_money/users/models.py:166
+#: hasta_la_vista_money/users/models.py:169
 msgid "Завершено"
 msgstr "Completed"
 
-#: hasta_la_vista_money/users/models.py:169
+#: hasta_la_vista_money/users/models.py:172
 msgid "Завершено с нерешёнными строками"
 msgstr "Completed with unresolved rows"
 
-#: hasta_la_vista_money/users/models.py:171
+#: hasta_la_vista_money/users/models.py:174
 msgid "Ошибка"
 msgstr "Error"
 
-#: hasta_la_vista_money/users/models.py:174
+#: hasta_la_vista_money/users/models.py:177
 #: hasta_la_vista_money/users/services/accounting_control.py:387
 #: hasta_la_vista_money/users/services/accounting_control.py:397
 #: hasta_la_vista_money/users/services/accounting_control.py:424
@@ -9940,159 +9980,167 @@ msgstr "Error"
 msgid "Не проверено"
 msgstr "Not checked"
 
-#: hasta_la_vista_money/users/models.py:179
+#: hasta_la_vista_money/users/models.py:182
 msgid "Тип остатка не подтверждён"
 msgstr "Balance type unconfirmed"
 
-#: hasta_la_vista_money/users/models.py:180
+#: hasta_la_vista_money/users/models.py:183
 msgid "Остаток на точный момент"
 msgstr "Balance at a specific time"
 
-#: hasta_la_vista_money/users/models.py:181
+#: hasta_la_vista_money/users/models.py:184
 msgid "Исходящий остаток на конец дня"
 msgstr "End-of-day closing balance"
 
-#: hasta_la_vista_money/users/models.py:184
+#: hasta_la_vista_money/users/models.py:187
 msgid "Результат разбора остатка неизвестен"
 msgstr "Balance parse outcome unknown"
 
-#: hasta_la_vista_money/users/models.py:185
+#: hasta_la_vista_money/users/models.py:188
 msgid "Остаток извлечён"
 msgstr "Balance extracted"
 
-#: hasta_la_vista_money/users/models.py:186
+#: hasta_la_vista_money/users/models.py:189
 msgid "Остатка нет в выписке"
 msgstr "The statement keeps no balance"
 
-#: hasta_la_vista_money/users/models.py:187
+#: hasta_la_vista_money/users/models.py:190
 msgid "Формат остатка не распознан"
 msgstr "Balance format not recognised"
 
-#: hasta_la_vista_money/users/models.py:190
+#: hasta_la_vista_money/users/models.py:193
 msgid "Остаток не указан"
 msgstr "Balance missing"
 
-#: hasta_la_vista_money/users/models.py:191
+#: hasta_la_vista_money/users/models.py:194
 msgid "Момент остатка не указан"
 msgstr "Balance timestamp missing"
 
-#: hasta_la_vista_money/users/models.py:194
+#: hasta_la_vista_money/users/models.py:197
 msgid "Банковская семантика остатка не подтверждена"
 msgstr "The type of balance reported by the bank has not been confirmed"
 
-#: hasta_la_vista_money/users/models.py:196
+#: hasta_la_vista_money/users/models.py:199
 msgid "Валюта не указана"
 msgstr "Currency missing"
 
-#: hasta_la_vista_money/users/models.py:199
+#: hasta_la_vista_money/users/models.py:202
 msgid "Валюта выписки не совпадает с валютой счёта"
 msgstr "The statement currency does not match the account currency"
 
-#: hasta_la_vista_money/users/models.py:203
+#: hasta_la_vista_money/users/models.py:206
 msgid "Изменились сумма или дата движения"
 msgstr "The transaction amount or date changed"
 
-#: hasta_la_vista_money/users/models.py:205
+#: hasta_la_vista_money/users/models.py:208
 msgid "Изменилась валюта счёта"
 msgstr "The account currency changed"
 
-#: hasta_la_vista_money/users/models.py:208
+#: hasta_la_vista_money/users/models.py:211
 msgid "Банковские данные очищены"
 msgstr "Bank data cleared"
 
-#: hasta_la_vista_money/users/models.py:212
+#: hasta_la_vista_money/users/models.py:215
 msgid "Учёт переоткрыт"
 msgstr "Reopened for reconciliation"
 
-#: hasta_la_vista_money/users/models.py:216
+#: hasta_la_vista_money/users/models.py:219
 msgid "Есть нерешённые строки выписки"
 msgstr "Some statement rows remain unresolved"
 
-#: hasta_la_vista_money/users/models.py:222
+#: hasta_la_vista_money/users/models.py:225
 msgid "Подтверждённое различие дат отражения"
 msgstr "Confirmed difference in posting dates"
 
-#: hasta_la_vista_money/users/models.py:226
+#: hasta_la_vista_money/users/models.py:229
 msgid "Осознанно неполный учёт"
 msgstr "Intentionally incomplete records"
 
-#: hasta_la_vista_money/users/models.py:230
+#: hasta_la_vista_money/users/models.py:233
 msgid "Импорт"
 msgstr "Import"
 
-#: hasta_la_vista_money/users/models.py:231
+#: hasta_la_vista_money/users/models.py:234
 msgid "Сверка"
 msgstr "Reconciliation"
 
-#: hasta_la_vista_money/users/models.py:234
+#: hasta_la_vista_money/users/models.py:237
 msgid "Проверка не требуется"
 msgstr "No review required"
 
-#: hasta_la_vista_money/users/models.py:240
+#: hasta_la_vista_money/users/models.py:243
 msgid "Нет построчных доказательств обработки"
 msgstr "No evidence of processing for individual rows"
 
-#: hasta_la_vista_money/users/models.py:244
+#: hasta_la_vista_money/users/models.py:247
 msgid "Легаси-пропуски без подтверждённой причины"
 msgstr "Legacy omissions with no confirmed reason"
 
-#: hasta_la_vista_money/users/models.py:292
+#: hasta_la_vista_money/users/models.py:295
 msgid "Остаток в приложении после импорта"
 msgstr "App balance after import"
 
-#: hasta_la_vista_money/users/models.py:299
+#: hasta_la_vista_money/users/models.py:302
 msgid "Расхождение баланса"
 msgstr "Balance discrepancy"
 
-#: hasta_la_vista_money/users/models.py:309
+#: hasta_la_vista_money/users/models.py:312
 msgid "Момент остатка по выписке"
 msgstr "Statement balance timestamp"
 
-#: hasta_la_vista_money/users/models.py:314
+#: hasta_la_vista_money/users/models.py:317
 msgid "Дата остатка по выписке"
 msgstr "Statement balance date"
 
-#: hasta_la_vista_money/users/models.py:373
+#: hasta_la_vista_money/users/models.py:376
 msgid "Загрузки банковских выписок"
 msgstr "Bank statement uploads"
 
-#: hasta_la_vista_money/users/models.py:402
+#: hasta_la_vista_money/users/models.py:405
 msgid "Ждёт разметки"
 msgstr "Awaiting categorization"
 
-#: hasta_la_vista_money/users/models.py:403
+#: hasta_la_vista_money/users/models.py:406
 msgid "Взаимная отмена"
 msgstr "Transactions offset each other"
 
-#: hasta_la_vista_money/users/models.py:404
+#: hasta_la_vista_money/users/models.py:407
 msgid "Пропущена"
 msgstr "Skipped"
 
-#: hasta_la_vista_money/users/models.py:405
+#: hasta_la_vista_money/users/models.py:408
 msgid "Точный дубль"
 msgstr "Exact duplicate"
 
-#: hasta_la_vista_money/users/models.py:415
+#: hasta_la_vista_money/users/models.py:418
 msgid "Нефинансовая запись банка"
 msgstr "Non-financial bank entry"
 
-#: hasta_la_vista_money/users/models.py:419
+#: hasta_la_vista_money/users/models.py:422
 msgid "Осознанно не включаю операцию в учёт"
 msgstr "I am choosing to exclude this transaction from my records"
 
-#: hasta_la_vista_money/users/models.py:725
+#: hasta_la_vista_money/users/models.py:597
+msgid "Запоминать"
+msgstr "Remember"
+
+#: hasta_la_vista_money/users/models.py:598
+msgid "Всегда спрашивать"
+msgstr "Always ask"
+
+#: hasta_la_vista_money/users/models.py:754
 msgid "Участник семейной группы"
 msgstr "Family group member"
 
-#: hasta_la_vista_money/users/models.py:726
+#: hasta_la_vista_money/users/models.py:755
 msgid "Участники семейных групп"
 msgstr "Family group members"
 
-#: hasta_la_vista_money/users/models.py:758
+#: hasta_la_vista_money/users/models.py:787
 msgid "Семейное приглашение"
 msgstr "Family invitation"
 
-#: hasta_la_vista_money/users/models.py:759
+#: hasta_la_vista_money/users/models.py:788
 msgid "Семейные приглашения"
 msgstr "Family invitations"
 
@@ -10164,68 +10212,69 @@ msgstr "Data cleared or expired"
 msgid "Пустой разбор: операции не найдены, покрытие не подтверждено."
 msgstr "No transactions were found during parsing. Coverage is unconfirmed."
 
-#: hasta_la_vista_money/users/services/bank_statement.py:806
-#: hasta_la_vista_money/users/services/bank_statement.py:1788
+#: hasta_la_vista_money/users/services/bank_statement.py:843
+#: hasta_la_vista_money/users/services/bank_statement.py:1822
 #, python-format
 msgid "Не удалось обработать PDF файл: %(error)s"
 msgstr "Could not process the PDF: %(error)s"
 
-#: hasta_la_vista_money/users/services/bank_statement.py:2272
+#: hasta_la_vista_money/users/services/bank_statement.py:2434
 msgid "В выписке Ozon не найдены строки банковских операций"
 msgstr "No bank transactions were found in the Ozon statement"
 
-#: hasta_la_vista_money/users/services/bank_statement.py:2292
+#: hasta_la_vista_money/users/services/bank_statement.py:2454
 #, python-format
 msgid "Не удалось обработать PDF Ozon: %(error)s"
 msgstr "Could not process the Ozon statement PDF: %(error)s"
 
-#: hasta_la_vista_money/users/services/bank_statement.py:2672
+#: hasta_la_vista_money/users/services/bank_statement.py:2827
 #, python-format
 msgid "Не удалось обработать PDF РосДорБанка: %(error)s"
 msgstr "Could not process the RosDorBank statement PDF: %(error)s"
 
-#: hasta_la_vista_money/users/services/bank_statement.py:2714
+#: hasta_la_vista_money/users/services/bank_statement.py:2869
 msgid "В выписке РосДорБанка не найдены шапка или таблица"
 msgstr ""
 "The header or transaction table could not be found in the RosDorBank "
 "statement"
 
-#: hasta_la_vista_money/users/services/bank_statement.py:2865
+#: hasta_la_vista_money/users/services/bank_statement.py:3020
 msgid "Строка операции до даты дня в выписке"
 msgstr "A transaction row precedes its date header in the statement"
 
-#: hasta_la_vista_money/users/services/bank_statement.py:2874
+#: hasta_la_vista_money/users/services/bank_statement.py:3029
 msgid "Не удалось разобрать строку операции РосДорБанка"
 msgstr "Could not parse a transaction row in the RosDorBank statement"
 
-#: hasta_la_vista_money/users/services/bank_statement_import.py:2099
+#: hasta_la_vista_money/users/services/bank_statement_import.py:2123
 msgid "Банк выписки не совпадает с банком выбранного счёта."
 msgstr "The bank on the statement does not match the selected account's bank."
 
-#: hasta_la_vista_money/users/services/bank_statement_import.py:2122
+#: hasta_la_vista_money/users/services/bank_statement_import.py:2146
 #, python-brace-format
 msgid "Номер счёта в выписке {number} не совпадает с номером выбранного счёта."
 msgstr ""
 "Statement account number {number} does not match the selected account number."
 
-#: hasta_la_vista_money/users/services/bank_statement_import.py:2142
+#: hasta_la_vista_money/users/services/bank_statement_import.py:2166
 #: hasta_la_vista_money/users/tasks.py:222
 msgid "Архивный счёт или счёт вклада недоступен для импорта."
 msgstr "Statements cannot be imported into archived or deposit accounts."
 
-#: hasta_la_vista_money/users/services/bank_statement_import.py:2151
+#: hasta_la_vista_money/users/services/bank_statement_import.py:2175
 msgid "Эта выписка уже была загружена."
 msgstr "This statement has already been uploaded."
 
-#: hasta_la_vista_money/users/services/bank_statement_import.py:2861
+#: hasta_la_vista_money/users/services/bank_statement_import.py:2893
 #: hasta_la_vista_money/users/services/bank_statement_reconciliation.py:1328
-#: hasta_la_vista_money/users/services/statement_markup.py:326
+#: hasta_la_vista_money/users/services/statement_markup.py:327
 #, python-brace-format
 msgid "Перевод: {source} → {target}"
 msgstr "Transfer: {source} → {target}"
 
 #: hasta_la_vista_money/users/services/dashboard_analytics.py:346
 #: hasta_la_vista_money/users/services/dashboard_analytics.py:356
+#: hasta_la_vista_money/users/services/merchant_categorization.py:469
 msgid "Категория не найдена"
 msgstr "Category not found"
 
@@ -10250,6 +10299,22 @@ msgstr "The last group owner cannot be removed."
 #: hasta_la_vista_money/users/services/groups.py:138
 msgid "Пользователь успешно удалён из группы."
 msgstr "User successfully removed from group."
+
+#: hasta_la_vista_money/users/services/merchant_categorization.py:325
+msgid "Неизвестный режим правила продавца."
+msgstr "Unknown merchant rule mode."
+
+#: hasta_la_vista_money/users/services/merchant_categorization.py:337
+msgid "Укажите категорию для запоминания продавца."
+msgstr "Specify a category to remember the merchant."
+
+#: hasta_la_vista_money/users/services/merchant_categorization.py:446
+msgid "Неизвестный тип операции."
+msgstr "Unknown transaction type."
+
+#: hasta_la_vista_money/users/services/merchant_categorization.py:454
+msgid "Не удалось определить продавца по этой записи."
+msgstr "Could not identify a merchant in this entry."
 
 #: hasta_la_vista_money/users/services/monthly_statistics_service.py:508
 #: hasta_la_vista_money/users/services/monthly_statistics_service.py:513
@@ -10403,7 +10468,7 @@ msgstr "Partial coverage — dates are missing"
 msgid "Покрыт"
 msgstr "Covered"
 
-#: hasta_la_vista_money/users/services/statement_markup.py:357
+#: hasta_la_vista_money/users/services/statement_markup.py:358
 #, python-brace-format
 msgid "Чек: {seller}"
 msgstr "Receipt: {seller}"

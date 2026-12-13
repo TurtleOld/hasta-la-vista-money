@@ -9,12 +9,14 @@ from typing import Any
 
 from django.contrib import admin
 from django.contrib.auth.models import AbstractUser, Group
+from django.contrib.postgres.indexes import GinIndex, OpClass
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db.models import (
     CASCADE,
     SET_NULL,
     BooleanField,
     CharField,
+    CheckConstraint,
     DateField,
     DateTimeField,
     DecimalField,
@@ -33,6 +35,7 @@ from django.db.models import (
     UniqueConstraint,
     UUIDField,
 )
+from django.db.models.functions import Lower
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
@@ -590,6 +593,10 @@ class BankStatementCandidate(Model):
 class MerchantCategory(Model):
     """Category the user last chose for a statement merchant key."""
 
+    class Mode(TextChoices):
+        REMEMBER = 'remember', _('Запоминать')
+        ALWAYS_ASK = 'always_ask', _('Всегда спрашивать')
+
     user = ForeignKey(
         User,
         on_delete=CASCADE,
@@ -604,13 +611,34 @@ class MerchantCategory(Model):
         'transactions.Category',
         on_delete=CASCADE,
         related_name='merchant_categories',
+        blank=True,
+        null=True,
     )
+    mode = CharField(
+        max_length=10,
+        choices=Mode.choices,
+        default=Mode.REMEMBER,
+    )
+    updated_at = DateTimeField(auto_now=True)
 
     class Meta:
         constraints = [
             UniqueConstraint(
                 fields=['user', 'merchant_key', 'transaction_type'],
                 name='unique_merchant_category',
+            ),
+            CheckConstraint(
+                condition=(
+                    Q(mode='remember', category__isnull=False)
+                    | Q(mode='always_ask', category__isnull=True)
+                ),
+                name='merchant_category_mode_matches_category',
+            ),
+        ]
+        indexes = [
+            GinIndex(
+                OpClass(Lower('merchant_key'), name='gin_trgm_ops'),
+                name='merchant_category_key_trgm',
             ),
         ]
 

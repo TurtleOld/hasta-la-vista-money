@@ -1218,6 +1218,33 @@ class RememberedMerchantCategoryTest(StatementMarkupFixture):
             {known.pk: category.pk},
         )
 
+    def test_rule_matches_a_row_through_the_normalized_key(self) -> None:
+        category = self._category('Продукты')
+        MerchantCategory.objects.create(
+            user=self.user,
+            merchant_key='OZON',
+            transaction_type='expense',
+            category=category,
+        )
+        row = self._keyed(1, key='OZONRU')
+
+        self.assertEqual(
+            self.service.remembered_categories(self.upload),
+            {row.pk: category.pk},
+        )
+
+    def test_manual_posting_stores_the_normalized_key(self) -> None:
+        category = self._category('Продукты')
+
+        self._apply(self._keyed(1, key='OZONRU').pk, 'post', category.pk)
+
+        stored = MerchantCategory.objects.values_list(
+            'merchant_key',
+            flat=True,
+        )
+
+        self.assertEqual(stored.get(), 'OZON')
+
     def test_post_remembered_posts_known_rows_as_one_operation(self) -> None:
         category = self._category('Продукты')
         self._apply(self._keyed(1).pk, 'post', category.pk)
