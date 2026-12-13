@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Hasta La Vista Money\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-13 14:25+0300\n"
+"POT-Creation-Date: 2026-12-13 16:04+0300\n"
 "PO-Revision-Date: 2026-12-05 11:06+0300\n"
 "Last-Translator: \n"
 "Language-Team: English\n"
@@ -3387,25 +3387,25 @@ msgstr ""
 msgid "Произошла ошибка при загрузке файла: %(error)s"
 msgstr "Could not upload the file: %(error)s"
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:622
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:627
 msgid "Выберите строки одного направления, кроме своих переводов."
 msgstr ""
 "Select rows with the same direction of funds and exclude transfers between "
 "your accounts."
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:624
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:629
 msgid "Выберите категорию подходящего типа."
 msgstr "Select a category of the appropriate type."
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:625
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:630
 msgid "Выберите свой счёт для перевода."
 msgstr "Select one of your accounts for the transfer."
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:626
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:631
 msgid "Номер счёта выбранного счёта не подходит."
 msgstr "The selected account number does not match."
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:628
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:633
 msgid ""
 "Плановая операция уже выполнена или не подходит. Проведите строку без "
 "связывания."
@@ -3413,7 +3413,7 @@ msgstr ""
 "The planned transaction is already completed or no longer matches. Post the "
 "row without linking."
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:632
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:637
 msgid ""
 "Не удалось распознать плановую операцию для строки. Строка осталась "
 "неразмеченной."
@@ -3421,84 +3421,84 @@ msgstr ""
 "Could not recognize the planned transaction for this row. The row remains "
 "unmarked."
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:637
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:642
 msgid "Строка уже размечена или срок разметки истёк."
 msgstr ""
 "This row has already been categorized or its categorization deadline has "
 "passed."
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:769
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:791
 msgid "Выберите категорию хотя бы для одной строки."
 msgstr "Select a category for at least one row."
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:781
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:804
 #, python-format
 msgid "Размечено строк: %(count)s"
 msgstr "Rows categorized: %(count)s"
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:786
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:809
 #, python-format
 msgid "Не удалось разметить строк: %(count)s"
 msgstr "Rows that could not be categorized: %(count)s"
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:844
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:867
 msgid "Не удалось провести строки."
 msgstr "Could not post the selected rows."
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:871
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:894
 #, python-format
 msgid "Проведено строк: %(count)s"
 msgstr "Rows posted: %(count)s"
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:876
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:899
 #, python-format
 msgid "Не удалось провести строк: %(count)s"
 msgstr "Rows that could not be posted: %(count)s"
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:901
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:924
 #, python-format
 msgid "Отмечено уже учтённых строк: %(count)s"
 msgstr "Already recorded rows marked: %(count)s"
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:938
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:961
 msgid "Строка уже вернулась в обработку или срок истёк."
 msgstr ""
 "This row has already returned to processing or its deadline has passed."
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:1000
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:1023
 msgid "Такая категория уже существует."
 msgstr "This category already exists."
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:1073
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:1096
 msgid "Выберите учтённую операцию перед подтверждением."
 msgstr "Select a recorded transaction before confirming."
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:1145
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:1168
 msgid "Срок сверки выписки истёк."
 msgstr "The statement reconciliation deadline has passed."
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:1150
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:1173
 msgid "Выбранная операция больше не подходит."
 msgstr "The chosen transaction no longer fits."
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:1154
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:1177
 msgid "Строка выписки связана с выбранной операцией."
 msgstr "The statement row is linked to the chosen transaction."
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:1210
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:1247
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:1233
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:1270
 msgid "У строки выписки пока нет операции для связывания."
 msgstr "This statement row has no transaction to link yet."
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:1224
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:1247
 msgid "Плановая операция связана с операцией выписки."
 msgstr "Planned transaction linked to the statement transaction."
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:1465
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:1488
 msgid "Погашение связано с переводом."
 msgstr "The repayment is linked to a transfer."
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:1472
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:1495
 msgid "Перевод не подходит для этой строки выписки."
 msgstr "The transfer does not match this statement row."
 
@@ -3707,7 +3707,7 @@ msgstr "Built-in bank"
 #: hasta_la_vista_money/finance_account/models.py:40
 #: hasta_la_vista_money/finance_account/templates/finance_account/_account_row.html:68
 #: hasta_la_vista_money/recurring/models.py:86
-#: hasta_la_vista_money/users/models.py:726
+#: hasta_la_vista_money/users/models.py:725
 msgid "Владелец"
 msgstr "Owner"
 
@@ -3745,7 +3745,7 @@ msgid "Номер счёта должен состоять из 20 цифр"
 msgstr "The account number must contain 20 digits"
 
 #: hasta_la_vista_money/finance_account/models.py:229
-#: hasta_la_vista_money/users/services/bank_statement_import.py:2161
+#: hasta_la_vista_money/users/services/bank_statement_import.py:2036
 msgid "Номер счёта уже используется"
 msgstr "This account number is already in use"
 
@@ -4794,12 +4794,12 @@ msgstr "Mark as already recorded"
 msgid "Выбрать строку"
 msgstr "Select row"
 
-#: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_markup.html:85
+#: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_markup.html:88
 #, python-format
 msgid "Деньги поступят на счёт: %(account)s"
 msgstr "The money will go into this account: %(account)s"
 
-#: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_markup.html:87
+#: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_markup.html:90
 msgid ""
 "От другого человека — выберите категорию дохода. Счёт для перевода оставьте "
 "пустым."
@@ -4807,53 +4807,70 @@ msgstr ""
 "For money from someone else, select an income category and leave the "
 "transfer account blank."
 
-#: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_markup.html:91
+#: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_markup.html:94
 #, python-format
 msgid "Похоже, уже учтена: %(movement)s"
 msgstr "Possible existing transaction: %(movement)s"
 
-#: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_markup.html:95
+#: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_markup.html:98
 #: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_reconciliation.html:102
 msgid "Похоже на плановую операцию:"
 msgstr "Matches a planned transaction:"
 
-#: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_markup.html:100
+#: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_markup.html:103
 msgid "Связать при проведении"
 msgstr "Link when posting"
 
-#: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_markup.html:109
-#: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_markup.html:110
+#: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_markup.html:112
+#: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_markup.html:113
 msgid "Категория…"
 msgstr "Category…"
 
-#: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_markup.html:112
+#: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_markup.html:115
 msgid "Возвраты"
 msgstr "Refunds"
 
-#: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_markup.html:118
+#: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_markup.html:129
+msgid "Что запомнить для продавца"
+msgstr "What to remember for this merchant"
+
+#: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_markup.html:130
+msgid "Запомнить"
+msgstr "Remember"
+
+#: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_markup.html:131
+msgid "Только для этой операции"
+msgstr "Only for this transaction"
+
+#: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_markup.html:132
+#: hasta_la_vista_money/users/models.py:598
+msgid "Всегда спрашивать"
+msgstr "Always ask"
+
+#: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_markup.html:135
 #: hasta_la_vista_money/finance_account/templates/finance_account/partials/statement_category_modal.html:5
 msgid "Новая категория"
 msgstr "New category"
 
-#: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_markup.html:120
+#: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_markup.html:137
 msgid "Со своего счёта…"
 msgstr "From one of your accounts…"
 
-#: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_markup.html:120
+#: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_markup.html:137
 msgid "На свой счёт…"
 msgstr "To one of your accounts…"
 
-#: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_markup.html:128
+#: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_markup.html:145
 #: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_reconciliation.html:244
 #: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_reconciliation.html:245
 msgid "Исключить с причиной…"
 msgstr "Exclude with a reason…"
 
-#: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_markup.html:129
+#: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_markup.html:146
 msgid "Не исключать…"
 msgstr "Keep in records…"
 
-#: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_markup.html:136
+#: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_markup.html:153
 #: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_reconciliation.html:223
 #: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_reconciliation.html:228
 #: hasta_la_vista_money/users/models.py:399
@@ -4862,23 +4879,23 @@ msgstr "Keep in records…"
 msgid "Уже учтена"
 msgstr "Already recorded"
 
-#: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_markup.html:140
+#: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_markup.html:157
 msgid "Отложить"
 msgstr "Defer"
 
-#: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_markup.html:146
+#: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_markup.html:163
 msgid "Строк, ждущих разметки, нет."
 msgstr "No rows are awaiting categorization."
 
-#: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_markup.html:150
+#: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_markup.html:167
 msgid "Провести"
 msgstr "Post"
 
-#: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_markup.html:156
+#: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_markup.html:173
 msgid "Пагинация"
 msgstr "Pagination"
 
-#: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_markup.html:157
+#: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_markup.html:174
 #: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_reconciliation.html:284
 #: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_upload.html:170
 #: hasta_la_vista_money/finance_account/templates/finance_account/partials/_finances_list.html:68
@@ -4892,7 +4909,7 @@ msgstr "Pagination"
 msgid "Назад"
 msgstr "Back"
 
-#: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_markup.html:159
+#: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_markup.html:176
 #: hasta_la_vista_money/finance_account/templates/finance_account/partials/_finances_list.html:76
 #: hasta_la_vista_money/loan/templates/loan/components/_loan_results.html:130
 #: hasta_la_vista_money/users/templates/users/statistics.html:329
@@ -6269,7 +6286,7 @@ msgstr "By term (ascending)"
 #: hasta_la_vista_money/receipts/templates/receipts/receipts_block.html:15
 #: hasta_la_vista_money/receipts/templates/receipts/receipts_block.html:16
 #: hasta_la_vista_money/receipts/templates/receipts/receipts_block.html:82
-#: hasta_la_vista_money/users/models.py:727
+#: hasta_la_vista_money/users/models.py:726
 msgid "Просмотр"
 msgstr "View"
 
@@ -8356,7 +8373,7 @@ msgstr "Select a transaction category."
 
 #: hasta_la_vista_money/recurring/forms.py:301
 #: hasta_la_vista_money/recurring/forms.py:554
-#: hasta_la_vista_money/users/services/merchant_categorization.py:472
+#: hasta_la_vista_money/users/services/merchant_categorization.py:531
 msgid "Категория не соответствует типу операции."
 msgstr "The category does not match the transaction type."
 
@@ -10124,23 +10141,19 @@ msgstr "I am choosing to exclude this transaction from my records"
 msgid "Запоминать"
 msgstr "Remember"
 
-#: hasta_la_vista_money/users/models.py:598
-msgid "Всегда спрашивать"
-msgstr "Always ask"
-
-#: hasta_la_vista_money/users/models.py:754
+#: hasta_la_vista_money/users/models.py:753
 msgid "Участник семейной группы"
 msgstr "Family group member"
 
-#: hasta_la_vista_money/users/models.py:755
+#: hasta_la_vista_money/users/models.py:754
 msgid "Участники семейных групп"
 msgstr "Family group members"
 
-#: hasta_la_vista_money/users/models.py:787
+#: hasta_la_vista_money/users/models.py:786
 msgid "Семейное приглашение"
 msgstr "Family invitation"
 
-#: hasta_la_vista_money/users/models.py:788
+#: hasta_la_vista_money/users/models.py:787
 msgid "Семейные приглашения"
 msgstr "Family invitations"
 
@@ -10212,69 +10225,69 @@ msgstr "Data cleared or expired"
 msgid "Пустой разбор: операции не найдены, покрытие не подтверждено."
 msgstr "No transactions were found during parsing. Coverage is unconfirmed."
 
-#: hasta_la_vista_money/users/services/bank_statement.py:843
-#: hasta_la_vista_money/users/services/bank_statement.py:1822
+#: hasta_la_vista_money/users/services/bank_statement.py:833
+#: hasta_la_vista_money/users/services/bank_statement.py:1812
 #, python-format
 msgid "Не удалось обработать PDF файл: %(error)s"
 msgstr "Could not process the PDF: %(error)s"
 
-#: hasta_la_vista_money/users/services/bank_statement.py:2434
+#: hasta_la_vista_money/users/services/bank_statement.py:2424
 msgid "В выписке Ozon не найдены строки банковских операций"
 msgstr "No bank transactions were found in the Ozon statement"
 
-#: hasta_la_vista_money/users/services/bank_statement.py:2454
+#: hasta_la_vista_money/users/services/bank_statement.py:2444
 #, python-format
 msgid "Не удалось обработать PDF Ozon: %(error)s"
 msgstr "Could not process the Ozon statement PDF: %(error)s"
 
-#: hasta_la_vista_money/users/services/bank_statement.py:2827
+#: hasta_la_vista_money/users/services/bank_statement.py:2813
 #, python-format
 msgid "Не удалось обработать PDF РосДорБанка: %(error)s"
 msgstr "Could not process the RosDorBank statement PDF: %(error)s"
 
-#: hasta_la_vista_money/users/services/bank_statement.py:2869
+#: hasta_la_vista_money/users/services/bank_statement.py:2855
 msgid "В выписке РосДорБанка не найдены шапка или таблица"
 msgstr ""
 "The header or transaction table could not be found in the RosDorBank "
 "statement"
 
-#: hasta_la_vista_money/users/services/bank_statement.py:3020
+#: hasta_la_vista_money/users/services/bank_statement.py:3006
 msgid "Строка операции до даты дня в выписке"
 msgstr "A transaction row precedes its date header in the statement"
 
-#: hasta_la_vista_money/users/services/bank_statement.py:3029
+#: hasta_la_vista_money/users/services/bank_statement.py:3015
 msgid "Не удалось разобрать строку операции РосДорБанка"
 msgstr "Could not parse a transaction row in the RosDorBank statement"
 
-#: hasta_la_vista_money/users/services/bank_statement_import.py:2123
+#: hasta_la_vista_money/users/services/bank_statement_import.py:1998
 msgid "Банк выписки не совпадает с банком выбранного счёта."
 msgstr "The bank on the statement does not match the selected account's bank."
 
-#: hasta_la_vista_money/users/services/bank_statement_import.py:2146
+#: hasta_la_vista_money/users/services/bank_statement_import.py:2021
 #, python-brace-format
 msgid "Номер счёта в выписке {number} не совпадает с номером выбранного счёта."
 msgstr ""
 "Statement account number {number} does not match the selected account number."
 
-#: hasta_la_vista_money/users/services/bank_statement_import.py:2166
+#: hasta_la_vista_money/users/services/bank_statement_import.py:2041
 #: hasta_la_vista_money/users/tasks.py:222
 msgid "Архивный счёт или счёт вклада недоступен для импорта."
 msgstr "Statements cannot be imported into archived or deposit accounts."
 
-#: hasta_la_vista_money/users/services/bank_statement_import.py:2175
+#: hasta_la_vista_money/users/services/bank_statement_import.py:2050
 msgid "Эта выписка уже была загружена."
 msgstr "This statement has already been uploaded."
 
-#: hasta_la_vista_money/users/services/bank_statement_import.py:2893
+#: hasta_la_vista_money/users/services/bank_statement_import.py:2795
 #: hasta_la_vista_money/users/services/bank_statement_reconciliation.py:1328
-#: hasta_la_vista_money/users/services/statement_markup.py:327
+#: hasta_la_vista_money/users/services/statement_markup.py:448
 #, python-brace-format
 msgid "Перевод: {source} → {target}"
 msgstr "Transfer: {source} → {target}"
 
 #: hasta_la_vista_money/users/services/dashboard_analytics.py:346
 #: hasta_la_vista_money/users/services/dashboard_analytics.py:356
-#: hasta_la_vista_money/users/services/merchant_categorization.py:469
+#: hasta_la_vista_money/users/services/merchant_categorization.py:528
 msgid "Категория не найдена"
 msgstr "Category not found"
 
@@ -10300,19 +10313,19 @@ msgstr "The last group owner cannot be removed."
 msgid "Пользователь успешно удалён из группы."
 msgstr "User successfully removed from group."
 
-#: hasta_la_vista_money/users/services/merchant_categorization.py:325
+#: hasta_la_vista_money/users/services/merchant_categorization.py:380
 msgid "Неизвестный режим правила продавца."
 msgstr "Unknown merchant rule mode."
 
-#: hasta_la_vista_money/users/services/merchant_categorization.py:337
+#: hasta_la_vista_money/users/services/merchant_categorization.py:392
 msgid "Укажите категорию для запоминания продавца."
 msgstr "Specify a category to remember the merchant."
 
-#: hasta_la_vista_money/users/services/merchant_categorization.py:446
+#: hasta_la_vista_money/users/services/merchant_categorization.py:505
 msgid "Неизвестный тип операции."
 msgstr "Unknown transaction type."
 
-#: hasta_la_vista_money/users/services/merchant_categorization.py:454
+#: hasta_la_vista_money/users/services/merchant_categorization.py:513
 msgid "Не удалось определить продавца по этой записи."
 msgstr "Could not identify a merchant in this entry."
 
@@ -10468,7 +10481,34 @@ msgstr "Partial coverage — dates are missing"
 msgid "Покрыт"
 msgstr "Covered"
 
-#: hasta_la_vista_money/users/services/statement_markup.py:358
+#: hasta_la_vista_money/users/services/statement_markup.py:159
+#, python-format
+msgid "Запомнено для %(merchant)s"
+msgstr "Remembered for %(merchant)s"
+
+#: hasta_la_vista_money/users/services/statement_markup.py:164
+msgid "Несколько похожих вариантов — выберите вручную"
+msgstr "Several similar matches — choose manually"
+
+#: hasta_la_vista_money/users/services/statement_markup.py:165
+#, python-format
+msgid "Похоже на %(merchant)s — проверьте категорию"
+msgstr "Similar to %(merchant)s — check the category"
+
+#: hasta_la_vista_money/users/services/statement_markup.py:169
+msgid "По подсказке банка"
+msgstr "From the bank hint"
+
+#: hasta_la_vista_money/users/services/statement_markup.py:171
+msgid "Универсальный магазин — выберите категорию вручную"
+msgstr "Universal marketplace — choose the category manually"
+
+#: hasta_la_vista_money/users/services/statement_markup.py:174
+#, python-format
+msgid "Вы просили всегда спрашивать категорию для %(merchant)s"
+msgstr "You asked to always pick the category for %(merchant)s"
+
+#: hasta_la_vista_money/users/services/statement_markup.py:479
 #, python-brace-format
 msgid "Чек: {seller}"
 msgstr "Receipt: {seller}"

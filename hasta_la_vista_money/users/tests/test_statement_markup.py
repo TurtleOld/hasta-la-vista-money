@@ -1,9 +1,14 @@
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from hashlib import sha256
+from pathlib import Path
 from typing import Any, cast
 from unittest import mock
 
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import connection
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
@@ -27,11 +32,17 @@ from hasta_la_vista_money.users.models import (
 from hasta_la_vista_money.users.services.bank_statement_reconciliation import (
     InvalidReconciliationDecisionError,
 )
+from hasta_la_vista_money.users.services.merchant_categorization import (
+    MerchantMemoryPolicy,
+    MerchantSuggestionSource,
+)
 from hasta_la_vista_money.users.services.statement_markup import (
+    MarkupSuggestion,
     ProbableDuplicate,
     RecordedMovement,
     StatementMarkupConflictError,
 )
+from hasta_la_vista_money.users.tasks import process_bank_statement_task
 
 EXCLUSION_CODE = 'NON_FINANCIAL_BANK_RECORD'
 
@@ -81,6 +92,41 @@ class StatementMarkupFixture(TestCase):
 
     def _category(self, name: str, kind: str = 'expense') -> Category:
         return Category.objects.create(user=self.user, name=name, type=kind)
+
+    def _merchant_row(
+        self,
+        position: int,
+        *,
+        key: str = 'PYATEROCHKA',
+        transaction_type: str = 'expense',
+        kind: str = 'card',
+        amount: str = '100.00',
+        bank_hint: str = '',
+    ) -> BankStatementRow:
+        row = self._row(position, transaction_type, kind, amount)
+        BankStatementRow.objects.filter(pk=row.pk).update(
+            merchant_key=key,
+            suggested_category=bank_hint,
+        )
+        row.refresh_from_db()
+        return row
+
+    def _merchant_rule(
+        self,
+        key: str,
+        category: Category | None = None,
+        mode: str = MerchantCategory.Mode.REMEMBER,
+        transaction_type: str = 'expense',
+    ) -> MerchantCategory:
+        return MerchantCategory.objects.create(
+            user=self.user,
+            merchant_key=key,
+            transaction_type=transaction_type,
+            category=(
+                category if mode == MerchantCategory.Mode.REMEMBER else None
+            ),
+            mode=mode,
+        )
 
     def _apply(
         self,
@@ -1295,7 +1341,7 @@ class RememberedMerchantCategoryTest(StatementMarkupFixture):
         self.assertEqual(memory.category, second)
         self.assertEqual(memory.merchant_key, 'PYATEROCHKA')
 
-    def test_post_remembered_skips_probable_duplicates(self) -> None:
+    def test_post_remembered_leaves_probable_duplicates_alone(self) -> None:
         category = self._category('Продукты')
         self._apply(self._keyed(1).pk, 'post', category.pk)
         row = self._keyed(2)
@@ -1310,12 +1356,13 @@ class RememberedMerchantCategoryTest(StatementMarkupFixture):
 
         result = self.service.post_remembered(self.upload.pk, self.user.pk)
 
-        self.assertEqual(result, (0, 1))
+        self.assertEqual(result, (0, 0))
         row.refresh_from_db()
         self.assertEqual(
             row.decision,
             BankStatementRow.Decision.AWAITING_MARKUP,
         )
+        self.assertEqual(self.service.remembered_categories(self.upload), {})
 
     def test_probable_duplicate_is_not_excluded_by_default(self) -> None:
         category = self._category('Продукты')
@@ -1392,11 +1439,11 @@ class RememberedMerchantCategoryTest(StatementMarkupFixture):
         category = self._category('Продукты')
         MerchantCategory.objects.create(
             user=self.user,
-            merchant_key='OZON',
+            merchant_key='PYATEROCHKA',
             transaction_type='expense',
             category=category,
         )
-        row = self._keyed(1, key='OZONRU')
+        row = self._keyed(1, key='PYATEROCHKA MOSCOW')
 
         self.assertEqual(
             self.service.remembered_categories(self.upload),
@@ -1406,14 +1453,18 @@ class RememberedMerchantCategoryTest(StatementMarkupFixture):
     def test_manual_posting_stores_the_normalized_key(self) -> None:
         category = self._category('Продукты')
 
-        self._apply(self._keyed(1, key='OZONRU').pk, 'post', category.pk)
+        self._apply(
+            self._keyed(1, key='PYATEROCHKA MOSCOW').pk,
+            'post',
+            category.pk,
+        )
 
         stored = MerchantCategory.objects.values_list(
             'merchant_key',
             flat=True,
         )
 
-        self.assertEqual(stored.get(), 'OZON')
+        self.assertEqual(stored.get(), 'PYATEROCHKA')
 
     def test_post_remembered_posts_known_rows_as_one_operation(self) -> None:
         category = self._category('Продукты')
@@ -2916,4 +2967,890 @@ class StatementAlreadyRecordedTest(StatementMarkupFixture):
         self.assertEqual(
             audit.previous_decision,
             BankStatementRow.Decision.LINKED,
+        )
+
+
+class MarkupSuggestionTest(StatementMarkupFixture):
+    """The markup screen explains the category it offers for a row."""
+
+    def _suggestions(self) -> dict[int, MarkupSuggestion]:
+        return cast(
+            'dict[int, MarkupSuggestion]',
+            self.service.suggestions(self.upload),
+        )
+
+    def _suggestion(self, row: BankStatementRow) -> MarkupSuggestion:
+        suggestions = self._suggestions()
+        if row.pk not in suggestions:
+            self.fail(f'row {row.pk} has no suggestion')
+        return suggestions[row.pk]
+
+    def test_exact_rule_names_the_remembered_merchant(self) -> None:
+        groceries = self._category('Продукты')
+        self._merchant_rule('PYATEROCHKA', groceries)
+        row = self._merchant_row(1)
+
+        suggestion = self._suggestion(row)
+
+        self.assertEqual(
+            suggestion.source,
+            MerchantSuggestionSource.EXACT_RULE,
+        )
+        self.assertEqual(suggestion.category_id, groceries.pk)
+        self.assertTrue(suggestion.can_bulk_post)
+        self.assertEqual(suggestion.policy, MerchantMemoryPolicy.REMEMBER)
+        self.assertEqual(suggestion.candidates, ())
+        self.assertIn('Запомнено для PYATEROCHKA', suggestion.reason)
+
+    def test_similar_merchant_names_the_found_key(self) -> None:
+        groceries = self._category('Продукты')
+        self._merchant_rule('PYATEROCHKA M', groceries)
+        row = self._merchant_row(1)
+
+        suggestion = self._suggestion(row)
+
+        self.assertEqual(
+            suggestion.source,
+            MerchantSuggestionSource.SIMILAR_MERCHANT,
+        )
+        self.assertEqual(suggestion.category_id, groceries.pk)
+        self.assertFalse(suggestion.can_bulk_post)
+        self.assertEqual(suggestion.policy, MerchantMemoryPolicy.REMEMBER)
+        self.assertIn(
+            'Похоже на PYATEROCHKA M — проверьте категорию',
+            suggestion.reason,
+        )
+
+    def test_ambiguous_match_offers_candidates_without_a_category(self) -> None:
+        pharmacy = self._category('Аптека')
+        groceries = self._category('Продукты')
+        self._merchant_rule('APTEKA GORZDRAV 1', pharmacy)
+        self._merchant_rule('APTEKA GORZDRAV 2', groceries)
+        row = self._merchant_row(1, key='APTEKA GORZDRAV')
+
+        suggestion = self._suggestion(row)
+
+        self.assertEqual(
+            suggestion.source,
+            MerchantSuggestionSource.SIMILAR_MERCHANT,
+        )
+        self.assertIsNone(suggestion.category_id)
+        self.assertEqual(
+            {candidate.category_id for candidate in suggestion.candidates},
+            {pharmacy.pk, groceries.pk},
+        )
+        self.assertIn('Несколько похожих вариантов', suggestion.reason)
+
+    def test_bank_hint_offers_the_matching_category(self) -> None:
+        groceries = self._category('Продукты')
+        row = self._merchant_row(1, key='KOFEYNYA SHTOL', bank_hint='Продукты')
+
+        suggestion = self._suggestion(row)
+
+        self.assertEqual(suggestion.source, MerchantSuggestionSource.BANK_HINT)
+        self.assertEqual(suggestion.category_id, groceries.pk)
+        self.assertEqual(suggestion.policy, MerchantMemoryPolicy.REMEMBER)
+        self.assertIn('По подсказке банка', suggestion.reason)
+
+    def test_universal_marketplace_asks_for_a_manual_choice(self) -> None:
+        row = self._merchant_row(1, key='OZON')
+
+        suggestion = self._suggestion(row)
+
+        self.assertEqual(
+            suggestion.source,
+            MerchantSuggestionSource.UNIVERSAL_MERCHANT,
+        )
+        self.assertIsNone(suggestion.category_id)
+        self.assertEqual(suggestion.policy, MerchantMemoryPolicy.ONCE)
+        self.assertIn('Универсальный магазин', suggestion.reason)
+
+    def test_always_ask_rule_offers_no_category(self) -> None:
+        self._merchant_rule(
+            'PYATEROCHKA',
+            self._category('Продукты'),
+            mode=MerchantCategory.Mode.ALWAYS_ASK,
+        )
+        row = self._merchant_row(1)
+
+        suggestion = self._suggestion(row)
+
+        self.assertEqual(
+            suggestion.source,
+            MerchantSuggestionSource.ALWAYS_ASK,
+        )
+        self.assertIsNone(suggestion.category_id)
+        self.assertEqual(suggestion.policy, MerchantMemoryPolicy.ONCE)
+        self.assertIn(
+            'Вы просили всегда спрашивать категорию для PYATEROCHKA',
+            suggestion.reason,
+        )
+
+    def test_remembered_categories_keep_only_exact_rules(self) -> None:
+        groceries = self._category('Продукты')
+        self._merchant_rule('PYATEROCHKA', groceries)
+        self._merchant_rule('APTEKA GORZDRAV 1', self._category('Аптека'))
+        exact = self._merchant_row(1)
+
+        self._merchant_row(2, key='APTEKA GORZDRAV')
+        self._merchant_row(3, key='KOFEYNYA SHTOL', bank_hint='Продукты')
+        self._merchant_row(4, key='OZON')
+
+        self.assertEqual(
+            self.service.remembered_categories(self.upload),
+            {exact.pk: groceries.pk},
+        )
+
+    def test_universal_merchant_rule_is_never_bulk_posted(self) -> None:
+        groceries = self._category('Продукты')
+        self._merchant_rule('OZON', groceries)
+        row = self._merchant_row(1, key='OZON')
+
+        suggestion = self._suggestion(row)
+
+        self.assertEqual(
+            suggestion.source,
+            MerchantSuggestionSource.EXACT_RULE,
+        )
+        self.assertEqual(suggestion.category_id, groceries.pk)
+        self.assertFalse(suggestion.can_bulk_post)
+        self.assertEqual(suggestion.policy, MerchantMemoryPolicy.ONCE)
+        self.assertEqual(self.service.remembered_categories(self.upload), {})
+
+    def test_keyless_row_keeps_the_bank_hint_without_a_policy(self) -> None:
+        groceries = self._category('Продукты')
+        row = self._merchant_row(1, key='', bank_hint='Продукты')
+
+        suggestion = self._suggestion(row)
+
+        self.assertEqual(suggestion.source, MerchantSuggestionSource.BANK_HINT)
+        self.assertEqual(suggestion.category_id, groceries.pk)
+        self.assertEqual(suggestion.policy, '')
+        self.assertIn('По подсказке банка', suggestion.reason)
+
+    def test_suggestions_cover_only_the_rows_asked_for(self) -> None:
+        first = self._merchant_row(1)
+        self._merchant_row(2, amount='101.00', key='CH50103')
+
+        suggestions = self.service.suggestions(self.upload, [first])
+
+        self.assertEqual(list(suggestions), [first.pk])
+
+    def test_remembered_categories_need_no_similarity_search(self) -> None:
+        groceries = self._category('Продукты')
+        self._merchant_rule('PYATEROCHKA', groceries)
+        self._merchant_row(1)
+        recorder = CaptureQueriesContext(connection)
+
+        with recorder:
+            found = self.service.remembered_categories(self.upload)
+
+        self.assertEqual(list(found.values()), [groceries.pk])
+        similarity_searches = [
+            query['sql']
+            for query in recorder.captured_queries
+            if " % '" in query['sql']
+        ]
+        self.assertEqual(similarity_searches, [])
+
+    def test_person_transfer_and_keyless_rows_get_no_suggestion(self) -> None:
+        groceries = self._category('Продукты')
+        self._merchant_rule('PETROV PETR', groceries)
+        person = self._merchant_row(1, key='PETROV PETR', kind='c2c')
+        keyless = self._merchant_row(2, key='')
+
+        suggestions = self.service.suggestions(self.upload)
+
+        self.assertNotIn(person.pk, suggestions)
+        self.assertNotIn(keyless.pk, suggestions)
+
+
+class StatementPostRememberedStrictnessTest(StatementMarkupFixture):
+    def test_post_remembered_keeps_only_exact_rules(self) -> None:
+        groceries = self._category('Продукты')
+        pharmacy = self._category('Аптека')
+        self._merchant_rule('PYATEROCHKA', groceries)
+        self._merchant_rule('APTEKA GORZDRAV 1', pharmacy)
+        self._merchant_rule(
+            'LENTA SUPER',
+            mode=MerchantCategory.Mode.ALWAYS_ASK,
+        )
+        self._merchant_rule('OZON', groceries)
+        exact = self._merchant_row(1, amount='101.00')
+        similar = self._merchant_row(2, key='APTEKA GORZDRAV', amount='102.00')
+        hinted = self._merchant_row(
+            3,
+            key='KOFEYNYA SHTOL',
+            amount='103.00',
+            bank_hint='Продукты',
+        )
+        universal = self._merchant_row(4, key='OZON', amount='104.00')
+        asked = self._merchant_row(5, key='LENTA SUPER', amount='105.00')
+        duplicate = self._merchant_row(6, amount='106.00')
+        deferred = self._merchant_row(7, amount='107.00')
+        recorded = Transaction.objects.create(
+            user=self.user,
+            account=self.account,
+            category=groceries,
+            type='expense',
+            amount=Decimal('106.00'),
+            date=datetime(2026, 3, 1, tzinfo=timezone.get_current_timezone()),
+        )
+
+        posted, skipped = self.service.post_remembered(
+            self.upload.pk,
+            self.user.pk,
+            {deferred.pk},
+        )
+
+        self.assertEqual((posted, skipped), (1, 1))
+        unchanged = [similar, hinted, universal, asked, duplicate, deferred]
+        for row in unchanged:
+            row.refresh_from_db()
+            self.assertEqual(
+                row.decision,
+                BankStatementRow.Decision.AWAITING_MARKUP,
+            )
+        exact.refresh_from_db()
+        self.assertEqual(exact.decision, BankStatementRow.Decision.NEW)
+        if exact.transaction is None:
+            self.fail('posted row is not linked to a movement')
+        self.assertEqual(exact.transaction.category, groceries)
+        self.assertEqual(
+            Transaction.objects.exclude(pk=recorded.pk).count(),
+            1,
+        )
+
+
+class StatementPostRememberedLockTest(StatementMarkupFixture):
+    """The mass button posts what it read while nobody can change it."""
+
+    def test_mass_posting_locks_the_proven_rules(self) -> None:
+        groceries = self._category('Продукты')
+        self._merchant_rule('PYATEROCHKA', groceries)
+        self._merchant_row(1)
+        recorder = CaptureQueriesContext(connection)
+
+        with recorder:
+            posted, skipped = self.service.post_remembered(
+                self.upload.pk,
+                self.user.pk,
+            )
+
+        self.assertEqual((posted, skipped), (1, 0))
+        locking_queries = [
+            query['sql']
+            for query in recorder.captured_queries
+            if 'FOR UPDATE' in query['sql']
+        ]
+        rule_locks = [
+            sql for sql in locking_queries if 'users_merchantcategory' in sql
+        ]
+        self.assertEqual(len(rule_locks), 1)
+        self.assertIn('ORDER BY', rule_locks[0])
+        account_locks = [
+            sql
+            for sql in locking_queries
+            if '"account"' in sql and 'users_merchantcategory' not in sql
+        ]
+        self.assertTrue(account_locks, locking_queries)
+        self.assertLess(
+            locking_queries.index(account_locks[0]),
+            locking_queries.index(rule_locks[0]),
+        )
+
+    def test_reading_the_mass_button_locks_nothing(self) -> None:
+        groceries = self._category('Продукты')
+        self._merchant_rule('PYATEROCHKA', groceries)
+        self._merchant_row(1)
+        recorder = CaptureQueriesContext(connection)
+
+        with recorder:
+            self.service.remembered_categories(self.upload)
+
+        self.assertEqual(
+            [
+                query['sql']
+                for query in recorder.captured_queries
+                if 'FOR UPDATE' in query['sql']
+            ],
+            [],
+        )
+
+    def test_the_memory_of_a_merchant_is_not_rewritten_by_the_mass_button(
+        self,
+    ) -> None:
+        groceries = self._category('Продукты')
+        self._merchant_rule('PYATEROCHKA', groceries)
+        row = self._merchant_row(1)
+
+        self.service.post_remembered(self.upload.pk, self.user.pk)
+
+        row.refresh_from_db()
+        self.assertEqual(row.decision, BankStatementRow.Decision.NEW)
+        rule = MerchantCategory.objects.get()
+        self.assertEqual(rule.mode, MerchantCategory.Mode.REMEMBER)
+        self.assertEqual(rule.category, groceries)
+
+
+class StatementMemoryPolicyTest(StatementMarkupFixture):
+    def _post(
+        self,
+        row: BankStatementRow,
+        category: Category,
+        policy: str | None = None,
+    ) -> BankStatementRow:
+        policies = None if policy is None else {row.pk: policy}
+        decided, failed = self.service.decide_many(
+            self.upload.pk,
+            self.user.pk,
+            {row.pk: ('post', category.pk)},
+            policies=policies,
+        )
+        self.assertEqual((decided, failed), (1, 0))
+        row.refresh_from_db()
+        self.assertEqual(row.decision, BankStatementRow.Decision.NEW)
+        return row
+
+    def test_once_policy_posts_without_a_rule(self) -> None:
+        row = self._merchant_row(1)
+        category = self._category('Продукты')
+
+        self._post(row, category, MerchantMemoryPolicy.ONCE)
+
+        self.assertFalse(MerchantCategory.objects.exists())
+
+    def test_remember_policy_stores_the_exact_rule(self) -> None:
+        row = self._merchant_row(1, key='OZONRU')
+        category = self._category('Продукты')
+
+        self._post(row, category, MerchantMemoryPolicy.REMEMBER)
+
+        rule = MerchantCategory.objects.get()
+        self.assertEqual(rule.merchant_key, 'OZON')
+        self.assertEqual(rule.category, category)
+        self.assertEqual(rule.mode, MerchantCategory.Mode.REMEMBER)
+
+    def test_missing_policy_keeps_remembering(self) -> None:
+        row = self._merchant_row(1)
+        category = self._category('Продукты')
+
+        self._post(row, category)
+
+        rule = MerchantCategory.objects.get()
+        self.assertEqual(rule.category, category)
+
+    def test_unreadable_policy_uses_the_merchant_default(self) -> None:
+        row = self._merchant_row(1)
+        category = self._category('Продукты')
+
+        self._post(row, category, 'tampered')
+
+        rule = MerchantCategory.objects.get()
+        self.assertEqual(rule.category, category)
+
+    def test_default_of_an_always_ask_merchant_is_once(self) -> None:
+        self._merchant_rule(
+            'PYATEROCHKA',
+            mode=MerchantCategory.Mode.ALWAYS_ASK,
+        )
+        row = self._merchant_row(1)
+        category = self._category('Продукты')
+
+        self._post(row, category)
+
+        rule = MerchantCategory.objects.get()
+        self.assertEqual(rule.mode, MerchantCategory.Mode.ALWAYS_ASK)
+        self.assertIsNone(rule.category)
+
+    def test_default_of_a_universal_merchant_is_once(self) -> None:
+        groceries = self._category('Продукты')
+        pharmacy = self._category('Аптека')
+        self._merchant_rule('OZON', groceries)
+        row = self._merchant_row(1, key='OZON')
+
+        self._post(row, pharmacy)
+
+        rule = MerchantCategory.objects.get(merchant_key='OZON')
+        self.assertEqual(rule.category, groceries)
+
+    def test_always_ask_policy_stores_the_mode(self) -> None:
+        row = self._merchant_row(1)
+        category = self._category('Продукты')
+
+        self._post(row, category, MerchantMemoryPolicy.ALWAYS_ASK)
+
+        rule = MerchantCategory.objects.get()
+        self.assertEqual(rule.mode, MerchantCategory.Mode.ALWAYS_ASK)
+        self.assertIsNone(rule.category)
+        following = self._merchant_row(2, amount='101.00')
+        self.assertEqual(self.service.remembered_categories(self.upload), {})
+        suggestion = self.service.suggestions(self.upload)[following.pk]
+        self.assertEqual(
+            suggestion.source,
+            MerchantSuggestionSource.ALWAYS_ASK,
+        )
+
+    def test_similar_merchant_remembered_becomes_an_exact_rule(self) -> None:
+        groceries = self._category('Продукты')
+        pharmacy = self._category('Аптека')
+        self._merchant_rule('PYATEROCHKA M', groceries)
+        row = self._merchant_row(1)
+        before = self.service.suggestions(self.upload)[row.pk]
+        self.assertEqual(
+            before.source,
+            MerchantSuggestionSource.SIMILAR_MERCHANT,
+        )
+
+        self._post(row, pharmacy, MerchantMemoryPolicy.REMEMBER)
+
+        rule = MerchantCategory.objects.get(merchant_key='PYATEROCHKA')
+        self.assertEqual(rule.category, pharmacy)
+        following = self._merchant_row(2, amount='101.00')
+        after = self.service.suggestions(self.upload)[following.pk]
+        self.assertEqual(after.source, MerchantSuggestionSource.EXACT_RULE)
+        self.assertEqual(after.category_id, pharmacy.pk)
+
+    def test_new_category_keeps_the_posted_movement(self) -> None:
+        groceries = self._category('Продукты')
+        pharmacy = self._category('Аптека')
+        first = self._post(
+            self._merchant_row(1),
+            groceries,
+            MerchantMemoryPolicy.REMEMBER,
+        )
+        movement = first.transaction
+        if movement is None:
+            self.fail('posted row is not linked to a movement')
+
+        second = self._merchant_row(2, amount='101.00')
+        self._post(second, pharmacy, MerchantMemoryPolicy.REMEMBER)
+
+        movement.refresh_from_db()
+        if second.transaction is None:
+            self.fail('second row is not linked to a movement')
+        self.assertEqual(movement.category, groceries)
+        self.assertEqual(second.transaction.category, pharmacy)
+        self.assertEqual(
+            MerchantCategory.objects.get(merchant_key='PYATEROCHKA').category,
+            pharmacy,
+        )
+
+    def test_person_transfer_is_never_remembered(self) -> None:
+        row = self._merchant_row(1, key='', kind='c2c')
+        category = self._category('Подарки')
+
+        self._post(row, category, MerchantMemoryPolicy.REMEMBER)
+
+        self.assertFalse(MerchantCategory.objects.exists())
+
+
+class MarkupSuggestionViewTest(StatementMarkupFixture):
+    def setUp(self) -> None:
+        super().setUp()
+        self.client.force_login(self.user)
+
+    def _page(self) -> Any:
+        return self.client.get(
+            reverse(
+                'finance_account:bank_statement_markup',
+                args=[self.upload.pk],
+            ),
+        )
+
+    def test_page_shows_the_reason_of_every_suggestion(self) -> None:
+        groceries = self._category('Продукты')
+        pharmacy = self._category('Аптека')
+        self._merchant_rule('PYATEROCHKA', groceries)
+        self._merchant_rule('APTEKA GORZDRAV 1', pharmacy)
+        self._merchant_rule(
+            'LENTA SUPER',
+            mode=MerchantCategory.Mode.ALWAYS_ASK,
+        )
+        self._merchant_row(1, amount='101.00')
+        self._merchant_row(
+            2,
+            key='APTEKA GORZDRAV',
+            amount='105.00',
+        )
+        self._merchant_row(
+            3,
+            key='KOFEYNYA SHTOL',
+            amount='102.00',
+            bank_hint='Продукты',
+        )
+        self._merchant_row(4, key='OZON', amount='103.00')
+        self._merchant_row(5, key='LENTA SUPER', amount='104.00')
+
+        response = self._page()
+
+        self.assertContains(response, 'Запомнено для PYATEROCHKA')
+        self.assertContains(response, 'Похоже на APTEKA GORZDRAV 1')
+        self.assertContains(response, 'По подсказке банка')
+        self.assertContains(
+            response,
+            'Универсальный магазин — выберите категорию вручную',
+        )
+        self.assertContains(
+            response,
+            'Вы просили всегда спрашивать категорию для LENTA SUPER',
+        )
+
+    def test_ambiguous_match_keeps_the_select_empty_with_buttons(self) -> None:
+        pharmacy = self._category('Аптека')
+        groceries = self._category('Продукты')
+        self._merchant_rule('APTEKA GORZDRAV 1', pharmacy)
+        self._merchant_rule('APTEKA GORZDRAV 2', groceries)
+        row = self._merchant_row(1, key='APTEKA GORZDRAV')
+
+        response = self._page()
+
+        self.assertContains(
+            response,
+            f'data-category-select="category-{row.pk}"',
+            count=2,
+        )
+        self.assertContains(response, f'data-category-value="{pharmacy.pk}"')
+        self.assertContains(response, f'data-category-value="{groceries.pk}"')
+        self.assertContains(
+            response,
+            f'<option value="{pharmacy.pk}">Аптека</option>',
+        )
+        self.assertContains(response, 'Несколько похожих вариантов')
+
+    def test_page_preselects_a_confident_similar_category(self) -> None:
+        groceries = self._category('Продукты')
+        self._merchant_rule('PYATEROCHKA M', groceries)
+        self._merchant_row(1)
+
+        response = self._page()
+
+        self.assertContains(
+            response,
+            f'<option value="{groceries.pk}" selected>Продукты</option>',
+        )
+        self.assertContains(response, 'Похоже на PYATEROCHKA M')
+
+    def test_page_offers_the_memory_policy_of_a_merchant_row(self) -> None:
+        plain = self._merchant_row(1, amount='101.00')
+        universal = self._merchant_row(2, key='OZON', amount='102.00')
+
+        response = self._page()
+
+        self.assertContains(response, f'name="memory-{plain.pk}"')
+        self.assertContains(response, f'name="memory-{universal.pk}"')
+        self.assertContains(response, '<option value="remember" selected>')
+
+    def test_page_defaults_a_universal_merchant_to_once(self) -> None:
+        universal = self._merchant_row(1, key='OZON')
+
+        response = self._page()
+
+        self.assertContains(response, f'name="memory-{universal.pk}"')
+        self.assertContains(
+            response,
+            '<option value="once" selected>Только для этой операции</option>',
+        )
+        self.assertNotContains(
+            response,
+            '<option value="remember" selected>',
+        )
+
+    def test_page_has_no_memory_policy_for_a_person_transfer(self) -> None:
+        person = self._merchant_row(1, key='PETROV PETR', kind='c2c')
+
+        response = self._page()
+
+        self.assertNotContains(response, f'name="memory-{person.pk}"')
+
+    def test_page_shows_a_bank_hint_of_a_keyless_row(self) -> None:
+        self._category('Продукты')
+        row = self._merchant_row(1, key='', bank_hint='Продукты')
+
+        response = self._page()
+
+        self.assertContains(response, 'По подсказке банка')
+        self.assertNotContains(response, f'name="memory-{row.pk}"')
+
+    def test_page_never_counts_a_universal_merchant_for_the_mass_button(
+        self,
+    ) -> None:
+        groceries = self._category('Продукты')
+        self._merchant_rule('OZON', groceries)
+        universal = self._merchant_row(1, key='OZON')
+
+        response = self._page()
+
+        self.assertContains(response, f'name="memory-{universal.pk}"')
+        self.assertContains(
+            response,
+            '<option value="once" selected>Только для этой операции</option>',
+        )
+        self.assertNotContains(response, 'Провести все с подставленной')
+
+    def test_page_does_not_count_a_probable_duplicate(self) -> None:
+        groceries = self._category('Продукты')
+        self._merchant_rule('PYATEROCHKA', groceries)
+        self._merchant_row(1)
+        Transaction.objects.create(
+            user=self.user,
+            account=self.account,
+            category=groceries,
+            type='expense',
+            amount=Decimal('100.00'),
+            date=datetime(2026, 3, 1, tzinfo=timezone.get_current_timezone()),
+        )
+
+        response = self._page()
+
+        self.assertNotContains(response, 'Провести все с подставленной')
+
+    def test_page_loads_the_markup_bundle_without_inline_handlers(self) -> None:
+        self._merchant_row(1)
+
+        response = self._page()
+
+        self.assertContains(response, 'js/dist/pages/bank-statement-markup.js')
+        self.assertNotContains(response, 'onclick=')
+        self.assertNotContains(response, "getElementById('markup-form')")
+
+    def test_decide_honours_the_chosen_policy(self) -> None:
+        row = self._merchant_row(1)
+        category = self._category('Продукты')
+
+        self.client.post(
+            reverse(
+                'finance_account:bank_statement_markup_decide',
+                args=[self.upload.pk],
+            ),
+            {
+                'row': row.pk,
+                f'category-{row.pk}': category.pk,
+                f'memory-{row.pk}': MerchantMemoryPolicy.ONCE,
+            },
+        )
+
+        row.refresh_from_db()
+        self.assertEqual(row.decision, BankStatementRow.Decision.NEW)
+        self.assertFalse(MerchantCategory.objects.exists())
+
+    def test_decide_stores_the_always_ask_policy(self) -> None:
+        row = self._merchant_row(1)
+        category = self._category('Продукты')
+
+        self.client.post(
+            reverse(
+                'finance_account:bank_statement_markup_decide',
+                args=[self.upload.pk],
+            ),
+            {
+                'row': row.pk,
+                f'category-{row.pk}': category.pk,
+                f'memory-{row.pk}': MerchantMemoryPolicy.ALWAYS_ASK,
+            },
+        )
+
+        rule = MerchantCategory.objects.get()
+        self.assertEqual(rule.mode, MerchantCategory.Mode.ALWAYS_ASK)
+        self.assertIsNone(rule.category)
+
+    def test_bulk_action_honours_the_chosen_policy(self) -> None:
+        row = self._merchant_row(1)
+        category = self._category('Продукты')
+
+        self.client.post(
+            reverse(
+                'finance_account:bank_statement_markup_bulk',
+                args=[self.upload.pk],
+            ),
+            {
+                'row': [row.pk],
+                'rows': [row.pk],
+                'category': category.pk,
+                f'memory-{row.pk}': MerchantMemoryPolicy.ONCE,
+            },
+        )
+
+        row.refresh_from_db()
+        self.assertEqual(row.decision, BankStatementRow.Decision.NEW)
+        self.assertFalse(MerchantCategory.objects.exists())
+
+
+class StatementMarkupAfterRetentionTest(TestCase):
+    """A replayed statement offers its open rows the same categories.
+
+    Retention removes every bank-derived field, so the suggestions of the
+    reopened rows can only come from the merchant keys the replay restores
+    — and the replay must not post a row that is already recorded.
+    """
+
+    fixtures: list[str] = ['users.yaml']
+    statement = 'rosdorbank_statement.pdf'
+
+    def setUp(self) -> None:
+        self.user: User = User.objects.get(pk=1)
+        self.account = Account.objects.create(
+            user=self.user,
+            name_account='РосДорБанк',
+            balance=Decimal('1000.00'),
+            currency='RUB',
+        )
+        self.pdf = (
+            Path(__file__).parent / 'fixtures' / self.statement
+        ).read_bytes()
+        self.upload = BankStatementUpload.objects.create(
+            user=self.user,
+            account=self.account,
+            pdf_file=SimpleUploadedFile(
+                self.statement,
+                self.pdf,
+                content_type='application/pdf',
+            ),
+            file_hash=sha256(self.pdf).hexdigest(),
+        )
+        self.service = ApplicationContainer().users.statement_markup_service()
+        process_bank_statement_task.apply(args=[self.upload.pk])
+
+    def _row(self, merchant_key_text: str) -> BankStatementRow:
+        found = BankStatementRow.objects.filter(
+            upload=self.upload,
+            merchant_key=merchant_key_text,
+            decision=BankStatementRow.Decision.AWAITING_MARKUP,
+        ).first()
+        if found is None:
+            self.fail(f'no open row of {merchant_key_text}')
+        return found
+
+    def _keep(
+        self,
+        row: BankStatementRow,
+        category: Category,
+    ) -> BankStatementRow:
+        decided, failed = self.service.decide_many(
+            row.upload_id,
+            self.user.pk,
+            {row.pk: ('post', category.pk)},
+            policies={row.pk: MerchantMemoryPolicy.ONCE},
+        )
+        self.assertEqual((decided, failed), (1, 0))
+        return BankStatementRow.objects.get(pk=row.pk)
+
+    def _replay(self) -> None:
+        BankStatementUpload.objects.filter(pk=self.upload.pk).update(
+            expires_at=timezone.now(),
+        )
+        cleaner = (
+            ApplicationContainer().users.bank_statement_retention_service()
+        )
+        self.upload.refresh_from_db()
+        with self.captureOnCommitCallbacks(execute=True):
+            cleaned = cleaner.cleanup_expired(self.upload.expires_at)
+        self.assertEqual(cleaned, 1)
+        self.client.force_login(self.user)
+        with mock.patch(
+            'hasta_la_vista_money.finance_account.bank_statement_views'
+            '.process_bank_statement_task',
+        ) as task:
+            response = self.client.post(
+                reverse('finance_account:bank_statement_upload'),
+                {
+                    'account': self.account.pk,
+                    'pdf_file': SimpleUploadedFile(
+                        self.statement,
+                        self.pdf,
+                        content_type='application/pdf',
+                    ),
+                },
+            )
+        self.assertEqual(response.status_code, 302)
+        upload_id, run_id = task.delay.call_args.args
+        process_bank_statement_task.apply(args=[upload_id, run_id])
+        self.upload.refresh_from_db()
+
+    def test_open_rows_get_their_suggestions_again_without_duplicates(
+        self,
+    ) -> None:
+        self.category = Category.objects.create(
+            user=self.user,
+            name='Продукты',
+            type='expense',
+        )
+        MerchantCategory.objects.create(
+            user=self.user,
+            merchant_key='STRELKACARD',
+            transaction_type='expense',
+            category=self.category,
+        )
+        remembered_row = self._row('STRELKACARD')
+        kept = self._keep(self._row('АПТЕКА'), self.category)
+        kept_movement = kept.transaction
+        if kept_movement is None:
+            self.fail('posted row is not linked to a movement')
+        self.assertEqual(
+            self.service.suggestions(self.upload)[remembered_row.pk].source,
+            MerchantSuggestionSource.EXACT_RULE,
+        )
+        open_before = BankStatementRow.objects.filter(
+            upload=self.upload,
+            decision=BankStatementRow.Decision.AWAITING_MARKUP,
+        ).count()
+
+        self._replay()
+
+        self.assertEqual(
+            BankStatementRow.objects.filter(
+                upload=self.upload,
+                decision=BankStatementRow.Decision.AWAITING_MARKUP,
+            ).count(),
+            open_before,
+        )
+        suggestions = self.service.suggestions(self.upload)
+        restored = suggestions[remembered_row.pk]
+        self.assertEqual(
+            restored.source,
+            MerchantSuggestionSource.EXACT_RULE,
+        )
+        self.assertEqual(restored.category_id, self.category.pk)
+        self.assertIn('Запомнено для STRELKACARD', restored.reason)
+        transferred = BankStatementRow.objects.filter(
+            upload=self.upload,
+            kind='c2c',
+        ).first()
+        if transferred is None:
+            self.fail('the statement has no person transfer')
+        self.assertNotIn(transferred.pk, suggestions)
+        kept.refresh_from_db()
+        self.assertEqual(kept.decision, BankStatementRow.Decision.NEW)
+        self.assertEqual(kept.transaction, kept_movement)
+        self.assertEqual(
+            Transaction.objects.filter(account=self.account).count(),
+            1,
+        )
+
+    def test_mass_button_posts_a_reopened_row_only_once(self) -> None:
+        self.category = Category.objects.create(
+            user=self.user,
+            name='Продукты',
+            type='expense',
+        )
+        MerchantCategory.objects.create(
+            user=self.user,
+            merchant_key='STRELKACARD',
+            transaction_type='expense',
+            category=self.category,
+        )
+
+        self._replay()
+
+        self.assertEqual(
+            self.service.post_remembered(self.upload.pk, self.user.pk),
+            (1, 0),
+        )
+        self.assertEqual(
+            self.service.post_remembered(self.upload.pk, self.user.pk),
+            (0, 0),
+        )
+        self.assertEqual(
+            Transaction.objects.filter(account=self.account).count(),
+            1,
         )

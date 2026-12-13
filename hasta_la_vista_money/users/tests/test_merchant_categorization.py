@@ -224,14 +224,78 @@ class MerchantSuggestionExactRuleTest(MerchantCategorizationFixture):
         self.assertIsNone(suggestion.category_id)
         self.assertFalse(suggestion.can_bulk_post)
 
-    def test_user_rule_overrides_marketplace_default(self) -> None:
+    def test_universal_marketplace_rule_is_never_bulk_posted(self) -> None:
         self._rule(merchant_key='OZON')
 
         suggestion = self._suggestion(self._row(merchant_key='OZON'))
 
         self.assertEqual(suggestion.source, MerchantSuggestionSource.EXACT_RULE)
         self.assertEqual(suggestion.category_id, self.groceries.pk)
-        self.assertTrue(suggestion.can_bulk_post)
+        self.assertFalse(suggestion.can_bulk_post)
+        self.assertTrue(suggestion.is_universal)
+
+    def test_exact_suggestions_need_no_similarity_search(self) -> None:
+        self._rule()
+        recorder = CaptureQueriesContext(connection)
+
+        with recorder:
+            found = self.service.exact_suggestions(
+                user_id=self.user.pk,
+                rows=[
+                    self._row(),
+                    self._row(row_id=2, merchant_key=''),
+                    self._row(row_id=3, merchant_key='OZON'),
+                ],
+            )
+
+        self.assertEqual(found[1].source, MerchantSuggestionSource.EXACT_RULE)
+        self.assertEqual(found[2].source, MerchantSuggestionSource.NONE)
+        self.assertEqual(
+            found[3].source,
+            MerchantSuggestionSource.UNIVERSAL_MERCHANT,
+        )
+        similarity_searches = [
+            query['sql']
+            for query in recorder.captured_queries
+            if " % '" in query['sql']
+        ]
+        self.assertEqual(similarity_searches, [])
+
+    def test_exact_suggestions_lock_the_rules_only_on_request(self) -> None:
+        self._rule()
+        row = self._row()
+
+        with transaction.atomic():
+            plain = CaptureQueriesContext(connection)
+            with plain:
+                self.service.exact_suggestions(
+                    user_id=self.user.pk,
+                    rows=[row],
+                )
+            locked = CaptureQueriesContext(connection)
+            with locked:
+                self.service.exact_suggestions(
+                    user_id=self.user.pk,
+                    rows=[row],
+                    for_update=True,
+                )
+
+        self.assertEqual(
+            [
+                query['sql']
+                for query in plain.captured_queries
+                if 'FOR UPDATE' in query['sql']
+            ],
+            [],
+        )
+        locking_queries = [
+            query['sql']
+            for query in locked.captured_queries
+            if 'users_merchantcategory' in query['sql']
+            and 'FOR UPDATE' in query['sql']
+        ]
+        self.assertEqual(len(locking_queries), 1)
+        self.assertIn('ORDER BY', locking_queries[0])
 
     def test_empty_key_never_matches_a_rule(self) -> None:
         self._rule(merchant_key='')

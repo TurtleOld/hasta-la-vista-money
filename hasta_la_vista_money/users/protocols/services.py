@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Iterable, Mapping, Sequence
     from datetime import date, datetime
     from decimal import Decimal
 
@@ -49,6 +49,7 @@ if TYPE_CHECKING:
         CoverageSummary,
     )
     from hasta_la_vista_money.users.services.statement_markup import (
+        MarkupSuggestion,
         ProbableDuplicate,
     )
     from hasta_la_vista_money.users.services.statistics import UserStatistics
@@ -119,11 +120,14 @@ class StatementMarkupServiceProtocol(Protocol):
         user_id: int,
         category_id: int | None,
         planned_links: Mapping[int, int] | None = None,
+        policies: Mapping[int, str] | None = None,
     ) -> list[BankStatementRow]: ...
 
     def remembered_categories(
         self,
         upload: BankStatementUpload,
+        duplicates: Mapping[int, ProbableDuplicate] | None = None,
+        for_update: bool = False,
     ) -> dict[int, int]: ...
 
     def probable_duplicates(
@@ -145,7 +149,14 @@ class StatementMarkupServiceProtocol(Protocol):
         user_id: int,
         decisions: dict[int, tuple[str, int | str | None]],
         planned_links: Mapping[int, int] | None = None,
+        policies: Mapping[int, str] | None = None,
     ) -> tuple[int, int]: ...
+
+    def suggestions(
+        self,
+        upload: BankStatementUpload,
+        rows: Iterable[BankStatementRow] | None = None,
+    ) -> dict[int, MarkupSuggestion]: ...
 
     def close_duplicates(
         self,
@@ -447,6 +458,24 @@ class MerchantCategorizationServiceProtocol(Protocol):
         transaction_type: str,
         category_id: int,
     ) -> MerchantCategory: ...
+
+    def apply_policy(
+        self,
+        *,
+        user_id: int,
+        merchant_key: str,
+        transaction_type: str,
+        category_id: int | None,
+        policy: str,
+    ) -> MerchantCategory | None: ...
+
+    def exact_suggestions(
+        self,
+        *,
+        user_id: int,
+        rows: Sequence[MerchantRowQuery],
+        for_update: bool = False,
+    ) -> dict[int, MerchantSuggestion]: ...
 
     def ask_always(
         self,

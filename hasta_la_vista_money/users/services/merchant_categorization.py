@@ -47,6 +47,15 @@ class MerchantSuggestionSource:
     NONE: Final = 'none'
 
 
+class MerchantMemoryPolicy:
+    """What posting one row does with the memory of its merchant."""
+
+    REMEMBER: Final = 'remember'
+    ONCE: Final = 'once'
+    ALWAYS_ASK: Final = 'always_ask'
+    VALUES: Final = frozenset({REMEMBER, ONCE, ALWAYS_ASK})
+
+
 @dataclass(frozen=True)
 class MerchantRowQuery:
     """One statement row asking for a category suggestion."""
@@ -78,6 +87,8 @@ class MerchantSuggestion:
     can_bulk_post: bool = False
     is_ambiguous: bool = False
     candidates: tuple[MerchantCandidate, ...] = ()
+    matched_key: str = ''
+    is_universal: bool = False
 
 
 class MerchantCategorizationService:
@@ -113,39 +124,14 @@ class MerchantCategorizationService:
         """
         if not rows:
             return {}
-        resolved: dict[int, MerchantSuggestion] = {}
-        rules = self._category_repository.rules_by_key(
-            user_id=user_id,
-            keys={row.merchant_key for row in rows if row.merchant_key},
-            transaction_types={row.transaction_type for row in rows},
-        )
-        pending: list[MerchantRowQuery] = []
-        for row in rows:
-            rule = rules.get((row.merchant_key, row.transaction_type))
-            if rule is None:
-                if row.merchant_key and is_universal_marketplace(
-                    row.merchant_key,
-                ):
-                    resolved[row.row_id] = MerchantSuggestion(
-                        row_id=row.row_id,
-                        source=MerchantSuggestionSource.UNIVERSAL_MERCHANT,
-                    )
-                else:
-                    pending.append(row)
-                continue
-            if rule.mode == MerchantCategory.Mode.ALWAYS_ASK:
-                resolved[row.row_id] = MerchantSuggestion(
-                    row_id=row.row_id,
-                    source=MerchantSuggestionSource.ALWAYS_ASK,
-                )
-                continue
-            resolved[row.row_id] = MerchantSuggestion(
-                row_id=row.row_id,
-                source=MerchantSuggestionSource.EXACT_RULE,
-                category_id=rule.category_id,
-                category_name=str(rule.category) if rule.category_id else '',
-                can_bulk_post=True,
-            )
+        resolved = self.exact_suggestions(user_id=user_id, rows=rows)
+        pending = [
+            row
+            for row in rows
+            if resolved[row.row_id].source == MerchantSuggestionSource.NONE
+        ]
+        if not pending:
+            return resolved
         similar = self._category_repository.find_similar(
             user_id=user_id,
             targets=[
@@ -167,6 +153,117 @@ class MerchantCategorizationService:
                 hints,
             )
         return resolved
+
+    def exact_suggestions(
+        self,
+        *,
+        user_id: int,
+        rows: Sequence[MerchantRowQuery],
+        for_update: bool = False,
+    ) -> dict[int, MerchantSuggestion]:
+        """Suggest from the proven rules only, in one query.
+
+        A universal marketplace keeps its stored category, but never as
+        something the whole page may be posted with: its category changes
+        from purchase to purchase.
+
+        Args:
+            user_id: Owner of the rules the suggestion comes from.
+            rows: Statement rows of one page.
+            for_update: Lock the rules for the rest of the transaction, so
+                a caller acting on them cannot race their own change.
+
+        Returns:
+            Suggestions keyed by row id: an exact remembered rule, a
+            merchant that asks for a choice, a universal marketplace or no
+            suggestion at all.
+        """
+        if not rows:
+            return {}
+        rules = self._category_repository.rules_by_key(
+            user_id=user_id,
+            keys={row.merchant_key for row in rows if row.merchant_key},
+            transaction_types={row.transaction_type for row in rows},
+            for_update=for_update,
+        )
+        resolved: dict[int, MerchantSuggestion] = {}
+        for row in rows:
+            universal = bool(row.merchant_key) and is_universal_marketplace(
+                row.merchant_key,
+            )
+            rule = rules.get((row.merchant_key, row.transaction_type))
+            if rule is None:
+                resolved[row.row_id] = MerchantSuggestion(
+                    row_id=row.row_id,
+                    source=(
+                        MerchantSuggestionSource.UNIVERSAL_MERCHANT
+                        if universal
+                        else MerchantSuggestionSource.NONE
+                    ),
+                    is_universal=universal,
+                )
+                continue
+            if rule.mode == MerchantCategory.Mode.ALWAYS_ASK:
+                resolved[row.row_id] = MerchantSuggestion(
+                    row_id=row.row_id,
+                    source=MerchantSuggestionSource.ALWAYS_ASK,
+                    matched_key=rule.merchant_key,
+                    is_universal=universal,
+                )
+                continue
+            resolved[row.row_id] = MerchantSuggestion(
+                row_id=row.row_id,
+                source=MerchantSuggestionSource.EXACT_RULE,
+                category_id=rule.category_id,
+                category_name=str(rule.category) if rule.category_id else '',
+                can_bulk_post=not universal,
+                matched_key=rule.merchant_key,
+                is_universal=universal,
+            )
+        return resolved
+
+    def apply_policy(
+        self,
+        *,
+        user_id: int,
+        merchant_key: str,
+        transaction_type: str,
+        category_id: int | None,
+        policy: str,
+    ) -> MerchantCategory | None:
+        """Store what posting one row does with the memory of its merchant.
+
+        Args:
+            user_id: Owner of the rule.
+            merchant_key: Merchant key as read from the statement.
+            transaction_type: Direction of the operation.
+            category_id: Category of the posted operation, if it has one.
+            policy: ``remember``, ``once`` or ``always_ask``. Any other
+                value keeps the stored rule as it is, so an unreadable
+                choice never rewrites the memory of a merchant.
+
+        Returns:
+            The stored rule, or ``None`` when the policy stores nothing.
+
+        Raises:
+            ValidationError: The key identifies no merchant, the
+                transaction type is unknown, or the remembered category is
+                missing, foreign or of another transaction type.
+        """
+        if policy == MerchantMemoryPolicy.ALWAYS_ASK:
+            return self.ask_always(
+                user_id=user_id,
+                merchant_key=merchant_key,
+                transaction_type=transaction_type,
+            )
+        if policy != MerchantMemoryPolicy.REMEMBER or category_id is None:
+            return None
+        return self.remember_category(
+            user_id=user_id,
+            merchant_key=merchant_key,
+            transaction_type=transaction_type,
+            category_id=category_id,
+        )
 
     def remember_category(
         self,
@@ -399,6 +496,7 @@ class MerchantCategorizationService:
                 source=MerchantSuggestionSource.SIMILAR_MERCHANT,
                 category_id=leader.category_id,
                 category_name=leader.category_name,
+                matched_key=leader.merchant_key,
             )
         best_per_category: dict[int, SimilarRule] = {}
         for rule in candidates:

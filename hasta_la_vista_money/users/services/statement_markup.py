@@ -1,4 +1,4 @@
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -44,10 +44,10 @@ from hasta_la_vista_money.users.models import (
     BankStatementDecisionAudit,
     BankStatementRow,
     BankStatementUpload,
-    MerchantCategory,
     User,
 )
 from hasta_la_vista_money.users.protocols.services import (
+    MerchantCategorizationServiceProtocol,
     StatementBalanceVerificationServiceProtocol,
 )
 from hasta_la_vista_money.users.repositories.statement_row_repository import (
@@ -63,6 +63,13 @@ from hasta_la_vista_money.users.services.bank_statement import (
 from hasta_la_vista_money.users.services.bank_statement_reconciliation import (
     BankStatementReconciliationService,
     row_uses_calendar_date,
+)
+from hasta_la_vista_money.users.services.merchant_categorization import (
+    MerchantCandidate,
+    MerchantMemoryPolicy,
+    MerchantRowQuery,
+    MerchantSuggestion,
+    MerchantSuggestionSource,
 )
 from hasta_la_vista_money.users.services.merchant_key import merchant_key
 
@@ -102,6 +109,81 @@ def _claimed(
 ) -> set[int]:
     """Return the ids of this kind the page wants to rely on."""
     return {found.movement_id for found in links.values() if found.kind == kind}
+
+
+@dataclass(frozen=True)
+class MarkupSuggestion:
+    """What the markup screen says about the category of one row.
+
+    ``can_bulk_post`` marks the one source the mass button may post: a
+    proven rule of this exact merchant. ``policy`` is the memory the page
+    offers by default, empty when the row has no merchant to remember.
+    """
+
+    source: str
+    category_id: int | None = None
+    reason: str = ''
+    candidates: tuple[MerchantCandidate, ...] = ()
+    policy: str = ''
+    can_bulk_post: bool = False
+
+
+_UNSURE_POLICY_SOURCES: Final = frozenset(
+    {
+        MerchantSuggestionSource.UNIVERSAL_MERCHANT,
+        MerchantSuggestionSource.ALWAYS_ASK,
+    },
+)
+
+
+def _markup_suggestion(
+    suggestion: MerchantSuggestion,
+    has_merchant: bool,
+) -> MarkupSuggestion:
+    """Describe one suggestion the way the markup screen shows it."""
+    return MarkupSuggestion(
+        source=suggestion.source,
+        category_id=suggestion.category_id,
+        can_bulk_post=suggestion.can_bulk_post,
+        candidates=suggestion.candidates,
+        policy=_default_policy(suggestion) if has_merchant else '',
+        reason=_suggestion_reason(suggestion),
+    )
+
+
+def _default_policy(suggestion: MerchantSuggestion) -> str:
+    """Return the memory the page offers before the owner chooses."""
+    if suggestion.is_universal or suggestion.source in _UNSURE_POLICY_SOURCES:
+        return MerchantMemoryPolicy.ONCE
+    return MerchantMemoryPolicy.REMEMBER
+
+
+def _suggestion_reason(suggestion: MerchantSuggestion) -> str:
+    """Explain in one line why the page offers this category."""
+    if suggestion.source == MerchantSuggestionSource.EXACT_RULE:
+        return _('Запомнено для %(merchant)s') % {
+            'merchant': suggestion.matched_key,
+        }
+    if suggestion.source == MerchantSuggestionSource.SIMILAR_MERCHANT:
+        if suggestion.is_ambiguous:
+            return _('Несколько похожих вариантов — выберите вручную')
+        return _('Похоже на %(merchant)s — проверьте категорию') % {
+            'merchant': suggestion.matched_key,
+        }
+    if suggestion.source in _UNSURE_POLICY_SOURCES:
+        return _suggestion_choice_reason(suggestion)
+    if suggestion.source == MerchantSuggestionSource.BANK_HINT:
+        return _('По подсказке банка')
+    return ''
+
+
+def _suggestion_choice_reason(suggestion: MerchantSuggestion) -> str:
+    """Explain why the page asks for the category of this row."""
+    if suggestion.source == MerchantSuggestionSource.ALWAYS_ASK:
+        return _(
+            'Вы просили всегда спрашивать категорию для %(merchant)s',
+        ) % {'merchant': suggestion.matched_key}
+    return _('Универсальный магазин — выберите категорию вручную')
 
 
 @dataclass(frozen=True)
@@ -253,6 +335,9 @@ class StatementMarkupService:
             StatementBalanceVerificationServiceProtocol
         ),
         *,
+        merchant_categorization_service: (
+            MerchantCategorizationServiceProtocol
+        ),
         planned_link_service: PlannedOperationActionServiceProtocol,
     ) -> None:
         self._balance_service = balance_service
@@ -260,6 +345,7 @@ class StatementMarkupService:
         self._transfer_log_repository = transfer_log_repository
         self._statement_row_repository = statement_row_repository
         self._balance_verification_service = balance_verification_service
+        self._merchant_categorization = merchant_categorization_service
         self._planned_link_service = planned_link_service
 
     @staticmethod
@@ -431,30 +517,149 @@ class StatementMarkupService:
     def remembered_categories(
         self,
         upload: BankStatementUpload,
+        duplicates: Mapping[int, ProbableDuplicate] | None = None,
+        for_update: bool = False,
     ) -> dict[int, int]:
-        """Map pending row ids to the category remembered for their key."""
-        rows = list(
-            self.pending_rows(upload)
-            .exclude(merchant_key='')
-            .values_list('pk', 'merchant_key', 'transaction_type'),
+        """Map pending row ids to the category proven for their exact key.
+
+        Only a confirmed rule of this very merchant reaches the mass
+        button: a similar merchant, a bank label, a universal marketplace
+        and a merchant that asks for a choice stay a hint of the page, and
+        a row whose movement is probably recorded never counts here.
+
+        Args:
+            upload: Statement the rows belong to.
+            duplicates: Recorded movements already matched to rows.
+            for_update: Lock the rules that prove the categories, so the
+                caller posts them while no one else can change them.
+        """
+        recorded = (
+            self.probable_duplicates(upload)
+            if duplicates is None
+            else duplicates
         )
-        keys = {raw_key: merchant_key(raw_key) for _, raw_key, _ in rows}
-        remembered: dict[tuple[str, str | None], int] = {
-            (key, transaction_type): category_id
-            for key, transaction_type, category_id in (
-                MerchantCategory.objects.filter(
-                    user_id=upload.user_id,
-                    merchant_key__in={key for key in keys.values() if key},
-                    mode=MerchantCategory.Mode.REMEMBER,
-                ).values_list('merchant_key', 'transaction_type', 'category_id')
-            )
-        }
+        queries = self._lookup_queries(self.pending_rows(upload))
+        if not queries:
+            return {}
+        found = self._merchant_categorization.exact_suggestions(
+            user_id=upload.user_id,
+            rows=queries,
+            for_update=for_update,
+        )
         known: dict[int, int] = {}
-        for pk, raw_key, transaction_type in rows:
-            found = remembered.get((keys[raw_key], transaction_type))
-            if found is not None:
-                known[pk] = found
+        for query in queries:
+            suggestion = found.get(query.row_id)
+            if (
+                suggestion is None
+                or not suggestion.can_bulk_post
+                or suggestion.category_id is None
+                or query.row_id in recorded
+            ):
+                continue
+            known[query.row_id] = suggestion.category_id
         return known
+
+    def suggestions(
+        self,
+        upload: BankStatementUpload,
+        rows: Iterable[BankStatementRow] | None = None,
+    ) -> dict[int, MarkupSuggestion]:
+        """Return what the markup screen offers the given pending rows.
+
+        A row offers a category through its merchant: the proven rule of
+        that merchant, a similar merchant with the rules it could mean, or
+        the bank label naming a category of the user. A row of a person
+        transfer has no merchant and never reaches this memory.
+
+        Args:
+            upload: Statement the rows belong to.
+            rows: Rows to describe; every pending row of the upload by
+                default. The page passes its own page of rows, so one big
+                statement never asks the similarity search for all of it.
+        """
+        queries = self._lookup_queries(
+            self.pending_rows(upload) if rows is None else rows,
+        )
+        if not queries:
+            return {}
+        found = self._merchant_categorization.suggest(
+            user_id=upload.user_id,
+            rows=queries,
+        )
+        described: dict[int, MarkupSuggestion] = {}
+        for query in queries:
+            suggestion = found.get(query.row_id)
+            if suggestion is None:
+                continue
+            if (
+                suggestion.source == MerchantSuggestionSource.NONE
+                and not query.merchant_key
+            ):
+                continue
+            described[query.row_id] = _markup_suggestion(
+                suggestion,
+                bool(query.merchant_key),
+            )
+        return described
+
+    @staticmethod
+    def _lookup_queries(
+        rows: Iterable[BankStatementRow],
+    ) -> list[MerchantRowQuery]:
+        """Return the merchant memory lookup of every row that can have one."""
+        queries: list[MerchantRowQuery] = []
+        for row in rows:
+            if row.kind in _NO_MERCHANT_KINDS:
+                continue
+            key = merchant_key(row.merchant_key)
+            if not key and not row.suggested_category:
+                continue
+            queries.append(
+                MerchantRowQuery(
+                    row_id=row.pk,
+                    merchant_key=key,
+                    transaction_type=row.transaction_type or '',
+                    bank_hint=row.suggested_category,
+                ),
+            )
+        return queries
+
+    def _memory_policies(
+        self,
+        upload: BankStatementUpload,
+        row_ids: Iterable[int],
+        chosen: Mapping[int, str] | None,
+    ) -> dict[int, str]:
+        """Resolve what posting each row does with its merchant memory.
+
+        A valid choice of the page wins. A row it sent no choice for — and
+        a value the page cannot have offered — keeps the default of the
+        merchant: a universal marketplace and a merchant that asks for a
+        choice are posted once, every other merchant is remembered.
+        """
+        ids = list(row_ids)
+        chosen = chosen or {}
+        policies = {
+            row_id: chosen[row_id]
+            for row_id in ids
+            if chosen.get(row_id) in MerchantMemoryPolicy.VALUES
+        }
+        pending = [row_id for row_id in ids if row_id not in policies]
+        if not pending:
+            return policies
+        queries = self._lookup_queries(
+            BankStatementRow.objects.filter(pk__in=pending, upload=upload),
+        )
+        defaults = self._merchant_categorization.exact_suggestions(
+            user_id=upload.user_id,
+            rows=queries,
+        )
+        for query in queries:
+            suggestion = defaults.get(query.row_id)
+            if suggestion is None or not query.merchant_key:
+                continue
+            policies[query.row_id] = _default_policy(suggestion)
+        return policies
 
     @transaction.atomic
     def post_many(
@@ -463,6 +668,7 @@ class StatementMarkupService:
         user_id: int,
         category_id: int | None,
         planned_links: Mapping[int, int] | None = None,
+        policies: Mapping[int, str] | None = None,
     ) -> list[BankStatementRow]:
         """Post rows of one direction with one category, all or nothing.
 
@@ -484,6 +690,16 @@ class StatementMarkupService:
             or RosDorBankRowKind.OWN_C2C in kinds
         ):
             raise StatementMarkupConflictError('selection')
+        uploads = {row.upload_id: row.upload for row in rows}
+        memory: dict[int, str] = {}
+        for upload_id, upload in uploads.items():
+            memory.update(
+                self._memory_policies(
+                    upload,
+                    [row.pk for row in rows if row.upload_id == upload_id],
+                    policies,
+                ),
+            )
         with audit_operation(kind=AuditOperationKind.STATEMENT_MARKUP):
             posted = [
                 self._decide(
@@ -493,10 +709,10 @@ class StatementMarkupService:
                     skip=False,
                     finalize=False,
                     planned_id=(planned_links or {}).get(row_id),
+                    policy=memory.get(row_id),
                 )
                 for row_id in row_ids
             ]
-            uploads = {row.upload_id: row.upload for row in rows}
             for upload_id in sorted(uploads):
                 self._finalize(uploads[upload_id])
             return posted
@@ -508,20 +724,38 @@ class StatementMarkupService:
         deferred_ids: set[int] | None = None,
         planned_links: Mapping[int, int] | None = None,
     ) -> tuple[int, int]:
-        """Post rows with a remembered category as one operation.
+        """Post rows with a proven category rule as one operation.
+
+        The rules are read again while the upload and the account are
+        locked, so a merchant that started asking for a choice in the
+        meantime keeps its memory: the posting itself never rewrites it.
+        The account is locked before the rules, the same order a manual
+        decision takes them in, so two of them running at once wait for
+        each other instead of deadlocking.
 
         Returns the posted and the skipped (conflicting) row counts.
         """
-        upload = BankStatementUpload.objects.get(pk=upload_id, user_id=user_id)
-        remembered = self.remembered_categories(upload)
-        duplicates = self.probable_duplicates(upload)
         posted = 0
-        with audit_operation(kind=AuditOperationKind.STATEMENT_MARKUP):
+        remembered: dict[int, int] = {}
+        with (
+            audit_operation(kind=AuditOperationKind.STATEMENT_MARKUP),
+            transaction.atomic(),
+        ):
+            upload = BankStatementUpload.objects.select_for_update(
+                of=('self',),
+            ).get(pk=upload_id, user_id=user_id)
+            self._account_repository.get_by_ids_for_update(
+                {upload.account_id},
+            )
+            duplicates = self.probable_duplicates(upload)
+            remembered = self.remembered_categories(
+                upload,
+                duplicates,
+                for_update=True,
+            )
             try:
                 for row_id, category_id in remembered.items():
-                    if row_id in duplicates or row_id in (
-                        deferred_ids or set()
-                    ):
+                    if row_id in (deferred_ids or set()):
                         continue
                     try:
                         self._decide(
@@ -531,6 +765,7 @@ class StatementMarkupService:
                             skip=False,
                             finalize=False,
                             planned_id=(planned_links or {}).get(row_id),
+                            policy=MerchantMemoryPolicy.ONCE,
                         )
                     except (
                         StatementMarkupConflictError,
@@ -659,13 +894,16 @@ class StatementMarkupService:
         user_id: int,
         decisions: dict[int, tuple[str, int | str | None]],
         planned_links: Mapping[int, int] | None = None,
+        policies: Mapping[int, str] | None = None,
     ) -> tuple[int, int]:
         """Apply per-row decisions of the markup page as one operation.
 
         A decision is ``('post', category_id)``, ``('transfer', account_id)``,
         ``('skip', exclusion_code)`` or ``('linked', None)``. A row that the
         owner also asked to link posts and closes its planned date together.
-        Returns the decided and the failed row counts.
+        ``policies`` names what posting a row does with the memory of its
+        merchant; a row without a readable policy keeps the default of that
+        merchant. Returns the decided and the failed row counts.
         """
         upload = BankStatementUpload.objects.get(pk=upload_id, user_id=user_id)
         pending = set(
@@ -691,6 +929,15 @@ class StatementMarkupService:
                     decision == ('linked', AUTO_LINK) and row_id not in links
                 )
             }
+            memory = self._memory_policies(
+                upload,
+                [
+                    row_id
+                    for row_id, (decision, _) in live.items()
+                    if decision == 'post'
+                ],
+                policies,
+            )
             try:
                 for row_id, (decision, value) in live.items():
                     if row_id not in pending:
@@ -723,6 +970,7 @@ class StatementMarkupService:
                                 if decision == 'post'
                                 else None
                             ),
+                            policy=memory.get(row_id),
                         )
                     except (StatementMarkupConflictError, ValidationError):
                         continue
@@ -820,6 +1068,7 @@ class StatementMarkupService:
         link: ProbableDuplicate | None = None,
         finalize: bool = True,
         planned_id: int | None = None,
+        policy: str | None = None,
     ) -> BankStatementRow:
         upload = (
             BankStatementUpload.objects.select_for_update(of=('self',))
@@ -862,7 +1111,7 @@ class StatementMarkupService:
                 upload,
                 category_id,
             )
-            self._remember(row, upload.user, row.transaction)
+            self._remember(row, upload.user, row.transaction, policy)
             self._link_planned(upload, planned_id, row.transaction)
             row.decision = BankStatementRow.Decision.NEW
         if not skip:
@@ -1042,26 +1291,28 @@ class StatementMarkupService:
         if existing.exists():
             raise StatementMarkupConflictError('duplicate')
 
-    @staticmethod
     def _remember(
+        self,
         row: BankStatementRow,
         user: User,
         movement: Transaction,
+        policy: str | None = None,
     ) -> None:
+        """Store the memory the owner chose for a merchant just posted."""
         # A transfer to a person has no merchant key: nothing to remember.
         if not row.merchant_key or row.kind in _NO_MERCHANT_KINDS:
             return
         key = merchant_key(row.merchant_key)
         if not key:
             return
-        MerchantCategory.objects.update_or_create(
-            user=user,
+        self._merchant_categorization.apply_policy(
+            user_id=user.pk,
             merchant_key=key,
             transaction_type=movement.type,
-            defaults={
-                'category': movement.category,
-                'mode': MerchantCategory.Mode.REMEMBER,
-            },
+            category_id=movement.category_id,
+            policy=(
+                MerchantMemoryPolicy.REMEMBER if policy is None else policy
+            ),
         )
 
     @staticmethod

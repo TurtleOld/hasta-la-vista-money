@@ -211,6 +211,45 @@
   margin-top: 0.35rem;
 }
 
+.statement-markup .markup-suggestion {
+  background: color-mix(in srgb, var(--finances-accent) 12%, transparent);
+  border-radius: 999px;
+  color: var(--finances-text);
+  display: inline-block;
+  font-size: 0.74rem;
+  font-weight: 600;
+  margin-top: 0.35rem;
+  padding: 0.1rem 0.55rem;
+}
+
+.statement-markup .markup-suggestion-always_ask,
+.statement-markup .markup-suggestion-universal_merchant {
+  background: transparent;
+  border: 1px solid var(--finances-border);
+  color: var(--finances-muted);
+  font-weight: 500;
+}
+
+.statement-markup .markup-candidates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.statement-markup .markup-candidate {
+  background: transparent;
+  border: 1px solid var(--finances-border);
+  border-radius: 999px;
+  color: var(--finances-text);
+  cursor: pointer;
+  font-size: 0.76rem;
+  padding: 0.2rem 0.6rem;
+}
+
+.statement-markup .markup-candidate:hover {
+  border-color: var(--finances-accent);
+}
+
 .statement-markup .markup-planned > span:first-child {
   color: var(--finances-muted);
 }
