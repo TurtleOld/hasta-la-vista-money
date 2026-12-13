@@ -1,9 +1,7 @@
 """Dependency injection container for users application."""
 
 from dependency_injector import containers, providers
-from django.conf import settings
 
-from core.services.external_model import ExternalModelTransport
 from hasta_la_vista_money.finance_account.repositories import (
     AccountRepository,
     TransferMoneyLogRepository,
@@ -50,11 +48,6 @@ from hasta_la_vista_money.users.services.bank_statement_reconciliation import (
 from hasta_la_vista_money.users.services.bank_statement_retention import (
     BankStatementRetentionService,
 )
-from hasta_la_vista_money.users.services.category_classifier import (
-    CategoryClassifier,
-    ExternalModelCategoryClassifier,
-    NoopClassifier,
-)
 from hasta_la_vista_money.users.services.merchant_categorization import (
     MerchantCategorizationService,
 )
@@ -78,41 +71,6 @@ from hasta_la_vista_money.users.services.statistics import (
 )
 
 
-def _build_classifier() -> CategoryClassifier:
-    """Собрать экземпляр категоризатора на основе настроек Django.
-
-    Returns:
-        ``ExternalModelCategoryClassifier`` если
-        ``BANK_STATEMENT_CATEGORY_MODEL_BASE_URL`` задан, иначе
-        ``NoopClassifier``.
-    """
-    base_url = getattr(
-        settings,
-        'BANK_STATEMENT_CATEGORY_MODEL_BASE_URL',
-        '',
-    ) or getattr(settings, 'CATEGORY_CLASSIFIER_BASE_URL', '')
-    if not base_url:
-        return NoopClassifier()
-    transport = ExternalModelTransport(
-        base_url=base_url,
-        api_key=getattr(
-            settings,
-            'BANK_STATEMENT_CATEGORY_MODEL_API_KEY',
-            '',
-        )
-        or getattr(settings, 'CATEGORY_CLASSIFIER_API_KEY', ''),
-        model=getattr(
-            settings,
-            'BANK_STATEMENT_CATEGORY_MODEL_NAME',
-            '',
-        )
-        or getattr(settings, 'CATEGORY_CLASSIFIER_MODEL', ''),
-    )
-    return ExternalModelCategoryClassifier(
-        transport=transport,
-    )
-
-
 class UsersContainer(containers.DeclarativeContainer):
     """DI-контейнер для приложения users."""
 
@@ -132,8 +90,6 @@ class UsersContainer(containers.DeclarativeContainer):
         UserStatisticsService,
         statistics_repository=statistics_repository,
     )
-
-    category_classifier = providers.Singleton(_build_classifier)
 
     statement_identity_service = providers.Factory(StatementIdentityService)
 
@@ -219,7 +175,6 @@ class UsersContainer(containers.DeclarativeContainer):
         BankStatementImportServiceProtocol
     ] = providers.Factory(
         BankStatementImportService,
-        classifier=category_classifier,
         account_repository=account_repository,
         statement_row_repository=statement_row_repository,
         identity_service=statement_identity_service,

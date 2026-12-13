@@ -441,6 +441,176 @@ class StatementMarkupTest(StatementMarkupFixture):
 
         self.assertNotIn(row.pk, self.service.probable_duplicates(self.upload))
 
+    def test_purchase_from_another_statement_flags_row_as_duplicate(
+        self,
+    ) -> None:
+        """The same purchase in two files closes as already recorded."""
+        category = self._category('Продукты')
+        earlier = BankStatementUpload.objects.create(
+            user=self.user,
+            account=self.account,
+            pdf_file='ozon-a.pdf',
+            file_hash='file-a',
+        )
+        movement = Transaction.objects.create(
+            user=self.user,
+            account=self.account,
+            category=category,
+            type='expense',
+            amount=Decimal('54.00'),
+            date=datetime(
+                2026,
+                3,
+                1,
+                12,
+                tzinfo=timezone.get_current_timezone(),
+            ),
+            source_ref='OZON-1',
+            source_file_hash='file-a',
+        )
+        BankStatementRow.objects.create(
+            upload=earlier,
+            transaction=movement,
+            transaction_type='expense',
+            transaction_date=movement.date,
+            amount=Decimal('54.00'),
+            source_ref='OZON-1',
+            source_row_position=0,
+            decision=BankStatementRow.Decision.NEW,
+        )
+        BankStatementUpload.objects.filter(pk=self.upload.pk).update(
+            file_hash='file-b',
+        )
+        self.upload.refresh_from_db()
+        row = self._row(1, amount='54.00')
+
+        duplicates = self.service.probable_duplicates(self.upload)
+
+        self.assertEqual(
+            {pk: found.label for pk, found in duplicates.items()},
+            {row.pk: 'Продукты'},
+        )
+        self.assertTrue(duplicates[row.pk].claimed)
+
+        closed = self._apply(row.pk, 'linked', None)
+
+        self.assertEqual(
+            closed.decision,
+            BankStatementRow.Decision.ALREADY_RECORDED,
+        )
+        self.assertIsNone(closed.transaction)
+        self.account.refresh_from_db()
+        self.assertEqual(self.account.balance, Decimal('1000.00'))
+        self.assertEqual(
+            movement.source_file_hash,
+            'file-a',
+        )
+
+    def test_own_statement_movement_is_not_flagged_for_its_own_file(
+        self,
+    ) -> None:
+        """A purchase this file posted is never its own probable duplicate."""
+        category = self._category('Продукты')
+        BankStatementUpload.objects.filter(pk=self.upload.pk).update(
+            file_hash='file-b',
+        )
+        self.upload.refresh_from_db()
+        posted = self._row(1, amount='54.00')
+        self._apply(posted.pk, 'post', category.pk)
+        row = self._row(2, amount='54.00')
+
+        self.assertNotIn(row.pk, self.service.probable_duplicates(self.upload))
+
+    def test_imported_movement_without_reference_flags_row(self) -> None:
+        """A file hash alone proves another statement carries the movement."""
+        category = self._category('Продукты')
+        earlier = BankStatementUpload.objects.create(
+            user=self.user,
+            account=self.account,
+            pdf_file='ozon-a.pdf',
+            file_hash='file-a',
+        )
+        movement = Transaction.objects.create(
+            user=self.user,
+            account=self.account,
+            category=category,
+            type='expense',
+            amount=Decimal('54.00'),
+            date=datetime(
+                2026,
+                3,
+                1,
+                12,
+                tzinfo=timezone.get_current_timezone(),
+            ),
+            source_file_hash='file-a',
+        )
+        BankStatementRow.objects.create(
+            upload=earlier,
+            transaction=movement,
+            transaction_type='expense',
+            transaction_date=movement.date,
+            amount=Decimal('54.00'),
+            source_row_position=0,
+            decision=BankStatementRow.Decision.NEW,
+        )
+        BankStatementUpload.objects.filter(pk=self.upload.pk).update(
+            file_hash='file-b',
+        )
+        self.upload.refresh_from_db()
+        row = self._row(1, amount='54.00')
+
+        duplicates = self.service.probable_duplicates(self.upload)
+
+        self.assertEqual(
+            {pk: found.label for pk, found in duplicates.items()},
+            {row.pk: 'Продукты'},
+        )
+        self.assertTrue(duplicates[row.pk].claimed)
+
+        closed = self._apply(row.pk, 'linked', None)
+
+        self.assertEqual(
+            closed.decision,
+            BankStatementRow.Decision.ALREADY_RECORDED,
+        )
+        self.assertIsNone(closed.transaction)
+
+    def test_empty_file_hash_is_not_another_statement(self) -> None:
+        """An empty hash proves no source file, so nothing is claimed."""
+        category = self._category('Продукты')
+        BankStatementUpload.objects.filter(pk=self.upload.pk).update(
+            file_hash='file-b',
+        )
+        self.upload.refresh_from_db()
+        movement = Transaction.objects.create(
+            user=self.user,
+            account=self.account,
+            category=category,
+            type='expense',
+            amount=Decimal('54.00'),
+            date=datetime(
+                2026,
+                3,
+                1,
+                12,
+                tzinfo=timezone.get_current_timezone(),
+            ),
+            source_file_hash='',
+        )
+        row = self._row(1, amount='54.00')
+
+        duplicates = self.service.probable_duplicates(self.upload)
+
+        if row.pk not in duplicates:
+            self.fail('The hand-recorded movement was not offered.')
+        self.assertFalse(duplicates[row.pk].claimed)
+
+        linked = self._apply(row.pk, 'linked', None)
+
+        self.assertEqual(linked.decision, BankStatementRow.Decision.LINKED)
+        self.assertEqual(linked.transaction_id, movement.pk)
+
     def test_manual_transfer_flags_row_as_duplicate(self) -> None:
         row = self._row(1, amount='2231.00')
         other = Account.objects.create(

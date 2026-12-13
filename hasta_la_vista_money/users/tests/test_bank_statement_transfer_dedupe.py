@@ -3,7 +3,7 @@
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Final
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -75,12 +75,6 @@ class TransferDedupeBaseTest(TestCase):
             currency='RUB',
         )
         self.service = BankStatementReconciliationService()
-        classifier = MagicMock()
-        classifier.classify.return_value = 'Прочее'
-        ApplicationContainer.users.category_classifier.override(classifier)
-        self.addCleanup(
-            ApplicationContainer.users.category_classifier.reset_override,
-        )
 
     def tearDown(self) -> None:
         cache.clear()
@@ -137,6 +131,7 @@ class TransferDedupeBaseTest(TestCase):
                         'date': when,
                         'amount': amount,
                         'description': description,
+                        'category_name': 'Прочее',
                         'source_ref': 'statement-ref',
                     },
                 ],
@@ -252,9 +247,9 @@ class OutgoingRowTransferDedupeTest(TransferDedupeBaseTest):
 
         self.assertEqual(result['expense_count'], 1)
         self.assertEqual(result['skipped_count'], 0)
-        self.assertFalse(
-            BankStatementRow.objects.filter(upload=upload).exists(),
-        )
+        row = BankStatementRow.objects.get(upload=upload)
+        self.assertEqual(row.decision, BankStatementRow.Decision.NEW)
+        self.assertIsNotNone(row.transaction_id)
         self.assertTrue(
             Transaction.objects.filter(account=self.source).exists(),
         )
@@ -304,9 +299,9 @@ class OutgoingRowTransferDedupeTest(TransferDedupeBaseTest):
         )
 
         self.assertEqual(result['expense_count'], 1)
-        self.assertFalse(
-            BankStatementRow.objects.filter(upload=upload).exists(),
-        )
+        row = BankStatementRow.objects.get(upload=upload)
+        self.assertEqual(row.decision, BankStatementRow.Decision.NEW)
+        self.assertFalse(row.candidates.exists())
 
     def test_transfer_linked_on_other_end_is_still_offered(self) -> None:
         transfer = self._create_transfer(

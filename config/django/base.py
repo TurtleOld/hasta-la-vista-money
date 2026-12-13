@@ -644,18 +644,6 @@ RECEIPT_CATEGORY_NEW_CATEGORY_SIMILARITY_THRESHOLD: float = config(
     default=0.7,
     cast=float,
 )
-BANK_STATEMENT_CATEGORY_MODEL_BASE_URL: str = config(
-    'BANK_STATEMENT_CATEGORY_MODEL_BASE_URL',
-    default=config('CATEGORY_CLASSIFIER_BASE_URL', default=''),
-)
-BANK_STATEMENT_CATEGORY_MODEL_API_KEY: str = config(
-    'BANK_STATEMENT_CATEGORY_MODEL_API_KEY',
-    default=config('CATEGORY_CLASSIFIER_API_KEY', default=''),
-)
-BANK_STATEMENT_CATEGORY_MODEL_NAME: str = config(
-    'BANK_STATEMENT_CATEGORY_MODEL_NAME',
-    default=config('CATEGORY_CLASSIFIER_MODEL', default=''),
-)
 STATEMENT_FINGERPRINT_KEYS: dict[str, str] = {}
 _statement_fingerprint_keys = config(
     'STATEMENT_FINGERPRINT_KEYS',
