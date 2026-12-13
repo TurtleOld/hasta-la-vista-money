@@ -3128,6 +3128,20 @@ class MarkupSuggestionTest(StatementMarkupFixture):
         self.assertEqual(suggestion.policy, '')
         self.assertIn('По подсказке банка', suggestion.reason)
 
+    def test_uncategorized_label_is_not_a_bank_hint(self) -> None:
+        """A stored absent label is never offered as a hint."""
+        self._category('Без категории')
+        row = self._merchant_row(
+            1,
+            key='KOFEYNYA SHTOL',
+            bank_hint='Без категории',
+        )
+
+        suggestion = self._suggestion(row)
+
+        self.assertEqual(suggestion.source, MerchantSuggestionSource.NONE)
+        self.assertIsNone(suggestion.category_id)
+
     def test_suggestions_cover_only_the_rows_asked_for(self) -> None:
         first = self._merchant_row(1)
         self._merchant_row(2, amount='101.00', key='CH50103')

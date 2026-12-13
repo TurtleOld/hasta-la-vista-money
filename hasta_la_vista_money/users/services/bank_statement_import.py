@@ -84,7 +84,6 @@ if TYPE_CHECKING:
     )
 
 logger = structlog.get_logger(__name__)
-FALLBACK_CATEGORY = 'Без категории'
 # Banks whose reference is a hint: only file hash, stable format and
 # matching operation fields can prove an exact repeat.
 WEAK_REFERENCE_BANKS = frozenset({'raiffeisen', 'sberbank', 'ozon', 'generic'})
@@ -1055,9 +1054,8 @@ class BankStatementImportService:
                                 decision=(
                                     BankStatementRow.Decision.AWAITING_MARKUP
                                 ),
-                                suggested_category=(
-                                    _suggested_category(row.trans)
-                                    or FALLBACK_CATEGORY
+                                suggested_category=_suggested_category(
+                                    row.trans,
                                 ),
                                 source_ref_strength=(row.source_ref_strength),
                             )
@@ -2435,10 +2433,6 @@ class BankStatementImportService:
             BankStatementRow.Decision.PENDING
         ):
             raw_category = str(trusted_category)
-        if not raw_category and reopen_decision == (
-            BankStatementRow.Decision.PENDING
-        ):
-            raw_category = FALLBACK_CATEGORY
         payload: dict[str, Any] = {
             'description': clean_desc,
             'suggested_category': raw_category[: constants.TWO_HUNDRED_FIFTY],

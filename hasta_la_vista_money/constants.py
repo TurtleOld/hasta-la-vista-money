@@ -662,14 +662,7 @@ MERCHANT_KEY_COUNTRY_TOKENS: Final[frozenset[str]] = frozenset(
 MERCHANT_KEY_PERSON_TRANSFER_PATTERNS: Final[tuple[re.Pattern[str], ...]] = (
     re.compile(r'\bc2c\b', re.IGNORECASE),
     re.compile(r'\bown_c2c\b', re.IGNORECASE),
-    re.compile(r'^\s*перевод', re.IGNORECASE),
-    re.compile(r'\bперевод\w*\s+от\b', re.IGNORECASE),
-    re.compile(r'\bвходящ\w*\s+перевод\b', re.IGNORECASE),
-    re.compile(r'\bперевод\w*\s+по\s+номеру\b', re.IGNORECASE),
-    re.compile(
-        r'\bперевод\w*\s+(?:с|на|между)\s+(?:своего\s+)?(?:сч[её]т|карт)',
-        re.IGNORECASE,
-    ),
+    re.compile(r'\bперевод\w*', re.IGNORECASE),
     re.compile(r'\bмежду\s+(?:своими\s+)?сч[её]тами\b', re.IGNORECASE),
     re.compile(
         r'(?<!\d)(?:\+7|8)[\s\-()]*\d{3}[\s\-()]*\d{3}[\s\-()]*\d{2}'
