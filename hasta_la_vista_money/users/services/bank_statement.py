@@ -300,7 +300,6 @@ def raiffeisen_local_category(
 SBERBANK_DATE_COL = 0
 SBERBANK_CATEGORY_COL = 1
 SBERBANK_AMOUNT_COL = 2
-# Row B repeats the bank wording of the card operation around the merchant.
 SBERBANK_CARD_OPERATION: Final = re.compile(
     r'операция по карте(?:\s*\*+)?\s*\d*',
     re.IGNORECASE,
@@ -1759,8 +1758,6 @@ class _SberbankParser(BaseBankStatementParser):
     """
 
     bank_code = 'sberbank'
-    # Version 3 builds the description and the merchant key from row B and
-    # keeps the row A label as the category hint (ADR-0018).
     format_version = 3
 
     def parse(self) -> StatementParseResult:
