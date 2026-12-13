@@ -794,7 +794,12 @@ class TransactionUpdateView(
         return kwargs
 
     def get_merchant_key(self) -> str:
-        """Return the merchant key the edited operation belongs to."""
+        """Return the merchant key the edited operation belongs to.
+
+        An imported row already decided whether the operation names a
+        merchant, so its stored key is trusted as it is: a row the parser
+        left without a key never gets one from the raw text of the row.
+        """
         transaction_obj = self.get_object()
         row = transaction_obj.statement_rows.values_list(
             'merchant_key',
@@ -809,9 +814,7 @@ class TransactionUpdateView(
             return ''
         if is_person_transfer(description) or is_person_transfer(bank_hint):
             return ''
-        if stored_key:
-            return str(stored_key)
-        return row_merchant_key(description, bank_hint=bank_hint)
+        return str(stored_key or '')
 
     def get_form(self, form_class: Any = None) -> TransactionUpdateForm:
         """Group category choices by type."""
@@ -843,11 +846,6 @@ class TransactionUpdateView(
         transaction_obj = self.get_object()
         try:
             with transaction.atomic():
-                previous_category_id = (
-                    Transaction.objects.select_for_update(of=('self',))
-                    .values_list('category_id', flat=True)
-                    .get(pk=transaction_obj.pk)
-                )
                 request.container.transactions.transaction_service().update_transaction(
                     UpdateTransactionCommand(
                         user=request.user,
@@ -859,11 +857,7 @@ class TransactionUpdateView(
                         type_value=cd['type'],
                     ),
                 )
-                self._remember_merchant_rule(
-                    request,
-                    form,
-                    previous_category_id=previous_category_id,
-                )
+                self._remember_merchant_rule(request, form)
             messages.success(request, _('Операция успешно обновлена.'))
             return HttpResponseRedirect(_finances_return_url(request))
         except (
@@ -883,8 +877,6 @@ class TransactionUpdateView(
         self,
         request: 'RequestWithContainer',
         form: TransactionUpdateForm,
-        *,
-        previous_category_id: int,
     ) -> None:
         """Store the chosen category as the future rule of the merchant.
 
@@ -895,7 +887,7 @@ class TransactionUpdateView(
         category = form.cleaned_data['category']
         if not form.cleaned_data.get('update_merchant_rule'):
             return
-        if category is None or category.pk == previous_category_id:
+        if category is None:
             return
         merchant = self.get_merchant_key()
         if not merchant:

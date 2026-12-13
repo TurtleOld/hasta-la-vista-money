@@ -26,6 +26,8 @@ from hasta_la_vista_money.users.services.merchant_categorization import (
     MerchantSuggestionSource,
 )
 
+ALWAYS_ASK = 'always_ask'
+
 if TYPE_CHECKING:
     from hasta_la_vista_money.users.protocols.services import (
         MerchantCategorizationServiceProtocol,
@@ -896,9 +898,21 @@ class MerchantCategoryKeyMigrationTest(TransactionTestCase):
             transaction_type='expense',
             category_id=self.older_category.pk,
         )
-        self.newer_rule = old_rules.objects.create(
+        old_rules.objects.create(
             user_id=self.user.pk,
             merchant_key='ПЯТЁРОЧКА 5678',
+            transaction_type='expense',
+            category_id=self.newer_category.pk,
+        )
+        old_rules.objects.create(
+            user_id=self.user.pk,
+            merchant_key='МАГНИТ 1234',
+            transaction_type='expense',
+            category_id=self.newer_category.pk,
+        )
+        old_rules.objects.create(
+            user_id=self.user.pk,
+            merchant_key='МАГНИТ 5678',
             transaction_type='expense',
             category_id=self.newer_category.pk,
         )
@@ -919,17 +933,72 @@ class MerchantCategoryKeyMigrationTest(TransactionTestCase):
         executor = MigrationExecutor(transaction.get_connection())
         executor.migrate(executor.loader.graph.leaf_nodes())
 
-    def test_migration_normalizes_keys_and_merges_collisions(self) -> None:
+    def _migrated_rules(self) -> dict[str, MerchantCategory]:
         self.executor = MigrationExecutor(transaction.get_connection())
         self.executor.migrate(self.migrate_to)
         apps = self.executor.loader.project_state(self.migrate_to).apps
         rules = apps.get_model('users', 'MerchantCategory').objects.all()
+        return {rule.merchant_key: rule for rule in rules}
 
-        by_key = {rule.merchant_key: rule for rule in rules}
-        self.assertEqual(sorted(by_key), ['MAGNIT', 'ПЯТЁРОЧКА'])
-        self.assertEqual(by_key['ПЯТЁРОЧКА'].pk, self.newer_rule.pk)
-        self.assertEqual(
-            by_key['ПЯТЁРОЧКА'].category_id,
-            self.newer_category.pk,
+    def test_migration_keeps_one_rule_per_normalized_key(self) -> None:
+        by_key = self._migrated_rules()
+
+        self.assertEqual(sorted(by_key), ['MAGNIT', 'МАГНИТ', 'ПЯТЁРОЧКА'])
+
+    def test_rules_of_one_category_merge_into_a_remembered_rule(self) -> None:
+        merged = self._migrated_rules()['МАГНИТ']
+
+        self.assertEqual(merged.mode, MerchantCategory.Mode.REMEMBER)
+        self.assertEqual(merged.category_id, self.newer_category.pk)
+
+    def test_rules_of_different_categories_ask_for_a_choice(self) -> None:
+        merged = self._migrated_rules()['ПЯТЁРОЧКА']
+
+        self.assertEqual(merged.mode, MerchantCategory.Mode.ALWAYS_ASK)
+        self.assertIsNone(merged.category_id)
+
+    def test_rule_with_its_normalized_key_keeps_its_rule(self) -> None:
+        kept = self._migrated_rules()['MAGNIT']
+
+        self.assertEqual(kept.pk, self.normalized_rule.pk)
+        self.assertEqual(kept.mode, MerchantCategory.Mode.REMEMBER)
+        self.assertEqual(kept.category_id, self.older_category.pk)
+
+    def test_keys_of_one_chain_move_without_a_unique_conflict(self) -> None:
+        """A key may become the stored key of a rule that moves further."""
+        executor = MigrationExecutor(transaction.get_connection())
+        executor.migrate(self.migrate_from)
+        old_apps = executor.loader.project_state(self.migrate_from).apps
+        old_rules = old_apps.get_model('users', 'MerchantCategory')
+        old_rules.objects.create(
+            user_id=self.user.pk,
+            merchant_key='MOSCOW1 PYATEROCHKA',
+            transaction_type='expense',
+            category_id=self.older_category.pk,
         )
-        self.assertEqual(by_key['MAGNIT'].pk, self.normalized_rule.pk)
+        old_rules.objects.create(
+            user_id=self.user.pk,
+            merchant_key='MOSCOW PYATEROCHKA',
+            transaction_type='expense',
+            category_id=self.newer_category.pk,
+        )
+
+        migrated = self._migrated_rules()
+
+        self.assertIn('PYATEROCHKA', migrated)
+        self.assertEqual(migrated['PYATEROCHKA'].merchant_key, 'PYATEROCHKA')
+
+    def test_an_existing_always_ask_rule_keeps_the_choice(self) -> None:
+        """A merged group asks for a choice when one rule already asks."""
+        executor = MigrationExecutor(transaction.get_connection())
+        to_mode = [('users', '0038_merchant_category_mode_and_trgm')]
+        executor.migrate(to_mode)
+        apps = executor.loader.project_state(to_mode).apps
+        apps.get_model('users', 'MerchantCategory').objects.filter(
+            merchant_key='МАГНИТ 1234',
+        ).update(mode=ALWAYS_ASK, category_id=None)
+
+        merged = self._migrated_rules()['МАГНИТ']
+
+        self.assertEqual(merged.mode, MerchantCategory.Mode.ALWAYS_ASK)
+        self.assertIsNone(merged.category_id)

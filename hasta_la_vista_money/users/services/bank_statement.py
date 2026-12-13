@@ -428,6 +428,41 @@ def _row_cells_text(row: pd.Series) -> str:
     )
 
 
+_ADJACENT_DIGITS: Final = re.compile(r'\d\d')
+
+
+def _row_label_text(row: pd.Series, description_col: int) -> str:
+    """Return the operation-type cells of one row without its description.
+
+    A generic layout may print the type of operation in a column of its
+    own, so the label is read apart from the text that names the
+    counterparty. Only words name a type of operation, so a document
+    number, a date and an amount stay out of the label and a document
+    number never reads as the phone of a transfer.
+    """
+    cells: list[str] = []
+    for position, cell in enumerate(row):
+        if position == description_col:
+            continue
+        text = str(cell).strip()
+        if text and text != 'nan' and _names_operation_type(text):
+            cells.append(text)
+    return ' '.join(cells)
+
+
+def _names_operation_type(text: str) -> bool:
+    """Return whether a cell is a bank label rather than an identifier.
+
+    ``C2C`` and ``OWN_C2C`` name a type of transfer, while a date, an
+    amount and a prefixed document number always carry two adjacent
+    digits.
+    """
+    return (
+        any(char.isalpha() for char in text)
+        and _ADJACENT_DIGITS.search(text) is None
+    )
+
+
 def _dedup_transactions(
     transactions: list[dict[str, Any]],
     *,
@@ -955,6 +990,10 @@ class _GenericBankParser(BaseBankStatementParser):
             'description': description[:250],
             'source_ref': self._extract_source_ref(row),
             'source_ref_strength': 'weak',
+            'merchant_key': row_merchant_key(
+                description,
+                bank_hint=_row_label_text(row, description_col_idx),
+            ),
             'category_name': (
                 generic_local_category(
                     own_description,

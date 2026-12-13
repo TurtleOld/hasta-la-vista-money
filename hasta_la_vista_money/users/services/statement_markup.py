@@ -75,6 +75,7 @@ from hasta_la_vista_money.users.services.merchant_key import merchant_key
 
 AUTO_LINK: Final = 'auto'
 REFUND_CATEGORY_NAME: Final = 'Возвраты'
+ABSENT_CATEGORY_LABEL: Final = 'без категории'
 _NO_MERCHANT_KINDS: Final = constants.BANK_STATEMENT_ROW_KINDS_WITHOUT_MERCHANT
 
 
@@ -277,6 +278,19 @@ def _key_closes_row(
         and key.amount == row.amount
         and abs(key.day - day) <= key.window
     )
+
+
+def _bank_hint(suggested_category: str) -> str:
+    """Return the bank label of a row, or an empty hint when it has none.
+
+    Rows imported before the label was dropped name the missing category
+    themselves, so the stored label is never matched against the user's
+    categories.
+    """
+    hint = suggested_category.strip()
+    if hint.casefold() == ABSENT_CATEGORY_LABEL:
+        return ''
+    return hint
 
 
 def _lock_claims[MovementT: Model](
@@ -610,14 +624,15 @@ class StatementMarkupService:
             if row.kind in _NO_MERCHANT_KINDS:
                 continue
             key = merchant_key(row.merchant_key)
-            if not key and not row.suggested_category:
+            hint = _bank_hint(row.suggested_category)
+            if not key and not hint:
                 continue
             queries.append(
                 MerchantRowQuery(
                     row_id=row.pk,
                     merchant_key=key,
                     transaction_type=row.transaction_type or '',
-                    bank_hint=row.suggested_category,
+                    bank_hint=hint,
                 ),
             )
         return queries

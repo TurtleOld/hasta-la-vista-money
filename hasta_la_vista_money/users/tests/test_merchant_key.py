@@ -138,6 +138,8 @@ class PersonTransferTest(TestCase):
             'Перевод по номеру +7 900 123-45-67',
             'Входящий перевод от И. И.',
             'Исходящий перевод на карту другого банка',
+            'СБП перевод Иванову Ивану',
+            'Зачисление средств по переводу',
         )
         for description in descriptions:
             with self.subTest(description=description):

@@ -162,6 +162,20 @@ class RosDorBankParserTest(SimpleTestCase):
             all(t['source'] == 'rosdorbank' for t in result.transactions),
         )
 
+    def test_person_transfer_rows_keep_no_merchant_key(self) -> None:
+        """A card-to-card transfer of a person never names a merchant."""
+        result = _RosDorBankParser(FIXTURE).parse()
+        transfers = [
+            t
+            for t in result.transactions
+            if t['kind'] in (RosDorBankRowKind.C2C, RosDorBankRowKind.OWN_C2C)
+        ]
+
+        self.assertTrue(transfers)
+        for t in transfers:
+            with self.subTest(source_ref=t['source_ref']):
+                self.assertEqual(t['merchant_key'] or '', '')
+
     def test_incoming_c2c_without_name_gets_fallback_description(
         self,
     ) -> None:

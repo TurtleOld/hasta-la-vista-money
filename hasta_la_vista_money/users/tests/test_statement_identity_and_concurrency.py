@@ -45,7 +45,6 @@ from hasta_la_vista_money.users.services.bank_statement import (
     StatementParseResult,
 )
 from hasta_la_vista_money.users.services.bank_statement_import import (
-    FALLBACK_CATEGORY,
     BankStatementImportService,
     StatementImportResult,
 )
@@ -1488,10 +1487,7 @@ class StaleRunAfterRetentionTest(TestCase):
         ):
             parser.return_value.parse.return_value = StatementParseResult(
                 transactions=[
-                    {
-                        **self._transactions()[0],
-                        'category_name': FALLBACK_CATEGORY,
-                    },
+                    self._transactions()[0],
                 ],
                 bank=SYNTHETIC_BANK,
             )

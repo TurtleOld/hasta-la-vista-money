@@ -475,6 +475,18 @@ class TransactionRuleUpdateTest(TestCase):
                     response.content.decode(),
                 )
 
+    def test_page_hides_the_checkbox_for_an_imported_transfer(self) -> None:
+        self.movement.description = 'ИВАНОВ ИВАН ИВАНОВИЧ'
+        self.movement.save(update_fields=['description'])
+        BankStatementRow.objects.filter(transaction=self.movement).update(
+            merchant_key='',
+            description='ИВАНОВ ИВАН ИВАНОВИЧ',
+        )
+
+        response = self.client.get(self.url)
+
+        self.assertNotIn('update_merchant_rule', response.content.decode())
+
     def test_checked_box_does_not_remember_a_person_transfer(self) -> None:
         self.movement.description = 'ИВАНОВ ИВАН'
         self.movement.save(update_fields=['description'])
@@ -533,11 +545,19 @@ class TransactionRuleUpdateTest(TestCase):
         self.assertEqual(self.earlier.category_id, self.groceries.pk)
         self.assertEqual(self.account.balance, Decimal('900.00'))
 
-    def test_checked_box_keeps_the_rule_without_a_category_change(self) -> None:
+    def test_checked_box_updates_the_rule_without_a_category_change(
+        self,
+    ) -> None:
         response = self._post(
             self.groceries,
             update_merchant_rule='on',
         )
 
         self.assertEqual(response.status_code, 302)
-        self.assertFalse(MerchantCategory.objects.exists())
+        rule = MerchantCategory.objects.get(
+            user=self.user,
+            merchant_key='PYATEROCHKA',
+            transaction_type=TransactionType.EXPENSE,
+        )
+        self.assertEqual(rule.mode, MerchantCategory.Mode.REMEMBER)
+        self.assertEqual(rule.category_id, self.groceries.pk)

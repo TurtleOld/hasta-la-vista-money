@@ -6474,6 +6474,101 @@ class TestParserMerchantKeys(TestCase):
             ['PYATEROCHKA', ''],
         )
 
+    def test_generic_transfer_label_blocks_a_person_name_key(self) -> None:
+        """A transfer label outside the description names no merchant."""
+        df = pd.DataFrame(
+            {
+                0: ['01.01.2026 10:00', '1'],
+                1: ['', 'Перевод на карту'],
+                2: ['', 'ИВАНОВ ИВАН ИВАНОВИЧ'],
+                3: ['', '-500,00 ₽'],
+                4: ['', ''],
+            },
+        )
+
+        transactions = self._parse(_GenericBankParser, df)
+
+        self.assertEqual(len(transactions), 1)
+        self.assertEqual(transactions[0]['merchant_key'], '')
+
+    def test_raiffeisen_purpose_blocks_a_person_name_key(self) -> None:
+        """The purpose of a compact row keeps a person's name out of the key."""
+        df = pd.DataFrame(
+            [
+                ['01.02.2026 18:14', '', '', ''],
+                ['1\n72', '- 500,00 ₽', 'СБП перевод', ''],
+                ['', '', 'ИВАНОВ ИВАН ИВАНОВИЧ', ''],
+                ['23.01.2026 17:22', '', '', ''],
+                ['311345 73', '- 120,00 ₽', 'Оплата покупки', ''],
+            ],
+        )
+
+        transactions = self._parse(_RaiffeisenBankParser, df)
+
+        self.assertEqual(len(transactions), 2)
+        self.assertEqual(transactions[0]['merchant_key'], '')
+
+    def test_generic_transfer_type_column_blocks_a_person_name_key(
+        self,
+    ) -> None:
+        """A bank type column names the transfer of a person."""
+        for label in ('C2C', 'OWN_C2C'):
+            with self.subTest(label=label):
+                df = pd.DataFrame(
+                    {
+                        0: ['01.01.2026 10:00', '1'],
+                        1: ['', label],
+                        2: ['', 'ИВАНОВ ИВАН ИВАНОВИЧ'],
+                        3: ['', '-500,00 ₽'],
+                        4: ['', ''],
+                    },
+                )
+
+                transactions = self._parse(_GenericBankParser, df)
+
+                self.assertEqual(len(transactions), 1)
+                self.assertEqual(transactions[0]['merchant_key'], '')
+
+    def test_generic_document_number_is_not_a_transfer(self) -> None:
+        """A document number never reads as the phone of a transfer."""
+        for document in ('81234567890', 'DOC-81234567890'):
+            with self.subTest(document=document):
+                df = pd.DataFrame(
+                    {
+                        0: ['01.01.2026 10:00', '1'],
+                        1: ['', document],
+                        2: ['', 'PYATEROCHKA 1234'],
+                        3: ['', '-1500,00 ₽'],
+                        4: ['', ''],
+                    },
+                )
+
+                transactions = self._parse(_GenericBankParser, df)
+
+                self.assertEqual(len(transactions), 1)
+                self.assertEqual(
+                    transactions[0]['merchant_key'],
+                    'PYATEROCHKA',
+                )
+
+    def test_ozon_transfer_with_a_person_name_keeps_no_key(self) -> None:
+        """An Ozon transfer purpose never becomes a merchant key."""
+        df = pd.DataFrame(
+            {
+                0: ['01.01.2026 10:00:00', ''],
+                1: ['DOC1', ''],
+                2: ['СБП перевод ИВАНОВ ИВАН ИВАНОВИЧ', ''],
+                3: ['-500,00 ₽', ''],
+                4: ['', ''],
+            },
+        )
+
+        transactions = self._parse(_OzonBankParser, df)
+
+        self.assertEqual(len(transactions), 1)
+        self.assertNotIn('parse_issue', transactions[0])
+        self.assertEqual(transactions[0]['merchant_key'], '')
+
 
 class TestSberbankParser(TestCase):
     """Unit tests for the Sberbank credit card statement parser."""
@@ -7717,7 +7812,7 @@ class TestProcessBankStatementTaskIntegration(TestCase):
             upload.status,
             BankStatementUpload.Status.AWAITING_CONFIRMATION,
         )
-        self.assertEqual(statement_row.suggested_category, 'Без категории')
+        self.assertEqual(statement_row.suggested_category, '')
         self.assertFalse(
             Category.objects.filter(
                 user=self.user,
