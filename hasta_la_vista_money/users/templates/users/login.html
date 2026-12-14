@@ -70,6 +70,12 @@
                 </div>
             </form>
 
+            {% if password_reset_available %}
+                <div class="auth-footer">
+                    <a href="{% url 'users:password_reset' %}">{% translate 'Забыли пароль?' %}</a>
+                </div>
+            {% endif %}
+
             {% if redirect_to %}
                 <meta http-equiv="refresh" content="0;url={{ redirect_to }}">
             {% endif %}

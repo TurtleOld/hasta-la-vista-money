@@ -18,6 +18,8 @@ from hasta_la_vista_money.users.protocols.services import (
     BankStatementReconciliationServiceProtocol,
     BankStatementRetentionServiceProtocol,
     MerchantCategorizationServiceProtocol,
+    PasswordResetRateLimiterProtocol,
+    PasswordResetServiceProtocol,
     StatementBalanceVerificationServiceProtocol,
     StatementCoverageServiceProtocol,
     StatementMarkupServiceProtocol,
@@ -26,6 +28,9 @@ from hasta_la_vista_money.users.protocols.services import (
 )
 from hasta_la_vista_money.users.repositories.merchant_category_repository import (  # noqa: E501
     MerchantCategoryRepository,
+)
+from hasta_la_vista_money.users.repositories.password_reset_repository import (
+    PasswordResetRepository,
 )
 from hasta_la_vista_money.users.repositories.statement_coverage_repository import (  # noqa: E501
     StatementCoverageRepository,
@@ -50,6 +55,12 @@ from hasta_la_vista_money.users.services.bank_statement_retention import (
 )
 from hasta_la_vista_money.users.services.merchant_categorization import (
     MerchantCategorizationService,
+)
+from hasta_la_vista_money.users.services.password_reset import (
+    EmailPasswordResetChannel,
+    PasswordResetRateLimiter,
+    PasswordResetScheduler,
+    PasswordResetService,
 )
 from hasta_la_vista_money.users.services.statement_balance_verification import (
     StatementBalanceVerificationService,
@@ -182,3 +193,20 @@ class UsersContainer(containers.DeclarativeContainer):
         coverage_service=statement_coverage_service,
         balance_service=balance_service,
     )
+
+    password_reset_repository = providers.Singleton(PasswordResetRepository)
+    email_password_reset_channel = providers.Singleton(
+        EmailPasswordResetChannel,
+    )
+    password_reset_scheduler = providers.Singleton(PasswordResetScheduler)
+    password_reset_service: providers.Factory[PasswordResetServiceProtocol] = (
+        providers.Factory(
+            PasswordResetService,
+            repository=password_reset_repository,
+            channels=providers.List(email_password_reset_channel),
+            scheduler=password_reset_scheduler,
+        )
+    )
+    password_reset_rate_limiter: providers.Factory[
+        PasswordResetRateLimiterProtocol
+    ] = providers.Factory(PasswordResetRateLimiter)

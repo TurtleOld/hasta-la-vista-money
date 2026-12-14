@@ -11455,3 +11455,98 @@ msgstr "Months"
 #: hasta_la_vista_money/users/views/profile.py:323
 msgid "Операции"
 msgstr "Transactions"
+
+#: hasta_la_vista_money/constants.py:241
+#: hasta_la_vista_money/users/templates/users/password_reset_form.html:5
+#: hasta_la_vista_money/users/templates/users/password_reset_form.html:22
+msgid "Восстановление пароля"
+msgstr "Password recovery"
+
+#: hasta_la_vista_money/constants.py:243
+#, python-format
+msgid ""
+"Здравствуйте!\n"
+"\n"
+"Вы запросили восстановление пароля в приложении Hasta La Vista, Money!\n"
+"Чтобы установить новый пароль, перейдите по ссылке:\n"
+"%(reset_url)s\n"
+"\n"
+"Если вы не запрашивали восстановление пароля, просто проигнорируйте это "
+"письмо."
+msgstr ""
+"Hello!\n"
+"\n"
+"You requested a password reset for your Hasta La Vista, Money! account.\n"
+"To set a new password, follow the link:\n"
+"%(reset_url)s\n"
+"\n"
+"If you did not request a password reset, simply ignore this email."
+
+#: hasta_la_vista_money/constants.py:252
+#: hasta_la_vista_money/users/templates/users/password_reset_done.html:28
+msgid ""
+"Если аккаунт с таким email зарегистрирован, мы отправили инструкцию по "
+"восстановлению."
+msgstr ""
+"If an account with this email is registered, we have sent password recovery "
+"instructions."
+
+#: hasta_la_vista_money/constants.py:256
+msgid "Слишком много попыток восстановления пароля. Попробуйте позже."
+msgstr "Too many password recovery attempts. Please try again later."
+
+#: hasta_la_vista_money/constants.py:259
+#: hasta_la_vista_money/users/templates/users/password_reset_confirm.html:73
+msgid "Ссылка для восстановления пароля недействительна или устарела."
+msgstr "The password recovery link is invalid or has expired."
+
+#: hasta_la_vista_money/constants.py:262
+msgid "Восстановление пароля недоступно."
+msgstr "Password recovery is unavailable."
+
+#: hasta_la_vista_money/users/templates/users/login.html:80
+msgid "Забыли пароль?"
+msgstr "Forgot your password?"
+
+#: hasta_la_vista_money/users/templates/users/password_reset_form.html:25
+msgid "Укажите email, на который мы отправим ссылку для установки нового пароля."
+msgstr "Enter the email address to which we will send a link to set a new password."
+
+#: hasta_la_vista_money/users/templates/users/password_reset_form.html:59
+#: hasta_la_vista_money/users/templates/users/password_reset_done.html:31
+#: hasta_la_vista_money/users/templates/users/password_reset_confirm.html:66
+#: hasta_la_vista_money/users/templates/users/password_reset_confirm.html:84
+#: hasta_la_vista_money/users/templates/users/password_reset_limited.html:44
+msgid "Вернуться ко входу"
+msgstr "Back to login"
+
+#: hasta_la_vista_money/users/templates/users/password_reset_form.html:56
+msgid "Отправить ссылку"
+msgstr "Send link"
+
+#: hasta_la_vista_money/users/templates/users/password_reset_done.html:5
+#: hasta_la_vista_money/users/templates/users/password_reset_done.html:23
+msgid "Письмо отправлено"
+msgstr "Email sent"
+
+#: hasta_la_vista_money/users/templates/users/password_reset_confirm.html:26
+msgid "Придумайте новый пароль для входа в приложение."
+msgstr "Create a new password to sign in to the app."
+
+#: hasta_la_vista_money/users/templates/users/password_reset_confirm.html:78
+msgid "Запросить новую ссылку"
+msgstr "Request a new link"
+
+#: hasta_la_vista_money/users/templates/users/password_reset_complete.html:5
+#: hasta_la_vista_money/users/templates/users/password_reset_complete.html:23
+msgid "Пароль установлен"
+msgstr "Password set"
+
+#: hasta_la_vista_money/users/templates/users/password_reset_complete.html:30
+msgid "Теперь вы можете войти в приложение с новым паролем."
+msgstr "You can now sign in to the app with your new password."
+
+#: hasta_la_vista_money/users/templates/users/password_reset_limited.html:5
+#: hasta_la_vista_money/users/templates/users/password_reset_limited.html:23
+msgid "Слишком много попыток"
+msgstr "Too many attempts"

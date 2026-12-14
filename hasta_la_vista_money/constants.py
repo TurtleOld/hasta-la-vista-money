@@ -238,6 +238,36 @@ SUCCESS_MESSAGE_CHANGED_PASSWORD: Final = _(
     'Новый пароль успешно установлен!',
 )
 
+PASSWORD_RESET_EMAIL_SUBJECT: Final = _('Восстановление пароля')
+PASSWORD_RESET_EMAIL_BODY: Final = _(
+    'Здравствуйте!\n\n'
+    'Вы запросили восстановление пароля в приложении '
+    'Hasta La Vista, Money!\n'
+    'Чтобы установить новый пароль, перейдите по ссылке:\n'
+    '%(reset_url)s\n\n'
+    'Если вы не запрашивали восстановление пароля, '
+    'просто проигнорируйте это письмо.',
+)
+PASSWORD_RESET_NEUTRAL_MESSAGE: Final = _(
+    'Если аккаунт с таким email зарегистрирован, '
+    'мы отправили инструкцию по восстановлению.',
+)
+PASSWORD_RESET_RATE_LIMIT_MESSAGE: Final = _(
+    'Слишком много попыток восстановления пароля. Попробуйте позже.',
+)
+PASSWORD_RESET_INVALID_LINK_MESSAGE: Final = _(
+    'Ссылка для восстановления пароля недействительна или устарела.',
+)
+PASSWORD_RESET_UNAVAILABLE_MESSAGE: Final = _(
+    'Восстановление пароля недоступно.',
+)
+RESET_LINK_FROM_EMAIL_FALLBACK: Final = 'noreply@localhost'
+RESET_RATE_LIMIT_CACHE_KEY_PREFIX: Final = 'password_reset'
+PASSWORD_RESET_URL_SCHEMES: Final = ('http', 'https')
+PASSWORD_RESET_DELIVERY_WORKERS: Final = 2
+PASSWORD_RESET_FAILURE_LIMIT: Final = 5
+PASSWORD_RESET_COOLOFF_HOURS: Final = 1
+
 SUCCESS_MESSAGE_CREATE_SELLER: Final = _(
     'Новый продавец успешно добавлен!',
 )
@@ -297,6 +327,7 @@ BALANCE_TREND_KINDS: Final = (
 SUCCESS_CODE: Final = 200
 REDIRECTS: Final = 302
 NOT_FOUND: Final = 404
+TOO_MANY_REQUESTS: Final = 429
 SERVER_ERROR: Final = 500
 
 ACCOUNT_SERVICE_PROVIDER: Final = 'ApplicationContainer.core.account_service'

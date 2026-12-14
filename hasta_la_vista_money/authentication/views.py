@@ -1,6 +1,7 @@
 from typing import Any, cast
 
 from django.contrib.auth.models import AnonymousUser
+from django.db import transaction
 from django.utils.translation import gettext_lazy as _
 from drf_spectacular.openapi import AutoSchema
 from drf_spectacular.utils import OpenApiResponse, extend_schema
@@ -10,6 +11,7 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
+from rest_framework_simplejwt.settings import api_settings
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import (
     TokenObtainPairView,
@@ -169,6 +171,27 @@ class CookieTokenRefreshView(TokenRefreshView):
 
     schema = AutoSchema()
 
+    @staticmethod
+    def _lock_refresh_user(refresh_token: str) -> None:
+        try:
+            payload = RefreshToken(cast('Any', refresh_token)).payload
+        except (InvalidToken, TokenError, TypeError, ValueError, KeyError):
+            return
+        user_id = payload.get(api_settings.USER_ID_CLAIM)
+        if not user_id:
+            return
+        try:
+            locked_user = (
+                User.objects.select_for_update(of=('self',))
+                .order_by('pk')
+                .filter(pk=user_id)
+                .first()
+            )
+        except (ValueError, TypeError):
+            return
+        if locked_user is None:
+            return
+
     def post(self, request: Request, *args: Any, **kwargs: Any) -> Response:
         refresh_token = None
 
@@ -190,12 +213,17 @@ class CookieTokenRefreshView(TokenRefreshView):
             return clear_auth_cookies(response)
 
         try:
-            serializer = self.get_serializer(data={'refresh': refresh_token})
-            serializer.is_valid(raise_exception=True)
-            refresh = serializer.validated_data
+            with transaction.atomic():
+                if isinstance(refresh_token, str):
+                    self._lock_refresh_user(refresh_token)
+                serializer = self.get_serializer(
+                    data={'refresh': refresh_token},
+                )
+                serializer.is_valid(raise_exception=True)
+                refresh = serializer.validated_data
 
-            new_access = refresh['access']
-            new_refresh = refresh.get('refresh', refresh_token)
+                new_access = refresh['access']
+                new_refresh = refresh.get('refresh', refresh_token)
 
             response = Response(
                 {

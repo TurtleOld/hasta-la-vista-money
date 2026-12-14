@@ -5,12 +5,19 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Iterable, Mapping, Sequence
+    from collections.abc import (
+        Callable,
+        Collection,
+        Iterable,
+        Mapping,
+        Sequence,
+    )
     from datetime import date, datetime
     from decimal import Decimal
 
     from django.core.files.uploadedfile import UploadedFile
     from django.db.models import QuerySet
+    from django.http import HttpRequest
 
     from config.containers import ApplicationContainer
     from hasta_la_vista_money.finance_account.models import (
@@ -526,3 +533,45 @@ class MerchantCategorizationServiceProtocol(Protocol):
     ) -> MerchantCategory: ...
 
     def delete_rule(self, *, user_id: int, rule_id: int) -> None: ...
+
+
+@runtime_checkable
+class PasswordResetChannelProtocol(Protocol):
+    """Protocol for a password reset delivery channel."""
+
+    def is_configured(self) -> bool: ...
+
+    def send_reset_link(self, *, email: str, reset_url: str) -> bool: ...
+
+
+@runtime_checkable
+class PasswordResetTaskSchedulerProtocol(Protocol):
+    """Protocol for scheduling password reset delivery tasks."""
+
+    def submit(self, task: Callable[[], None]) -> None: ...
+
+
+@runtime_checkable
+class PasswordResetServiceProtocol(Protocol):
+    """Protocol for password reset request orchestration."""
+
+    def is_available(self) -> bool: ...
+
+    def request_reset(self, email: str) -> None: ...
+
+    def apply_new_password(
+        self,
+        *,
+        user_id: int,
+        token: str,
+        new_password: str,
+    ) -> User | None: ...
+
+
+@runtime_checkable
+class PasswordResetRateLimiterProtocol(Protocol):
+    """Protocol for password reset rate limiting."""
+
+    def consume_request(self, request: HttpRequest, email: str) -> bool: ...
+
+    def consume_confirm(self, request: HttpRequest, uidb64: str) -> bool: ...
