@@ -24,14 +24,12 @@
                 <span>{% translate 'Финансы' %}</span>
             </a>
         </li>
-        {% if user.is_staff %}
         <li>
             <a class="flex items-center gap-3 rounded-xl px-3 py-3 text-sm font-medium transition-colors {% if request.path == '/budget/' %}bg-linear-to-r from-green-50 to-emerald-50 text-green-700 dark:from-green-900/30 dark:to-emerald-900/30 dark:text-green-300{% else %}text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800{% endif %}" href="{% url 'budget:list' %}" data-mobile-menu-link>
                 {% include 'partials/_icon.html' with icon='calendar' class='size-4.5' %}
                 <span>{% translate 'Бюджет' %}</span>
             </a>
         </li>
-        {% endif %}
         <li>
             <a class="flex items-center gap-3 rounded-xl px-3 py-3 text-sm font-medium transition-colors {% if request.path == '/loan/' %}bg-linear-to-r from-green-50 to-emerald-50 text-green-700 dark:from-green-900/30 dark:to-emerald-900/30 dark:text-green-300{% else %}text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800{% endif %}" href="{% url 'loan:list' %}" data-mobile-menu-link>
                 {% include 'partials/_icon.html' with icon='library' class='size-4.5' %}
