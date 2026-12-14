@@ -32,8 +32,15 @@
 
   function formatLocalDateTime(date) {
     return (
-      pad(date.getFullYear()) + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate()) +
-      'T' + pad(date.getHours()) + ':' + pad(date.getMinutes())
+      pad(date.getFullYear()) +
+      '-' +
+      pad(date.getMonth() + 1) +
+      '-' +
+      pad(date.getDate()) +
+      'T' +
+      pad(date.getHours()) +
+      ':' +
+      pad(date.getMinutes())
     );
   }
 
@@ -70,6 +77,7 @@
     submitting: false,
     type: 'expense',
     accountId: '',
+    currency: '',
     categoryId: '',
     amount: '',
     incomeCategories: [],
@@ -81,26 +89,71 @@
     catCreating: false,
   };
 
-  function fab() { return document.querySelector('.accounts-fab'); }
-  function drawer() { return document.querySelector('.accounts-drawer'); }
-  function drawerAmountInput() { return document.querySelector('[data-qa-amount]'); }
-  function drawerAccountSelect() { return document.querySelector('[data-qa-account]'); }
-  function drawerCategorySelect() { return document.querySelector('[data-qa-category]'); }
-  function drawerSubmit() { return document.querySelector('[data-qa-submit]'); }
-  function drawerSubmitTxtIdle() { return document.querySelector('[data-qa-submit-idle]'); }
-  function drawerSubmitTxtBusy() { return document.querySelector('[data-qa-submit-busy]'); }
-  function drawerFabLabel() { return document.querySelector('[data-qa-fab-label]'); }
-  function drawerTabExpense() { return document.querySelector('[data-qa-tab="expense"]'); }
-  function drawerTabIncome() { return document.querySelector('[data-qa-tab="income"]'); }
-  function drawerCatForm() { return document.querySelector('[data-qa-cat-form]'); }
-  function drawerCatNameInput() { return document.querySelector('[data-qa-cat-name]'); }
-  function drawerCatSaveBtn() { return document.querySelector('[data-qa-cat-save]'); }
+  function fab() {
+    return document.querySelector('.accounts-fab');
+  }
+  function drawer() {
+    return document.querySelector('.accounts-drawer');
+  }
+  function drawerAmountInput() {
+    return document.querySelector('[data-qa-amount]');
+  }
+  function drawerAccountSelect() {
+    return document.querySelector('[data-qa-account]');
+  }
+  function drawerCurrency() {
+    return document.querySelector('[data-qa-currency]');
+  }
+  function drawerCategorySelect() {
+    return document.querySelector('[data-qa-category]');
+  }
+  function drawerSubmit() {
+    return document.querySelector('[data-qa-submit]');
+  }
+  function drawerSubmitTxtIdle() {
+    return document.querySelector('[data-qa-submit-idle]');
+  }
+  function drawerSubmitTxtBusy() {
+    return document.querySelector('[data-qa-submit-busy]');
+  }
+  function drawerFabLabel() {
+    return document.querySelector('[data-qa-fab-label]');
+  }
+  function drawerTabExpense() {
+    return document.querySelector('[data-qa-tab="expense"]');
+  }
+  function drawerTabIncome() {
+    return document.querySelector('[data-qa-tab="income"]');
+  }
+  function drawerCatForm() {
+    return document.querySelector('[data-qa-cat-form]');
+  }
+  function drawerCatNameInput() {
+    return document.querySelector('[data-qa-cat-name]');
+  }
+  function drawerCatSaveBtn() {
+    return document.querySelector('[data-qa-cat-save]');
+  }
+
+  function selectedAccountCurrency() {
+    const select = drawerAccountSelect();
+    if (!select) return '';
+    const option = select.options[select.selectedIndex];
+    return (option && option.dataset.currency) || '';
+  }
+
+  function syncDrawerCurrency() {
+    drawerState.currency = selectedAccountCurrency();
+    const el = drawerCurrency();
+    if (el) el.textContent = drawerState.currency;
+  }
 
   function applyDrawerState() {
     const fabEl = fab();
     const drawerEl = drawer();
     if (fabEl) fabEl.setAttribute('data-open', drawerState.open ? '1' : '0');
-    if (drawerEl) drawerEl.setAttribute('data-open', drawerState.open ? '1' : '0');
+    if (drawerEl)
+      drawerEl.setAttribute('data-open', drawerState.open ? '1' : '0');
 
     const labelEl = drawerFabLabel();
     if (labelEl) labelEl.classList.toggle('is-hidden-icon', drawerState.open);
@@ -112,20 +165,22 @@
 
     const submitEl = drawerSubmit();
     if (submitEl) {
-      submitEl.disabled = (
+      submitEl.disabled =
         drawerState.submitting ||
         !hasValidDrawerAmount() ||
         !drawerState.accountId ||
-        !drawerState.categoryId
-      );
+        !drawerState.categoryId;
     }
     const idleTxt = drawerSubmitTxtIdle();
     const busyTxt = drawerSubmitTxtBusy();
-    if (idleTxt) idleTxt.classList.toggle('is-hidden-icon', drawerState.submitting);
-    if (busyTxt) busyTxt.classList.toggle('is-hidden-icon', !drawerState.submitting);
+    if (idleTxt)
+      idleTxt.classList.toggle('is-hidden-icon', drawerState.submitting);
+    if (busyTxt)
+      busyTxt.classList.toggle('is-hidden-icon', !drawerState.submitting);
 
     const catForm = drawerCatForm();
-    if (catForm) catForm.classList.toggle('is-hidden-icon', !drawerState.catFormOpen);
+    if (catForm)
+      catForm.classList.toggle('is-hidden-icon', !drawerState.catFormOpen);
     const saveBtn = drawerCatSaveBtn();
     if (saveBtn) saveBtn.disabled = drawerState.catCreating;
   }
@@ -180,9 +235,10 @@
         return;
       }
       const entry = { id: data.id, name: data.name };
-      const list = drawerState.type === 'income'
-        ? drawerState.incomeCategories
-        : drawerState.expenseCategories;
+      const list =
+        drawerState.type === 'income'
+          ? drawerState.incomeCategories
+          : drawerState.expenseCategories;
       const existing = list.find((c) => String(c.id) === String(entry.id));
       if (!existing) list.unshift(entry);
       drawerState.categoryId = String(entry.id);
@@ -200,9 +256,10 @@
   function syncDrawerCategorySelect() {
     const select = drawerCategorySelect();
     if (!select) return;
-    const list = drawerState.type === 'income'
-      ? drawerState.incomeCategories
-      : drawerState.expenseCategories;
+    const list =
+      drawerState.type === 'income'
+        ? drawerState.incomeCategories
+        : drawerState.expenseCategories;
     select.innerHTML = '';
     list.forEach((cat) => {
       const opt = document.createElement('option');
@@ -213,7 +270,9 @@
     if (!list.length) {
       drawerState.categoryId = '';
     } else {
-      const match = list.find((c) => String(c.id) === String(drawerState.categoryId));
+      const match = list.find(
+        (c) => String(c.id) === String(drawerState.categoryId),
+      );
       drawerState.categoryId = match ? String(match.id) : String(list[0].id);
       select.value = drawerState.categoryId;
     }
@@ -285,7 +344,9 @@
    * ────────────────────────────────────────────────────────────── */
   const toastState = { timer: null };
 
-  function toastEl() { return document.querySelector('.accounts-toast'); }
+  function toastEl() {
+    return document.querySelector('.accounts-toast');
+  }
 
   function showToast(detail) {
     const el = toastEl();
@@ -309,13 +370,17 @@
       !hasValidDrawerAmount() ||
       !drawerState.accountId ||
       !drawerState.categoryId
-    ) return;
+    )
+      return;
     drawerState.submitting = true;
     applyDrawerState();
 
+    const submitType = drawerState.type;
+    const submitAmount = normalizedSubmitAmount();
+    const submitCurrency = drawerState.currency;
     const formData = new FormData();
-    formData.append('operation_type', drawerState.type);
-    formData.append('amount', normalizedSubmitAmount());
+    formData.append('operation_type', submitType);
+    formData.append('amount', submitAmount);
     formData.append('account', drawerState.accountId);
     formData.append('category', drawerState.categoryId);
     formData.append('date', formatLocalDateTime(new Date()));
@@ -333,8 +398,9 @@
       });
 
       if (response.ok || response.redirected) {
-        const sign = drawerState.type === 'income' ? '+' : '−';
-        showToast({ message: sign + normalizedSubmitAmount() + ' ₽' });
+        const sign = submitType === 'income' ? '+' : '−';
+        const currency = submitCurrency ? ' ' + submitCurrency : '';
+        showToast({ message: sign + submitAmount + currency });
         drawerState.amount = '';
         const input = drawerAmountInput();
         if (input) input.value = '';
@@ -370,9 +436,11 @@
     });
     document.addEventListener('keydown', (event) => {
       if (event.key === 'Escape') {
-        document.querySelectorAll('[data-balance-help][open]').forEach((help) => {
-          help.open = false;
-        });
+        document
+          .querySelectorAll('[data-balance-help][open]')
+          .forEach((help) => {
+            help.open = false;
+          });
       }
     });
 
@@ -390,9 +458,11 @@
       accountSelect.value = drawerState.accountId;
       accountSelect.addEventListener('change', () => {
         drawerState.accountId = accountSelect.value;
+        syncDrawerCurrency();
         applyDrawerState();
       });
     }
+    syncDrawerCurrency();
 
     syncDrawerCategorySelect();
 
@@ -406,7 +476,9 @@
 
     const amountInput = drawerAmountInput();
     if (amountInput) {
-      amountInput.addEventListener('input', (event) => setDrawerAmount(event.target.value));
+      amountInput.addEventListener('input', (event) =>
+        setDrawerAmount(event.target.value),
+      );
     }
 
     const form = document.querySelector('[data-qa-form]');
@@ -442,11 +514,10 @@
       if (!canvas) return;
       const target = event.detail && event.detail.target;
       if (!target) return;
-      const willReplace = (
+      const willReplace =
         target === canvas ||
         target.contains(canvas) ||
-        target.id === 'balance-trend-widget'
-      );
+        target.id === 'balance-trend-widget';
       if (willReplace) {
         const existing = window.Chart.getChart(canvas);
         if (existing) existing.destroy();
@@ -454,7 +525,10 @@
     });
 
     document.addEventListener('htmx:afterSwap', () => {
-      if (window.BalanceTrendWidget && typeof window.BalanceTrendWidget.init === 'function') {
+      if (
+        window.BalanceTrendWidget &&
+        typeof window.BalanceTrendWidget.init === 'function'
+      ) {
         window.BalanceTrendWidget.init();
       }
       applyHideBalance();
@@ -511,7 +585,11 @@
       /* Click outside drawer closes it (when open). */
       if (drawerState.open) {
         const drawerEl = drawer();
-        if (drawerEl && !drawerEl.contains(target) && !target.closest('.accounts-fab')) {
+        if (
+          drawerEl &&
+          !drawerEl.contains(target) &&
+          !target.closest('.accounts-fab')
+        ) {
           closeDrawer();
         }
       }

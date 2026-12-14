@@ -9,16 +9,18 @@ error handling for financial operations.
 """
 
 from collections.abc import Sequence
+from datetime import datetime
 from typing import Any, cast
 
 from django.core.exceptions import ValidationError
-from django.db.models import Q
+from django.db.models import Q, QuerySet
 from django.forms import (
     BooleanField,
     CharField,
     ChoiceField,
     DateField,
     DateInput,
+    DateTimeField,
     FileField,
     FileInput,
     Form,
@@ -27,6 +29,7 @@ from django.forms import (
     ModelChoiceField,
     Select,
 )
+from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
 from hasta_la_vista_money import constants
@@ -47,6 +50,7 @@ from hasta_la_vista_money.finance_account.validators import (
     validate_account_balance,
     validate_credit_fields_required,
     validate_different_accounts,
+    validate_positive_amount,
     validate_same_currency,
 )
 from hasta_la_vista_money.transactions.forms import TransactionForm
@@ -496,6 +500,102 @@ class TransferMoneyAccountForm(BaseTransferForm, FormValidationMixin):
         labels = {
             'exchange_date': _('Дата перевода'),
         }
+
+
+class ComposerTransferForm(Form):
+    """Validation for the transfer tab of the new-operation composer."""
+
+    from_account = ModelChoiceField(
+        queryset=Account.objects.none(),
+        label=_('Откуда'),
+        error_messages={
+            'invalid_choice': _('Счёт не найден или недоступен.'),
+        },
+    )
+    to_account = ModelChoiceField(
+        queryset=Account.objects.none(),
+        label=_('Куда'),
+        error_messages={
+            'invalid_choice': _('Счёт не найден или недоступен.'),
+        },
+    )
+    amount = DecimalField(
+        label=_('Сумма'),
+        max_digits=constants.TWENTY,
+        decimal_places=constants.TWO,
+    )
+    date = DateTimeField(
+        label=_('Дата и время'),
+        input_formats=list(constants.HTML5_DATETIME_LOCAL_INPUT_FORMATS),
+    )
+    notes = CharField(
+        label=_('Заметка'),
+        required=False,
+    )
+
+    def __init__(
+        self,
+        *args: Any,
+        account_queryset: QuerySet[Account] | None = None,
+        **kwargs: Any,
+    ) -> None:
+        super().__init__(*args, **kwargs)
+        if account_queryset is not None:
+            cast(
+                'ModelChoiceField[Account]',
+                self.fields['from_account'],
+            ).queryset = account_queryset
+            cast(
+                'ModelChoiceField[Account]',
+                self.fields['to_account'],
+            ).queryset = account_queryset
+
+    def clean_date(self) -> datetime:
+        date_value = self.cleaned_data.get('date')
+        if not isinstance(date_value, datetime):
+            raise ValidationError(_('Укажите корректную дату и время'))
+        if timezone.is_naive(date_value):
+            return timezone.make_aware(date_value)
+        return date_value
+
+    def clean(self) -> dict[str, Any]:
+        cleaned_data = super().clean() or {}
+        for field_name in ('from_account', 'to_account'):
+            account = cleaned_data.get(field_name)
+            if account is None:
+                continue
+            if account.is_archived:
+                self.add_error(
+                    field_name,
+                    _('Архивный счёт недоступен для новых операций.'),
+                )
+            elif account.is_deposit:
+                self.add_error(
+                    field_name,
+                    _(
+                        'Перевод со вклада или на вклад доступен только '
+                        'через сервис вкладов.',
+                    ),
+                )
+        from_account = cleaned_data.get('from_account')
+        to_account = cleaned_data.get('to_account')
+        amount = cleaned_data.get('amount')
+        if from_account and to_account:
+            try:
+                validate_different_accounts(from_account, to_account)
+            except ValidationError as error:
+                self.add_error('to_account', error.message)
+            try:
+                validate_same_currency(from_account, to_account)
+            except ValidationError as error:
+                self.add_error('to_account', error.message)
+        if from_account and amount:
+            try:
+                validate_positive_amount(amount)
+                validate_account_balance(from_account, amount)
+            except ValidationError as error:
+                self.add_error('from_account', error.message)
+        return cleaned_data
 
 
 class BalanceAdjustmentForm(Form):

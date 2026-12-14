@@ -174,13 +174,13 @@
         <form class="accounts-drawer-body" data-qa-form>
             <div class="accounts-drawer-amt">
                 <input type="text" inputmode="decimal" placeholder="0" data-qa-amount>
-                <span class="cur">₽</span>
+                <span class="cur" data-qa-currency>{% if drawer_accounts %}{{ drawer_accounts.0.currency }}{% endif %}</span>
             </div>
             <div class="accounts-drawer-field">
                 <label>{% translate 'Счёт' %}</label>
                 <select data-qa-account>
                     {% for account in drawer_accounts %}
-                        <option value="{{ account.id }}">{{ account.name_account }}</option>
+                        <option value="{{ account.id }}" data-currency="{{ account.currency }}">{{ account.name_account }}</option>
                     {% endfor %}
                 </select>
             </div>

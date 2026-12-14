@@ -66,6 +66,7 @@ from hasta_la_vista_money.finance_account.analytics_currency import (
 from hasta_la_vista_money.finance_account.forms import (
     AddAccountForm,
     BalanceAdjustmentForm,
+    ComposerTransferForm,
     TransactionUpdateForm,
     TransferMoneyAccountForm,
 )
@@ -541,9 +542,11 @@ class FinancesCreateView(LoginRequiredMixin, TemplateView):
         return context
 
     def post(self, request: Any, *args: Any, **kwargs: Any) -> HttpResponse:
-        """Handle POST: create income or expense based on operation_type."""
+        """Handle POST: create income, expense, or transfer."""
         operation_type = request.POST.get('operation_type', 'expense')
-        if operation_type == 'income':
+        if operation_type == 'transfer':
+            response = self._create_transfer(request)
+        elif operation_type == 'income':
             response = self._create_transaction(
                 request,
                 TransactionType.INCOME,
@@ -556,6 +559,68 @@ class FinancesCreateView(LoginRequiredMixin, TemplateView):
         if request.headers.get('HX-Request') == 'true':
             return self._quick_add_response(response)
         return response
+
+    def _create_transfer(self, request: Any) -> HttpResponse:
+        typed_request = cast('RequestWithContainer', request)
+        accounts = Account.objects.filter(user=request.user).order_by(
+            'name_account',
+        )
+        form_data = request.POST.copy()
+        form_data['notes'] = request.POST.get('description', '')
+        form = ComposerTransferForm(form_data, account_queryset=accounts)
+        if not form.is_valid():
+            messages.error(request, self._transfer_form_error(form))
+            return self._transfer_error_redirect()
+        cleaned = form.cleaned_data
+        try:
+            typed_request.container.finance_account.transfer_service().transfer_money(
+                from_account=cleaned['from_account'],
+                to_account=cleaned['to_account'],
+                amount=cleaned['amount'],
+                user=request.user,
+                exchange_date=cleaned['date'],
+                notes=cleaned.get('notes') or '',
+            )
+            messages.success(request, constants.SUCCESS_MESSAGE_TRANSFER_MONEY)
+        except (
+            ValidationError,
+            ValueError,
+            TypeError,
+            PermissionDenied,
+        ) as error:
+            messages.error(request, _error_text(error))
+            return self._transfer_error_redirect()
+        return self._transfer_success_redirect(request, cleaned)
+
+    @staticmethod
+    def _transfer_form_error(form: ComposerTransferForm) -> str:
+        for field_errors in form.errors.values():
+            for error in field_errors:
+                return str(error)
+        return str(_('Пожалуйста, исправьте ошибки в форме.'))
+
+    @staticmethod
+    def _transfer_error_redirect() -> HttpResponseRedirect:
+        return HttpResponseRedirect(
+            f'{reverse("finances_create")}?{urlencode({"type": "transfer"})}',
+        )
+
+    @staticmethod
+    def _transfer_success_redirect(
+        request: Any,
+        cleaned: dict[str, Any],
+    ) -> HttpResponseRedirect:
+        if request.POST.get('action') != 'save_and_add':
+            return HttpResponseRedirect(reverse('finances'))
+        params = {
+            'type': 'transfer',
+            'from_account': cleaned['from_account'].pk,
+            'to_account': cleaned['to_account'].pk,
+        }
+        params.update(_date_query_params(cleaned.get('date')))
+        return HttpResponseRedirect(
+            f'{reverse("finances_create")}?{urlencode(params)}',
+        )
 
     @staticmethod
     def _quick_add_response(response: HttpResponse) -> HttpResponse:
@@ -585,17 +650,12 @@ class FinancesCreateView(LoginRequiredMixin, TemplateView):
         """
         if request.POST.get('action') != 'save_and_add':
             return HttpResponseRedirect(reverse('finances'))
-        op_date = cleaned.get('date')
         params = {
             'type': operation_type,
             'category': cleaned['category'].pk,
             'account': cleaned['account'].pk,
         }
-        if isinstance(op_date, datetime):
-            params['date'] = op_date.date().isoformat()
-            params['time'] = op_date.time().strftime('%H:%M')
-        elif isinstance(op_date, date):
-            params['date'] = op_date.isoformat()
+        params.update(_date_query_params(cleaned.get('date')))
         return HttpResponseRedirect(
             f'{reverse("finances_create")}?{urlencode(params)}',
         )
@@ -725,6 +785,17 @@ def _error_text(error: Exception) -> str:
     if isinstance(error, ValidationError):
         return ' '.join(str(message) for message in error.messages)
     return str(error)
+
+
+def _date_query_params(op_date: Any) -> dict[str, str]:
+    if isinstance(op_date, datetime):
+        return {
+            'date': op_date.date().isoformat(),
+            'time': op_date.time().strftime('%H:%M'),
+        }
+    if isinstance(op_date, date):
+        return {'date': op_date.isoformat()}
+    return {}
 
 
 def _finances_return_url(request: HttpRequest) -> str:
