@@ -107,6 +107,8 @@ class DeleteUserFromGroupView(
         user = self.request.user
         if not isinstance(user, User):
             raise PermissionDenied
+        # A member may leave a group themselves; removing another member
+        # requires ownership of the selected group.
         if form.cleaned_data['user'] != user and not user_can_manage_group(
             user,
             form.cleaned_data['group'],

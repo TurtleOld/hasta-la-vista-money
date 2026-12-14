@@ -33,6 +33,7 @@ from hasta_la_vista_money.users.forms import (
     UpdateUserForm,
 )
 from hasta_la_vista_money.users.models import (
+    FamilyGroupMembership,
     User,
 )
 from hasta_la_vista_money.users.services.cache import (
@@ -125,7 +126,12 @@ class ListUsers(
         context['user_update_pass_form'] = user_update_pass_form
         context['user_statistics'] = user_statistics
         context['user'] = user
-        context['family_groups'] = get_family_groups(user, self.request)
+        family_groups = get_family_groups(user, self.request)
+        context['family_groups'] = family_groups
+        context['has_owned_family_groups'] = any(
+            group['role'] == FamilyGroupMembership.Role.OWNER
+            for group in family_groups
+        )
         context['timezone_choices'] = get_available_timezones()
         return context
 
