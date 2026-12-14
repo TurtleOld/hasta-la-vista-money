@@ -26,6 +26,7 @@ from django.db.models import (
     IntegerField,
     JSONField,
     Model,
+    OneToOneField,
     PositiveBigIntegerField,
     PositiveIntegerField,
     PositiveSmallIntegerField,
@@ -137,6 +138,17 @@ class DashboardWidget(Model):
             str: Formatted string with username and widget type.
         """
         return f'{self.user.username} - {self.widget_type}'
+
+
+class DashboardWidgetState(Model):
+    """Per-user flag marking the default widget set as applied."""
+
+    user = OneToOneField(
+        User,
+        on_delete=CASCADE,
+        related_name='dashboard_widget_state',
+    )
+    initialized = BooleanField(default=False)
 
 
 class BankStatementUpload(Model):

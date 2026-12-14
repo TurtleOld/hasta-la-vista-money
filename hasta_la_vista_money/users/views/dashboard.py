@@ -1,7 +1,7 @@
 import json
 import sys
 import traceback
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from decimal import Decimal
 from operator import itemgetter
 from typing import TYPE_CHECKING, Any, Literal, TypedDict, cast
@@ -71,12 +71,15 @@ def _dashboard_scope(request: HttpRequest) -> str:
     return request.GET.get('group_id', constants.FAMILY_SCOPE)
 
 
-def _dashboard_currency(request: HttpRequest, user: User) -> str:
-    """Analytics currency of the user's own accounts, as widgets count them.
+def _dashboard_currency(
+    request: HttpRequest,
+    users: Iterable[User],
+) -> str:
+    """Analytics currency of the accounts in the selected dashboard scope.
 
     The choice stays in the session for the wider family page scope.
     """
-    return get_analytics_currency(request, [user], remember=False).currency
+    return get_analytics_currency(request, users, remember=False).currency
 
 
 class TransactionDict(TypedDict):
@@ -188,10 +191,14 @@ class DashboardView(LoginRequiredMixin, TemplateView):
                 ),
             )
             context['selected_group_id'] = scope
-            markup_service = cast(
+            container = cast(
                 'RequestWithContainer',
                 self.request,
-            ).container.users.statement_markup_service()
+            ).container
+            container.users.dashboard_widget_service().ensure_default_widgets(
+                user,
+            )
+            markup_service = container.users.statement_markup_service()
             (
                 context['markup_pending_count'],
                 context['markup_upload_id'],
@@ -422,7 +429,7 @@ class DashboardDataView(LoginRequiredMixin, View):
 
     def _get_expense_heatmap_data(
         self,
-        user: User,
+        users: list[User],
         period: str,
         currency: str,
     ) -> list[list[Any]]:
@@ -434,7 +441,7 @@ class DashboardDataView(LoginRequiredMixin, View):
         grouped_expenses = (
             Transaction.objects.without_adjustments()
             .filter(
-                user=user,
+                user__in=users,
                 account__currency=currency,
                 type=TransactionType.EXPENSE,
                 date__gte=current_start,
@@ -456,6 +463,7 @@ class DashboardDataView(LoginRequiredMixin, View):
         self,
         request: HttpRequest,
         user: User,
+        users: list[User],
         currency: str,
     ) -> list[dict[str, Any]]:
         """Return over-limit and near-limit categories for current month."""
@@ -465,14 +473,18 @@ class DashboardDataView(LoginRequiredMixin, View):
         )
         month_start = timezone.localdate().replace(day=1)
         expense_categories = list(
-            get_categories(user, TransactionType.EXPENSE, users=[user]),
+            get_categories(
+                user,
+                TransactionType.EXPENSE,
+                users=users,
+            ),
         )
         overview = budget_service.aggregate_budget_limit_overview(
             user=user,
             months=[month_start],
             expense_categories=expense_categories,
             currency=currency,
-            users=[user],
+            users=users,
         )
         hot_categories = [
             category
@@ -516,17 +528,21 @@ class DashboardDataView(LoginRequiredMixin, View):
                 )
 
             period = request.GET.get('period', 'month')
-            currency = _dashboard_currency(request, user)
-
-            widgets = DashboardWidget.objects.filter(
-                user=user,
-                is_visible=True,
-            ).order_by('position')
+            scope = _dashboard_scope(request)
+            users = readable_users(user, scope)
+            currency = _dashboard_currency(request, users)
+            dashboard_widget_service = cast(
+                'RequestWithContainer',
+                request,
+            ).container.users.dashboard_widget_service()
+            dashboard_widget_service.ensure_default_widgets(user)
+            widgets = dashboard_widget_service.visible_widgets(user)
 
             stats: DashboardSummaryStatisticsDict = (
                 _views_module().get_dashboard_summary_statistics(
                     user,
                     currency,
+                    users=users,
                 )
             )
 
@@ -541,6 +557,7 @@ class DashboardDataView(LoginRequiredMixin, View):
                 user,
                 period,
                 currency,
+                users=users,
             )
             recent_transactions = self._get_recent_transactions(user)
 
@@ -551,21 +568,28 @@ class DashboardDataView(LoginRequiredMixin, View):
                     'stats': serializable_stats,
                     'trends': trends,
                     'expense_heatmap': self._get_expense_heatmap_data(
-                        user,
+                        users,
                         period,
                         currency,
                     ),
                     'hot_budget_categories': self._get_hot_budget_categories(
                         request,
                         user,
+                        users,
                         currency,
                     ),
                 },
                 'comparison': comparison_data,
                 'recent_transactions': recent_transactions,
                 'click_through': {
-                    'expense_list_url': _finances_url('expense'),
-                    'income_list_url': _finances_url('income'),
+                    'expense_list_url': _finances_url(
+                        'expense',
+                        {'group_id': scope},
+                    ),
+                    'income_list_url': _finances_url(
+                        'income',
+                        {'group_id': scope},
+                    ),
                 },
             }
 
@@ -609,6 +633,14 @@ class DashboardWidgetConfigView(LoginRequiredMixin, View):
         data = json.loads(request.body)
         action = data.get('action')
 
+        if action == 'restore_defaults':
+            widget_service = cast(
+                'RequestWithContainer',
+                request,
+            ).container.users.dashboard_widget_service()
+            widget_service.restore_default_widgets(user)
+            return JsonResponse({'status': 'ok'})
+
         if action == 'delete':
             widget_id = data.get('widget_id')
             if not widget_id:
@@ -625,7 +657,7 @@ class DashboardWidgetConfigView(LoginRequiredMixin, View):
         widget_id = data.get('widget_id')
         widget_type = data.get('widget_type')
         config = data.get('config', {})
-        position = data.get('position', 0)
+        position = data.get('position')
         width = data.get('width')
         height = data.get('height')
 
@@ -636,7 +668,8 @@ class DashboardWidgetConfigView(LoginRequiredMixin, View):
                 user=user,
             )
             widget.config = config
-            widget.position = position
+            if position is not None:
+                widget.position = position
             if width is not None:
                 widget.width = width
             if height is not None:
@@ -649,7 +682,7 @@ class DashboardWidgetConfigView(LoginRequiredMixin, View):
                 user=user,
                 widget_type=widget_type,
                 config=config,
-                position=position,
+                position=position if position is not None else 0,
                 width=width if width is not None else 6,
                 height=height if height is not None else 300,
             )
@@ -711,7 +744,7 @@ class DashboardDrillDownView(LoginRequiredMixin, View):
             category_id=category_id,
             date_str=date_str,
             data_type=data_type,
-            currency=_dashboard_currency(request, user),
+            currency=_dashboard_currency(request, [user]),
         )
 
         return JsonResponse(drill_data)
@@ -739,7 +772,7 @@ class DashboardComparisonView(LoginRequiredMixin, View):
         comparison_data = _views_module().get_period_comparison(
             user=user,
             period_type=period_type,
-            currency=_dashboard_currency(request, user),
+            currency=_dashboard_currency(request, [user]),
         )
 
         return JsonResponse(comparison_data)

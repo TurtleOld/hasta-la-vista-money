@@ -24,6 +24,7 @@ from hasta_la_vista_money.transactions.models import (
 from hasta_la_vista_money.users.models import User
 from hasta_la_vista_money.users.services.cache import (
     get_dashboard_summary_cache_key,
+    statistics_scope_key,
 )
 from hasta_la_vista_money.users.services.groups import (
     get_family_groups,
@@ -1096,9 +1097,16 @@ class DashboardSummaryStatisticsDict(TypedDict):
 def get_dashboard_summary_statistics(
     user: User,
     currency: str,
+    users: Iterable[User] | None = None,
 ) -> DashboardSummaryStatisticsDict:
     """Return the dashboard widget payload in one currency."""
-    cache_key = get_dashboard_summary_cache_key(user.pk, currency)
+    selected_users = list(users or [user])
+    scope = statistics_scope_key(member.pk for member in selected_users)
+    cache_key = get_dashboard_summary_cache_key(
+        user.pk,
+        currency,
+        scope,
+    )
     cached_stats = cache.get(cache_key)
 
     if cached_stats is not None:
@@ -1108,7 +1116,6 @@ def get_dashboard_summary_statistics(
     today = now.date()
     stats_filter = StatisticsFilters(currency=currency)
     start, end = stats_filter.date_range(today)
-    users = [user]
 
     from hasta_la_vista_money.users.services.category_statistics_service import (
         _top_categories_qs,
@@ -1116,14 +1123,14 @@ def get_dashboard_summary_statistics(
 
     stats: DashboardSummaryStatisticsDict = {
         'months_data': _six_months_data(
-            users,
+            selected_users,
             today,
             stats_filter,
         ),
         'top_expense_categories': list(
             _top_categories_qs(
                 TransactionType.EXPENSE,
-                users,
+                selected_users,
                 stats_filter,
                 start,
                 end,

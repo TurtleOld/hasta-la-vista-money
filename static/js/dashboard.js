@@ -77,6 +77,11 @@ class DashboardManager {
 
     _clear(node) { if (node) while (node.firstChild) node.removeChild(node.firstChild); }
 
+    _gridText(key, fallback) {
+        const grid = document.getElementById('widgets-grid');
+        return grid?.dataset?.[key] || fallback;
+    }
+
     _createSVG(paths, attrs = {}) {
         const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
         if (attrs.class) svg.setAttribute('class', String(attrs.class));
@@ -232,6 +237,13 @@ class DashboardManager {
                 return;
             }
 
+            const restoreDefaultsBtn = e.target.closest('.btn-restore-defaults');
+            if (restoreDefaultsBtn) {
+                e.preventDefault();
+                this.restoreDefaultWidgets();
+                return;
+            }
+
             const removeBtn = e.target.closest('.btn-remove-widget');
             if (removeBtn) {
                 e.preventDefault();
@@ -309,8 +321,13 @@ class DashboardManager {
             });
             const p = this._el('p', { class: 'text-lg font-medium text-gray-600 dark:text-gray-400' });
             p.textContent = 'Добавьте виджеты для отображения данных';
+            const restoreBtn = this._el('button', {
+                type: 'button',
+                class: 'btn-restore-defaults dashboard-button dashboard-button-primary mt-4'
+            }, this._gridText('restoreDefaultsLabel', 'Восстановить стандартные виджеты'));
             emptyState.appendChild(svg);
             emptyState.appendChild(p);
+            emptyState.appendChild(restoreBtn);
             grid.appendChild(emptyState);
             return;
         }
@@ -982,6 +999,28 @@ class DashboardManager {
         } catch (error) {
             console.error('Error adding widget:', error);
             this.showError('Ошибка добавления виджета: ' + (error?.message || 'Неизвестная ошибка'));
+        }
+    }
+
+    async restoreDefaultWidgets() {
+        try {
+            const csrfToken = this.getCsrfToken();
+            if (!csrfToken) throw new Error('CSRF token not found');
+
+            const response = await this._safeFetch('widget/', null, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
+                body: JSON.stringify({ action: 'restore_defaults' }),
+            });
+
+            if (!response.ok) {
+                const errorData = await response.json().catch(() => ({}));
+                throw new Error(errorData.error || 'Failed to restore widgets');
+            }
+            await this.loadDashboard();
+        } catch (error) {
+            console.error('Error restoring default widgets:', error);
+            this.showError(this._gridText('restoreDefaultsError', 'Ошибка восстановления стандартных виджетов'));
         }
     }
 

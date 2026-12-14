@@ -7,6 +7,7 @@ authentication requirements, template rendering, and JSON responses.
 import json
 from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlparse
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AnonymousUser
@@ -18,7 +19,11 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from core.test_helpers import setup_container_for_request
-from hasta_la_vista_money.users.models import DashboardWidget
+from hasta_la_vista_money import constants
+from hasta_la_vista_money.users.models import (
+    DashboardWidget,
+    DashboardWidgetState,
+)
 from hasta_la_vista_money.users.views import (
     DashboardComparisonView,
     DashboardDataView,
@@ -85,6 +90,219 @@ class DashboardViewTest(TestCase):
             self.assertIn('url', card)
             self.assertTrue(card['url'].startswith(finances_url))
             self.assertIn('type=', card['url'])
+
+    def test_dashboard_view_omits_calculation_disclaimer(self) -> None:
+        response = self.client.get(reverse('users:dashboard'))
+        self.assertNotContains(response, 'Может содержать ошибки подсчётов')
+
+    def test_dashboard_view_offers_restore_default_widgets_button(self) -> None:
+        response = self.client.get(reverse('users:dashboard'))
+        self.assertContains(response, 'Восстановить стандартные виджеты')
+
+    def test_dashboard_view_passes_restore_widgets_texts(self) -> None:
+        response = self.client.get(reverse('users:dashboard'))
+        self.assertContains(
+            response,
+            'data-restore-defaults-label="Восстановить стандартные виджеты"',
+        )
+        self.assertContains(
+            response,
+            'data-restore-defaults-error="Ошибка восстановления '
+            'стандартных виджетов"',
+        )
+
+
+class DashboardDefaultWidgetsTest(TestCase):
+    """Default dashboard widget lifecycle for a new user."""
+
+    fixtures = [
+        'users.yaml',
+        'finance_account.yaml',
+        'categories.yaml',
+        'transactions.yaml',
+    ]
+
+    def setUp(self) -> None:
+        user = User.objects.first()
+        if user is None:
+            msg = 'No user found in fixtures'
+            raise ValueError(msg)
+        self.assertIsInstance(user, User)
+        self.user: UserType = user
+        self.client.force_login(self.user)
+
+    def _data(self) -> dict[str, Any]:
+        response = self.client.get(reverse('users:dashboard_data'))
+        self.assertEqual(response.status_code, 200)
+        data: dict[str, Any] = response.json()
+        return data
+
+    def _widget_types(self, data: dict[str, Any]) -> list[str]:
+        return [widget['widget_type'] for widget in data['widgets']]
+
+    def test_opening_dashboard_page_initializes_default_widgets(self) -> None:
+        response = self.client.get(reverse('users:dashboard'))
+
+        self.assertEqual(response.status_code, 200)
+        widgets = list(
+            DashboardWidget.objects.filter(user=self.user).order_by(
+                'position',
+            ),
+        )
+        self.assertEqual(
+            [widget.widget_type for widget in widgets],
+            [
+                'expenses_chart',
+                'hot_budget_categories',
+                'comparison',
+                'top_categories',
+            ],
+        )
+
+    def test_first_data_open_creates_default_widgets(self) -> None:
+        self.assertFalse(
+            DashboardWidgetState.objects.filter(
+                user=self.user,
+                initialized=True,
+            ).exists(),
+        )
+
+        data = self._data()
+
+        self.assertEqual(
+            self._widget_types(data),
+            [
+                'expenses_chart',
+                'hot_budget_categories',
+                'comparison',
+                'top_categories',
+            ],
+        )
+        self.assertEqual(
+            [widget['position'] for widget in data['widgets']],
+            [0, 1, 2, 3],
+        )
+        self.assertTrue(
+            all(
+                widget['width'] == constants.DASHBOARD_DEFAULT_WIDGET_WIDTH
+                for widget in data['widgets']
+            ),
+        )
+        self.assertIn('stats', data['analytics'])
+        self.assertIn('current', data['comparison'])
+        self.assertTrue(
+            DashboardWidgetState.objects.filter(
+                user=self.user,
+                initialized=True,
+            ).exists(),
+        )
+
+    def test_reopen_does_not_duplicate_default_widgets(self) -> None:
+        first = self._data()
+        second = self._data()
+
+        self.assertEqual(
+            [widget['id'] for widget in second['widgets']],
+            [widget['id'] for widget in first['widgets']],
+        )
+        self.assertEqual(
+            DashboardWidget.objects.filter(user=self.user).count(),
+            4,
+        )
+
+    def test_deleted_widgets_are_not_recreated_on_reopen(self) -> None:
+        self._data()
+        for widget in list(DashboardWidget.objects.filter(user=self.user)):
+            response = self.client.post(
+                reverse('users:dashboard_widget'),
+                data={'widget_id': widget.pk, 'action': 'delete'},
+                content_type='application/json',
+            )
+            self.assertEqual(response.status_code, 200)
+
+        self.assertEqual(self._data()['widgets'], [])
+        self.assertEqual(self._data()['widgets'], [])
+        self.assertEqual(
+            DashboardWidget.objects.filter(user=self.user).count(),
+            0,
+        )
+
+    def test_restore_defaults_action_restores_widgets(self) -> None:
+        self._data()
+        DashboardWidget.objects.filter(user=self.user).delete()
+
+        response = self.client.post(
+            reverse('users:dashboard_widget'),
+            data={'action': 'restore_defaults'},
+            content_type='application/json',
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            self._widget_types(self._data()),
+            [
+                'expenses_chart',
+                'hot_budget_categories',
+                'comparison',
+                'top_categories',
+            ],
+        )
+
+    def test_restore_defaults_preserves_existing_visible_widget(self) -> None:
+        self._data()
+        DashboardWidget.objects.filter(user=self.user).delete()
+        added = DashboardWidget.objects.create(
+            user=self.user,
+            widget_type='balance',
+            position=0,
+        )
+
+        response = self.client.post(
+            reverse('users:dashboard_widget'),
+            data={'action': 'restore_defaults'},
+            content_type='application/json',
+        )
+
+        self.assertEqual(response.status_code, 200)
+        widgets = list(DashboardWidget.objects.filter(user=self.user))
+        self.assertEqual([widget.pk for widget in widgets], [added.pk])
+        self.assertEqual(widgets[0].widget_type, 'balance')
+
+    def test_restore_defaults_preserves_existing_hidden_widget(self) -> None:
+        hidden = DashboardWidget.objects.create(
+            user=self.user,
+            widget_type='balance',
+            position=0,
+            is_visible=False,
+        )
+
+        response = self.client.post(
+            reverse('users:dashboard_widget'),
+            data={'action': 'restore_defaults'},
+            content_type='application/json',
+        )
+
+        self.assertEqual(response.status_code, 200)
+        widgets = list(DashboardWidget.objects.filter(user=self.user))
+        self.assertEqual([widget.pk for widget in widgets], [hidden.pk])
+
+    def test_existing_widget_is_kept_when_initialization_unset(self) -> None:
+        DashboardWidget.objects.create(
+            user=self.user,
+            widget_type='balance',
+            position=0,
+            width=12,
+        )
+
+        data = self._data()
+
+        self.assertEqual(self._widget_types(data), ['balance'])
+        self.assertTrue(
+            DashboardWidgetState.objects.filter(
+                user=self.user,
+                initialized=True,
+            ).exists(),
+        )
 
 
 class DashboardDataViewTest(TestCase):
@@ -162,6 +380,24 @@ class DashboardDataViewTest(TestCase):
             ),
         )
         self.assertIn('type=income', data['click_through']['income_list_url'])
+
+    def test_dashboard_data_view_click_through_preserves_scope(self) -> None:
+        for scope in ('family', 'my'):
+            with self.subTest(scope=scope):
+                response = self.client.get(
+                    reverse('users:dashboard_data'),
+                    {'group_id': scope},
+                )
+                data = response.json()
+                for key, operation_type in (
+                    ('expense_list_url', 'expense'),
+                    ('income_list_url', 'income'),
+                ):
+                    parsed = urlparse(data['click_through'][key])
+                    params = parse_qs(parsed.query)
+                    self.assertEqual(parsed.path, reverse('finances'))
+                    self.assertEqual(params['type'], [operation_type])
+                    self.assertEqual(params['group_id'], [scope])
 
     def test_dashboard_data_view_with_period(self) -> None:
         """Test API with period parameter."""
@@ -314,6 +550,32 @@ class DashboardWidgetConfigViewTest(TestCase):
         widget.refresh_from_db()
         self.assertEqual(widget.position, 1)
         self.assertEqual(widget.width, 12)
+        self.assertEqual(widget.height, 400)
+
+    def test_resize_preserves_widget_position(self) -> None:
+        widget = DashboardWidget.objects.create(
+            user=self.user,
+            widget_type='balance',
+            position=2,
+            width=6,
+            height=300,
+        )
+
+        response = self.client.post(
+            reverse('users:dashboard_widget'),
+            data={
+                'widget_id': widget.pk,
+                'width': 8,
+                'height': 400,
+                'config': {},
+            },
+            content_type='application/json',
+        )
+
+        self.assertEqual(response.status_code, 200)
+        widget.refresh_from_db()
+        self.assertEqual(widget.position, 2)
+        self.assertEqual(widget.width, 8)
         self.assertEqual(widget.height, 400)
 
     def test_delete_widget(self) -> None:

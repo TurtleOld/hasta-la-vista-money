@@ -4,6 +4,7 @@ This module provides analytics functions for dashboard widgets,
 including trend calculation, period comparison, and drill-down data.
 """
 
+from collections.abc import Iterable
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any
@@ -26,6 +27,7 @@ from hasta_la_vista_money.transactions.models import (
 from hasta_la_vista_money.users.models import User
 from hasta_la_vista_money.users.services.cache import (
     get_period_comparison_cache_key,
+    statistics_scope_key,
 )
 from hasta_la_vista_money.users.utils.date_utils import (
     get_month_start_end,
@@ -113,6 +115,8 @@ def get_period_comparison(
     user: User,
     period_type: str,
     currency: str,
+    *,
+    users: Iterable[User] | None = None,
 ) -> dict[str, Any]:
     """Compare current and previous period in one currency.
 
@@ -120,16 +124,20 @@ def get_period_comparison(
         user: User to compare periods for.
         period_type: Period type ('month', 'quarter', 'year').
         currency: Only accounts in this currency are counted.
+        users: Users in scope; defaults to the user alone.
 
     Returns:
         Dictionary with current and previous period data.
         Keys: 'current', 'previous', 'change_percent'. Each period
         contains: 'start', 'end', 'expenses', 'income', 'savings'.
     """
+    selected_users = list(users or [user])
+    scope = statistics_scope_key(member.pk for member in selected_users)
     cache_key = get_period_comparison_cache_key(
         user.pk,
         period_type,
         currency,
+        scope,
     )
     cached_data = cache.get(cache_key)
     if cached_data is not None:
@@ -143,7 +151,7 @@ def get_period_comparison(
 
     transaction_totals = (
         Transaction.objects.without_adjustments()
-        .filter(user=user, account__currency=currency)
+        .filter(user__in=selected_users, account__currency=currency)
         .aggregate(
             current_expense=Sum(
                 'amount',
@@ -180,7 +188,7 @@ def get_period_comparison(
         )
     )
     interest_totals = actual_interest_totals_for_periods(
-        [user],
+        selected_users,
         {
             'current': (current_start_dt.date(), today_dt.date()),
             'previous': (

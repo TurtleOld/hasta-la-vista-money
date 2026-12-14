@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     from hasta_la_vista_money.users.models import (
         BankStatementRow,
         BankStatementUpload,
+        DashboardWidget,
         MerchantCategory,
         User,
     )
@@ -102,6 +103,20 @@ class UserDetailedStatisticsServiceProtocol(Protocol):
         income_expense_page_number: int = 1,
         transfer_page_number: int = 1,
     ) -> UserDetailedStatisticsDict: ...
+
+
+@runtime_checkable
+class DashboardWidgetServiceProtocol(Protocol):
+    """Protocol for dashboard widget defaults and visibility."""
+
+    def visible_widgets(self, user: User) -> QuerySet[DashboardWidget]: ...
+
+    def ensure_default_widgets(self, user: User) -> None: ...
+
+    def restore_default_widgets(
+        self,
+        user: User,
+    ) -> list[DashboardWidget]: ...
 
 
 @runtime_checkable
