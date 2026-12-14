@@ -1,11 +1,13 @@
 {% extends 'base.html' %}
 {% load i18n %}
 {% load static %}
+{% load comma %}
+{% load word_hash %}
 
 {% block title %}{% translate 'Новая операция' %}{% endblock %}
 
 {% block extra_head %}
-    <link nonce="{{ request.csp_nonce }}" rel="stylesheet" href="{% static 'transactions/css/transactions.css' %}">
+    <link nonce="{{ request.csp_nonce }}" rel="stylesheet" href="{% static 'transactions/css/transactions.css' %}?v={% word_hash %}">
 {% endblock %}
 
 {% block content %}
@@ -24,11 +26,14 @@
 
         <form id="composerForm" class="composer-card" method="post" action="{% url 'finances_create' %}"
               data-recurring-matches-url="{% url 'recurring:matches' %}"
+              data-label-transfer="{% translate 'Перевод' %}"
               x-ref="composerForm" x-on:submit.prevent="submitForm">
             {% csrf_token %}
             <input type="hidden" name="operation_type" x-bind:value="type">
             <input type="hidden" name="category"       x-bind:value="categoryId">
             <input type="hidden" name="account"        x-bind:value="accountId">
+            <input type="hidden" name="from_account"   x-bind:value="fromAccountId">
+            <input type="hidden" name="to_account"     x-bind:value="toAccountId">
             <input type="hidden" name="date"           x-bind:value="datetimeLocal">
             <input type="hidden" name="action"         x-ref="actionField" value="save">
             <input type="hidden" name="planned_operation" x-bind:value="plannedValue">
@@ -55,6 +60,14 @@
                         <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
                     </span>
                     {% translate 'Доход' %}
+                </button>
+                <button type="button" data-type="transfer"
+                        x-bind:data-on="isTransfer"
+                        x-on:click="setType('transfer')">
+                    <span class="glyph">
+                        <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h14l-3-3M20 16H6l3 3"/></svg>
+                    </span>
+                    {% translate 'Перевод' %}
                 </button>
             </div>
 
@@ -83,7 +96,7 @@
 
             <div class="cmp-body">
 
-                <section class="cmp-section">
+                <section class="cmp-section" x-show="!isTransfer">
                     <h3>
                         <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/></svg>
                         {% translate 'Категория' %}
@@ -150,7 +163,7 @@
                 </section>
 
                 <!-- Счёт — рендерится Django -->
-                <section class="cmp-section">
+                <section class="cmp-section" x-show="!isTransfer">
                     <h3>
                         <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 11h18M7 16h3"/></svg>
                         <span x-text="accountSectionLabel"></span>
@@ -159,16 +172,74 @@
                         {% for a in accounts %}
                         <button type="button"
                                 data-account-id="{{ a.pk }}"
-                                data-account-name="{{ a.name_account|escapejs }}"
+                                data-account-name="{{ a.name_account }}"
+                                data-account-currency="{{ a.currency }}"
                                 x-bind:data-on="accountId == {{ a.pk }}"
-                                x-on:click="selectAccount({{ a.pk }}, '{{ a.name_account|escapejs }}')">
+                                x-on:click="selectAccount({{ a.pk }})">
                             <span class="acc-glyph">
                                 <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M7 15h3"/></svg>
                             </span>
                             <div>
                                 <div class="acc-name">{{ a.name_account }}</div>
                             </div>
-                            <div class="acc-bal"></div>
+                            <div class="acc-bal">{{ a.balance|comma }} {{ a.currency }}</div>
+                        </button>
+                        {% empty %}
+                        <p class="finances-muted">{% translate 'Нет счетов' %}</p>
+                        {% endfor %}
+                    </div>
+                </section>
+
+                <section class="cmp-section" x-show="isTransfer" x-cloak>
+                    <h3>
+                        <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h14l-3-3"/></svg>
+                        {% translate 'Откуда' %}
+                    </h3>
+                    <p class="cmp-hint">{% translate 'Перевод возможен только между счетами в одной валюте.' %}</p>
+                    <div class="cmp-select-list">
+                        {% for a in accounts %}
+                        <button type="button"
+                                data-account-id="{{ a.pk }}"
+                                data-account-name="{{ a.name_account }}"
+                                data-account-currency="{{ a.currency }}"
+                                x-bind:data-on="fromAccountId == {{ a.pk }}"
+                                x-on:click="selectFromAccount({{ a.pk }})">
+                            <span class="acc-glyph">
+                                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M7 15h3"/></svg>
+                            </span>
+                            <div>
+                                <div class="acc-name">{{ a.name_account }}</div>
+                            </div>
+                            <div class="acc-bal">{{ a.balance|comma }} {{ a.currency }}</div>
+                        </button>
+                        {% empty %}
+                        <p class="finances-muted">{% translate 'Нет счетов' %}</p>
+                        {% endfor %}
+                    </div>
+                </section>
+
+                <section class="cmp-section" x-show="isTransfer" x-cloak>
+                    <h3>
+                        <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 16H6l3 3"/></svg>
+                        {% translate 'Куда' %}
+                    </h3>
+                    <p class="cmp-hint">{% translate 'Перевод возможен только между счетами в одной валюте.' %}</p>
+                    <div class="cmp-select-list">
+                        {% for a in accounts %}
+                        <button type="button"
+                                data-account-id="{{ a.pk }}"
+                                data-account-name="{{ a.name_account }}"
+                                data-account-currency="{{ a.currency }}"
+                                x-bind:data-on="toAccountId == {{ a.pk }}"
+                                x-bind:disabled="!canBeTransferTarget({{ a.pk }}, '{{ a.currency }}')"
+                                x-on:click="selectToAccount({{ a.pk }})">
+                            <span class="acc-glyph">
+                                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M7 15h3"/></svg>
+                            </span>
+                            <div>
+                                <div class="acc-name">{{ a.name_account }}</div>
+                            </div>
+                            <div class="acc-bal">{{ a.balance|comma }} {{ a.currency }}</div>
                         </button>
                         {% empty %}
                         <p class="finances-muted">{% translate 'Нет счетов' %}</p>
@@ -272,8 +343,11 @@
                     <span class="composer-meta-label">{% translate 'как в ленте' %}</span>
                 </div>
                 <div class="preview-body">
-                    <div x-show="!previewReady" class="preview-empty" x-cloak>
+                    <div x-show="!previewReady && !isTransfer" class="preview-empty" x-cloak>
                         {% translate 'Заполни сумму, категорию и счёт — здесь появится строка как в ленте операций.' %}
+                    </div>
+                    <div x-show="!previewReady && isTransfer" class="preview-empty" x-cloak>
+                        {% translate 'Заполни сумму и два счёта — здесь появится строка как в ленте операций.' %}
                     </div>
                     <div class="preview-tx" x-show="previewReady" x-cloak>
                         <div class="top">
@@ -283,16 +357,16 @@
                                 </svg>
                             </div>
                             <div class="preview-tx-body">
-                                <div class="name" x-text="selectedCategoryName"></div>
+                                <div class="name" x-text="previewTitle"></div>
                                 <div class="note" x-text="noteOrDash"></div>
                             </div>
                             <div class="amt">
                                 <span x-text="previewAmount"></span>
-                                <span class="cur">₽</span>
+                                <span class="cur" x-text="previewCurrency"></span>
                             </div>
                         </div>
                         <div class="ft">
-                            <span x-text="selectedAccountName"></span>
+                            <span x-text="previewAccountLabel"></span>
                             <span x-text="previewDate"></span>
                         </div>
                     </div>
@@ -308,22 +382,22 @@
     </div>
 
     <div class="composer-toast" x-show="saveHintVisible" x-transition x-cloak>
-        {% translate 'Заполни сумму, категорию и счёт, чтобы сохранить' %}
+        <span x-show="!isTransfer">{% translate 'Заполни сумму, категорию и счёт, чтобы сохранить' %}</span>
+        <span x-show="isTransfer">{% translate 'Заполни сумму и два счёта, чтобы сохранить' %}</span>
     </div>
 
 </div>
 
 <script nonce="{{ request.csp_nonce }}">
     window.FINANCES_URL  = "{% url 'finances' %}";
-    window.LABEL_INCOME  = "{% translate 'Доход' %}";
-    window.LABEL_EXPENSE = "{% translate 'Расход' %}";
-    window.LABEL_TO      = "{% translate 'Куда' %}";
-    window.LABEL_FROM    = "{% translate 'Откуда' %}";
+    window.LABEL_INCOME   = "{% translate 'Доход' %}";
+    window.LABEL_EXPENSE  = "{% translate 'Расход' %}";
+    window.LABEL_TO       = "{% translate 'Куда' %}";
+    window.LABEL_FROM     = "{% translate 'Откуда' %}";
     window.SERVER_TODAY_ISO = "{{ server_today_iso }}";
 </script>
 {% endblock %}
 
 {% block extra_js %}
-{% load word_hash %}
 <script nonce="{{ request.csp_nonce }}" src="{% static 'js/dist/pages/finances-create.js' %}?v={% word_hash %}"></script>
 {% endblock %}

@@ -1413,6 +1413,9 @@ span.flatpickr-weekday {
 .cmp-type button[data-type='expense'] {
   --type-c: var(--finances-negative);
 }
+.cmp-type button[data-type='transfer'] {
+  --type-c: var(--finances-accent);
+}
 
 /* Amount input */
 .cmp-amount {
@@ -1584,6 +1587,22 @@ span.flatpickr-weekday {
 .cmp-select-list button:hover {
   background: var(--bg-elev);
   border-color: var(--border-2);
+}
+
+.cmp-select-list button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.cmp-select-list button:disabled:hover {
+  background: var(--finances-surface-2);
+  border-color: var(--finances-border);
+}
+
+.cmp-hint {
+  margin: 0 0 10px;
+  font-size: 12px;
+  color: var(--finances-muted);
 }
 
 .cmp-select-list button[data-on] {
@@ -2378,11 +2397,17 @@ span.flatpickr-weekday {
 .cmp-type-c-income {
   --type-c: var(--finances-positive);
 }
+.cmp-type-c-transfer {
+  --type-c: var(--finances-accent);
+}
 .cmp-prev-c-expense {
   --prev-c: var(--finances-negative);
 }
 .cmp-prev-c-income {
   --prev-c: var(--finances-positive);
+}
+.cmp-prev-c-transfer {
+  --prev-c: var(--finances-accent);
 }
 
 .composer-sep {

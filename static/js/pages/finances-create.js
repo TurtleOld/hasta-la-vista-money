@@ -5,6 +5,7 @@ import {
   formatMatch,
   PlannedMatchRequests,
 } from '../planned-match.mjs';
+import { transferReady, transferSideAllows } from '../transfer-accounts.mjs';
 
 document.addEventListener('alpine:init', () => {
   function toIsoDateString(date) {
@@ -102,8 +103,17 @@ document.addEventListener('alpine:init', () => {
     amount: '',
     categoryId: null,
     accountId: null,
+    fromAccountId: null,
+    toAccountId: null,
     selectedCategoryName: '',
     selectedAccountName: '',
+    selectedAccountCurrency: '',
+    selectedFromAccountName: '',
+    fromAccountCurrency: '',
+    selectedToAccountName: '',
+    toAccountCurrency: '',
+    accountOptions: [],
+    transferLabel: '',
     categoryQuery: '',
     expenseCategoryOptions: [],
     incomeCategoryOptions: [],
@@ -124,27 +134,35 @@ document.addEventListener('alpine:init', () => {
     get isIncome() {
       return this.type === 'income' ? true : null;
     },
+    get isTransfer() {
+      return this.type === 'transfer' ? true : null;
+    },
     get typeLabel() {
+      if (this.type === 'transfer') return this.transferLabel;
       return this.type === 'income'
         ? window.LABEL_INCOME
         : window.LABEL_EXPENSE;
     },
     get amountSign() {
+      if (this.type === 'transfer') return '';
       return this.type === 'income' ? '+' : '−';
     },
     get accountSectionLabel() {
       return this.type === 'income' ? window.LABEL_TO : window.LABEL_FROM;
     },
     get categoryIconPath() {
+      if (this.type === 'transfer') return 'M4 8h14l-3-3M20 16H6l3 3';
       return this.type === 'income' ? 'M12 5v14M5 12h14' : 'M5 12h14';
     },
 
     get typeClass() {
+      if (this.type === 'transfer') return 'cmp-type-c-transfer';
       return this.type === 'income'
         ? 'cmp-type-c-income'
         : 'cmp-type-c-expense';
     },
     get previewClass() {
+      if (this.type === 'transfer') return 'cmp-prev-c-transfer';
       return this.type === 'income'
         ? 'cmp-prev-c-income'
         : 'cmp-prev-c-expense';
@@ -228,10 +246,32 @@ document.addEventListener('alpine:init', () => {
     },
 
     get previewReady() {
+      if (this.type === 'transfer') {
+        return !!(this.amount && this.fromAccountId && this.toAccountId);
+      }
       return !!(this.amount && this.categoryId && this.accountId);
     },
+    get previewCurrency() {
+      return this.type === 'transfer'
+        ? this.fromAccountCurrency
+        : this.selectedAccountCurrency;
+    },
+    get previewTitle() {
+      return this.type === 'transfer'
+        ? this.transferLabel
+        : this.selectedCategoryName;
+    },
+    get previewAccountLabel() {
+      if (this.type === 'transfer') {
+        return [this.selectedFromAccountName, this.selectedToAccountName]
+          .filter(Boolean)
+          .join(' → ');
+      }
+      return this.selectedAccountName;
+    },
     get previewAmount() {
-      const sign = this.type === 'income' ? '+' : '−';
+      const sign =
+        this.type === 'transfer' ? '' : this.type === 'income' ? '+' : '−';
       return (
         sign +
         new Intl.NumberFormat('ru-RU', {
@@ -248,16 +288,23 @@ document.addEventListener('alpine:init', () => {
     },
 
     get isValid() {
-      return !!(
-        parseDecimalInput(this.amount) > 0 &&
-        this.categoryId &&
-        this.accountId &&
-        splitDatetimeLocal(this.datetimeLocal)
-      );
+      const amount = parseDecimalInput(this.amount);
+      const hasDate = !!splitDatetimeLocal(this.datetimeLocal);
+      if (this.type === 'transfer') {
+        return transferReady({
+          amount,
+          fromAccountId: this.fromAccountId,
+          toAccountId: this.toAccountId,
+          fromCurrency: this.fromAccountCurrency,
+          toCurrency: this.toAccountCurrency,
+          hasDate,
+        });
+      }
+      return !!(amount > 0 && this.categoryId && this.accountId && hasDate);
     },
 
     get hasPlannedMatches() {
-      return this.plannedMatches.length > 0;
+      return this.type === 'transfer' ? false : this.plannedMatches.length > 0;
     },
     get plannedValue() {
       return this.plannedId ? String(this.plannedId) : '';
@@ -268,21 +315,59 @@ document.addEventListener('alpine:init', () => {
       this.categoryId = null;
       this.selectedCategoryName = '';
       this.categoryQuery = '';
+      if (t === 'transfer') {
+        this.plannedId = null;
+        this.plannedMatches = [];
+      }
     },
     selectCategory(id, name) {
       this.categoryId = id;
       this.selectedCategoryName = name;
       this.categoryQuery = '';
     },
-    selectAccount(id, name) {
+    selectAccount(id) {
+      const option = this.findAccountOption(id);
       this.accountId = id;
-      this.selectedAccountName = name;
+      this.selectedAccountName = option ? option.name : '';
+      this.selectedAccountCurrency = option ? option.currency : '';
+    },
+    canBeTransferTarget(id, currency) {
+      return transferSideAllows({
+        otherAccountId: this.fromAccountId,
+        otherCurrency: this.fromAccountCurrency,
+        candidateId: id,
+        candidateCurrency: currency,
+      });
+    },
+    selectFromAccount(id) {
+      const option = this.findAccountOption(id);
+      this.fromAccountId = id;
+      this.selectedFromAccountName = option ? option.name : '';
+      this.fromAccountCurrency = option ? option.currency : '';
+      if (
+        this.toAccountId &&
+        !this.canBeTransferTarget(this.toAccountId, this.toAccountCurrency)
+      ) {
+        this.clearToAccount();
+      }
+    },
+    selectToAccount(id) {
+      const option = this.findAccountOption(id);
+      this.toAccountId = id;
+      this.selectedToAccountName = option ? option.name : '';
+      this.toAccountCurrency = option ? option.currency : '';
+    },
+    clearToAccount() {
+      this.toAccountId = null;
+      this.selectedToAccountName = '';
+      this.toAccountCurrency = '';
     },
     togglePlanned(id) {
       this.plannedId = this.plannedId === id ? null : id;
     },
 
     plannedMatchQuery() {
+      if (this.type === 'transfer') return null;
       return buildMatchQuery({
         type: this.type,
         accountId: this.accountId,
@@ -387,7 +472,7 @@ document.addEventListener('alpine:init', () => {
     prefillFromQuery() {
       const params = new URLSearchParams(window.location.search);
       const type = params.get('type');
-      if (type === 'income' || type === 'expense') {
+      if (type === 'income' || type === 'expense' || type === 'transfer') {
         this.type = type;
       }
       const amount = params.get('amount');
@@ -408,12 +493,23 @@ document.addEventListener('alpine:init', () => {
       }
       const accountId = params.get('account');
       if (accountId) {
-        const btn = document.querySelector(`[data-account-id="${accountId}"]`);
-        if (btn) {
-          this.selectAccount(
-            parseInt(accountId, 10),
-            btn.dataset.accountName || '',
-          );
+        const account = this.findAccountOption(accountId);
+        if (account) {
+          this.selectAccount(account.id);
+        }
+      }
+      const fromAccountId = params.get('from_account');
+      if (fromAccountId) {
+        const account = this.findAccountOption(fromAccountId);
+        if (account) {
+          this.selectFromAccount(account.id);
+        }
+      }
+      const toAccountId = params.get('to_account');
+      if (toAccountId) {
+        const account = this.findAccountOption(toAccountId);
+        if (account) {
+          this.selectToAccount(account.id);
         }
       }
       const date = params.get('date');
@@ -449,14 +545,39 @@ document.addEventListener('alpine:init', () => {
       }));
     },
 
+    collectAccountOptions() {
+      const seen = new Map();
+      document.querySelectorAll('[data-account-id]').forEach((btn) => {
+        const id = parseInt(btn.dataset.accountId, 10);
+        if (Number.isNaN(id) || seen.has(id)) return;
+        seen.set(id, {
+          id,
+          name: btn.dataset.accountName || '',
+          currency: btn.dataset.accountCurrency || '',
+        });
+      });
+      return Array.from(seen.values());
+    },
+
+    findAccountOption(value) {
+      return this.accountOptions.find(
+        (option) => String(option.id) === String(value),
+      );
+    },
+
     init() {
       const holder = document.querySelector('[data-recurring-matches-url]');
       this.plannedUrl = holder ? holder.dataset.recurringMatchesUrl || '' : '';
+      const labelHolder = document.querySelector('[data-label-transfer]');
+      this.transferLabel = labelHolder
+        ? labelHolder.dataset.labelTransfer || ''
+        : '';
       this.plannedMatchRequests = new PlannedMatchRequests((query) =>
         this.fetchPlannedMatches(query),
       );
       this.expenseCategoryOptions = this.collectCategoryOptions('expense');
       this.incomeCategoryOptions = this.collectCategoryOptions('income');
+      this.accountOptions = this.collectAccountOptions();
       if (!this.datetimeLocal) {
         const now = new Date();
         const baseDate = toDateFromIso(this.serverTodayIso);
