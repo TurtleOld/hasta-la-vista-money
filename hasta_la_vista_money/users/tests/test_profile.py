@@ -3,6 +3,7 @@ from decimal import Decimal
 from typing import TYPE_CHECKING
 
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group
 from django.test import TestCase
 from django.urls import reverse
 
@@ -12,7 +13,13 @@ from hasta_la_vista_money.transactions.models import (
     Transaction,
     TransactionType,
 )
-from hasta_la_vista_money.users.forms import UpdateUserForm
+from hasta_la_vista_money.users.forms import GroupCreateForm, UpdateUserForm
+from hasta_la_vista_money.users.models import FamilyInvite
+from hasta_la_vista_money.users.services.groups import (
+    accept_family_invite,
+    create_group,
+    get_or_create_family_invite,
+)
 from hasta_la_vista_money.users.services.profile import update_user_profile
 
 if TYPE_CHECKING:
@@ -272,3 +279,102 @@ class ProfileTimezoneAffectsLocalDateTest(TestCase):
 
         self.transaction.refresh_from_db()
         self.assertEqual(self.transaction.date, self.moment)
+
+
+class ProfileFamilyAccessTest(TestCase):
+    """Profile family controls follow the user's role in family groups."""
+
+    def setUp(self) -> None:
+        self.user: UserType = User.objects.create_user(
+            username='profile-user',
+            password='testpass123',  # nosec B106: test-only password
+        )
+        self.client.force_login(self.user)
+
+    def _profile_url(self, user: UserType | None = None) -> str:
+        target = user or self.user
+        return reverse('users:profile', kwargs={'pk': target.pk})
+
+    def _create_group(
+        self,
+        owner: UserType,
+        name: str = 'Family',
+    ) -> Group:
+        form = GroupCreateForm(data={'name': name})
+        form.current_user = owner
+        if not form.is_valid():
+            self.fail(f'GroupCreateForm is invalid: {form.errors}')
+        return create_group(form)
+
+    def test_user_without_groups_sees_create_and_empty_state(self) -> None:
+        response = self.client.get(self._profile_url())
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, reverse('users:groups:create'))
+        self.assertContains(response, 'Вы не состоите ни в одной группе')
+        self.assertNotContains(response, reverse('users:groups:delete'))
+        self.assertNotContains(response, reverse('users:groups:delete_user'))
+        self.assertNotContains(response, 'Выйти из группы')
+
+    def test_owner_sees_invite_and_group_management(self) -> None:
+        group = self._create_group(self.user)
+
+        response = self.client.get(self._profile_url())
+
+        invite = FamilyInvite.objects.get(group=group)
+        self.assertContains(response, group.name)
+        self.assertContains(
+            response,
+            reverse('users:groups:join', kwargs={'token': invite.token}),
+        )
+        self.assertContains(response, reverse('users:groups:create'))
+        self.assertContains(response, reverse('users:groups:delete'))
+        self.assertContains(response, reverse('users:groups:delete_user'))
+
+    def test_viewer_sees_group_and_create_without_owner_actions(self) -> None:
+        group = self._create_group(self.user)
+        invite = get_or_create_family_invite(group, self.user)
+        viewer: UserType = User.objects.create_user(
+            username='family-viewer',
+            password='testpass123',  # nosec B106: test-only password
+        )
+        accept_family_invite(viewer, invite.token)
+        self.client.force_login(viewer)
+
+        response = self.client.get(self._profile_url(viewer))
+
+        self.assertContains(response, group.name)
+        self.assertContains(response, reverse('users:groups:create'))
+        self.assertContains(response, reverse('users:groups:delete_user'))
+        self.assertContains(response, 'Выйти из группы')
+        self.assertNotContains(response, reverse('users:groups:delete'))
+        self.assertNotContains(response, 'Удалить пользователя из семьи')
+        self.assertNotContains(response, 'Удалить группу')
+
+    def test_mixed_roles_keep_owner_actions(self) -> None:
+        own_group = self._create_group(self.user, 'Own family')
+        other_owner: UserType = User.objects.create_user(
+            username='other-owner',
+            password='testpass123',  # nosec B106: test-only password
+        )
+        other_group = self._create_group(other_owner, 'Other family')
+        invite = get_or_create_family_invite(other_group, other_owner)
+        accept_family_invite(self.user, invite.token)
+
+        response = self.client.get(self._profile_url())
+
+        self.assertContains(response, own_group.name)
+        self.assertContains(response, other_group.name)
+        self.assertContains(response, reverse('users:groups:delete'))
+        self.assertContains(response, reverse('users:groups:delete_user'))
+        self.assertContains(response, 'Удалить пользователя из семьи')
+        self.assertNotContains(response, 'Выйти из группы')
+
+    def test_personal_tab_does_not_render_legacy_user_groups(self) -> None:
+        legacy_group = Group.objects.create(name='Legacy user groups')
+        self.user.groups.add(legacy_group)
+
+        response = self.client.get(self._profile_url())
+
+        self.assertNotContains(response, 'Мои группы')
+        self.assertNotContains(response, legacy_group.name)

@@ -75,19 +75,6 @@
                                     </datalist>
                                 </div>
 
-                                <div class="profile-section">
-                                    <h2 class="profile-section-title">{% translate 'Мои группы' %}</h2>
-                                    <div class="profile-list-card">
-                                        <ul class="profile-list">
-                                            {% for group in user_update.instance.groups.all %}
-                                                <li class="profile-list-row">{{ group.name }}</li>
-                                            {% empty %}
-                                                <li class="profile-list-row profile-muted">{% translate 'Вы не состоите ни в одной группе' %}</li>
-                                            {% endfor %}
-                                        </ul>
-                                    </div>
-                                </div>
-
                                 <button type="submit" class="profile-button profile-button-primary">
                                     {% include 'partials/_icon.html' with icon='check-circle' %}
                                     <span>{% translate 'Сохранить изменения' %}</span>
@@ -133,12 +120,32 @@
                                                     </article>
                                                 {% endfor %}
                                             </div>
+                                        {% else %}
+                                            <div class="profile-family-empty">
+                                                <p class="profile-empty">{% translate 'Вы не состоите ни в одной группе' %}</p>
+                                                <p class="profile-help-text">{% translate 'Создайте группу или присоединитесь по ссылке приглашения от участника семьи.' %}</p>
+                                            </div>
                                         {% endif %}
                                         <div class="profile-action-list">
-                                            <a class="profile-action-link" href="{% url 'users:groups:delete_user' %}">
-                                                {% include 'partials/_icon.html' with icon='user-remove' %}
-                                                <span>{% translate "Удалить пользователя из семьи" %}</span>
+                                            <a class="profile-action-link" href="{% url 'users:groups:create' %}">
+                                                {% include 'partials/_icon.html' with icon='plus' %}
+                                                <span>{% translate 'Создать группу' %}</span>
                                             </a>
+                                            {% if has_owned_family_groups %}
+                                                <a class="profile-action-link profile-action-link-danger" href="{% url 'users:groups:delete' %}">
+                                                    {% include 'partials/_icon.html' with icon='trash' %}
+                                                    <span>{% translate 'Удалить группу' %}</span>
+                                                </a>
+                                                <a class="profile-action-link profile-action-link-danger" href="{% url 'users:groups:delete_user' %}">
+                                                    {% include 'partials/_icon.html' with icon='user-remove' %}
+                                                    <span>{% translate "Удалить пользователя из семьи" %}</span>
+                                                </a>
+                                            {% elif family_groups %}
+                                                <a class="profile-action-link profile-action-link-danger" href="{% url 'users:groups:delete_user' %}">
+                                                    {% include 'partials/_icon.html' with icon='logout' %}
+                                                    <span>{% translate 'Выйти из группы' %}</span>
+                                                </a>
+                                            {% endif %}
                                         </div>
                                     </div>
                                 </section>
