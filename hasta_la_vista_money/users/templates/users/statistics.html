@@ -2,6 +2,7 @@
 {% load i18n %}
 {% load static %}
 {% load comma %}
+{% load word_hash %}
 
 {% block title %}{% translate 'Детальная статистика' %} - {{ user.username }}{% endblock %}
 
@@ -19,12 +20,6 @@
                 <p class="statistics-subtitle">{% translate 'Сводная аналитика по выбранному периоду и семейному контуру' %}</p>
             </div>
             {% include 'includes/analytics_currency_switcher.html' %}
-            <a href="{% url 'users:profile' user.id %}" class="statistics-button statistics-button-secondary">
-                <svg class="statistics-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18"></path>
-                </svg>
-                {% translate 'Назад к профилю' %}
-            </a>
         </div>
 
         <div id="statistics-view">
@@ -37,6 +32,7 @@
             hx-select="#statistics-view"
             hx-swap="outerHTML"
             hx-push-url="true"
+            hx-history="false"
             hx-include="#statistics-active-tab"
         >
             <input type="hidden" name="currency" value="{{ analytics_currency.currency }}">
@@ -72,24 +68,85 @@
                     {% translate 'Применить' %}
                 </button>
                 <div class="statistics-field statistics-filter-wide">
-                    <label for="statistics-accounts" class="statistics-label">{% translate 'Счета' %}</label>
-                    <select id="statistics-accounts" name="account" multiple size="4" class="statistics-input statistics-multiselect">
-                        {% for account in statistics_account_choices %}
-                            <option value="{{ account.pk }}" {% if account.pk in statistics_filter.account_ids %}selected{% endif %}>{{ account.name_account }} · {{ account.currency }}</option>
-                        {% endfor %}
-                    </select>
+                    <span id="statistics-accounts-label" class="statistics-label">{% translate 'Счета' %}</span>
+                    <div class="statistics-multiselect" data-multiselect data-multiselect-remove-label="{% translate 'Убрать из выбранных' %}">
+                        <div class="statistics-multiselect-chips" data-multiselect-chips>
+                            {% for account in statistics_account_choices %}
+                                {% if account.pk in statistics_filter.account_ids %}
+                                    <span class="statistics-chip" data-multiselect-chip data-value="{{ account.pk }}">
+                                        <span>{{ account.name_account }} · {{ account.currency }}</span>
+                                        <button type="button" class="statistics-chip-remove" data-multiselect-chip-remove data-value="{{ account.pk }}" aria-label="{% translate 'Убрать из выбранных' %}">&times;</button>
+                                    </span>
+                                {% endif %}
+                            {% endfor %}
+                        </div>
+                        <p class="statistics-multiselect-empty" data-multiselect-empty{% if statistics_selected_account_count %} hidden{% endif %}>{% translate 'Ничего не выбрано' %}</p>
+                        <div class="statistics-multiselect-bar">
+                            <details class="statistics-multiselect-dropdown">
+                                <summary class="statistics-button statistics-button-secondary statistics-multiselect-toggle">{% translate 'Выбрать счета' %}</summary>
+                                <div class="statistics-multiselect-panel">
+                                    <input id="statistics-accounts-search" type="search" class="statistics-input" data-multiselect-search placeholder="{% translate 'Поиск счетов' %}" aria-label="{% translate 'Поиск счетов' %}" autocomplete="off">
+                                    <div class="statistics-multiselect-options" role="group" aria-labelledby="statistics-accounts-label">
+                                        {% for account in statistics_account_choices %}
+                                            <label class="statistics-checkbox" data-multiselect-option>
+                                                <input type="checkbox" name="account" value="{{ account.pk }}" data-multiselect-input data-multiselect-label="{{ account.name_account }} · {{ account.currency }}"{% if account.pk in statistics_filter.account_ids %} checked{% endif %}>
+                                                <span>{{ account.name_account }} · {{ account.currency }}</span>
+                                            </label>
+                                        {% empty %}
+                                            <p class="statistics-multiselect-no-results">{% translate 'Нет доступных счетов' %}</p>
+                                        {% endfor %}
+                                    </div>
+                                    <p class="statistics-multiselect-no-results" data-multiselect-no-results hidden>{% translate 'Ничего не найдено' %}</p>
+                                </div>
+                            </details>
+                            <span class="statistics-multiselect-meta">
+                                <span>{% translate 'Выбрано' %}: <strong data-multiselect-count>{{ statistics_selected_account_count }}</strong></span>
+                                <button type="button" class="statistics-link-button" data-multiselect-clear{% if not statistics_selected_account_count %} disabled{% endif %}>{% translate 'Очистить' %}</button>
+                            </span>
+                        </div>
+                    </div>
                 </div>
                 <div class="statistics-field statistics-filter-wide">
-                    <label for="statistics-categories" class="statistics-label">{% translate 'Категории' %}</label>
-                    <select id="statistics-categories" name="category" multiple size="4" class="statistics-input statistics-multiselect">
-                        {% for choice in statistics_category_choices %}
-                            <option value="{{ choice.value }}" {% if choice.value in statistics_filter.category_keys %}selected{% endif %}>{{ choice.label }}</option>
-                        {% endfor %}
-                    </select>
+                    <span id="statistics-categories-label" class="statistics-label">{% translate 'Категории' %}</span>
+                    <div class="statistics-multiselect" data-multiselect data-multiselect-remove-label="{% translate 'Убрать из выбранных' %}">
+                        <div class="statistics-multiselect-chips" data-multiselect-chips>
+                            {% for choice in statistics_category_choices %}
+                                {% if choice.value in statistics_filter.category_keys %}
+                                    <span class="statistics-chip" data-multiselect-chip data-value="{{ choice.value }}">
+                                        <span>{{ choice.label }}</span>
+                                        <button type="button" class="statistics-chip-remove" data-multiselect-chip-remove data-value="{{ choice.value }}" aria-label="{% translate 'Убрать из выбранных' %}">&times;</button>
+                                    </span>
+                                {% endif %}
+                            {% endfor %}
+                        </div>
+                        <p class="statistics-multiselect-empty" data-multiselect-empty{% if statistics_selected_category_count %} hidden{% endif %}>{% translate 'Ничего не выбрано' %}</p>
+                        <div class="statistics-multiselect-bar">
+                            <details class="statistics-multiselect-dropdown">
+                                <summary class="statistics-button statistics-button-secondary statistics-multiselect-toggle">{% translate 'Выбрать категории' %}</summary>
+                                <div class="statistics-multiselect-panel">
+                                    <input id="statistics-categories-search" type="search" class="statistics-input" data-multiselect-search placeholder="{% translate 'Поиск категорий' %}" aria-label="{% translate 'Поиск категорий' %}" autocomplete="off">
+                                    <div class="statistics-multiselect-options" role="group" aria-labelledby="statistics-categories-label">
+                                        {% for choice in statistics_category_choices %}
+                                            <label class="statistics-checkbox" data-multiselect-option>
+                                                <input type="checkbox" name="category" value="{{ choice.value }}" data-multiselect-input data-multiselect-label="{{ choice.label }}"{% if choice.value in statistics_filter.category_keys %} checked{% endif %}>
+                                                <span>{{ choice.label }}</span>
+                                            </label>
+                                        {% empty %}
+                                            <p class="statistics-multiselect-no-results">{% translate 'Нет доступных категорий' %}</p>
+                                        {% endfor %}
+                                    </div>
+                                    <p class="statistics-multiselect-no-results" data-multiselect-no-results hidden>{% translate 'Ничего не найдено' %}</p>
+                                </div>
+                            </details>
+                            <span class="statistics-multiselect-meta">
+                                <span>{% translate 'Выбрано' %}: <strong data-multiselect-count>{{ statistics_selected_category_count }}</strong></span>
+                                <button type="button" class="statistics-link-button" data-multiselect-clear{% if not statistics_selected_category_count %} disabled{% endif %}>{% translate 'Очистить' %}</button>
+                            </span>
+                        </div>
+                    </div>
                 </div>
             </div>
             <div class="statistics-filter-footer">
-                <span>{% translate 'Счета и категории можно выбирать с Ctrl/Command.' %}</span>
                 <a href="?{{ statistics_filter.query_string }}{% if statistics_filter.query_string %}&{% endif %}refresh=1">{% translate 'Обновить данные' %}</a>
                 <a href="{% url 'users:statistics_export' %}?{{ statistics_filter.query_string }}">{% translate 'Экспорт CSV' %}</a>
                 {% if statistics_filter.query_string %}
@@ -1187,4 +1244,8 @@
         }
     });
 </script>
+{% endblock %}
+
+{% block extra_js %}
+    <script nonce="{{ request.csp_nonce }}" src="{% static 'js/dist/pages/statistics.js' %}?v={% word_hash %}"></script>
 {% endblock %}

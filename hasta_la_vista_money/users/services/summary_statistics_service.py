@@ -288,7 +288,9 @@ class UserDetailedStatisticsDict(TypedDict):
     statistics_filter: StatisticsFilters
     statistics_period_choices: list[StatisticsChoiceDict]
     statistics_account_choices: QuerySet[Account]
+    statistics_selected_account_count: int
     statistics_category_choices: list[StatisticsChoiceDict]
+    statistics_selected_category_count: int
     statistics_member_choices: list[StatisticsChoiceDict]
     statistics_members: list[User]
     statistics_alerts: list[dict[str, Any]]
@@ -1682,6 +1684,27 @@ def _with_statistics_tables(
     """Достраивает после чтения кеша таблицы и объекты контекста шаблона."""
     account_choices = _account_choices(users)
     accounts = _filtered_accounts(account_choices, stats_filter)
+    filtered_account_choices = account_choices.filter(
+        currency=stats_filter.currency,
+    )
+    category_choices = cast(
+        'list[StatisticsChoiceDict]',
+        aggregates['statistics_category_choices'],
+    )
+    selected_account_ids = set(stats_filter.account_ids)
+    selected_category_keys = set(stats_filter.category_keys)
+    selected_account_count = 0
+    if selected_account_ids:
+        selected_account_count = sum(
+            1
+            for account in filtered_account_choices
+            if account.pk in selected_account_ids
+        )
+    selected_category_count = sum(
+        1
+        for choice in category_choices
+        if choice['value'] in selected_category_keys
+    )
 
     reverse_operations = stats_filter.operations_sort.startswith('-')
     operations_sort_key = stats_filter.operations_sort.removeprefix('-')
@@ -1744,9 +1767,9 @@ def _with_statistics_tables(
             'accounts': accounts,
             'user': user,
             'statistics_filter': stats_filter,
-            'statistics_account_choices': account_choices.filter(
-                currency=stats_filter.currency,
-            ),
+            'statistics_account_choices': filtered_account_choices,
+            'statistics_selected_account_count': selected_account_count,
+            'statistics_selected_category_count': selected_category_count,
             'statistics_member_choices': _member_choices(user, request),
             'statistics_members': users,
         },

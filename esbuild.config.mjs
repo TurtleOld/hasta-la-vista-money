@@ -23,6 +23,7 @@ const options = {
     'pages/bank-statement-upload': 'static/js/pages/bank-statement-upload.js',
     'pages/bank-statement-markup': 'static/js/pages/bank-statement-markup.js',
     'pages/recurring': 'static/js/pages/recurring.js',
+    'pages/statistics': 'static/js/pages/statistics.js',
   },
   bundle: true,
   format: 'iife',

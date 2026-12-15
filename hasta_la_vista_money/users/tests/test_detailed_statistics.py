@@ -1191,3 +1191,202 @@ class SummaryCardsAndMovingAverageTest(TestCase):
             transaction_date = self._month_date(months_ago).date().isoformat()
             self.assertIn(transaction_date, by_date)
             self.assertEqual(by_date[transaction_date], expected_value)
+
+
+class StatisticsFilterControlsTest(TestCase):
+    """Multi-select filters keep their selection without Ctrl/Command."""
+
+    def setUp(self) -> None:
+        cache.clear()
+        self.user: UserType = User.objects.create_user(
+            username='statistics-filters',
+            password='testpass123',  # nosec B106: test-only password
+        )
+        self.client.force_login(self.user)
+        self.account = Account.objects.create(
+            user=self.user,
+            name_account='Основной счёт',
+            currency='RUB',
+            balance=Decimal('1000.00'),
+        )
+        self.other_account = Account.objects.create(
+            user=self.user,
+            name_account='Второй счёт',
+            currency='RUB',
+            balance=Decimal('0.00'),
+        )
+        self.category = Category.objects.create(
+            user=self.user,
+            name='Продукты',
+            type=TransactionType.EXPENSE,
+        )
+        self.other_category = Category.objects.create(
+            user=self.user,
+            name='Такси',
+            type=TransactionType.EXPENSE,
+        )
+        self.category_key = f'{TransactionType.EXPENSE}-{self.category.pk}'
+
+    def tearDown(self) -> None:
+        cache.clear()
+        super().tearDown()
+
+    def _assert_checked(
+        self,
+        html: str,
+        field: str,
+        value: str | int,
+    ) -> None:
+        match = re.search(
+            rf'<input[^>]*name="{field}"[^>]*value="{value}"[^>]*>',
+            html,
+        )
+        if match is None:
+            self.fail(f'No {field} checkbox with value {value!r}')
+        self.assertIn('checked', match.group(0))
+
+    def test_template_uses_checkboxes_instead_of_native_multiselect(
+        self,
+    ) -> None:
+        response = self.client.get(reverse('users:statistics'))
+
+        self.assertEqual(response.status_code, 200)
+        html = response.content.decode()
+        self.assertNotRegex(
+            html,
+            r'<select[^>]*name="account"[^>]*multiple',
+        )
+        self.assertNotRegex(
+            html,
+            r'<select[^>]*name="category"[^>]*multiple',
+        )
+        self.assertContains(response, 'name="account"')
+        self.assertContains(response, 'name="category"')
+        self.assertContains(response, 'data-multiselect-search')
+        self.assertContains(response, 'data-multiselect-chip')
+        self.assertContains(response, 'data-multiselect-clear')
+        self.assertNotContains(
+            response,
+            'Счета и категории можно выбирать с Ctrl/Command.',
+        )
+
+    def test_selected_accounts_and_categories_stay_checked(self) -> None:
+        response = self.client.get(
+            reverse('users:statistics'),
+            {
+                'account': [str(self.account.pk)],
+                'category': [self.category_key],
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        html = response.content.decode()
+        self._assert_checked(html, 'account', self.account.pk)
+        self._assert_checked(html, 'category', self.category_key)
+        self.assertContains(
+            response,
+            f'data-multiselect-chip data-value="{self.account.pk}"',
+        )
+        self.assertContains(
+            response,
+            f'data-multiselect-chip data-value="{self.category_key}"',
+        )
+        self.assertContains(response, f'account={self.account.pk}')
+        self.assertContains(response, f'category={self.category_key}')
+
+    def test_selected_count_ignores_unavailable_options(self) -> None:
+        response = self.client.get(
+            reverse('users:statistics'),
+            {
+                'account': [str(self.account.pk), '999999'],
+                'category': [self.category_key, 'expense-999999'],
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.context['statistics_selected_account_count'],
+            1,
+        )
+        self.assertEqual(
+            response.context['statistics_selected_category_count'],
+            1,
+        )
+        self.assertContains(
+            response,
+            '<strong data-multiselect-count>1</strong>',
+            count=2,
+        )
+
+    def test_only_unavailable_options_show_empty_state(self) -> None:
+        response = self.client.get(
+            reverse('users:statistics'),
+            {
+                'account': ['999999'],
+                'category': ['expense-999999'],
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.context['statistics_selected_account_count'],
+            0,
+        )
+        self.assertEqual(
+            response.context['statistics_selected_category_count'],
+            0,
+        )
+        self.assertContains(
+            response,
+            '<strong data-multiselect-count>0</strong>',
+            count=2,
+        )
+        self.assertContains(
+            response,
+            '<p class="statistics-multiselect-empty" data-multiselect-empty>',
+            count=2,
+        )
+        self.assertContains(
+            response,
+            'data-multiselect-clear disabled>',
+            count=2,
+        )
+
+    def test_header_has_no_back_to_profile_link(self) -> None:
+        response = self.client.get(reverse('users:statistics'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, 'Назад к профилю')
+
+    def test_export_csv_keeps_selected_filters(self) -> None:
+        now = timezone.now()
+        Transaction.objects.create(
+            user=self.user,
+            account=self.account,
+            category=self.category,
+            type=TransactionType.EXPENSE,
+            amount=Decimal('100.00'),
+            date=now,
+        )
+        Transaction.objects.create(
+            user=self.user,
+            account=self.other_account,
+            category=self.other_category,
+            type=TransactionType.EXPENSE,
+            amount=Decimal('200.00'),
+            date=now,
+        )
+
+        response = self.client.get(
+            reverse('users:statistics_export'),
+            {
+                'account': str(self.account.pk),
+                'category': self.category_key,
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        body = response.content.decode()
+        self.assertIn('Продукты', body)
+        self.assertNotIn('Такси', body)
+        self.assertNotIn('Второй счёт', body)
