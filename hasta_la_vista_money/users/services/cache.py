@@ -1,5 +1,6 @@
 import hashlib
 import time
+from collections.abc import Iterable
 from typing import cast
 
 from django.core.cache import cache
@@ -33,21 +34,36 @@ def get_user_detailed_statistics_cache_key(
     return f'user_stats_{user_id}_{version}_{suffix_hash}'
 
 
-def get_dashboard_summary_cache_key(user_id: int, currency: str) -> str:
+def statistics_scope_key(user_ids: Iterable[int]) -> str:
+    """Return a stable key part for the selected statistics users."""
+    return ','.join(str(pk) for pk in sorted(set(user_ids)))
+
+
+def get_dashboard_summary_cache_key(
+    user_id: int,
+    currency: str,
+    scope: str = '',
+) -> str:
     """Return cache key for dashboard summary data."""
     version = _user_statistics_version(user_id)
-    return f'user_dashboard_summary_{user_id}_{version}_{currency}'
+    scope_suffix = f'_{scope}' if scope else ''
+    return (
+        f'user_dashboard_summary_{user_id}_{version}_{currency}{scope_suffix}'
+    )
 
 
 def get_period_comparison_cache_key(
     user_id: int,
     period_type: str,
     currency: str,
+    scope: str = '',
 ) -> str:
     """Return cache key for cached period comparison data."""
     version = _user_statistics_version(user_id)
+    scope_suffix = f'_{scope}' if scope else ''
     return (
         f'user_period_comparison_{user_id}_{version}_{period_type}_{currency}'
+        f'{scope_suffix}'
     )
 
 

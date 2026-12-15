@@ -17,6 +17,7 @@ from hasta_la_vista_money.users.protocols.services import (
     BankStatementImportServiceProtocol,
     BankStatementReconciliationServiceProtocol,
     BankStatementRetentionServiceProtocol,
+    DashboardWidgetServiceProtocol,
     MerchantCategorizationServiceProtocol,
     PasswordResetRateLimiterProtocol,
     PasswordResetServiceProtocol,
@@ -25,6 +26,9 @@ from hasta_la_vista_money.users.protocols.services import (
     StatementMarkupServiceProtocol,
     StatementRowLinkServiceProtocol,
     UserStatisticsServiceProtocol,
+)
+from hasta_la_vista_money.users.repositories.dashboard_widget_repository import (  # noqa: E501
+    DashboardWidgetRepository,
 )
 from hasta_la_vista_money.users.repositories.merchant_category_repository import (  # noqa: E501
     MerchantCategoryRepository,
@@ -52,6 +56,9 @@ from hasta_la_vista_money.users.services.bank_statement_reconciliation import (
 )
 from hasta_la_vista_money.users.services.bank_statement_retention import (
     BankStatementRetentionService,
+)
+from hasta_la_vista_money.users.services.dashboard_widgets import (
+    DashboardWidgetService,
 )
 from hasta_la_vista_money.users.services.merchant_categorization import (
     MerchantCategorizationService,
@@ -100,6 +107,17 @@ class UsersContainer(containers.DeclarativeContainer):
     ] = providers.Factory(
         UserStatisticsService,
         statistics_repository=statistics_repository,
+    )
+
+    dashboard_widget_repository = providers.Singleton(
+        DashboardWidgetRepository,
+    )
+
+    dashboard_widget_service: providers.Factory[
+        DashboardWidgetServiceProtocol
+    ] = providers.Factory(
+        DashboardWidgetService,
+        widget_repository=dashboard_widget_repository,
     )
 
     statement_identity_service = providers.Factory(StatementIdentityService)

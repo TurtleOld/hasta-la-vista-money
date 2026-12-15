@@ -419,6 +419,14 @@ RECENT_RECEIPTS_LIMIT: Final = 20
 TRANSFER_LOG_LIMIT: Final = 20
 DASHBOARD_CACHE_TIMEOUT: Final = 300
 DASHBOARD_COMPARISON_CACHE_TIMEOUT: Final = 120
+DASHBOARD_DEFAULT_WIDGET_WIDTH: Final = 6
+DASHBOARD_DEFAULT_WIDGET_HEIGHT: Final = 320
+DEFAULT_DASHBOARD_WIDGET_TYPES: Final[tuple[str, ...]] = (
+    'expenses_chart',
+    'hot_budget_categories',
+    'comparison',
+    'top_categories',
+)
 STATISTICS_CACHE_TIMEOUT: Final = 600
 
 STATISTICS_MONTHS_COUNT: Final = 6
