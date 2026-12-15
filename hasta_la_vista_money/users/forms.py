@@ -58,6 +58,24 @@ class UserLoginForm(AuthenticationForm):
     )
 
 
+class PasswordResetRequestForm(forms.Form):
+    """Form for requesting a password reset link by email."""
+
+    email = forms.EmailField(
+        label=_('Email'),
+        widget=forms.EmailInput(
+            attrs={
+                'class': FORM_CONTROL_CLASS,
+                'autocomplete': 'email',
+                'placeholder': 'name@example.com',
+            },
+        ),
+        error_messages={
+            'required': _('Пожалуйста, введите email.'),
+        },
+    )
+
+
 class RegisterUserForm(UserCreationForm[User]):
     """Form for creating new user accounts."""
 

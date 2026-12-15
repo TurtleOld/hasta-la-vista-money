@@ -29,6 +29,12 @@ from hasta_la_vista_money.users.views.groups import (
     GroupDeleteView,
     JoinFamilyGroupView,
 )
+from hasta_la_vista_money.users.views.password_reset import (
+    PasswordResetCompleteView,
+    PasswordResetConfirmView,
+    PasswordResetDoneView,
+    PasswordResetRequestView,
+)
 from hasta_la_vista_money.users.views.profile import (
     ExportUserDataView,
     ListUsers,
@@ -56,6 +62,10 @@ __all__ = [
     'ListUsers',
     'LoginUser',
     'LogoutUser',
+    'PasswordResetCompleteView',
+    'PasswordResetConfirmView',
+    'PasswordResetDoneView',
+    'PasswordResetRequestView',
     'RegisterByInviteView',
     'SetPasswordUserView',
     'SwitchThemeView',

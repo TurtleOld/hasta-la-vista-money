@@ -1,0 +1,757 @@
+import json
+import re
+import threading
+from collections.abc import Callable
+from typing import TYPE_CHECKING
+from unittest.mock import patch
+from urllib.parse import urlsplit
+
+from axes.handlers.proxy import AxesProxyHandler
+from axes.models import AccessAttempt
+from django.contrib.auth import authenticate, get_user_model
+from django.contrib.auth.tokens import default_token_generator
+from django.core import mail
+from django.core.cache import cache
+from django.test import RequestFactory, TestCase, override_settings
+from django.urls import reverse
+from django.utils.encoding import force_bytes
+from django.utils.http import urlsafe_base64_encode
+from rest_framework_simplejwt.tokens import RefreshToken
+
+from hasta_la_vista_money import constants
+from hasta_la_vista_money.users.repositories.password_reset_repository import (
+    PasswordResetRepository,
+)
+from hasta_la_vista_money.users.services.password_reset import (
+    EmailPasswordResetChannel,
+    PasswordResetRateLimiter,
+    PasswordResetScheduler,
+    PasswordResetService,
+    is_password_reset_available,
+)
+
+if TYPE_CHECKING:
+    from hasta_la_vista_money.users.models import User as UserType
+else:
+    UserType = get_user_model()
+
+User = get_user_model()
+LOCMEM_EMAIL_BACKEND = 'django.core.mail.backends.locmem.EmailBackend'
+OLD_PASSWORD = 'OldSecret123!'  # nosec B105
+NEW_PASSWORD = 'FreshGarden987!'  # nosec B105
+RESET_LINK_PATTERN = re.compile(
+    r'https://money\.example\.com/users/password-reset/confirm/'
+    r'[^/\s]+/[^/\s]+/',
+)
+
+
+def _run_task_sync(
+    _scheduler: PasswordResetScheduler,
+    task: Callable[[], None],
+) -> None:
+    task()
+
+
+class _RecordingScheduler:
+    def __init__(self) -> None:
+        self.tasks: list[Callable[[], None]] = []
+
+    def submit(self, task: Callable[[], None]) -> None:
+        self.tasks.append(task)
+
+
+class _RecordingChannel:
+    def __init__(self) -> None:
+        self.delivered: list[tuple[str, str]] = []
+
+    def is_configured(self) -> bool:
+        return True
+
+    def send_reset_link(self, *, email: str, reset_url: str) -> bool:
+        self.delivered.append((email, reset_url))
+        return True
+
+
+class PasswordResetAvailabilityTest(TestCase):
+    @override_settings(EMAIL_HOST='', TELEGRAM_BOT_TOKEN='')
+    def test_reset_link_hidden_and_routes_return_404(self) -> None:
+        response = self.client.get(reverse('login'))
+        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+        self.assertNotContains(response, reverse('users:password_reset'))
+        self.assertNotContains(response, 'Забыли пароль?')
+        reset_urls = (
+            reverse('users:password_reset'),
+            reverse('users:password_reset_done'),
+            reverse(
+                'users:password_reset_confirm',
+                kwargs={'uidb64': 'MQ', 'token': 'token'},
+            ),
+            reverse('users:password_reset_complete'),
+        )
+        for url in reset_urls:
+            with self.subTest(url=url):
+                self.assertEqual(self.client.get(url).status_code, 404)
+
+    @override_settings(
+        EMAIL_HOST='smtp.example.com',
+        TELEGRAM_BOT_TOKEN='',
+        BASE_URL='https://money.example.com/',
+    )
+    def test_reset_link_shown_with_email_channel(self) -> None:
+        response = self.client.get(reverse('login'))
+        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+        self.assertContains(response, reverse('users:password_reset'))
+        self.assertContains(response, 'Забыли пароль?')
+
+    @override_settings(
+        EMAIL_HOST='smtp.example.com',
+        TELEGRAM_BOT_TOKEN='',
+        BASE_URL='',
+    )
+    def test_email_channel_disabled_without_base_url(self) -> None:
+        self.assertFalse(EmailPasswordResetChannel().is_configured())
+        self.assertFalse(is_password_reset_available())
+        response = self.client.get(reverse('login'))
+        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+        self.assertNotContains(response, reverse('users:password_reset'))
+        self.assertEqual(
+            self.client.get(reverse('users:password_reset')).status_code,
+            404,
+        )
+
+    @override_settings(
+        EMAIL_HOST='smtp.example.com',
+        TELEGRAM_BOT_TOKEN='',
+    )
+    def test_email_channel_rejects_invalid_base_urls(self) -> None:
+        invalid_urls = (
+            '',
+            '   ',
+            'money.example.com',
+            '/relative/path',
+            'ftp://money.example.com/',
+            'https://',
+            'http://:invalid',
+            'http://[invalid/',
+        )
+        for base_url in invalid_urls:
+            with (
+                self.subTest(base_url=base_url),
+                self.settings(
+                    BASE_URL=base_url,
+                ),
+            ):
+                self.assertFalse(EmailPasswordResetChannel().is_configured())
+                self.assertFalse(is_password_reset_available())
+
+    @override_settings(
+        EMAIL_HOST='smtp.example.com',
+        TELEGRAM_BOT_TOKEN='',
+        BASE_URL='http://[invalid/',
+    )
+    def test_invalid_ipv6_base_url_disables_reset_and_login_loads(
+        self,
+    ) -> None:
+        self.assertFalse(EmailPasswordResetChannel().is_configured())
+        self.assertFalse(is_password_reset_available())
+        response = self.client.get(reverse('login'))
+        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+        self.assertNotContains(response, reverse('users:password_reset'))
+
+    @override_settings(
+        EMAIL_HOST='smtp.example.com',
+        TELEGRAM_BOT_TOKEN='',
+    )
+    def test_email_channel_accepts_valid_base_urls(self) -> None:
+        valid_urls = (
+            'http://money.example.com/',
+            'https://money.example.com/',
+            'https://money.example.com/app/',
+        )
+        for base_url in valid_urls:
+            with (
+                self.subTest(base_url=base_url),
+                self.settings(
+                    BASE_URL=base_url,
+                ),
+            ):
+                self.assertTrue(EmailPasswordResetChannel().is_configured())
+                self.assertTrue(is_password_reset_available())
+
+    @override_settings(EMAIL_HOST='', TELEGRAM_BOT_TOKEN='telegram-token')
+    def test_reset_link_shown_with_telegram_channel(self) -> None:
+        response = self.client.get(reverse('login'))
+        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+        self.assertContains(response, reverse('users:password_reset'))
+
+
+@patch.object(PasswordResetScheduler, 'submit', _run_task_sync)
+@override_settings(
+    EMAIL_BACKEND=LOCMEM_EMAIL_BACKEND,
+    EMAIL_HOST='smtp.example.com',
+    BASE_URL='https://money.example.com/',
+)
+class PasswordResetFlowTest(TestCase):
+    def setUp(self) -> None:
+        cache.clear()
+        self.addCleanup(cache.clear)
+        self.user: UserType = User.objects.create_user(
+            username='reset-user',
+            email='reset@example.com',
+            password=OLD_PASSWORD,
+        )
+
+    def _confirm_url(
+        self,
+        user: UserType,
+        token: str | None = None,
+    ) -> str:
+        uidb64 = urlsafe_base64_encode(force_bytes(user.pk))
+        return reverse(
+            'users:password_reset_confirm',
+            kwargs={
+                'uidb64': uidb64,
+                'token': token or default_token_generator.make_token(user),
+            },
+        )
+
+    @staticmethod
+    def _normalize_page(content: bytes) -> str:
+        text = re.sub(r'nonce="[^"]*"', '', content.decode())
+        text = re.sub(r'"inlineStyleNonce"\s*:\s*"[^"]*"', '', text)
+        return re.sub(r'\?v=[0-9a-f]+', '', text)
+
+    def test_full_password_reset_flow(self) -> None:
+        response = self.client.post(
+            reverse('users:password_reset'),
+            {'email': self.user.email},
+        )
+        self.assertRedirects(
+            response,
+            reverse('users:password_reset_done'),
+        )
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, [self.user.email])
+        body = str(mail.outbox[0].body)
+        links = RESET_LINK_PATTERN.findall(body)
+        self.assertEqual(len(links), 1)
+
+        confirm_path = urlsplit(links[0]).path
+        response = self.client.get(confirm_path)
+        self.assertEqual(response.status_code, 302)
+        set_password_path = response['Location']
+        self.assertIn('/set-password/', set_password_path)
+
+        response = self.client.get(set_password_path)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'name="new_password1"')
+
+        response = self.client.post(
+            set_password_path,
+            {
+                'new_password1': NEW_PASSWORD,
+                'new_password2': NEW_PASSWORD,
+            },
+        )
+        self.assertRedirects(
+            response,
+            reverse('users:password_reset_complete'),
+        )
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password(NEW_PASSWORD))
+        self.assertFalse(self.user.check_password(OLD_PASSWORD))
+
+        login_response = self.client.post(
+            reverse('login'),
+            {
+                'username': self.user.username,
+                'password': NEW_PASSWORD,
+            },
+        )
+        self.assertEqual(login_response.status_code, 302)
+        self.assertIn('_auth_user_id', self.client.session)
+
+    def test_unknown_email_response_matches_existing_email(self) -> None:
+        url = reverse('users:password_reset')
+        unknown_response = self.client.post(
+            url,
+            {'email': 'unknown@example.com'},
+        )
+        self.assertEqual(len(mail.outbox), 0)
+        existing_response = self.client.post(
+            url,
+            {'email': self.user.email},
+        )
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(
+            unknown_response.status_code,
+            existing_response.status_code,
+        )
+        self.assertEqual(
+            unknown_response['Location'],
+            existing_response['Location'],
+        )
+        unknown_done = self.client.get(unknown_response['Location'])
+        existing_done = self.client.get(existing_response['Location'])
+        self.assertEqual(unknown_done.status_code, 200)
+        self.assertContains(
+            unknown_done,
+            str(constants.PASSWORD_RESET_NEUTRAL_MESSAGE),
+        )
+        self.assertEqual(
+            self._normalize_page(unknown_done.content),
+            self._normalize_page(existing_done.content),
+        )
+
+    def test_email_matching_is_case_insensitive(self) -> None:
+        response = self.client.post(
+            reverse('users:password_reset'),
+            {'email': 'RESET@EXAMPLE.COM'},
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(len(mail.outbox), 1)
+
+    @override_settings(ALLOWED_HOSTS=['*'])
+    def test_link_uses_base_url_and_ignores_host_header(self) -> None:
+        response = self.client.post(
+            reverse('users:password_reset'),
+            {'email': self.user.email},
+            HTTP_HOST='evil.example.com',
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(len(mail.outbox), 1)
+        body = str(mail.outbox[0].body)
+        self.assertIn(
+            'https://money.example.com/users/password-reset/confirm/',
+            body,
+        )
+        self.assertNotIn('evil.example.com', body)
+
+    def test_confirm_rejects_invalid_token(self) -> None:
+        response = self.client.get(
+            self._confirm_url(self.user, token='invalid-token'),
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(
+            response,
+            str(constants.PASSWORD_RESET_INVALID_LINK_MESSAGE),
+        )
+
+    def test_reset_revokes_refresh_tokens_and_token_is_single_use(
+        self,
+    ) -> None:
+        refresh_token = str(RefreshToken.for_user(self.user))
+        response = self.client.get(self._confirm_url(self.user))
+        self.assertEqual(response.status_code, 302)
+        set_password_path = response['Location']
+        response = self.client.post(
+            set_password_path,
+            {
+                'new_password1': NEW_PASSWORD,
+                'new_password2': NEW_PASSWORD,
+            },
+        )
+        self.assertRedirects(
+            response,
+            reverse('users:password_reset_complete'),
+        )
+        refresh_response = self.client.post(
+            reverse('authentication:token_refresh'),
+            data=json.dumps({'refresh': refresh_token}),
+            content_type='application/json',
+        )
+        self.assertEqual(refresh_response.status_code, 401)
+        reused = self.client.get(set_password_path)
+        self.assertEqual(reused.status_code, 200)
+        self.assertContains(
+            reused,
+            str(constants.PASSWORD_RESET_INVALID_LINK_MESSAGE),
+        )
+        self.assertNotContains(reused, 'name="new_password1"')
+
+
+@override_settings(
+    EMAIL_BACKEND=LOCMEM_EMAIL_BACKEND,
+    EMAIL_HOST='smtp.example.com',
+    BASE_URL='https://money.example.com/',
+)
+class PasswordResetServiceDeliveryTest(TestCase):
+    def setUp(self) -> None:
+        self.user: UserType = User.objects.create_user(
+            username='delivery-user',
+            email='shared@example.com',
+            password=OLD_PASSWORD,
+        )
+
+    def _service(
+        self,
+        scheduler: _RecordingScheduler,
+        channel: _RecordingChannel,
+    ) -> PasswordResetService:
+        return PasswordResetService(
+            repository=PasswordResetRepository(),
+            channels=[channel],
+            scheduler=scheduler,
+        )
+
+    def test_request_schedules_single_task_before_lookup(self) -> None:
+        scheduler = _RecordingScheduler()
+        channel = _RecordingChannel()
+        repository = PasswordResetRepository()
+        service = PasswordResetService(
+            repository=repository,
+            channels=[channel],
+            scheduler=scheduler,
+        )
+        with patch.object(
+            repository,
+            'find_active_by_email',
+            return_value=(self.user,),
+        ) as lookup:
+            service.request_reset(self.user.email.upper())
+            self.assertEqual(len(scheduler.tasks), 1)
+            self.assertEqual(channel.delivered, [])
+            lookup.assert_not_called()
+            scheduler.tasks[0]()
+            lookup.assert_called_once_with(self.user.email)
+        self.assertEqual(len(channel.delivered), 1)
+        email, reset_url = channel.delivered[0]
+        self.assertEqual(email, self.user.email)
+        self.assertTrue(
+            reset_url.startswith(
+                'https://money.example.com/users/password-reset/confirm/',
+            ),
+        )
+
+    @override_settings(BASE_URL='', TELEGRAM_BOT_TOKEN='')
+    def test_request_does_not_send_when_base_url_missing(self) -> None:
+        scheduler = _RecordingScheduler()
+        channel = EmailPasswordResetChannel()
+        self.assertFalse(channel.is_configured())
+        service = PasswordResetService(
+            repository=PasswordResetRepository(),
+            channels=[channel],
+            scheduler=scheduler,
+        )
+        service.request_reset(self.user.email)
+        self.assertEqual(len(scheduler.tasks), 1)
+        scheduler.tasks[0]()
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_duplicate_emails_all_usable_active_users_delivered(self) -> None:
+        second = User.objects.create_user(
+            username='second-user',
+            email='SHARED@example.com',
+            password=OLD_PASSWORD,
+        )
+        third = User.objects.create_user(
+            username='third-user',
+            email='shared@example.com',
+            password=OLD_PASSWORD,
+        )
+        User.objects.create_user(
+            username='inactive-user',
+            email='shared@example.com',
+            password=OLD_PASSWORD,
+            is_active=False,
+        )
+        User.objects.create_user(
+            username='unusable-user',
+            email='shared@example.com',
+            password=None,
+        )
+        scheduler = _RecordingScheduler()
+        channel = _RecordingChannel()
+        service = self._service(scheduler, channel)
+        service.request_reset('shared@example.com')
+        self.assertEqual(len(scheduler.tasks), 1)
+        scheduler.tasks[0]()
+        self.assertEqual(
+            [email for email, _ in channel.delivered],
+            [self.user.email, second.email, third.email],
+        )
+        urls = {url for _, url in channel.delivered}
+        self.assertEqual(len(urls), 3)
+
+    def test_apply_new_password_rechecks_token(self) -> None:
+        scheduler = _RecordingScheduler()
+        channel = _RecordingChannel()
+        service = self._service(scheduler, channel)
+        result = service.apply_new_password(
+            user_id=self.user.pk,
+            token='invalid-token',
+            new_password=NEW_PASSWORD,
+        )
+        self.assertIsNone(result)
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password(OLD_PASSWORD))
+        self.assertFalse(self.user.check_password(NEW_PASSWORD))
+
+    def test_apply_new_password_rolls_back_when_blacklist_fails(self) -> None:
+        scheduler = _RecordingScheduler()
+        channel = _RecordingChannel()
+        service = self._service(scheduler, channel)
+        token = default_token_generator.make_token(self.user)
+        with (
+            patch(
+                'hasta_la_vista_money.users.services.password_reset.'
+                'blacklist_user_refresh_tokens',
+                side_effect=RuntimeError('blacklist failed'),
+            ),
+            self.assertRaises(RuntimeError),
+        ):
+            service.apply_new_password(
+                user_id=self.user.pk,
+                token=token,
+                new_password=NEW_PASSWORD,
+            )
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password(OLD_PASSWORD))
+        self.assertFalse(self.user.check_password(NEW_PASSWORD))
+
+
+class PasswordResetSchedulerQueueTest(TestCase):
+    def test_queued_tasks_run_when_workers_are_busy(self) -> None:
+        scheduler = PasswordResetScheduler()
+        workers = constants.PASSWORD_RESET_DELIVERY_WORKERS
+        release = threading.Event()
+        started = [threading.Event() for _ in range(workers)]
+        third_started = threading.Event()
+        try:
+            for event in started:
+
+                def blocker(started_event: threading.Event = event) -> None:
+                    started_event.set()
+                    release.wait(timeout=5)
+
+                scheduler.submit(blocker)
+            for event in started:
+                self.assertTrue(event.wait(timeout=2))
+            scheduler.submit(third_started.set)
+            self.assertFalse(third_started.wait(timeout=0.2))
+        finally:
+            release.set()
+        self.assertTrue(third_started.wait(timeout=2))
+
+
+@patch.object(PasswordResetScheduler, 'submit', _run_task_sync)
+@override_settings(
+    EMAIL_BACKEND=LOCMEM_EMAIL_BACKEND,
+    EMAIL_HOST='smtp.example.com',
+    AXES_FAILURE_LIMIT=2,
+    AXES_COOLOFF_TIME=1,
+)
+class PasswordResetRequestRateLimitTest(TestCase):
+    def setUp(self) -> None:
+        cache.clear()
+        self.addCleanup(cache.clear)
+        self.user: UserType = User.objects.create_user(
+            username='limit-user',
+            email='limit@example.com',
+            password=OLD_PASSWORD,
+        )
+
+    def test_blocks_repeated_requests_from_same_ip(self) -> None:
+        url = reverse('users:password_reset')
+        first = self.client.post(
+            url,
+            {'email': self.user.email},
+            REMOTE_ADDR='203.0.113.10',
+        )
+        second = self.client.post(
+            url,
+            {'email': 'other@example.com'},
+            REMOTE_ADDR='203.0.113.10',
+        )
+        third = self.client.post(
+            url,
+            {'email': self.user.email},
+            REMOTE_ADDR='203.0.113.10',
+        )
+        self.assertEqual(first.status_code, 302)
+        self.assertEqual(second.status_code, 302)
+        self.assertEqual(third.status_code, 429)
+        self.assertContains(
+            third,
+            str(constants.PASSWORD_RESET_RATE_LIMIT_MESSAGE),
+            status_code=429,
+        )
+        self.assertEqual(len(mail.outbox), 1)
+
+    def test_blocks_repeated_requests_for_same_normalized_email(self) -> None:
+        url = reverse('users:password_reset')
+        first = self.client.post(
+            url,
+            {'email': self.user.email},
+            REMOTE_ADDR='203.0.113.11',
+        )
+        second = self.client.post(
+            url,
+            {'email': 'LIMIT@EXAMPLE.COM'},
+            REMOTE_ADDR='203.0.113.12',
+        )
+        third = self.client.post(
+            url,
+            {'email': self.user.email},
+            REMOTE_ADDR='203.0.113.13',
+        )
+        self.assertEqual(first.status_code, 302)
+        self.assertEqual(second.status_code, 302)
+        self.assertEqual(third.status_code, 429)
+        self.assertEqual(len(mail.outbox), 2)
+
+    def test_blocks_repeated_confirm_attempts(self) -> None:
+        uidb64 = urlsafe_base64_encode(force_bytes(self.user.pk))
+        url = reverse(
+            'users:password_reset_confirm',
+            kwargs={'uidb64': uidb64, 'token': 'invalid-token'},
+        )
+        first = self.client.get(url, REMOTE_ADDR='203.0.113.20')
+        second = self.client.get(url, REMOTE_ADDR='203.0.113.20')
+        third = self.client.get(url, REMOTE_ADDR='203.0.113.20')
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(second.status_code, 200)
+        self.assertEqual(third.status_code, 429)
+        self.assertContains(
+            third,
+            str(constants.PASSWORD_RESET_RATE_LIMIT_MESSAGE),
+            status_code=429,
+        )
+
+    def test_concurrent_requests_do_not_exceed_limit(self) -> None:
+        limiter = PasswordResetRateLimiter()
+        threads_count = 10
+        barrier = threading.Barrier(threads_count)
+        results: list[bool] = []
+        results_lock = threading.Lock()
+
+        def worker() -> None:
+            request = RequestFactory().post('/', REMOTE_ADDR='203.0.113.30')
+            barrier.wait()
+            allowed = limiter.consume_request(request, 'limit@example.com')
+            with results_lock:
+                results.append(allowed)
+
+        threads = [
+            threading.Thread(target=worker) for _ in range(threads_count)
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertEqual(len(results), threads_count)
+        self.assertEqual(sum(1 for allowed in results if allowed), 2)
+
+
+@patch.object(PasswordResetScheduler, 'submit', _run_task_sync)
+@override_settings(
+    AXES_ENABLED=True,
+    AXES_FAILURE_LIMIT=2,
+    AXES_COOLOFF_TIME=1,
+    TRUSTED_PROXY_COUNT=0,
+    EMAIL_BACKEND=LOCMEM_EMAIL_BACKEND,
+    EMAIL_HOST='smtp.example.com',
+)
+class PasswordResetAxesIntegrationTest(TestCase):
+    def setUp(self) -> None:
+        cache.clear()
+        self.addCleanup(cache.clear)
+        self.factory = RequestFactory()
+        self.user: UserType = User.objects.create_user(
+            username='axes-user',
+            email='axes@example.com',
+            password=OLD_PASSWORD,
+        )
+
+    def _fail_login(self) -> None:
+        for _ in range(2):
+            request = self.factory.post(
+                reverse('login'),
+                REMOTE_ADDR='127.0.0.1',
+            )
+            authenticate(
+                request=request,
+                username=self.user.username,
+                password='wrong-password',
+            )
+
+    def _axes_allows_login(self) -> bool:
+        request = self.factory.post(
+            reverse('login'),
+            REMOTE_ADDR='127.0.0.1',
+        )
+        return bool(
+            AxesProxyHandler.is_allowed(
+                request,
+                {'username': self.user.username},
+            ),
+        )
+
+    def test_request_response_does_not_depend_on_axes_lockout(self) -> None:
+        self._fail_login()
+        self.assertFalse(self._axes_allows_login())
+        existing_response = self.client.post(
+            reverse('users:password_reset'),
+            {'email': self.user.email},
+            REMOTE_ADDR='127.0.0.1',
+        )
+        unknown_response = self.client.post(
+            reverse('users:password_reset'),
+            {'email': 'unknown@example.com'},
+            REMOTE_ADDR='127.0.0.1',
+        )
+        self.assertEqual(existing_response.status_code, 302)
+        self.assertEqual(unknown_response.status_code, 302)
+        self.assertEqual(
+            existing_response['Location'],
+            unknown_response['Location'],
+        )
+        self.assertEqual(len(mail.outbox), 1)
+
+    def test_successful_reset_clears_axes_lockout(self) -> None:
+        self._fail_login()
+        self.assertFalse(self._axes_allows_login())
+        self.assertTrue(
+            AccessAttempt.objects.filter(
+                username=self.user.username,
+            ).exists(),
+        )
+        uidb64 = urlsafe_base64_encode(force_bytes(self.user.pk))
+        token = default_token_generator.make_token(self.user)
+        confirm_url = reverse(
+            'users:password_reset_confirm',
+            kwargs={'uidb64': uidb64, 'token': token},
+        )
+        response = self.client.get(
+            confirm_url,
+            REMOTE_ADDR='127.0.0.1',
+        )
+        self.assertEqual(response.status_code, 302)
+        set_password_path = response['Location']
+        response = self.client.post(
+            set_password_path,
+            {
+                'new_password1': NEW_PASSWORD,
+                'new_password2': NEW_PASSWORD,
+            },
+            REMOTE_ADDR='127.0.0.1',
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertFalse(
+            AccessAttempt.objects.filter(
+                username=self.user.username,
+            ).exists(),
+        )
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password(NEW_PASSWORD))
+        self.assertTrue(self._axes_allows_login())
+        login_response = self.client.post(
+            reverse('login'),
+            {
+                'username': self.user.username,
+                'password': NEW_PASSWORD,
+            },
+            REMOTE_ADDR='127.0.0.1',
+        )
+        self.assertEqual(login_response.status_code, 302)
+        self.assertIn('_auth_user_id', self.client.session)

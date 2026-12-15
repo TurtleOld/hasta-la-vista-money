@@ -1,4 +1,4 @@
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 from django.contrib import messages
 from django.contrib.auth.forms import PasswordChangeForm
@@ -48,6 +48,9 @@ from hasta_la_vista_money.users.services.registration import (
     register_user,
 )
 
+if TYPE_CHECKING:
+    from hasta_la_vista_money.core.types import RequestWithContainer
+
 
 class LoginUser(SuccessMessageMixin[UserLoginForm], LoginView):
     model = User
@@ -95,6 +98,10 @@ class LoginUser(SuccessMessageMixin[UserLoginForm], LoginView):
             context['jwt_access_token'] = self.jwt_access_token
         if hasattr(self, 'jwt_refresh_token'):
             context['jwt_refresh_token'] = self.jwt_refresh_token
+        request = cast('RequestWithContainer', self.request)
+        context['password_reset_available'] = (
+            request.container.users.password_reset_service().is_available()
+        )
         return context
 
     def form_valid(self, form: Any) -> HttpResponse:
