@@ -106,6 +106,7 @@ def profile_page_context(
     *,
     preferences_form: NotificationPreferencesForm | None = None,
     tab: str | None = None,
+    telegram_link_data: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     user = cast('User', request.user)
     container = cast('RequestWithContainer', request).container
@@ -117,6 +118,13 @@ def profile_page_context(
     family_groups = get_family_groups(user, request)
     notification_service = container.notifications.notification_service()
     preferences = notification_service.get_preferences(user)
+    telegram_link_service = container.notifications.telegram_link_service()
+    telegram_configured = telegram_link_service.is_configured()
+    telegram_connection = (
+        telegram_link_service.get_connection(user)
+        if telegram_configured
+        else None
+    )
     requested_tab = tab if tab is not None else request.GET.get('tab', '')
     profile_tab = (
         requested_tab if requested_tab in _PROFILE_TABS else 'personal'
@@ -138,6 +146,9 @@ def profile_page_context(
             or NotificationPreferencesForm(instance=preferences)
         ),
         'email_configured': bool(settings.EMAIL_HOST),
+        'telegram_configured': telegram_configured,
+        'telegram_connection': telegram_connection,
+        'telegram_link_data': telegram_link_data,
         'timezone_name': user.timezone_name,
     }
 

@@ -1,5 +1,6 @@
 from django.urls import path
 
+from hasta_la_vista_money.notifications.apis import TelegramWebhookView
 from hasta_la_vista_money.notifications.views import (
     NotificationCenterView,
     NotificationDismissView,
@@ -8,6 +9,9 @@ from hasta_la_vista_money.notifications.views import (
     NotificationMarkReadView,
     NotificationPreferencesView,
     NotificationSnoozeView,
+    TelegramDisconnectView,
+    TelegramLinkGenerateView,
+    TelegramTestNotificationView,
 )
 
 app_name = 'notifications'
@@ -39,5 +43,25 @@ urlpatterns = [
         '<int:pk>/dismiss/',
         NotificationDismissView.as_view(),
         name='dismiss',
+    ),
+    path(
+        'telegram/webhook/',
+        TelegramWebhookView.as_view(),
+        name='telegram_webhook',
+    ),
+    path(
+        'telegram/link/',
+        TelegramLinkGenerateView.as_view(),
+        name='telegram_link',
+    ),
+    path(
+        'telegram/disconnect/',
+        TelegramDisconnectView.as_view(),
+        name='telegram_disconnect',
+    ),
+    path(
+        'telegram/test/',
+        TelegramTestNotificationView.as_view(),
+        name='telegram_test',
     ),
 ]

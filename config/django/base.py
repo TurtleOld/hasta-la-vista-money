@@ -58,6 +58,17 @@ DEFAULT_FROM_EMAIL = (
     config('DEFAULT_FROM_EMAIL', default='') or 'noreply@localhost'
 )
 TELEGRAM_BOT_TOKEN = config('TELEGRAM_BOT_TOKEN', default='')
+TELEGRAM_BOT_USERNAME = config('TELEGRAM_BOT_USERNAME', default='')
+TELEGRAM_WEBHOOK_SECRET = config('TELEGRAM_WEBHOOK_SECRET', default='')
+TELEGRAM_API_BASE_URL = config(
+    'TELEGRAM_API_BASE_URL',
+    default='https://api.telegram.org',
+)
+TELEGRAM_TIMEOUT_SECONDS = config(
+    'TELEGRAM_TIMEOUT_SECONDS',
+    default=10.0,
+    cast=float,
+)
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 
 allowed_hosts = str(config('ALLOWED_HOSTS', default=''))
@@ -771,6 +782,16 @@ LOGGING = {
         'hasta_la_vista_money': {
             'handlers': ['console', 'flat_line_file'],
             'level': LOG_LEVEL,
+            'propagate': False,
+        },
+        'httpx': {
+            'handlers': ['console', 'flat_line_file'],
+            'level': 'WARNING',
+            'propagate': False,
+        },
+        'httpcore': {
+            'handlers': ['console', 'flat_line_file'],
+            'level': 'WARNING',
             'propagate': False,
         },
     },

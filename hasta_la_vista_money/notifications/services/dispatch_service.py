@@ -135,6 +135,15 @@ def _iso_week_key(day: date) -> str:
     return f'{iso.year}-W{iso.week:02d}'
 
 
+def _digest_date_from_key(period_key: str | None, fallback: date) -> date:
+    if not period_key:
+        return fallback
+    try:
+        return date.fromisoformat(period_key)
+    except ValueError:
+        return fallback
+
+
 def _truncate_error(message: str) -> str:
     return message[: constants.NOTIFICATION_DELIVERY_ERROR_MAX_LENGTH]
 
@@ -258,38 +267,114 @@ class NotificationDispatchService:
                 current=current,
             )
 
-        if (
+        daily_in_window = (
             preference.daily_digest_enabled
             and local_hour == preference.daily_digest_hour
-            and active_notifications
-        ):
-            self._dispatch_daily_digest(
-                stats=stats,
-                channels=active_channels,
+            and bool(active_notifications)
+        )
+        if preference.daily_digest_enabled and active_notifications:
+            self._run_period_dispatch(
+                delivery_kind=NotificationDeliveryLog.DeliveryKind.DAILY_DIGEST,
+                in_window=daily_in_window,
+                current_period_key=today.isoformat(),
                 user=user,
-                preference=preference,
-                notifications=active_notifications,
-                today=today,
-                hide_amounts=hide_amounts,
+                active_channels=active_channels,
                 current=current,
+                dispatch_fn=lambda chs, key, ref_moment, *, retry_only: (
+                    self._dispatch_daily_digest(
+                        stats=stats,
+                        channels=chs,
+                        user=user,
+                        preference=preference,
+                        notifications=active_notifications,
+                        today=local_date(user, ref_moment),
+                        period_key=key,
+                        hide_amounts=hide_amounts,
+                        now_override=now,
+                        current=current,
+                        retry_only=retry_only,
+                    )
+                ),
             )
 
-        if (
+        weekly_in_window = (
             preference.weekly_summary_enabled
             and local_now.weekday() == preference.weekly_summary_weekday
             and local_hour == preference.weekly_summary_hour
-        ):
-            self._dispatch_weekly_summary(
-                stats=stats,
-                channels=active_channels,
+        )
+        if preference.weekly_summary_enabled:
+            self._run_period_dispatch(
+                delivery_kind=(
+                    NotificationDeliveryLog.DeliveryKind.WEEKLY_SUMMARY
+                ),
+                in_window=weekly_in_window,
+                current_period_key=_iso_week_key(today),
                 user=user,
-                preference=preference,
-                today=today,
-                hide_amounts=hide_amounts,
+                active_channels=active_channels,
                 current=current,
+                dispatch_fn=lambda chs, key, ref_moment, *, retry_only: (
+                    self._dispatch_weekly_summary(
+                        stats=stats,
+                        channels=chs,
+                        user=user,
+                        preference=preference,
+                        reference_moment=ref_moment,
+                        period_key=key,
+                        hide_amounts=hide_amounts,
+                        now_override=now,
+                        current=current,
+                        retry_only=retry_only,
+                    )
+                ),
             )
 
         return stats
+
+    def _run_period_dispatch(
+        self,
+        *,
+        delivery_kind: str,
+        in_window: bool,
+        current_period_key: str,
+        user: User,
+        active_channels: Sequence['NotificationChannelProtocol'],
+        current: datetime,
+        dispatch_fn: Any,
+    ) -> None:
+        channels_by_name = {ch.channel_name: ch for ch in active_channels}
+        due_retries = self.delivery_log_repository.due_period_retries(
+            user,
+            delivery_kind,
+            now=current,
+        )
+        current_retry_moments = {
+            channel_name: created_at
+            for channel_name, period_key, created_at in due_retries
+            if period_key == current_period_key
+        }
+        if in_window:
+            fresh_channels = tuple(
+                ch
+                for ch in active_channels
+                if ch.channel_name not in current_retry_moments
+            )
+            if fresh_channels:
+                dispatch_fn(
+                    fresh_channels,
+                    current_period_key,
+                    current,
+                    retry_only=False,
+                )
+        for channel_name, retry_period_key, attempt_created_at in due_retries:
+            retry_channel = channels_by_name.get(channel_name)
+            if retry_channel is None:
+                continue
+            dispatch_fn(
+                (retry_channel,),
+                retry_period_key,
+                attempt_created_at,
+                retry_only=True,
+            )
 
     def _dispatch_instant_batch(
         self,
@@ -335,6 +420,7 @@ class NotificationDispatchService:
                     text=text,
                     action_url=action_url,
                     hide_amounts=hide_amounts,
+                    now_override=now_override,
                     current=moment if now_override is None else current,
                 )
                 if status == NotificationDeliveryLog.Status.SENT:
@@ -351,13 +437,17 @@ class NotificationDispatchService:
         preference: NotificationPreference,
         notifications: Sequence[Notification],
         today: date,
+        period_key: str,
         hide_amounts: bool,
+        now_override: datetime | None,
         current: datetime,
+        retry_only: bool,
     ) -> None:
         digest = self._build_daily_digest(
             today=today,
             notifications=notifications,
             hide_amounts=hide_amounts,
+            period_key=period_key,
         )
         for channel in channels:
             status = self._deliver_period(
@@ -367,7 +457,9 @@ class NotificationDispatchService:
                     NotificationDeliveryLog.DeliveryKind.DAILY_DIGEST
                 ),
                 period_key=digest.period_key,
+                now_override=now_override,
                 current=current,
+                retry_only=retry_only,
                 sender=lambda ch=channel: ch.send_daily_digest(
                     user,
                     preference,
@@ -386,15 +478,18 @@ class NotificationDispatchService:
         channels: Sequence['NotificationChannelProtocol'],
         user: User,
         preference: NotificationPreference,
-        today: date,
+        reference_moment: datetime,
+        period_key: str,
         hide_amounts: bool,
+        now_override: datetime | None,
         current: datetime,
+        retry_only: bool,
     ) -> None:
-        period_key = _iso_week_key(today)
+        reference_today = local_date(user, reference_moment)
         summary = self._build_weekly_summary(
             user=user,
-            today=today,
-            current=current,
+            today=reference_today,
+            current=reference_moment,
             period_key=period_key,
             hide_amounts=hide_amounts,
         )
@@ -404,12 +499,14 @@ class NotificationDispatchService:
                 channel.channel_name,
                 NotificationDeliveryLog.DeliveryKind.WEEKLY_SUMMARY,
                 period_key,
+                now=current,
+                retry_only=retry_only,
             )
             if log is None:
                 continue
             status = self._execute_and_finalize(
                 log_id=log.pk,
-                current=current,
+                now_override=now_override,
                 sender=lambda ch=channel, payload=summary: (
                     ch.send_weekly_summary(user, preference, payload)
                 ),
@@ -429,18 +526,20 @@ class NotificationDispatchService:
         text: str,
         action_url: str,
         hide_amounts: bool,
+        now_override: datetime | None,
         current: datetime,
     ) -> str | None:
         log = self.delivery_log_repository.claim_instant(
             user,
             notification,
             channel.channel_name,
+            now=current,
         )
         if log is None:
             return None
         return self._execute_and_finalize(
             log_id=log.pk,
-            current=current,
+            now_override=now_override,
             sender=lambda: channel.send_instant(
                 user,
                 preference,
@@ -458,20 +557,24 @@ class NotificationDispatchService:
         user: User,
         delivery_kind: str,
         period_key: str,
+        now_override: datetime | None,
         current: datetime,
         sender: Any,
+        retry_only: bool = False,
     ) -> str | None:
         log = self.delivery_log_repository.claim_period(
             user,
             channel.channel_name,
             delivery_kind,
             period_key,
+            now=current,
+            retry_only=retry_only,
         )
         if log is None:
             return None
         return self._execute_and_finalize(
             log_id=log.pk,
-            current=current,
+            now_override=now_override,
             sender=sender,
         )
 
@@ -479,13 +582,16 @@ class NotificationDispatchService:
         self,
         *,
         log_id: int,
-        current: datetime,
+        now_override: datetime | None,
         sender: Any,
     ) -> str:
+        next_retry_at: datetime | None = None
+        retry_after: int | None = None
         try:
             result: DeliveryResult = sender()
             status = result.status
             error_message = _truncate_error(result.error_message)
+            retry_after = result.retry_after
         except Exception as exc:
             logger.exception(
                 'notification_delivery_send_failed',
@@ -493,14 +599,28 @@ class NotificationDispatchService:
             )
             status = NotificationDeliveryLog.Status.FAILED
             error_message = _truncate_error(str(exc))
+        finished_at = (
+            now_override if now_override is not None else timezone.now()
+        )
+        if (
+            status == NotificationDeliveryLog.Status.FAILED
+            and error_message.startswith('retryable:')
+            and retry_after is not None
+        ):
+            next_retry_at = finished_at + timedelta(
+                seconds=max(retry_after, 0),
+            )
         sent_at = (
-            current if status == NotificationDeliveryLog.Status.SENT else None
+            finished_at
+            if status == NotificationDeliveryLog.Status.SENT
+            else None
         )
         self.delivery_log_repository.mark_finished(
             log_id,
             status=status,
             error_message=error_message,
             sent_at=sent_at,
+            next_retry_at=next_retry_at,
         )
         return status
 
@@ -510,6 +630,7 @@ class NotificationDispatchService:
         today: date,
         notifications: Sequence[Notification],
         hide_amounts: bool,
+        period_key: str | None = None,
     ) -> DailyDigestPayload:
         by_severity: dict[str, list[DigestItem]] = defaultdict(list)
         for notification in notifications:
@@ -539,9 +660,11 @@ class NotificationDispatchService:
             for severity, label in _SEVERITY_ORDER
             if by_severity.get(severity)
         )
+        resolved_key = period_key or today.isoformat()
+        digest_date = _digest_date_from_key(period_key, today)
         return DailyDigestPayload(
-            period_key=today.isoformat(),
-            digest_date=today,
+            period_key=resolved_key,
+            digest_date=digest_date,
             hide_amounts=hide_amounts,
             total_count=len(notifications),
             groups=groups,

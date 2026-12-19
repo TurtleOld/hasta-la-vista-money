@@ -182,23 +182,91 @@
                         </div>
 
                         <div class="profile-tab-content{% if profile_tab == 'notifications' %} active{% endif %}" id="notifications" role="tabpanel" aria-labelledby="notifications-tab">
-                            <form method="post" action="{% url 'notifications:preferences' %}">
-                                {% csrf_token %}
-                                <section class="profile-section-card">
-                                    <h2 class="profile-section-title">{% translate 'Уведомления' %}</h2>
-                                    <p class="profile-help-text">{% blocktranslate %}Расписание уведомлений использует ваш часовой пояс: {{ timezone_name }}.{% endblocktranslate %}</p>
-                                    {% if not email_configured %}
-                                        <div class="notifications-hint">
-                                            {% include 'partials/_icon.html' with icon='information-circle' %}
-                                            <span>{% translate 'Почтовый сервер не настроен — Email-уведомления сейчас не отправляются.' %}</span>
-                                        </div>
-                                    {% endif %}
+                            <section class="profile-section-card">
+                                <h2 class="profile-section-title">{% translate 'Уведомления' %}</h2>
+                                <p class="profile-help-text">{% blocktranslate %}Расписание уведомлений использует ваш часовой пояс: {{ timezone_name }}.{% endblocktranslate %}</p>
+                                {% if not email_configured %}
+                                    <div class="notifications-hint">
+                                        {% include 'partials/_icon.html' with icon='information-circle' %}
+                                        <span>{% translate 'Почтовый сервер не настроен — Email-уведомления сейчас не отправляются.' %}</span>
+                                    </div>
+                                {% endif %}
+                                {% if not telegram_configured %}
                                     <div class="notifications-hint notifications-hint-muted">
                                         {% include 'partials/_icon.html' with icon='information-circle' %}
-                                        <span>{% translate 'Статус привязки Telegram появится здесь позже.' %}</span>
+                                        <span>{% translate 'Telegram-бот не настроен на сервере.' %}</span>
                                     </div>
+                                {% elif telegram_connection and telegram_connection.is_active and telegram_connection.chat_id %}
+                                    <div class="notifications-hint">
+                                        {% include 'partials/_icon.html' with icon='check-circle' %}
+                                        <span>
+                                            {% if telegram_connection.telegram_username %}
+                                                {% blocktranslate with username=telegram_connection.telegram_username %}Telegram подключён: @{{ username }}.{% endblocktranslate %}
+                                            {% else %}
+                                                {% translate 'Telegram подключён.' %}
+                                            {% endif %}
+                                        </span>
+                                    </div>
+                                    <div class="flex flex-wrap gap-2 mt-3">
+                                        <form method="post" action="{% url 'notifications:telegram_test' %}">
+                                            {% csrf_token %}
+                                            <button type="submit" class="profile-button profile-button-secondary">
+                                                <span>{% translate 'Отправить тестовое уведомление' %}</span>
+                                            </button>
+                                        </form>
+                                        <form method="post" action="{% url 'notifications:telegram_disconnect' %}">
+                                            {% csrf_token %}
+                                            <button type="submit" class="profile-button profile-button-danger">
+                                                <span>{% translate 'Отвязать Telegram' %}</span>
+                                            </button>
+                                        </form>
+                                    </div>
+                                {% else %}
+                                    <div class="notifications-hint notifications-hint-muted">
+                                        {% include 'partials/_icon.html' with icon='information-circle' %}
+                                        <span>
+                                            {% if telegram_connection and not telegram_connection.is_active %}
+                                                {% translate 'Подключение к Telegram приостановлено. Подключите бота заново.' %}
+                                            {% else %}
+                                                {% translate 'Telegram не подключён.' %}
+                                            {% endif %}
+                                        </span>
+                                    </div>
+                                    <form method="post" action="{% url 'notifications:telegram_link' %}" class="mt-3">
+                                        {% csrf_token %}
+                                        <button type="submit" class="profile-button profile-button-secondary">
+                                            <span>{% translate 'Подключить Telegram' %}</span>
+                                        </button>
+                                    </form>
+                                    {% if telegram_connection %}
+                                        <form method="post" action="{% url 'notifications:telegram_disconnect' %}" class="mt-2">
+                                            {% csrf_token %}
+                                            <button type="submit" class="profile-button profile-button-danger">
+                                                <span>{% translate 'Отвязать Telegram' %}</span>
+                                            </button>
+                                        </form>
+                                    {% endif %}
+                                    {% if telegram_link_data %}
+                                        <div class="notifications-hint mt-3">
+                                            {% include 'partials/_icon.html' with icon='information-circle' %}
+                                            <div>
+                                                {% if telegram_link_data.deep_link %}
+                                                    <p>
+                                                        <a href="{{ telegram_link_data.deep_link }}" target="_blank" rel="noopener noreferrer" class="underline font-medium">
+                                                            {% translate 'Открыть бота в Telegram' %}
+                                                        </a>
+                                                    </p>
+                                                {% endif %}
+                                                <p>{% blocktranslate with command=telegram_link_data.token %}Или отправьте боту команду: <code>/start {{ command }}</code>{% endblocktranslate %}</p>
+                                                <p>{% blocktranslate with expires=telegram_link_data.expires_at|date:"H:i" %}Ссылка действует до {{ expires }}.{% endblocktranslate %}</p>
+                                            </div>
+                                        </div>
+                                    {% endif %}
+                                {% endif %}
+                                <form method="post" action="{% url 'notifications:preferences' %}">
+                                    {% csrf_token %}
                                     {% for section in notification_preferences_form.sections %}
-                                        <section class="profile-section{% if not forloop.first %} profile-section-divider{% endif %}">
+                                        <section class="profile-section profile-section-divider">
                                             <h3 class="profile-section-title">{{ section.title }}</h3>
                                             <div class="profile-form-grid">
                                                 {% for field in section.fields %}
@@ -219,8 +287,8 @@
                                         {% include 'partials/_icon.html' with icon='check-circle' %}
                                         <span>{% translate 'Сохранить настройки уведомлений' %}</span>
                                     </button>
-                                </section>
-                            </form>
+                                </form>
+                            </section>
                         </div>
                     </div>
                 </div>

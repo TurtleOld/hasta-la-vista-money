@@ -28,6 +28,7 @@ class RuleNotification:
 class DeliveryResult:
     status: str
     error_message: str = ''
+    retry_after: int | None = None
 
 
 @dataclass(frozen=True)
