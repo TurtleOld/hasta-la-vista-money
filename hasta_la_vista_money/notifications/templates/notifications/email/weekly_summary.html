@@ -1,0 +1,40 @@
+{% load i18n %}<!DOCTYPE html>
+<html lang="ru">
+<head><meta charset="utf-8"></head>
+<body style="font-family: sans-serif; color: #1f2937; line-height: 1.5;">
+  <h2 style="margin: 0 0 12px;">{% trans "Еженедельный итог" %}</h2>
+  <p style="margin: 0 0 16px; color: #6b7280;">{{ summary.week_start|date:"d.m.Y" }} — {{ summary.week_end|date:"d.m.Y" }}</p>
+  {% if not summary.hide_amounts and currency_totals %}
+  <h3 style="margin: 16px 0 8px;">{% trans "Расходы и доходы за 7 дней" %}</h3>
+  <ul style="margin: 0 0 12px; padding-left: 20px;">
+    {% for item in currency_totals %}
+    <li><strong>{{ item.currency }}</strong>: {% trans "расходы" %} {{ item.expense_display }}, {% trans "доходы" %} {{ item.income_display }}</li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  <h3 style="margin: 16px 0 8px;">{% trans "Лимиты бюджета текущего месяца" %}</h3>
+  <ul style="margin: 0 0 12px; padding-left: 20px;">
+    <li>{% trans "Близко к лимиту" %}: {{ summary.budget_status.near_limit_count }}</li>
+    <li>{% trans "Превышено" %}: {{ summary.budget_status.exceeded_count }}</li>
+  </ul>
+  <h3 style="margin: 16px 0 8px;">{% trans "Обязательные платежи на ближайшие 7 дней" %}</h3>
+  {% if obligations %}
+  <ul style="margin: 0 0 12px; padding-left: 20px;">
+    {% for item in obligations %}
+    <li>
+      {{ item.due_date|date:"d.m.Y" }} —
+      {% if item.action_absolute_url %}<a href="{{ item.action_absolute_url }}" style="color: #2563eb;">{{ item.label }}</a>{% else %}{{ item.label }}{% endif %}{% if item.amount_display %} ({{ item.amount_display }}){% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p style="margin: 0 0 12px;">{% trans "На ближайшие 7 дней обязательных платежей нет." %}</p>
+  {% endif %}
+  <hr style="border: none; border-top: 1px solid #e5e7eb; margin: 24px 0;">
+  <p style="font-size: 12px; color: #6b7280; margin: 0;">
+    <a href="{{ notifications_url }}" style="color: #6b7280;">{% trans "Центр уведомлений" %}</a>
+    &middot;
+    <a href="{{ preferences_url }}" style="color: #6b7280;">{% trans "Настроить уведомления и отписаться" %}</a>
+  </p>
+</body>
+</html>

@@ -1,0 +1,19 @@
+{% load i18n %}<!DOCTYPE html>
+<html lang="ru">
+<head><meta charset="utf-8"></head>
+<body style="font-family: sans-serif; color: #1f2937; line-height: 1.5;">
+  <h2 style="margin: 0 0 12px;">{{ notification.title }}</h2>
+  <p style="margin: 0 0 16px;">{{ text }}</p>
+  {% if action_absolute_url %}
+  <p style="margin: 0 0 24px;">
+    <a href="{{ action_absolute_url }}" style="color: #2563eb;">{{ notification.action_label|default:_("Открыть") }}</a>
+  </p>
+  {% endif %}
+  <hr style="border: none; border-top: 1px solid #e5e7eb; margin: 24px 0;">
+  <p style="font-size: 12px; color: #6b7280; margin: 0;">
+    <a href="{{ notifications_url }}" style="color: #6b7280;">{% trans "Центр уведомлений" %}</a>
+    &middot;
+    <a href="{{ preferences_url }}" style="color: #6b7280;">{% trans "Настроить уведомления и отписаться" %}</a>
+  </p>
+</body>
+</html>

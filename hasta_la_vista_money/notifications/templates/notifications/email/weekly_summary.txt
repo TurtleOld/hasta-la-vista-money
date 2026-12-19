@@ -1,0 +1,17 @@
+{% load i18n %}{% trans "Еженедельный итог" %} ({{ summary.week_start|date:"d.m.Y" }} — {{ summary.week_end|date:"d.m.Y" }})
+{% if not summary.hide_amounts and currency_totals %}
+{% trans "Расходы и доходы за 7 дней" %}:
+{% for item in currency_totals %}- {{ item.currency }}: {% trans "расходы" %} {{ item.expense_display }}, {% trans "доходы" %} {{ item.income_display }}
+{% endfor %}{% endif %}
+{% trans "Лимиты бюджета текущего месяца" %}:
+- {% trans "Близко к лимиту" %}: {{ summary.budget_status.near_limit_count }}
+- {% trans "Превышено" %}: {{ summary.budget_status.exceeded_count }}
+{% if obligations %}
+{% trans "Обязательные платежи на ближайшие 7 дней" %}:
+{% for item in obligations %}- {{ item.due_date|date:"d.m.Y" }} — {{ item.label }}{% if item.amount_display %} ({{ item.amount_display }}){% endif %}
+{% endfor %}{% else %}
+{% trans "На ближайшие 7 дней обязательных платежей нет." %}
+{% endif %}
+--
+{% trans "Центр уведомлений" %}: {{ notifications_url }}
+{% trans "Настроить уведомления и отписаться" %}: {{ preferences_url }}

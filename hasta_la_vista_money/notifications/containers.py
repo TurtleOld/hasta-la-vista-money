@@ -1,21 +1,29 @@
 from dependency_injector import containers, providers
 
 from hasta_la_vista_money.notifications.protocols import (
+    NotificationChannelProtocol,
+    NotificationDispatchServiceProtocol,
     NotificationEvaluationServiceProtocol,
     NotificationServiceProtocol,
 )
 from hasta_la_vista_money.notifications.repositories import (
     LowBalanceRuleRepository,
+    NotificationDeliveryLogRepository,
     NotificationPreferenceRepository,
     NotificationRepository,
+    NotificationSummaryRepository,
     ObligationsRepository,
     ReceiptErrorsRuleRepository,
     SpendingRuleRepository,
     StatementIssueRuleRepository,
 )
 from hasta_la_vista_money.notifications.services import (
+    NotificationDispatchService,
     NotificationEvaluationService,
     NotificationService,
+)
+from hasta_la_vista_money.notifications.services.channels import (
+    EmailNotificationChannel,
 )
 from hasta_la_vista_money.notifications.services.rules import (
     BudgetLimitRule,
@@ -41,6 +49,10 @@ class NotificationsContainer(containers.DeclarativeContainer):
     preference_repository = providers.Singleton(
         NotificationPreferenceRepository,
     )
+    delivery_log_repository = providers.Singleton(
+        NotificationDeliveryLogRepository,
+    )
+    summary_repository = providers.Singleton(NotificationSummaryRepository)
     obligations_repository = providers.Singleton(ObligationsRepository)
     spending_repository = providers.Singleton(SpendingRuleRepository)
     low_balance_repository = providers.Singleton(LowBalanceRuleRepository)
@@ -125,4 +137,21 @@ class NotificationsContainer(containers.DeclarativeContainer):
         NotificationEvaluationService,
         notification_service=notification_service,
         rules=obligation_rules,
+    )
+    email_channel: providers.Factory[NotificationChannelProtocol] = (
+        providers.Factory(EmailNotificationChannel)
+    )
+    delivery_channels = providers.List(email_channel)
+    notification_dispatch_service: providers.Factory[
+        NotificationDispatchServiceProtocol
+    ] = providers.Factory(
+        NotificationDispatchService,
+        notification_repository=notification_repository,
+        preference_repository=preference_repository,
+        delivery_log_repository=delivery_log_repository,
+        summary_repository=summary_repository,
+        spending_repository=spending_repository,
+        obligations_repository=obligations_repository,
+        account_service=core.account_service,
+        channels=delivery_channels,
     )
