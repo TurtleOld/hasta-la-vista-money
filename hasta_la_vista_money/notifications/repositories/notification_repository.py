@@ -152,6 +152,21 @@ class NotificationRepository:
             return queryset[:limit]
         return queryset
 
+    def list_active_for_delivery(
+        self,
+        user: 'User',
+        *,
+        now: datetime,
+        accessible_family_ids: set[int] | None = None,
+    ) -> QuerySet[Notification]:
+        queryset = Notification.objects.filter(user=user).filter(
+            _unread_filter(now),
+        )
+        return _exclude_unreadable_family(
+            queryset,
+            accessible_family_ids,
+        ).order_by('-created_at', '-pk')
+
     def unread_count(
         self,
         user: 'User',

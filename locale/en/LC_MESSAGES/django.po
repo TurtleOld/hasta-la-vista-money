@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Hasta La Vista Money\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-19 21:05+0300\n"
+"POT-Creation-Date: 2026-12-19 21:59+0300\n"
 "PO-Revision-Date: 2026-12-05 11:06+0300\n"
 "Last-Translator: \n"
 "Language-Team: English\n"
@@ -99,6 +99,7 @@ msgstr "Currency"
 #: hasta_la_vista_money/budget/models.py:233
 #: hasta_la_vista_money/notifications/models.py:54
 #: hasta_la_vista_money/notifications/models.py:184
+#: hasta_la_vista_money/notifications/models.py:350
 #: hasta_la_vista_money/system/models.py:83
 #: hasta_la_vista_money/users/forms.py:372
 #: hasta_la_vista_money/users/templates/users/profile.html:20
@@ -138,6 +139,7 @@ msgstr "Planning date"
 #: hasta_la_vista_money/budget/models.py:274
 #: hasta_la_vista_money/finance_account/models.py:46
 #: hasta_la_vista_money/notifications/models.py:122
+#: hasta_la_vista_money/notifications/models.py:386
 #: hasta_la_vista_money/system/models.py:107
 #: hasta_la_vista_money/transactions/models.py:118
 msgid "Дата создания"
@@ -303,6 +305,7 @@ msgstr "Percentage of the limit used before a warning is shown"
 
 #: hasta_la_vista_money/budget/models.py:280
 #: hasta_la_vista_money/notifications/models.py:126
+#: hasta_la_vista_money/notifications/models.py:390
 msgid "Дата обновления"
 msgstr "Date updated"
 
@@ -331,7 +334,7 @@ msgstr "The category must belong to the user."
 #: hasta_la_vista_money/budget/models.py:328
 #: hasta_la_vista_money/budget/services/budget.py:355
 #: hasta_la_vista_money/budget/templates/budget/partials/_budget_limits.html:36
-#: hasta_la_vista_money/notifications/services/rules/budget_limit.py:172
+#: hasta_la_vista_money/notifications/services/rules/budget_limit.py:196
 #: hasta_la_vista_money/users/services/monthly_statistics_service.py:831
 msgid "Общий лимит"
 msgstr "Overall limit"
@@ -2842,6 +2845,7 @@ msgstr "Payment method"
 #: hasta_la_vista_money/loan/templates/loan/components/_filters.html:29
 #: hasta_la_vista_money/loan/templates/loan/components/_loan_results.html:241
 #: hasta_la_vista_money/notifications/models.py:71
+#: hasta_la_vista_money/notifications/models.py:372
 #: hasta_la_vista_money/recurring/models.py:162
 #: hasta_la_vista_money/recurring/models.py:273
 #: hasta_la_vista_money/system/audit_registry.py:283
@@ -3873,7 +3877,7 @@ msgid "Номер счёта должен состоять из 20 цифр"
 msgstr "The account number must contain 20 digits"
 
 #: hasta_la_vista_money/finance_account/models.py:230
-#: hasta_la_vista_money/users/services/bank_statement_import.py:2034
+#: hasta_la_vista_money/users/services/bank_statement_import.py:2039
 msgid "Номер счёта уже используется"
 msgstr "This account number is already in use"
 
@@ -5351,6 +5355,10 @@ msgid "Продолжить сверку"
 msgstr "Continue reconciliation"
 
 #: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_upload.html:161
+#: hasta_la_vista_money/notifications/templates/notifications/email/daily_digest.html:13
+#: hasta_la_vista_money/notifications/templates/notifications/email/daily_digest.txt:5
+#: hasta_la_vista_money/notifications/templates/notifications/email/instant.html:9
+#: hasta_la_vista_money/notifications/templates/notifications/email/instant.txt:5
 msgid "Открыть"
 msgstr "Open"
 
@@ -5399,6 +5407,7 @@ msgid "пропущено (уже были загружены)"
 msgstr "Skipped (already uploaded)"
 
 #: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_upload.html:201
+#: hasta_la_vista_money/notifications/models.py:336
 msgid "Пропущено"
 msgstr "Skipped"
 
@@ -7101,7 +7110,7 @@ msgid "Кассовый разрыв"
 msgstr "Cash gap"
 
 #: hasta_la_vista_money/notifications/models.py:32
-#: hasta_la_vista_money/notifications/services/rules/budget_limit.py:254
+#: hasta_la_vista_money/notifications/services/rules/budget_limit.py:280
 msgid "Лимит бюджета"
 msgstr "Budget limit"
 
@@ -7111,10 +7120,10 @@ msgid "Аномалия расходов"
 msgstr "Expense anomaly"
 
 #: hasta_la_vista_money/notifications/models.py:34
-#: hasta_la_vista_money/notifications/services/rules/statement_issues.py:220
-#: hasta_la_vista_money/notifications/services/rules/statement_issues.py:266
-#: hasta_la_vista_money/notifications/services/rules/statement_issues.py:313
-#: hasta_la_vista_money/notifications/services/rules/statement_issues.py:350
+#: hasta_la_vista_money/notifications/services/rules/statement_issues.py:212
+#: hasta_la_vista_money/notifications/services/rules/statement_issues.py:257
+#: hasta_la_vista_money/notifications/services/rules/statement_issues.py:304
+#: hasta_la_vista_money/notifications/services/rules/statement_issues.py:341
 msgid "Проблема выписки"
 msgstr "Statement issue"
 
@@ -7130,14 +7139,17 @@ msgid "Ошибка чека"
 msgstr "Receipt error"
 
 #: hasta_la_vista_money/notifications/models.py:39
+#: hasta_la_vista_money/notifications/services/dispatch_service.py:60
 msgid "Информация"
 msgstr "Info"
 
 #: hasta_la_vista_money/notifications/models.py:40
+#: hasta_la_vista_money/notifications/services/dispatch_service.py:59
 msgid "Предупреждение"
 msgstr "Warning"
 
 #: hasta_la_vista_money/notifications/models.py:41
+#: hasta_la_vista_money/notifications/services/dispatch_service.py:58
 msgid "Критично"
 msgstr "Critical"
 
@@ -7201,6 +7213,7 @@ msgid "Служебные данные"
 msgstr "Service data"
 
 #: hasta_la_vista_money/notifications/models.py:135
+#: hasta_la_vista_money/notifications/models.py:344
 msgid "Уведомление"
 msgstr "Notification"
 
@@ -7296,6 +7309,71 @@ msgstr "Hide amounts in Email and Telegram"
 msgid "Настройки уведомлений"
 msgstr "Notification settings"
 
+#: hasta_la_vista_money/notifications/models.py:324
+#: hasta_la_vista_money/users/forms.py:65
+#: hasta_la_vista_money/users/forms.py:99
+#: hasta_la_vista_money/users/forms.py:138
+#: hasta_la_vista_money/users/forms.py:203
+#: hasta_la_vista_money/users/forms.py:218
+msgid "Email"
+msgstr "Email"
+
+#: hasta_la_vista_money/notifications/models.py:325
+msgid "Telegram"
+msgstr "Telegram"
+
+#: hasta_la_vista_money/notifications/models.py:328
+msgid "Мгновенное"
+msgstr "Instant"
+
+#: hasta_la_vista_money/notifications/models.py:329
+#: hasta_la_vista_money/notifications/templates/notifications/email/daily_digest.html:5
+#: hasta_la_vista_money/notifications/templates/notifications/email/daily_digest.txt:1
+msgid "Утренняя сводка"
+msgstr "Daily digest"
+
+#: hasta_la_vista_money/notifications/models.py:330
+#: hasta_la_vista_money/notifications/templates/notifications/email/weekly_summary.html:5
+#: hasta_la_vista_money/notifications/templates/notifications/email/weekly_summary.txt:1
+msgid "Еженедельный итог"
+msgstr "Weekly summary"
+
+#: hasta_la_vista_money/notifications/models.py:333
+#: hasta_la_vista_money/users/models.py:175
+msgid "В очереди"
+msgstr "In queue"
+
+#: hasta_la_vista_money/notifications/models.py:334
+#: hasta_la_vista_money/notifications/models.py:382
+msgid "Отправлено"
+msgstr "Sent"
+
+#: hasta_la_vista_money/notifications/models.py:335
+#: hasta_la_vista_money/notifications/models.py:377
+#: hasta_la_vista_money/users/models.py:186
+msgid "Ошибка"
+msgstr "Error"
+
+#: hasta_la_vista_money/notifications/models.py:355
+msgid "Канал"
+msgstr "Channel"
+
+#: hasta_la_vista_money/notifications/models.py:360
+msgid "Тип доставки"
+msgstr "Delivery type"
+
+#: hasta_la_vista_money/notifications/models.py:366
+msgid "Ключ периода"
+msgstr "Period key"
+
+#: hasta_la_vista_money/notifications/models.py:394
+msgid "Лог доставки уведомления"
+msgstr "Notification delivery log"
+
+#: hasta_la_vista_money/notifications/models.py:395
+msgid "Логи доставки уведомлений"
+msgstr "Notification delivery logs"
+
 #: hasta_la_vista_money/notifications/obligation_messages.py:39
 #, python-format
 msgid "%(card)s: грейс просрочен. Задолженность: %(amount)s."
@@ -7316,9 +7394,33 @@ msgstr "%(card)s: grace period has expired."
 msgid "%(card)s: до конца грейса %(days)s дн."
 msgstr "%(card)s: days until the grace period ends: %(days)s"
 
-#: hasta_la_vista_money/notifications/services/notification_evaluation_service.py:134
+#: hasta_la_vista_money/notifications/services/channels/email_channel.py:134
+#, python-format
+msgid "Срочное уведомление: %(title)s"
+msgstr "Urgent notification: %(title)s"
+
+#: hasta_la_vista_money/notifications/services/channels/email_channel.py:179
+#, python-format
+msgid "Утренняя финансовая сводка за %(date)s"
+msgstr "Morning financial digest for %(date)s"
+
+#: hasta_la_vista_money/notifications/services/channels/email_channel.py:233
+#, python-format
+msgid "Еженедельный финансовый итог (%(period)s)"
+msgstr "Weekly financial summary (%(period)s)"
+
+#: hasta_la_vista_money/notifications/services/dispatch_service.py:63
+msgid "Откройте приложение, чтобы посмотреть детали уведомления."
+msgstr "Open the app to view notification details."
+
+#: hasta_la_vista_money/notifications/services/dispatch_service.py:632
+#, python-format
+msgid "Кредит №%(loan)s"
+msgstr "Loan #%(loan)s"
+
+#: hasta_la_vista_money/notifications/services/notification_evaluation_service.py:163
 #: hasta_la_vista_money/notifications/services/rules/low_balance.py:77
-#: hasta_la_vista_money/notifications/services/rules/statement_issues.py:366
+#: hasta_la_vista_money/notifications/services/rules/statement_issues.py:357
 msgid "Открыть счёт"
 msgstr "Open account"
 
@@ -7331,40 +7433,42 @@ msgstr "The action link must be an internal path."
 msgid "Отложить уведомление можно на 1 или 3 дня."
 msgstr "A notification can be snoozed for 1 or 3 days."
 
-#: hasta_la_vista_money/notifications/services/rules/budget_limit.py:201
+#: hasta_la_vista_money/notifications/services/rules/budget_limit.py:227
 #, python-format
 msgid "Лимит «%(label)s» превышен: %(fact)s из %(limit)s (%(percent).1f%%)."
 msgstr "«%(label)s» limit exceeded: %(fact)s of %(limit)s (%(percent).1f%%)."
 
-#: hasta_la_vista_money/notifications/services/rules/budget_limit.py:209
+#: hasta_la_vista_money/notifications/services/rules/budget_limit.py:235
 #, python-format
 msgid "Лимит «%(label)s» превышен."
 msgstr "«%(label)s» limit exceeded."
 
-#: hasta_la_vista_money/notifications/services/rules/budget_limit.py:217
+#: hasta_la_vista_money/notifications/services/rules/budget_limit.py:243
 #, python-format
 msgid ""
 "Лимит «%(label)s» использован на %(percent).1f%%: %(fact)s из %(limit)s."
 msgstr "«%(label)s» limit is %(percent).1f%% used: %(fact)s of %(limit)s."
 
-#: hasta_la_vista_money/notifications/services/rules/budget_limit.py:226
+#: hasta_la_vista_money/notifications/services/rules/budget_limit.py:252
 #, python-format
 msgid "Лимит «%(label)s» достиг порога предупреждения."
 msgstr "«%(label)s» limit reached the warning threshold."
 
-#: hasta_la_vista_money/notifications/services/rules/budget_limit.py:234
+#: hasta_la_vista_money/notifications/services/rules/budget_limit.py:260
 #, python-format
 msgid ""
 "Лимит «%(label)s» расходуется быстрее месяца: %(percent).1f%% за "
 "%(elapsed).1f%% прошедших дней (%(fact)s из %(limit)s)."
-msgstr "«%(label)s» limit is burning faster than the month: %(percent).1f%% over %(elapsed).1f%% of elapsed days (%(fact)s of %(limit)s)."
+msgstr ""
+"«%(label)s» limit is burning faster than the month: %(percent).1f%% over "
+"%(elapsed).1f%% of elapsed days (%(fact)s of %(limit)s)."
 
-#: hasta_la_vista_money/notifications/services/rules/budget_limit.py:245
+#: hasta_la_vista_money/notifications/services/rules/budget_limit.py:271
 #, python-format
 msgid "Лимит «%(label)s» расходуется быстрее месяца."
 msgstr "«%(label)s» limit is burning faster than the month."
 
-#: hasta_la_vista_money/notifications/services/rules/budget_limit.py:258
+#: hasta_la_vista_money/notifications/services/rules/budget_limit.py:288
 msgid "Открыть бюджет"
 msgstr "Open budget"
 
@@ -7446,7 +7550,9 @@ msgstr "Deposit \"%(deposit)s\": expected interest payment."
 msgid ""
 "Расходы по категории «%(category)s» могут превысить обычные: прогноз "
 "%(amount)s против среднего %(average)s."
-msgstr "Spending in category «%(category)s» may exceed the usual: projected %(amount)s vs average %(average)s."
+msgstr ""
+"Spending in category «%(category)s» may exceed the usual: projected "
+"%(amount)s vs average %(average)s."
 
 #: hasta_la_vista_money/notifications/services/rules/expense_anomaly.py:137
 #, python-format
@@ -7458,7 +7564,9 @@ msgstr "Spending in category «%(category)s» may exceed the usual."
 msgid ""
 "Расходы по категории «%(category)s» выше обычных: %(amount)s против среднего "
 "%(average)s."
-msgstr "Spending in category «%(category)s» is above the usual: %(amount)s vs average %(average)s."
+msgstr ""
+"Spending in category «%(category)s» is above the usual: %(amount)s vs "
+"average %(average)s."
 
 #: hasta_la_vista_money/notifications/services/rules/expense_anomaly.py:151
 #, python-format
@@ -7496,7 +7604,9 @@ msgstr "Open loans"
 #: hasta_la_vista_money/notifications/services/rules/low_balance.py:63
 #, python-format
 msgid "На счёте «%(account)s» остаток %(balance)s ниже порога %(threshold)s."
-msgstr "Balance on account «%(account)s» is %(balance)s, below the threshold %(threshold)s."
+msgstr ""
+"Balance on account «%(account)s» is %(balance)s, below the threshold "
+"%(threshold)s."
 
 #: hasta_la_vista_money/notifications/services/rules/low_balance.py:72
 #, python-format
@@ -7544,74 +7654,136 @@ msgstr "Recurring operation \"%(name)s\" is expected on %(date)s."
 msgid "Открыть регулярные операции"
 msgstr "Open recurring operations"
 
-#: hasta_la_vista_money/notifications/services/rules/statement_issues.py:213
+#: hasta_la_vista_money/notifications/services/rules/statement_issues.py:205
 msgid "Не удалось обработать выписку."
 msgstr "Could not process the statement."
 
-#: hasta_la_vista_money/notifications/services/rules/statement_issues.py:222
+#: hasta_la_vista_money/notifications/services/rules/statement_issues.py:214
 #, python-format
 msgid "Ошибка обработки выписки по счёту «%(account)s»: %(reason)s."
 msgstr "Failed to process the statement for account «%(account)s»: %(reason)s."
 
-#: hasta_la_vista_money/notifications/services/rules/statement_issues.py:227
+#: hasta_la_vista_money/notifications/services/rules/statement_issues.py:218
 #, python-format
 msgid "Ошибка обработки выписки по счёту «%(account)s»."
 msgstr "Failed to process the statement for account «%(account)s»."
 
-#: hasta_la_vista_money/notifications/services/rules/statement_issues.py:231
-#: hasta_la_vista_money/notifications/services/rules/statement_issues.py:320
+#: hasta_la_vista_money/notifications/services/rules/statement_issues.py:222
+#: hasta_la_vista_money/notifications/services/rules/statement_issues.py:311
 msgid "Открыть контроль учёта"
 msgstr "Open accounting control"
 
-#: hasta_la_vista_money/notifications/services/rules/statement_issues.py:254
+#: hasta_la_vista_money/notifications/services/rules/statement_issues.py:245
 msgid "Разобрать разметку"
 msgstr "Review categorization"
 
-#: hasta_la_vista_money/notifications/services/rules/statement_issues.py:260
+#: hasta_la_vista_money/notifications/services/rules/statement_issues.py:251
 msgid "Сверить выписку"
 msgstr "Reconcile statement"
 
-#: hasta_la_vista_money/notifications/services/rules/statement_issues.py:268
+#: hasta_la_vista_money/notifications/services/rules/statement_issues.py:259
 #, python-format
 msgid ""
 "Срок хранения выписки по счёту «%(account)s» подходит к концу: не разобрано "
 "строк — %(count)s."
-msgstr "Statement retention for account «%(account)s» is expiring: %(count)s rows left unresolved."
+msgstr ""
+"Statement retention for account «%(account)s» is expiring: %(count)s rows "
+"left unresolved."
 
-#: hasta_la_vista_money/notifications/services/rules/statement_issues.py:273
+#: hasta_la_vista_money/notifications/services/rules/statement_issues.py:264
 #, python-format
 msgid "Срок хранения выписки по счёту «%(account)s» подходит к концу."
 msgstr "Statement retention for account «%(account)s» is expiring."
 
-#: hasta_la_vista_money/notifications/services/rules/statement_issues.py:301
+#: hasta_la_vista_money/notifications/services/rules/statement_issues.py:292
 #, python-format
 msgid ""
 "Расхождение остатка по счёту «%(account)s»: %(amount)s. Объясните или "
 "перепроверьте."
-msgstr "Balance discrepancy on account «%(account)s»: %(amount)s. Explain it or verify again."
+msgstr ""
+"Balance discrepancy on account «%(account)s»: %(amount)s. Explain it or "
+"verify again."
 
-#: hasta_la_vista_money/notifications/services/rules/statement_issues.py:306
-#: hasta_la_vista_money/notifications/services/rules/statement_issues.py:316
+#: hasta_la_vista_money/notifications/services/rules/statement_issues.py:297
+#: hasta_la_vista_money/notifications/services/rules/statement_issues.py:307
 #, python-format
 msgid "Расхождение остатка по счёту «%(account)s» не объяснено."
 msgstr "Unexplained balance discrepancy on account «%(account)s»."
 
-#: hasta_la_vista_money/notifications/services/rules/statement_issues.py:352
+#: hasta_la_vista_money/notifications/services/rules/statement_issues.py:343
 #, python-format
 msgid ""
 "Непроведённое погашение кредитной карты «%(account)s» на %(amount)s ждёт "
 "перевода с %(date)s."
-msgstr "Unposted credit card repayment for «%(account)s» of %(amount)s has been waiting for a transfer since %(date)s."
+msgstr ""
+"Unposted credit card repayment for «%(account)s» of %(amount)s has been "
+"waiting for a transfer since %(date)s."
 
-#: hasta_la_vista_money/notifications/services/rules/statement_issues.py:361
+#: hasta_la_vista_money/notifications/services/rules/statement_issues.py:352
 #, python-format
 msgid "Непроведённое погашение кредитной карты «%(account)s» ждёт перевода."
-msgstr "Unposted credit card repayment for «%(account)s» is waiting for a transfer."
+msgstr ""
+"Unposted credit card repayment for «%(account)s» is waiting for a transfer."
 
+#: hasta_la_vista_money/notifications/templates/notifications/email/daily_digest.html:21
+#: hasta_la_vista_money/notifications/templates/notifications/email/daily_digest.txt:8
+#: hasta_la_vista_money/notifications/templates/notifications/email/instant.html:14
+#: hasta_la_vista_money/notifications/templates/notifications/email/instant.txt:8
+#: hasta_la_vista_money/notifications/templates/notifications/email/weekly_summary.html:35
+#: hasta_la_vista_money/notifications/templates/notifications/email/weekly_summary.txt:16
 #: hasta_la_vista_money/notifications/templates/notifications/notifications.html:6
 #: hasta_la_vista_money/notifications/templates/notifications/notifications.html:14
 msgid "Центр уведомлений"
 msgstr "Notification center"
+
+#: hasta_la_vista_money/notifications/templates/notifications/email/daily_digest.html:23
+#: hasta_la_vista_money/notifications/templates/notifications/email/daily_digest.txt:9
+#: hasta_la_vista_money/notifications/templates/notifications/email/instant.html:16
+#: hasta_la_vista_money/notifications/templates/notifications/email/instant.txt:9
+#: hasta_la_vista_money/notifications/templates/notifications/email/weekly_summary.html:37
+#: hasta_la_vista_money/notifications/templates/notifications/email/weekly_summary.txt:17
+msgid "Настроить уведомления и отписаться"
+msgstr "Manage notification settings and unsubscribe"
+
+#: hasta_la_vista_money/notifications/templates/notifications/email/weekly_summary.html:8
+#: hasta_la_vista_money/notifications/templates/notifications/email/weekly_summary.txt:3
+msgid "Расходы и доходы за 7 дней"
+msgstr "Expenses and income (last 7 days)"
+
+#: hasta_la_vista_money/notifications/templates/notifications/email/weekly_summary.html:11
+#: hasta_la_vista_money/notifications/templates/notifications/email/weekly_summary.txt:4
+msgid "расходы"
+msgstr "expenses"
+
+#: hasta_la_vista_money/notifications/templates/notifications/email/weekly_summary.html:11
+#: hasta_la_vista_money/notifications/templates/notifications/email/weekly_summary.txt:4
+msgid "доходы"
+msgstr "income"
+
+#: hasta_la_vista_money/notifications/templates/notifications/email/weekly_summary.html:15
+#: hasta_la_vista_money/notifications/templates/notifications/email/weekly_summary.txt:6
+msgid "Лимиты бюджета текущего месяца"
+msgstr "Current month budget limits"
+
+#: hasta_la_vista_money/notifications/templates/notifications/email/weekly_summary.html:17
+#: hasta_la_vista_money/notifications/templates/notifications/email/weekly_summary.txt:7
+msgid "Близко к лимиту"
+msgstr "Near limit"
+
+#: hasta_la_vista_money/notifications/templates/notifications/email/weekly_summary.html:18
+#: hasta_la_vista_money/notifications/templates/notifications/email/weekly_summary.txt:8
+msgid "Превышено"
+msgstr "Exceeded"
+
+#: hasta_la_vista_money/notifications/templates/notifications/email/weekly_summary.html:20
+#: hasta_la_vista_money/notifications/templates/notifications/email/weekly_summary.txt:10
+msgid "Обязательные платежи на ближайшие 7 дней"
+msgstr "Mandatory payments due in the next 7 days"
+
+#: hasta_la_vista_money/notifications/templates/notifications/email/weekly_summary.html:31
+#: hasta_la_vista_money/notifications/templates/notifications/email/weekly_summary.txt:13
+msgid "На ближайшие 7 дней обязательных платежей нет."
+msgstr "No mandatory payments due in the next 7 days."
 
 #: hasta_la_vista_money/notifications/templates/notifications/notifications.html:15
 msgid "Напоминания о платежах, остатках и важных событиях."
@@ -8011,11 +8183,11 @@ msgstr "Processing timed out"
 msgid "Непредвиденная ошибка"
 msgstr "Unexpected error"
 
-#: hasta_la_vista_money/receipts/models.py:831
+#: hasta_la_vista_money/receipts/models.py:832
 msgid "Хеш изображения чека"
 msgstr "Receipt image hash"
 
-#: hasta_la_vista_money/receipts/models.py:832
+#: hasta_la_vista_money/receipts/models.py:833
 msgid "Хеши изображений чеков"
 msgstr "Receipt image hashes"
 
@@ -10666,14 +10838,6 @@ msgstr "Password"
 msgid "Пожалуйста, введите пароль."
 msgstr "Please enter password."
 
-#: hasta_la_vista_money/users/forms.py:65
-#: hasta_la_vista_money/users/forms.py:99
-#: hasta_la_vista_money/users/forms.py:138
-#: hasta_la_vista_money/users/forms.py:203
-#: hasta_la_vista_money/users/forms.py:218
-msgid "Email"
-msgstr "Email"
-
 #: hasta_la_vista_money/users/forms.py:74
 #: hasta_la_vista_money/users/forms.py:113
 #: hasta_la_vista_money/users/forms.py:257
@@ -10803,10 +10967,6 @@ msgstr "Dashboard widget"
 msgid "Виджеты дашборда"
 msgstr "Dashboard widgets"
 
-#: hasta_la_vista_money/users/models.py:175
-msgid "В очереди"
-msgstr "In queue"
-
 #: hasta_la_vista_money/users/models.py:176
 msgid "Обрабатывается"
 msgstr "Processing"
@@ -10822,10 +10982,6 @@ msgstr "Completed"
 #: hasta_la_vista_money/users/models.py:184
 msgid "Завершено с нерешёнными строками"
 msgstr "Completed with unresolved rows"
-
-#: hasta_la_vista_money/users/models.py:186
-msgid "Ошибка"
-msgstr "Error"
 
 #: hasta_la_vista_money/users/models.py:189
 #: hasta_la_vista_money/users/services/accounting_control.py:387
@@ -11097,26 +11253,26 @@ msgstr "A transaction row precedes its date header in the statement"
 msgid "Не удалось разобрать строку операции РосДорБанка"
 msgstr "Could not parse a transaction row in the RosDorBank statement"
 
-#: hasta_la_vista_money/users/services/bank_statement_import.py:1996
+#: hasta_la_vista_money/users/services/bank_statement_import.py:2001
 msgid "Банк выписки не совпадает с банком выбранного счёта."
 msgstr "The bank on the statement does not match the selected account's bank."
 
-#: hasta_la_vista_money/users/services/bank_statement_import.py:2019
+#: hasta_la_vista_money/users/services/bank_statement_import.py:2024
 #, python-brace-format
 msgid "Номер счёта в выписке {number} не совпадает с номером выбранного счёта."
 msgstr ""
 "Statement account number {number} does not match the selected account number."
 
-#: hasta_la_vista_money/users/services/bank_statement_import.py:2039
+#: hasta_la_vista_money/users/services/bank_statement_import.py:2044
 #: hasta_la_vista_money/users/tasks.py:225
 msgid "Архивный счёт или счёт вклада недоступен для импорта."
 msgstr "Statements cannot be imported into archived or deposit accounts."
 
-#: hasta_la_vista_money/users/services/bank_statement_import.py:2048
+#: hasta_la_vista_money/users/services/bank_statement_import.py:2053
 msgid "Эта выписка уже была загружена."
 msgstr "This statement has already been uploaded."
 
-#: hasta_la_vista_money/users/services/bank_statement_import.py:2789
+#: hasta_la_vista_money/users/services/bank_statement_import.py:2798
 #: hasta_la_vista_money/users/services/bank_statement_reconciliation.py:1328
 #: hasta_la_vista_money/users/services/statement_markup.py:470
 #, python-brace-format

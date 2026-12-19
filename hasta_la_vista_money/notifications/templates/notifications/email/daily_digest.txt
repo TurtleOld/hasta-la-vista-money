@@ -1,0 +1,9 @@
+{% load i18n %}{% trans "Утренняя сводка" %} — {{ digest.digest_date|date:"d.m.Y" }}
+{% for group in groups %}
+[{{ group.label }}]
+{% for item in group.items %}- {{ item.title }}: {{ item.text }}
+  {% if item.action_absolute_url %}{{ item.action_label|default:_("Открыть") }}: {{ item.action_absolute_url }}{% endif %}
+{% endfor %}{% endfor %}
+--
+{% trans "Центр уведомлений" %}: {{ notifications_url }}
+{% trans "Настроить уведомления и отписаться" %}: {{ preferences_url }}

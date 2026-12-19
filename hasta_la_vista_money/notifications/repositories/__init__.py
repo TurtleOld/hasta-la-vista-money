@@ -1,3 +1,6 @@
+from hasta_la_vista_money.notifications.repositories.delivery_log_repository import (  # noqa: E501
+    NotificationDeliveryLogRepository,
+)
 from hasta_la_vista_money.notifications.repositories.low_balance_repository import (  # noqa: E501
     LowBalanceRuleRepository,
 )
@@ -19,11 +22,16 @@ from hasta_la_vista_money.notifications.repositories.spending_repository import 
 from hasta_la_vista_money.notifications.repositories.statement_issues_repository import (  # noqa: E501
     StatementIssueRuleRepository,
 )
+from hasta_la_vista_money.notifications.repositories.summary_repository import (
+    NotificationSummaryRepository,
+)
 
 __all__ = [
     'LowBalanceRuleRepository',
+    'NotificationDeliveryLogRepository',
     'NotificationPreferenceRepository',
     'NotificationRepository',
+    'NotificationSummaryRepository',
     'ObligationsRepository',
     'ReceiptErrorsRuleRepository',
     'SpendingRuleRepository',

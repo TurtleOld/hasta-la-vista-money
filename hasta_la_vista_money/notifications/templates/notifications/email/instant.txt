@@ -1,0 +1,9 @@
+{% load i18n %}{{ notification.title }}
+
+{{ text }}
+{% if action_absolute_url %}
+{{ notification.action_label|default:_("Открыть") }}: {{ action_absolute_url }}
+{% endif %}
+--
+{% trans "Центр уведомлений" %}: {{ notifications_url }}
+{% trans "Настроить уведомления и отписаться" %}: {{ preferences_url }}

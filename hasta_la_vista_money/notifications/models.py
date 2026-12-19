@@ -317,3 +317,115 @@ class NotificationPreference(models.Model):
 
     def __str__(self) -> str:
         return f'NotificationPreference({self.user.pk})'
+
+
+class NotificationDeliveryLog(models.Model):
+    class Channel(models.TextChoices):
+        EMAIL = 'email', _('Email')
+        TELEGRAM = 'telegram', _('Telegram')
+
+    class DeliveryKind(models.TextChoices):
+        INSTANT = 'instant', _('Мгновенное')
+        DAILY_DIGEST = 'daily_digest', _('Утренняя сводка')
+        WEEKLY_SUMMARY = 'weekly_summary', _('Еженедельный итог')
+
+    class Status(models.TextChoices):
+        PENDING = 'pending', _('В очереди')
+        SENT = 'sent', _('Отправлено')
+        FAILED = 'failed', _('Ошибка')
+        SKIPPED = 'skipped', _('Пропущено')
+
+    notification = models.ForeignKey(
+        Notification,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name='delivery_logs',
+        verbose_name=_('Уведомление'),
+    )
+    user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name='notification_delivery_logs',
+        verbose_name=_('Пользователь'),
+    )
+    channel = models.CharField(
+        max_length=16,
+        choices=Channel.choices,
+        verbose_name=_('Канал'),
+    )
+    delivery_kind = models.CharField(
+        max_length=24,
+        choices=DeliveryKind.choices,
+        verbose_name=_('Тип доставки'),
+    )
+    period_key = models.CharField(
+        max_length=32,
+        blank=True,
+        default='',
+        verbose_name=_('Ключ периода'),
+    )
+    status = models.CharField(
+        max_length=16,
+        choices=Status.choices,
+        default=Status.PENDING,
+        verbose_name=_('Статус'),
+    )
+    error_message = models.TextField(
+        blank=True,
+        default='',
+        verbose_name=_('Ошибка'),
+    )
+    sent_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name=_('Отправлено'),
+    )
+    created_at = models.DateTimeField(
+        auto_now_add=True,
+        verbose_name=_('Дата создания'),
+    )
+    updated_at = models.DateTimeField(
+        auto_now=True,
+        verbose_name=_('Дата обновления'),
+    )
+
+    class Meta:
+        verbose_name = _('Лог доставки уведомления')
+        verbose_name_plural = _('Логи доставки уведомлений')
+        ordering: ClassVar[list[str]] = ['-created_at', '-pk']
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(
+                fields=['user', 'notification', 'channel', 'delivery_kind'],
+                condition=models.Q(
+                    delivery_kind='instant',
+                    notification__isnull=False,
+                ),
+                name='uniq_notif_delivery_instant',
+            ),
+            models.UniqueConstraint(
+                fields=['user', 'channel', 'delivery_kind', 'period_key'],
+                condition=models.Q(
+                    delivery_kind__in=('daily_digest', 'weekly_summary'),
+                    notification__isnull=True,
+                ),
+                name='uniq_notif_delivery_period',
+            ),
+        ]
+        indexes: ClassVar[list[models.Index]] = [
+            models.Index(
+                fields=['user', 'channel', 'delivery_kind', '-created_at'],
+                name='notif_deliv_user_ch_kind_idx',
+            ),
+            models.Index(
+                fields=['notification', 'channel'],
+                name='notif_deliv_notif_ch_idx',
+            ),
+        ]
+
+    def __str__(self) -> str:
+        target = self.notification_id or self.period_key
+        return (
+            f'NotificationDeliveryLog({self.user_id}, {self.channel}, '
+            f'{self.delivery_kind}, {target}, {self.status})'
+        )

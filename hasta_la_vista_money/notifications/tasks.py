@@ -47,3 +47,20 @@ def _evaluate_rule_for_user(user_id: int, kind: str) -> int:
 evaluate_rule_for_user = shared_task(
     name=constants.NOTIFICATION_RULE_EVALUATION_TASK_NAME,
 )(_evaluate_rule_for_user)
+
+
+def _dispatch_pending_notifications() -> dict[str, int]:
+    service: Any = (
+        ApplicationContainer().notifications.notification_dispatch_service()
+    )
+    result: dict[str, int] = service.dispatch_pending()
+    logger.info(
+        'notifications_dispatched',
+        **result,
+    )
+    return result
+
+
+dispatch_pending_notifications = shared_task(
+    name=constants.NOTIFICATION_DISPATCH_TASK_NAME,
+)(_dispatch_pending_notifications)
