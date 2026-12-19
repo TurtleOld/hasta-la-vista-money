@@ -40,7 +40,6 @@ from hasta_la_vista_money.users.views.profile import (
     ListUsers,
     SwitchThemeView,
     UpdateUserView,
-    UserNotificationsView,
     UserStatisticsExportView,
     UserStatisticsView,
 )
@@ -70,7 +69,6 @@ __all__ = [
     'SetPasswordUserView',
     'SwitchThemeView',
     'UpdateUserView',
-    'UserNotificationsView',
     'UserStatisticsExportView',
     'UserStatisticsView',
     'cache',

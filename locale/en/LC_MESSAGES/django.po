@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Hasta La Vista Money\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-15 21:37+0300\n"
+"POT-Creation-Date: 2026-12-19 17:44+0300\n"
 "PO-Revision-Date: 2026-12-05 11:06+0300\n"
 "Last-Translator: \n"
 "Language-Team: English\n"
@@ -87,15 +87,18 @@ msgstr "Invalid or expired refresh token"
 #: hasta_la_vista_money/budget/models.py:26
 #: hasta_la_vista_money/budget/templates/budget/partials/_limit_currency_field.html:3
 #: hasta_la_vista_money/deposits/forms.py:348
-#: hasta_la_vista_money/finance_account/models.py:242
+#: hasta_la_vista_money/finance_account/models.py:243
+#: hasta_la_vista_money/notifications/models.py:103
 #: hasta_la_vista_money/recurring/models.py:263
-#: hasta_la_vista_money/system/audit_registry.py:123
+#: hasta_la_vista_money/system/audit_registry.py:128
 msgid "Валюта"
 msgstr "Currency"
 
 #: hasta_la_vista_money/budget/models.py:60
 #: hasta_la_vista_money/budget/models.py:137
 #: hasta_la_vista_money/budget/models.py:233
+#: hasta_la_vista_money/notifications/models.py:54
+#: hasta_la_vista_money/notifications/models.py:184
 #: hasta_la_vista_money/system/models.py:83
 #: hasta_la_vista_money/users/forms.py:372
 #: hasta_la_vista_money/users/templates/users/profile.html:20
@@ -117,11 +120,11 @@ msgstr "User for whom the date list is maintained"
 #: hasta_la_vista_money/receipts/templates/receipts/receipt_view.html:51
 #: hasta_la_vista_money/recurring/forms.py:471
 #: hasta_la_vista_money/system/templates/system/auditlog.html:135
-#: hasta_la_vista_money/users/templates/users/statistics.html:325
-#: hasta_la_vista_money/users/templates/users/statistics.html:475
-#: hasta_la_vista_money/users/templates/users/statistics.html:508
-#: hasta_la_vista_money/users/templates/users/statistics.html:832
-#: hasta_la_vista_money/users/templates/users/statistics.html:871
+#: hasta_la_vista_money/users/templates/users/statistics.html:326
+#: hasta_la_vista_money/users/templates/users/statistics.html:476
+#: hasta_la_vista_money/users/templates/users/statistics.html:509
+#: hasta_la_vista_money/users/templates/users/statistics.html:833
+#: hasta_la_vista_money/users/templates/users/statistics.html:872
 msgid "Дата"
 msgstr "Date"
 
@@ -133,7 +136,8 @@ msgstr "Planning date"
 #: hasta_la_vista_money/budget/models.py:73
 #: hasta_la_vista_money/budget/models.py:174
 #: hasta_la_vista_money/budget/models.py:274
-#: hasta_la_vista_money/finance_account/models.py:45
+#: hasta_la_vista_money/finance_account/models.py:46
+#: hasta_la_vista_money/notifications/models.py:122
 #: hasta_la_vista_money/system/models.py:107
 #: hasta_la_vista_money/transactions/models.py:118
 msgid "Дата создания"
@@ -164,6 +168,7 @@ msgstr "User for whom planning is maintained"
 #: hasta_la_vista_money/finance_account/templates/finance_account/create.html:102
 #: hasta_la_vista_money/finance_account/templates/finance_account/partials/_finances_list.html:5
 #: hasta_la_vista_money/finance_account/templates/finance_account/partials/_finances_toolbar.html:89
+#: hasta_la_vista_money/notifications/models.py:59
 #: hasta_la_vista_money/receipts/forms.py:370
 #: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_results.html:52
 #: hasta_la_vista_money/receipts/templates/receipts/receipt_view.html:88
@@ -172,13 +177,13 @@ msgstr "User for whom planning is maintained"
 #: hasta_la_vista_money/recurring/forms.py:482
 #: hasta_la_vista_money/recurring/models.py:114
 #: hasta_la_vista_money/recurring/models.py:259
-#: hasta_la_vista_money/system/audit_registry.py:163
-#: hasta_la_vista_money/system/audit_registry.py:248
+#: hasta_la_vista_money/system/audit_registry.py:168
+#: hasta_la_vista_money/system/audit_registry.py:253
 #: hasta_la_vista_money/transactions/forms.py:61
 #: hasta_la_vista_money/transactions/templates/transactions/category_form.html:5
-#: hasta_la_vista_money/users/templates/users/statistics.html:315
-#: hasta_la_vista_money/users/templates/users/statistics.html:475
-#: hasta_la_vista_money/users/templates/users/statistics.html:508
+#: hasta_la_vista_money/users/templates/users/statistics.html:316
+#: hasta_la_vista_money/users/templates/users/statistics.html:476
+#: hasta_la_vista_money/users/templates/users/statistics.html:509
 msgid "Категория"
 msgstr "Category"
 
@@ -190,7 +195,7 @@ msgstr "Transaction category"
 #: hasta_la_vista_money/budget/models.py:158
 #: hasta_la_vista_money/deposits/templates/deposits/deposit_detail.html:168
 #: hasta_la_vista_money/finance_account/base_forms.py:236
-#: hasta_la_vista_money/finance_account/forms.py:523
+#: hasta_la_vista_money/finance_account/forms.py:543
 #: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_reconciliation.html:162
 #: hasta_la_vista_money/finance_account/templates/finance_account/partials/_finances_list.html:7
 #: hasta_la_vista_money/finance_account/templates/finance_account/partials/_finances_toolbar.html:115
@@ -206,17 +211,17 @@ msgstr "Transaction category"
 #: hasta_la_vista_money/receipts/templates/receipts/receipt_view.html:107
 #: hasta_la_vista_money/recurring/forms.py:460
 #: hasta_la_vista_money/recurring/models.py:101
-#: hasta_la_vista_money/system/audit_registry.py:152
-#: hasta_la_vista_money/system/audit_registry.py:217
-#: hasta_la_vista_money/system/audit_registry.py:237
+#: hasta_la_vista_money/system/audit_registry.py:157
+#: hasta_la_vista_money/system/audit_registry.py:222
+#: hasta_la_vista_money/system/audit_registry.py:242
 #: hasta_la_vista_money/system/services/audit_feed.py:916
 #: hasta_la_vista_money/transactions/forms.py:85
-#: hasta_la_vista_money/users/templates/users/statistics.html:336
-#: hasta_la_vista_money/users/templates/users/statistics.html:475
-#: hasta_la_vista_money/users/templates/users/statistics.html:508
-#: hasta_la_vista_money/users/templates/users/statistics.html:686
-#: hasta_la_vista_money/users/templates/users/statistics.html:835
-#: hasta_la_vista_money/users/views/profile.py:288
+#: hasta_la_vista_money/users/templates/users/statistics.html:337
+#: hasta_la_vista_money/users/templates/users/statistics.html:476
+#: hasta_la_vista_money/users/templates/users/statistics.html:509
+#: hasta_la_vista_money/users/templates/users/statistics.html:687
+#: hasta_la_vista_money/users/templates/users/statistics.html:836
+#: hasta_la_vista_money/users/views/profile.py:310
 msgid "Сумма"
 msgstr "Amount"
 
@@ -230,9 +235,9 @@ msgstr "Planned amount"
 #: hasta_la_vista_money/recurring/forms.py:141
 #: hasta_la_vista_money/recurring/models.py:95
 #: hasta_la_vista_money/recurring/templates/recurring/partials/_rule_fields.html:5
-#: hasta_la_vista_money/users/templates/users/statistics.html:314
-#: hasta_la_vista_money/users/templates/users/statistics.html:834
-#: hasta_la_vista_money/users/views/profile.py:286
+#: hasta_la_vista_money/users/templates/users/statistics.html:315
+#: hasta_la_vista_money/users/templates/users/statistics.html:835
+#: hasta_la_vista_money/users/views/profile.py:308
 msgid "Тип"
 msgstr "Type"
 
@@ -270,7 +275,7 @@ msgstr "Expense category. Leave blank for the overall limit."
 #: hasta_la_vista_money/system/templates/system/auditlog.html:27
 #: hasta_la_vista_money/system/templates/system/auditlog.html:103
 #: hasta_la_vista_money/system/templates/system/auditlog.html:106
-#: hasta_la_vista_money/users/templates/users/statistics.html:40
+#: hasta_la_vista_money/users/templates/users/statistics.html:41
 msgid "Период"
 msgstr "Period"
 
@@ -280,7 +285,7 @@ msgstr "First day of the month the limit applies to"
 
 #: hasta_la_vista_money/budget/models.py:257
 #: hasta_la_vista_money/budget/templates/budget/partials/_budget_limits.html:24
-#: hasta_la_vista_money/users/templates/users/statistics.html:613
+#: hasta_la_vista_money/users/templates/users/statistics.html:614
 msgid "Лимит"
 msgstr "Limit"
 
@@ -297,15 +302,17 @@ msgid "Процент использования лимита для преду�
 msgstr "Percentage of the limit used before a warning is shown"
 
 #: hasta_la_vista_money/budget/models.py:280
+#: hasta_la_vista_money/notifications/models.py:126
 msgid "Дата обновления"
 msgstr "Date updated"
 
 #: hasta_la_vista_money/budget/models.py:286
 #: hasta_la_vista_money/budget/templates/budget.html:5
+#: hasta_la_vista_money/notifications/models.py:257
 #: hasta_la_vista_money/templates/_mobile_menu.html:30
 #: hasta_la_vista_money/templates/header.html:53
 #: hasta_la_vista_money/templates/partials/_site_tour_texts.html:19
-#: hasta_la_vista_money/users/services/summary_statistics_service.py:577
+#: hasta_la_vista_money/users/services/summary_statistics_service.py:579
 msgid "Бюджет"
 msgstr "Budget"
 
@@ -383,7 +390,7 @@ msgid "Выберите, чьи операции учитывать в бюдж�
 msgstr "Choose whose transactions to include in the budget"
 
 #: hasta_la_vista_money/budget/templates/budget.html:38
-#: hasta_la_vista_money/users/templates/users/statistics.html:261
+#: hasta_la_vista_money/users/templates/users/statistics.html:262
 msgid "План расходов"
 msgstr "Planned expenses"
 
@@ -392,7 +399,7 @@ msgid "Факт расходов"
 msgstr "Actual expenses"
 
 #: hasta_la_vista_money/budget/templates/budget.html:46
-#: hasta_la_vista_money/users/templates/users/statistics.html:260
+#: hasta_la_vista_money/users/templates/users/statistics.html:261
 msgid "План доходов"
 msgstr "Planned income"
 
@@ -421,9 +428,9 @@ msgstr "Add months"
 #: hasta_la_vista_money/finance_account/templates/finance_account/partials/_finances_toolbar.html:6
 #: hasta_la_vista_money/finance_account/views.py:905
 #: hasta_la_vista_money/recurring/templates/recurring/recurring_list.html:74
-#: hasta_la_vista_money/users/templates/users/statistics.html:256
-#: hasta_la_vista_money/users/templates/users/statistics.html:872
-#: hasta_la_vista_money/users/views/profile.py:296
+#: hasta_la_vista_money/users/templates/users/statistics.html:257
+#: hasta_la_vista_money/users/templates/users/statistics.html:873
+#: hasta_la_vista_money/users/views/profile.py:318
 msgid "Доходы"
 msgstr "Income"
 
@@ -435,14 +442,14 @@ msgstr "Income"
 #: hasta_la_vista_money/finance_account/templates/finance_account/partials/_finances_toolbar.html:7
 #: hasta_la_vista_money/finance_account/views.py:904
 #: hasta_la_vista_money/recurring/templates/recurring/recurring_list.html:73
-#: hasta_la_vista_money/users/templates/users/statistics.html:257
-#: hasta_la_vista_money/users/templates/users/statistics.html:873
-#: hasta_la_vista_money/users/views/profile.py:305
+#: hasta_la_vista_money/users/templates/users/statistics.html:258
+#: hasta_la_vista_money/users/templates/users/statistics.html:874
+#: hasta_la_vista_money/users/views/profile.py:327
 msgid "Расходы"
 msgstr "Expenses"
 
 #: hasta_la_vista_money/budget/templates/budget/partials/_budget_limits.html:6
-#: hasta_la_vista_money/users/templates/users/statistics.html:766
+#: hasta_la_vista_money/users/templates/users/statistics.html:767
 msgid "Лимиты"
 msgstr "Limits"
 
@@ -452,9 +459,9 @@ msgstr "Budget tracking"
 
 #: hasta_la_vista_money/budget/templates/budget/partials/_budget_limits.html:23
 #: hasta_la_vista_money/budget/templates/budget/partials/_budget_matrix.html:33
-#: hasta_la_vista_money/users/views/profile.py:297
-#: hasta_la_vista_money/users/views/profile.py:306
-#: hasta_la_vista_money/users/views/profile.py:315
+#: hasta_la_vista_money/users/views/profile.py:319
+#: hasta_la_vista_money/users/views/profile.py:328
+#: hasta_la_vista_money/users/views/profile.py:337
 msgid "Факт"
 msgstr "Actual"
 
@@ -828,9 +835,9 @@ msgid "Дебетовый счёт"
 msgstr "Debit account"
 
 #: hasta_la_vista_money/constants.py:302
-#: hasta_la_vista_money/users/services/summary_statistics_service.py:596
-#: hasta_la_vista_money/users/services/summary_statistics_service.py:609
-#: hasta_la_vista_money/users/templates/users/statistics.html:850
+#: hasta_la_vista_money/users/services/summary_statistics_service.py:598
+#: hasta_la_vista_money/users/services/summary_statistics_service.py:611
+#: hasta_la_vista_money/users/templates/users/statistics.html:851
 msgid "Кредитная карта"
 msgstr "Credit card"
 
@@ -847,111 +854,111 @@ msgstr "Cash"
 msgid "Вклад"
 msgstr "Deposit"
 
-#: hasta_la_vista_money/constants.py:497
+#: hasta_la_vista_money/constants.py:495
 msgid "Январь"
 msgstr "January"
 
-#: hasta_la_vista_money/constants.py:498
+#: hasta_la_vista_money/constants.py:496
 msgid "Февраль"
 msgstr "February"
 
-#: hasta_la_vista_money/constants.py:499
+#: hasta_la_vista_money/constants.py:497
 msgid "Март"
 msgstr "March"
 
-#: hasta_la_vista_money/constants.py:500
+#: hasta_la_vista_money/constants.py:498
 msgid "Апрель"
 msgstr "April"
 
-#: hasta_la_vista_money/constants.py:501
+#: hasta_la_vista_money/constants.py:499
 msgid "Май"
 msgstr "May"
 
-#: hasta_la_vista_money/constants.py:502
+#: hasta_la_vista_money/constants.py:500
 msgid "Июнь"
 msgstr "June"
 
-#: hasta_la_vista_money/constants.py:503
+#: hasta_la_vista_money/constants.py:501
 msgid "Июль"
 msgstr "July"
 
-#: hasta_la_vista_money/constants.py:504
+#: hasta_la_vista_money/constants.py:502
 msgid "Август"
 msgstr "August"
 
-#: hasta_la_vista_money/constants.py:505
+#: hasta_la_vista_money/constants.py:503
 msgid "Сентябрь"
 msgstr "September"
 
-#: hasta_la_vista_money/constants.py:506
+#: hasta_la_vista_money/constants.py:504
 msgid "Октябрь"
 msgstr "October"
 
-#: hasta_la_vista_money/constants.py:507
+#: hasta_la_vista_money/constants.py:505
 msgid "Ноябрь"
 msgstr "November"
 
-#: hasta_la_vista_money/constants.py:508
+#: hasta_la_vista_money/constants.py:506
 msgid "Декабрь"
 msgstr "December"
 
-#: hasta_la_vista_money/constants.py:760
+#: hasta_la_vista_money/constants.py:758
 msgid "Счёт в архиве — выберите другой счёт"
 msgstr "Account is archived — choose another account"
 
-#: hasta_la_vista_money/constants.py:763
+#: hasta_la_vista_money/constants.py:761
 msgid "Поставить на паузу можно только активную регулярную операцию."
 msgstr "Only an active recurring transaction can be paused."
 
-#: hasta_la_vista_money/constants.py:766
+#: hasta_la_vista_money/constants.py:764
 msgid "Возобновить можно только регулярную операцию на паузе."
 msgstr "Only a paused recurring transaction can be resumed."
 
-#: hasta_la_vista_money/constants.py:769
+#: hasta_la_vista_money/constants.py:767
 msgid "Дата следующего исполнения позже даты остановки расписания."
 msgstr "The next occurrence date is after the schedule end date."
 
-#: hasta_la_vista_money/constants.py:772
+#: hasta_la_vista_money/constants.py:770
 msgid "Все повторения этой регулярной операции уже запланированы."
 msgstr "All occurrences of this recurring transaction are already scheduled."
 
-#: hasta_la_vista_money/constants.py:775
+#: hasta_la_vista_money/constants.py:773
 msgid "Эта регулярная операция уже завершена."
 msgstr "This recurring transaction is already completed."
 
-#: hasta_la_vista_money/constants.py:778
+#: hasta_la_vista_money/constants.py:776
 msgid "Завершённую регулярную операцию нельзя изменить."
 msgstr "A completed recurring transaction cannot be edited."
 
-#: hasta_la_vista_money/constants.py:781
+#: hasta_la_vista_money/constants.py:779
 msgid "Расписание изменилось во время операции. Повторите попытку."
 msgstr "The schedule changed during the operation. Please try again."
 
-#: hasta_la_vista_money/constants.py:784
+#: hasta_la_vista_money/constants.py:782
 msgid "Регулярная операция изменена."
 msgstr "Recurring transaction updated."
 
-#: hasta_la_vista_money/constants.py:787
+#: hasta_la_vista_money/constants.py:785
 msgid "Регулярная операция поставлена на паузу."
 msgstr "Recurring transaction paused."
 
-#: hasta_la_vista_money/constants.py:790
+#: hasta_la_vista_money/constants.py:788
 msgid "Регулярная операция возобновлена."
 msgstr "Recurring transaction resumed."
 
-#: hasta_la_vista_money/constants.py:793
+#: hasta_la_vista_money/constants.py:791
 msgid "Регулярная операция завершена."
 msgstr "Recurring transaction completed."
 
-#: hasta_la_vista_money/constants.py:806
+#: hasta_la_vista_money/constants.py:804
 msgid "Операция добавлена и связана с плановой операцией."
 msgstr "Transaction added and linked to the planned transaction."
 
-#: hasta_la_vista_money/constants.py:809
+#: hasta_la_vista_money/constants.py:807
 msgid "Предложение скрыто: эта операция не относится к плановой."
 msgstr "Suggestion dismissed: this transaction does not match the planned one."
 
-#: hasta_la_vista_money/constants.py:812
+#: hasta_la_vista_money/constants.py:810
 msgid "Аннулирование события тела вклада."
 msgstr "Deposit principal event voided."
 
@@ -1281,9 +1288,9 @@ msgstr "The name shown for this deposit in the app."
 
 #: hasta_la_vista_money/deposits/forms.py:343
 #: hasta_la_vista_money/deposits/models.py:46
-#: hasta_la_vista_money/finance_account/forms.py:93
-#: hasta_la_vista_money/finance_account/models.py:49
-#: hasta_la_vista_money/finance_account/models.py:214
+#: hasta_la_vista_money/finance_account/forms.py:94
+#: hasta_la_vista_money/finance_account/models.py:50
+#: hasta_la_vista_money/finance_account/models.py:215
 #: hasta_la_vista_money/system/audit_registry.py:110
 msgid "Банк"
 msgstr "Bank"
@@ -1307,7 +1314,7 @@ msgstr "The amount you deposited."
 #: hasta_la_vista_money/deposits/forms.py:361
 #: hasta_la_vista_money/loan/forms.py:174
 #: hasta_la_vista_money/receipts/forms.py:452
-#: hasta_la_vista_money/system/audit_registry.py:205
+#: hasta_la_vista_money/system/audit_registry.py:210
 msgid "Счёт списания"
 msgstr "Source account"
 
@@ -1339,7 +1346,7 @@ msgstr "The opening date specified in the deposit agreement."
 #: hasta_la_vista_money/deposits/forms.py:383
 #: hasta_la_vista_money/deposits/models.py:133
 #: hasta_la_vista_money/deposits/templates/deposits/_deposit_overview_rows.html:19
-#: hasta_la_vista_money/users/templates/users/statistics.html:649
+#: hasta_la_vista_money/users/templates/users/statistics.html:650
 msgid "Дата окончания"
 msgstr "Maturity date"
 
@@ -1550,7 +1557,7 @@ msgstr ""
 
 #: hasta_la_vista_money/deposits/forms.py:952
 #: hasta_la_vista_money/deposits/forms.py:1179
-#: hasta_la_vista_money/system/audit_registry.py:150
+#: hasta_la_vista_money/system/audit_registry.py:155
 msgid "Дата операции"
 msgstr "Transaction date"
 
@@ -1737,7 +1744,7 @@ msgid "Укажите пояснение к изменению ставки."
 msgstr "Enter a reason for the rate change."
 
 #: hasta_la_vista_money/deposits/forms.py:1526
-#: hasta_la_vista_money/system/audit_registry.py:211
+#: hasta_la_vista_money/system/audit_registry.py:216
 msgid "Счёт зачисления"
 msgstr "Receiving account"
 
@@ -1754,8 +1761,8 @@ msgid "Часть тела вклада, которую вы снимаете."
 msgstr "The amount of principal you are withdrawing."
 
 #: hasta_la_vista_money/deposits/forms.py:1539
-#: hasta_la_vista_money/finance_account/forms.py:501
-#: hasta_la_vista_money/system/audit_registry.py:222
+#: hasta_la_vista_money/finance_account/forms.py:521
+#: hasta_la_vista_money/system/audit_registry.py:227
 msgid "Дата перевода"
 msgstr "Transfer date"
 
@@ -2117,9 +2124,9 @@ msgstr "Payment schedule correction"
 #: hasta_la_vista_money/finance_account/templates/finance_account/categories.html:96
 #: hasta_la_vista_money/receipts/forms.py:475
 #: hasta_la_vista_money/recurring/templates/recurring/recurring_list.html:71
-#: hasta_la_vista_money/system/audit_registry.py:149
-#: hasta_la_vista_money/system/audit_registry.py:191
-#: hasta_la_vista_money/system/audit_registry.py:235
+#: hasta_la_vista_money/system/audit_registry.py:154
+#: hasta_la_vista_money/system/audit_registry.py:196
+#: hasta_la_vista_money/system/audit_registry.py:240
 msgid "Тип операции"
 msgstr "Transaction type"
 
@@ -2127,8 +2134,8 @@ msgstr "Transaction type"
 #: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_reconciliation.html:176
 #: hasta_la_vista_money/finance_account/templates/finance_account/create.html:302
 #: hasta_la_vista_money/recurring/forms.py:489
-#: hasta_la_vista_money/system/audit_registry.py:167
-#: hasta_la_vista_money/users/views/profile.py:287
+#: hasta_la_vista_money/system/audit_registry.py:172
+#: hasta_la_vista_money/users/views/profile.py:309
 msgid "Описание"
 msgstr "Description"
 
@@ -2410,8 +2417,8 @@ msgid "Сумма пополнения должна быть больше нул
 msgstr "The top-up amount must be greater than zero."
 
 #: hasta_la_vista_money/deposits/services.py:2099
-#: hasta_la_vista_money/finance_account/forms.py:512
-#: hasta_la_vista_money/finance_account/forms.py:519
+#: hasta_la_vista_money/finance_account/forms.py:532
+#: hasta_la_vista_money/finance_account/forms.py:539
 msgid "Счёт не найден или недоступен."
 msgstr "The account could not be found or is unavailable."
 
@@ -2700,6 +2707,7 @@ msgid "Аннулировать это событие"
 msgstr "Void this event"
 
 #: hasta_la_vista_money/deposits/templates/deposits/_reverse_event_form.html:5
+#: hasta_la_vista_money/notifications/templates/notifications/partials/_list.html:88
 msgid "Скрыть"
 msgstr "Hide"
 
@@ -2736,6 +2744,7 @@ msgstr "New rate period"
 #: hasta_la_vista_money/deposits/templates/deposits/deposit_renew.html:13
 #: hasta_la_vista_money/finance_account/templates/finance_account/_balance_trend_widget_body.html:32
 #: hasta_la_vista_money/finance_account/templates/finance_account/account.html:76
+#: hasta_la_vista_money/notifications/models.py:245
 msgid "Вклады"
 msgstr "Deposits"
 
@@ -2830,10 +2839,11 @@ msgstr "Payment method"
 #: hasta_la_vista_money/deposits/templates/deposits/deposit_detail.html:169
 #: hasta_la_vista_money/loan/templates/loan/components/_filters.html:29
 #: hasta_la_vista_money/loan/templates/loan/components/_loan_results.html:241
+#: hasta_la_vista_money/notifications/models.py:71
 #: hasta_la_vista_money/recurring/models.py:162
 #: hasta_la_vista_money/recurring/models.py:273
-#: hasta_la_vista_money/system/audit_registry.py:278
-#: hasta_la_vista_money/users/templates/users/statistics.html:650
+#: hasta_la_vista_money/system/audit_registry.py:283
+#: hasta_la_vista_money/users/templates/users/statistics.html:651
 msgid "Статус"
 msgstr "Status"
 
@@ -3146,7 +3156,7 @@ msgid "Добавить свой банк"
 msgstr "Add your bank"
 
 #: hasta_la_vista_money/deposits/templates/deposits/deposit_form.html:63
-#: hasta_la_vista_money/finance_account/models.py:28
+#: hasta_la_vista_money/finance_account/models.py:29
 msgid "Название банка"
 msgstr "Bank name"
 
@@ -3565,63 +3575,63 @@ msgid "Введите сумму перевода"
 msgstr "Enter transfer amount"
 
 #: hasta_la_vista_money/finance_account/base_forms.py:244
-#: hasta_la_vista_money/finance_account/forms.py:532
+#: hasta_la_vista_money/finance_account/forms.py:552
 msgid "Заметка"
 msgstr "Note"
 
-#: hasta_la_vista_money/finance_account/forms.py:74
+#: hasta_la_vista_money/finance_account/forms.py:75
 msgid "Наименование счёта"
 msgstr "Account name"
 
-#: hasta_la_vista_money/finance_account/forms.py:76
+#: hasta_la_vista_money/finance_account/forms.py:77
 msgid "Введите наименование счёта. Максимальная длина 250 символов."
 msgstr "Enter account name. Maximum length 250 characters."
 
-#: hasta_la_vista_money/finance_account/forms.py:87
-#: hasta_la_vista_money/finance_account/models.py:209
+#: hasta_la_vista_money/finance_account/forms.py:88
+#: hasta_la_vista_money/finance_account/models.py:210
 #: hasta_la_vista_money/system/audit_registry.py:108
 msgid "Тип счёта"
 msgstr "Account type"
 
-#: hasta_la_vista_money/finance_account/forms.py:88
+#: hasta_la_vista_money/finance_account/forms.py:89
 msgid "Выберите из списка тип счёта"
 msgstr "Select account type from the list"
 
-#: hasta_la_vista_money/finance_account/forms.py:94
+#: hasta_la_vista_money/finance_account/forms.py:95
 msgid "Выберите банк, выпустивший карту или обслуживающий счёт"
 msgstr "Select the bank that issued the card or services the account"
 
-#: hasta_la_vista_money/finance_account/forms.py:99
-#: hasta_la_vista_money/finance_account/models.py:251
-#: hasta_la_vista_money/system/audit_registry.py:125
+#: hasta_la_vista_money/finance_account/forms.py:100
+#: hasta_la_vista_money/finance_account/models.py:264
+#: hasta_la_vista_money/system/audit_registry.py:130
 msgid "Кредитный лимит"
 msgstr "Credit limit"
 
-#: hasta_la_vista_money/finance_account/forms.py:100
+#: hasta_la_vista_money/finance_account/forms.py:101
 msgid "Введите кредитный лимит"
 msgstr "Enter credit limit"
 
-#: hasta_la_vista_money/finance_account/forms.py:107
-#: hasta_la_vista_money/finance_account/models.py:257
+#: hasta_la_vista_money/finance_account/forms.py:108
+#: hasta_la_vista_money/finance_account/models.py:270
 #: hasta_la_vista_money/loan/forms.py:156
-#: hasta_la_vista_money/system/audit_registry.py:130
+#: hasta_la_vista_money/system/audit_registry.py:135
 msgid "Дата платежа"
 msgstr "Payment date"
 
-#: hasta_la_vista_money/finance_account/forms.py:108
+#: hasta_la_vista_money/finance_account/forms.py:109
 msgid "Введите дату платежа"
 msgstr "Enter payment date"
 
-#: hasta_la_vista_money/finance_account/forms.py:114
-#: hasta_la_vista_money/finance_account/models.py:265
+#: hasta_la_vista_money/finance_account/forms.py:115
+#: hasta_la_vista_money/finance_account/models.py:278
 msgid "Длительность льготного периода (дней)"
 msgstr "Grace period duration (days)"
 
-#: hasta_la_vista_money/finance_account/forms.py:121
+#: hasta_la_vista_money/finance_account/forms.py:122
 msgid "Баланс"
 msgstr "Balance"
 
-#: hasta_la_vista_money/finance_account/forms.py:123
+#: hasta_la_vista_money/finance_account/forms.py:124
 msgid ""
 "Введите начальный баланс, который есть сейчас на счёту в банке\\в наличной "
 "валюте.\n"
@@ -3632,88 +3642,103 @@ msgstr ""
 "Maximum length 20 characters."
 
 #: hasta_la_vista_money/finance_account/forms.py:132
+#: hasta_la_vista_money/finance_account/models.py:254
+#: hasta_la_vista_money/system/audit_registry.py:124
+msgid "Порог уведомления о низком остатке"
+msgstr "Low balance notification threshold"
+
+#: hasta_la_vista_money/finance_account/forms.py:134
+#: hasta_la_vista_money/finance_account/models.py:256
+msgid ""
+"Если остаток опустится ниже, придёт уведомление. Оставьте пустым, чтобы не "
+"отслеживать."
+msgstr ""
+"A notification will arrive if the balance drops below this value. Leave "
+"empty to disable tracking."
+
+#: hasta_la_vista_money/finance_account/forms.py:145
 msgid "Валюта счёта"
 msgstr "Account currency"
 
-#: hasta_la_vista_money/finance_account/forms.py:133
+#: hasta_la_vista_money/finance_account/forms.py:146
 msgid "Выберите из списка валюту счёта"
 msgstr "Select account currency from the list"
 
-#: hasta_la_vista_money/finance_account/forms.py:185
+#: hasta_la_vista_money/finance_account/forms.py:200
 msgid "Баланс не может быть отрицательным для данного типа счёта"
 msgstr "Balance cannot be negative for this account type"
 
-#: hasta_la_vista_money/finance_account/forms.py:283
+#: hasta_la_vista_money/finance_account/forms.py:303
 msgid "Строка выписки не найдена."
 msgstr "The statement row could not be found."
 
-#: hasta_la_vista_money/finance_account/forms.py:348
+#: hasta_la_vista_money/finance_account/forms.py:368
 msgid "Со счёта:"
 msgstr "From account:"
 
-#: hasta_la_vista_money/finance_account/forms.py:350
+#: hasta_la_vista_money/finance_account/forms.py:370
 msgid "Выберите счёт, с которого будет списана сумма"
 msgstr "Select the account from which the amount will be debited"
 
-#: hasta_la_vista_money/finance_account/forms.py:355
+#: hasta_la_vista_money/finance_account/forms.py:375
 msgid "На счёт:"
 msgstr "To account:"
 
-#: hasta_la_vista_money/finance_account/forms.py:357
+#: hasta_la_vista_money/finance_account/forms.py:377
 msgid "Выберите счёт, на который будет зачислена сумма"
 msgstr "Select the account to which the amount will be credited"
 
-#: hasta_la_vista_money/finance_account/forms.py:510
+#: hasta_la_vista_money/finance_account/forms.py:530
 #: hasta_la_vista_money/finance_account/templates/finance_account/create.html:196
 #: hasta_la_vista_money/finance_account/templates/finance_account/create.html:396
 msgid "Откуда"
 msgstr "From"
 
-#: hasta_la_vista_money/finance_account/forms.py:517
+#: hasta_la_vista_money/finance_account/forms.py:537
 #: hasta_la_vista_money/finance_account/templates/finance_account/create.html:224
 #: hasta_la_vista_money/finance_account/templates/finance_account/create.html:395
 msgid "Куда"
 msgstr "To"
 
-#: hasta_la_vista_money/finance_account/forms.py:528
+#: hasta_la_vista_money/finance_account/forms.py:548
 #: hasta_la_vista_money/transactions/forms.py:70
 msgid "Дата и время"
 msgstr "Date and time"
 
-#: hasta_la_vista_money/finance_account/forms.py:556
+#: hasta_la_vista_money/finance_account/forms.py:576
 #: hasta_la_vista_money/transactions/forms.py:113
 msgid "Укажите корректную дату и время"
 msgstr "Enter a valid date and time"
 
-#: hasta_la_vista_money/finance_account/forms.py:570
+#: hasta_la_vista_money/finance_account/forms.py:590
 #: hasta_la_vista_money/finance_account/services/balance_service.py:189
 #: hasta_la_vista_money/transactions/services/balance_adjustment.py:70
 msgid "Архивный счёт недоступен для новых операций."
 msgstr "New transactions are disabled for archived accounts."
 
-#: hasta_la_vista_money/finance_account/forms.py:576
+#: hasta_la_vista_money/finance_account/forms.py:596
 #: hasta_la_vista_money/finance_account/services/transfer_service.py:99
 msgid "Перевод со вклада или на вклад доступен только через сервис вкладов."
 msgstr "Use the deposit service to transfer money to or from a deposit."
 
-#: hasta_la_vista_money/finance_account/forms.py:605
+#: hasta_la_vista_money/finance_account/forms.py:625
 msgid "Фактический остаток"
 msgstr "Actual balance"
 
-#: hasta_la_vista_money/finance_account/forms.py:616
+#: hasta_la_vista_money/finance_account/forms.py:636
 msgid "PDF файл выписки"
 msgstr "PDF statement file"
 
-#: hasta_la_vista_money/finance_account/forms.py:618
+#: hasta_la_vista_money/finance_account/forms.py:638
 msgid "Загрузите банковскую выписку в формате PDF"
 msgstr "Upload bank statement in PDF format"
 
-#: hasta_la_vista_money/finance_account/forms.py:620
+#: hasta_la_vista_money/finance_account/forms.py:640
 msgid "Пожалуйста, выберите файл для загрузки."
 msgstr "Please select a file to upload."
 
-#: hasta_la_vista_money/finance_account/forms.py:633
-#: hasta_la_vista_money/finance_account/models.py:287
+#: hasta_la_vista_money/finance_account/forms.py:653
+#: hasta_la_vista_money/finance_account/models.py:300
 #: hasta_la_vista_money/finance_account/templates/finance_account/account.html:180
 #: hasta_la_vista_money/finance_account/templates/finance_account/accounting_control.html:37
 #: hasta_la_vista_money/finance_account/templates/finance_account/partials/_finances_list.html:6
@@ -3729,65 +3754,65 @@ msgstr "Please select a file to upload."
 #: hasta_la_vista_money/recurring/models.py:108
 #: hasta_la_vista_money/recurring/models.py:251
 #: hasta_la_vista_money/system/audit_registry.py:90
-#: hasta_la_vista_money/system/audit_registry.py:157
-#: hasta_la_vista_money/system/audit_registry.py:185
-#: hasta_la_vista_money/system/audit_registry.py:242
+#: hasta_la_vista_money/system/audit_registry.py:162
+#: hasta_la_vista_money/system/audit_registry.py:190
+#: hasta_la_vista_money/system/audit_registry.py:247
 #: hasta_la_vista_money/system/templates/system/auditlog.html:26
 #: hasta_la_vista_money/system/templates/system/auditlog.html:84
 #: hasta_la_vista_money/system/templates/system/auditlog.html:86
 #: hasta_la_vista_money/transactions/forms.py:66
-#: hasta_la_vista_money/users/templates/users/statistics.html:338
-#: hasta_la_vista_money/users/templates/users/statistics.html:475
-#: hasta_la_vista_money/users/templates/users/statistics.html:508
+#: hasta_la_vista_money/users/templates/users/statistics.html:339
+#: hasta_la_vista_money/users/templates/users/statistics.html:476
+#: hasta_la_vista_money/users/templates/users/statistics.html:509
 msgid "Счёт"
 msgstr "Account"
 
-#: hasta_la_vista_money/finance_account/forms.py:635
+#: hasta_la_vista_money/finance_account/forms.py:655
 msgid "Выберите счёт, на который будут записаны операции"
 msgstr "Select the account to record the transactions in"
 
-#: hasta_la_vista_money/finance_account/forms.py:637
+#: hasta_la_vista_money/finance_account/forms.py:657
 msgid "Пожалуйста, выберите счёт."
 msgstr "Please select an account."
 
-#: hasta_la_vista_money/finance_account/forms.py:647
+#: hasta_la_vista_money/finance_account/forms.py:667
 msgid "Разрешены только PDF файлы."
 msgstr "Only PDF files are allowed."
 
-#: hasta_la_vista_money/finance_account/forms.py:651
+#: hasta_la_vista_money/finance_account/forms.py:671
 msgid "Размер файла не должен превышать 10 МБ."
 msgstr "File size must not exceed 10 MB."
 
-#: hasta_la_vista_money/finance_account/forms.py:656
+#: hasta_la_vista_money/finance_account/forms.py:676
 msgid "Файл не является корректным PDF."
 msgstr "The file is not a valid PDF."
 
-#: hasta_la_vista_money/finance_account/forms.py:673
-#: hasta_la_vista_money/finance_account/models.py:369
+#: hasta_la_vista_money/finance_account/forms.py:693
+#: hasta_la_vista_money/finance_account/models.py:382
 #: hasta_la_vista_money/finance_account/templates/finance_account/accounting_control.html:46
 msgid "Начало периода"
 msgstr "Period start"
 
-#: hasta_la_vista_money/finance_account/forms.py:686
-#: hasta_la_vista_money/finance_account/models.py:370
+#: hasta_la_vista_money/finance_account/forms.py:706
+#: hasta_la_vista_money/finance_account/models.py:383
 #: hasta_la_vista_money/finance_account/templates/finance_account/accounting_control.html:50
 msgid "Конец периода"
 msgstr "Period end"
 
-#: hasta_la_vista_money/finance_account/forms.py:713
+#: hasta_la_vista_money/finance_account/forms.py:733
 msgid "Конец периода не может быть раньше начала."
 msgstr "The end date cannot be before the start date."
 
-#: hasta_la_vista_money/finance_account/forms.py:722
+#: hasta_la_vista_money/finance_account/forms.py:742
 #: hasta_la_vista_money/finance_account/templates/finance_account/accounting_control.html:273
 msgid "Объяснение расхождения"
 msgstr "Explanation for the discrepancy"
 
-#: hasta_la_vista_money/finance_account/forms.py:743
+#: hasta_la_vista_money/finance_account/forms.py:763
 msgid "Обновить правило для будущих операций этого продавца"
 msgstr "Update the rule for future operations of this merchant"
 
-#: hasta_la_vista_money/finance_account/forms.py:745
+#: hasta_la_vista_money/finance_account/forms.py:765
 msgid ""
 "Правило изменится только для будущих операций, проведённые операции "
 "останутся как есть."
@@ -3795,78 +3820,78 @@ msgstr ""
 "The rule changes only for future operations, already posted operations stay "
 "as they are."
 
-#: hasta_la_vista_money/finance_account/models.py:24
+#: hasta_la_vista_money/finance_account/models.py:25
 msgid "Код банка"
 msgstr "Bank code"
 
-#: hasta_la_vista_money/finance_account/models.py:32
+#: hasta_la_vista_money/finance_account/models.py:33
 msgid "Системный банк"
 msgstr "Built-in bank"
 
-#: hasta_la_vista_money/finance_account/models.py:40
+#: hasta_la_vista_money/finance_account/models.py:41
 #: hasta_la_vista_money/finance_account/templates/finance_account/_account_row.html:68
 #: hasta_la_vista_money/recurring/models.py:86
 #: hasta_la_vista_money/users/models.py:737
 msgid "Владелец"
 msgstr "Owner"
 
-#: hasta_la_vista_money/finance_account/models.py:41
+#: hasta_la_vista_money/finance_account/models.py:42
 msgid "Только для личных банков пользователя"
 msgstr "Applies only to banks added by the user"
 
-#: hasta_la_vista_money/finance_account/models.py:50
+#: hasta_la_vista_money/finance_account/models.py:51
 msgid "Банки"
 msgstr "Banks"
 
-#: hasta_la_vista_money/finance_account/models.py:153
+#: hasta_la_vista_money/finance_account/models.py:154
 #: hasta_la_vista_money/finance_account/serializers.py:127
 msgid "Счёт вклада можно создать только через сервис вкладов."
 msgstr "A deposit account can only be created through the deposit service."
 
-#: hasta_la_vista_money/finance_account/models.py:171
+#: hasta_la_vista_money/finance_account/models.py:172
 msgid "Дата и время создания"
 msgstr "Creation date and time"
 
-#: hasta_la_vista_money/finance_account/models.py:177
+#: hasta_la_vista_money/finance_account/models.py:178
 msgid "Дата и время обновления"
 msgstr "Update date and time"
 
-#: hasta_la_vista_money/finance_account/models.py:203
+#: hasta_la_vista_money/finance_account/models.py:204
 msgid "Основной счёт"
 msgstr "Main account"
 
-#: hasta_la_vista_money/finance_account/models.py:215
+#: hasta_la_vista_money/finance_account/models.py:216
 msgid "Банк, выпустивший карту или обслуживающий счёт"
 msgstr "Bank that issued the card or services the account"
 
-#: hasta_la_vista_money/finance_account/models.py:226
+#: hasta_la_vista_money/finance_account/models.py:227
 msgid "Номер счёта должен состоять из 20 цифр"
 msgstr "The account number must contain 20 digits"
 
-#: hasta_la_vista_money/finance_account/models.py:229
+#: hasta_la_vista_money/finance_account/models.py:230
 #: hasta_la_vista_money/users/services/bank_statement_import.py:2034
 msgid "Номер счёта уже используется"
 msgstr "This account number is already in use"
 
-#: hasta_la_vista_money/finance_account/models.py:230
+#: hasta_la_vista_money/finance_account/models.py:231
 #: hasta_la_vista_money/system/audit_registry.py:115
 msgid "Номер счёта"
 msgstr "Account number"
 
-#: hasta_la_vista_money/finance_account/models.py:231
+#: hasta_la_vista_money/finance_account/models.py:232
 msgid "20 цифр, как в выписке банка"
 msgstr "20 digits, as shown on the bank statement"
 
-#: hasta_la_vista_money/finance_account/models.py:243
+#: hasta_la_vista_money/finance_account/models.py:244
 msgid "Валюта счёта (например, {})"
 msgstr "Account currency (e.g., {})"
 
-#: hasta_la_vista_money/finance_account/models.py:254
-#: hasta_la_vista_money/finance_account/models.py:260
+#: hasta_la_vista_money/finance_account/models.py:267
+#: hasta_la_vista_money/finance_account/models.py:273
 msgid "Только для кредитных карт и кредитных счетов"
 msgstr "Only for credit cards and credit accounts"
 
-#: hasta_la_vista_money/finance_account/models.py:267
+#: hasta_la_vista_money/finance_account/models.py:280
 msgid ""
 "Для кредитных карт: сколько дней длится беспроцентный период (например, 120)"
 msgstr ""
@@ -3874,17 +3899,17 @@ msgstr ""
 "120)For credit cards: how many days the interest-free period lasts (e.g., "
 "120)"
 
-#: hasta_la_vista_money/finance_account/models.py:275
-#: hasta_la_vista_money/system/audit_registry.py:138
+#: hasta_la_vista_money/finance_account/models.py:288
+#: hasta_la_vista_money/system/audit_registry.py:143
 msgid "Дата архивации"
 msgstr "Date archived"
 
-#: hasta_la_vista_money/finance_account/models.py:280
-#: hasta_la_vista_money/system/audit_registry.py:142
+#: hasta_la_vista_money/finance_account/models.py:293
+#: hasta_la_vista_money/system/audit_registry.py:147
 msgid "Дата последней сверки"
 msgstr "Last reconciliation date"
 
-#: hasta_la_vista_money/finance_account/models.py:288
+#: hasta_la_vista_money/finance_account/models.py:301
 #: hasta_la_vista_money/finance_account/templates/finance_account/account.html:89
 #: hasta_la_vista_money/finance_account/templates/finance_account/add_account.html:17
 #: hasta_la_vista_money/finance_account/templates/finance_account/adjust_balance.html:15
@@ -3892,55 +3917,55 @@ msgstr "Last reconciliation date"
 #: hasta_la_vista_money/finance_account/templates/finance_account/partials/_finances_toolbar.html:74
 #: hasta_la_vista_money/templates/_bottom_nav.html:9
 #: hasta_la_vista_money/templates/partials/_site_tour_texts.html:13
-#: hasta_la_vista_money/users/templates/users/statistics.html:70
+#: hasta_la_vista_money/users/templates/users/statistics.html:71
 msgid "Счета"
 msgstr "Accounts"
 
-#: hasta_la_vista_money/finance_account/models.py:346
+#: hasta_la_vista_money/finance_account/models.py:359
 msgid "Период пересмотрен повторным разбором"
 msgstr "Period revised after reprocessing"
 
-#: hasta_la_vista_money/finance_account/models.py:348
+#: hasta_la_vista_money/finance_account/models.py:361
 msgid "Ручное подтверждение отозвано"
 msgstr "Manual confirmation revoked"
 
-#: hasta_la_vista_money/finance_account/models.py:351
+#: hasta_la_vista_money/finance_account/models.py:364
 msgid "Период банковской выписки"
 msgstr "Bank statement period"
 
-#: hasta_la_vista_money/finance_account/models.py:354
+#: hasta_la_vista_money/finance_account/models.py:367
 msgid "Ручное подтверждение"
 msgstr "Manual confirmation"
 
-#: hasta_la_vista_money/finance_account/models.py:403
+#: hasta_la_vista_money/finance_account/models.py:416
 msgid "Покрытие периода выписки"
 msgstr "Statement period coverage"
 
-#: hasta_la_vista_money/finance_account/models.py:404
+#: hasta_la_vista_money/finance_account/models.py:417
 msgid "Покрытия периодов выписок"
 msgstr "Statement period coverage records"
 
-#: hasta_la_vista_money/finance_account/models.py:508
+#: hasta_la_vista_money/finance_account/models.py:521
 msgid "Примечания"
 msgstr "Notes"
 
-#: hasta_la_vista_money/finance_account/models.py:509
+#: hasta_la_vista_money/finance_account/models.py:522
 msgid "Дополнительная информация о переводе"
 msgstr "Additional information about the transfer"
 
-#: hasta_la_vista_money/finance_account/models.py:517
+#: hasta_la_vista_money/finance_account/models.py:530
 msgid "Событие тела вклада"
 msgstr "Deposit principal event"
 
-#: hasta_la_vista_money/finance_account/models.py:548
+#: hasta_la_vista_money/finance_account/models.py:561
 msgid "Лог перевода денег"
 msgstr "Money transfer log"
 
-#: hasta_la_vista_money/finance_account/models.py:549
+#: hasta_la_vista_money/finance_account/models.py:562
 msgid "Логи переводов денег"
 msgstr "Money transfer logs"
 
-#: hasta_la_vista_money/finance_account/models.py:564
+#: hasta_la_vista_money/finance_account/models.py:577
 #, python-brace-format
 msgid ""
 "{date}. Перевод суммы {amount} со счёта \"{from_account}\" на счёт "
@@ -4413,8 +4438,8 @@ msgstr "Transaction"
 #: hasta_la_vista_money/system/services/audit_feed.py:88
 #: hasta_la_vista_money/transactions/models.py:26
 #: hasta_la_vista_money/users/models.py:425
-#: hasta_la_vista_money/users/templates/users/statistics.html:349
-#: hasta_la_vista_money/users/templates/users/statistics.html:850
+#: hasta_la_vista_money/users/templates/users/statistics.html:350
+#: hasta_la_vista_money/users/templates/users/statistics.html:851
 msgid "Расход"
 msgstr "Expense"
 
@@ -4427,8 +4452,8 @@ msgstr "Expense"
 #: hasta_la_vista_money/system/services/audit_feed.py:87
 #: hasta_la_vista_money/transactions/models.py:25
 #: hasta_la_vista_money/users/models.py:424
-#: hasta_la_vista_money/users/templates/users/statistics.html:347
-#: hasta_la_vista_money/users/templates/users/statistics.html:850
+#: hasta_la_vista_money/users/templates/users/statistics.html:348
+#: hasta_la_vista_money/users/templates/users/statistics.html:851
 msgid "Доход"
 msgstr "Income"
 
@@ -4999,16 +5024,16 @@ msgstr "Pagination"
 #: hasta_la_vista_money/system/templates/system/auditlog.html:105
 #: hasta_la_vista_money/templates/404.html:46
 #: hasta_la_vista_money/templates/partials/_site_tour_texts.html:4
-#: hasta_la_vista_money/users/templates/users/statistics.html:373
-#: hasta_la_vista_money/users/templates/users/statistics.html:442
+#: hasta_la_vista_money/users/templates/users/statistics.html:374
+#: hasta_la_vista_money/users/templates/users/statistics.html:443
 msgid "Назад"
 msgstr "Back"
 
 #: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_markup.html:176
 #: hasta_la_vista_money/finance_account/templates/finance_account/partials/_finances_list.html:76
 #: hasta_la_vista_money/loan/templates/loan/components/_loan_results.html:130
-#: hasta_la_vista_money/users/templates/users/statistics.html:385
-#: hasta_la_vista_money/users/templates/users/statistics.html:454
+#: hasta_la_vista_money/users/templates/users/statistics.html:386
+#: hasta_la_vista_money/users/templates/users/statistics.html:455
 msgid "Вперёд"
 msgstr "Next"
 
@@ -5410,7 +5435,7 @@ msgstr "No data to display"
 #: hasta_la_vista_money/receipts/templates/receipts/receipts.html:24
 #: hasta_la_vista_money/receipts/templates/receipts/receipts.html:56
 #: hasta_la_vista_money/transactions/templates/transactions/category_form.html:14
-#: hasta_la_vista_money/users/templates/users/statistics.html:109
+#: hasta_la_vista_money/users/templates/users/statistics.html:110
 msgid "Категории"
 msgstr "Categories"
 
@@ -5647,6 +5672,7 @@ msgid "операций"
 msgstr "transactions"
 
 #: hasta_la_vista_money/finance_account/templates/finance_account/finances.html:29
+#: hasta_la_vista_money/notifications/models.py:249
 #: hasta_la_vista_money/recurring/models.py:176
 #: hasta_la_vista_money/recurring/templates/recurring/recurring_list.html:7
 #: hasta_la_vista_money/recurring/templates/recurring/recurring_list.html:20
@@ -5682,7 +5708,7 @@ msgid "Пагинация финансов"
 msgstr "Finance pages"
 
 #: hasta_la_vista_money/finance_account/templates/finance_account/partials/_finances_results.html:16
-#: hasta_la_vista_money/users/templates/users/statistics.html:243
+#: hasta_la_vista_money/users/templates/users/statistics.html:244
 #: hasta_la_vista_money/users/views/dashboard.py:177
 msgid "Топ категорий"
 msgstr "Top categories"
@@ -5733,6 +5759,7 @@ msgid "Перевод между счетами"
 msgstr "Transfer between accounts"
 
 #: hasta_la_vista_money/finance_account/templates/finance_account/partials/_finances_row.html:75
+#: hasta_la_vista_money/notifications/models.py:273
 #: hasta_la_vista_money/receipts/templates/receipts/analytics.html:15
 #: hasta_la_vista_money/receipts/templates/receipts/receipts.html:18
 #: hasta_la_vista_money/receipts/templates/receipts/upload_image.html:14
@@ -5741,7 +5768,7 @@ msgstr "Transfer between accounts"
 #: hasta_la_vista_money/templates/header.html:32
 #: hasta_la_vista_money/templates/partials/_site_tour_texts.html:15
 #: hasta_la_vista_money/users/services/category_statistics_service.py:183
-#: hasta_la_vista_money/users/views/profile.py:338
+#: hasta_la_vista_money/users/views/profile.py:360
 msgid "Чеки"
 msgstr "Receipts"
 
@@ -5772,7 +5799,7 @@ msgid "Тип операций"
 msgstr "Transaction type"
 
 #: hasta_la_vista_money/finance_account/templates/finance_account/partials/_finances_toolbar.html:8
-#: hasta_la_vista_money/users/templates/users/statistics.html:242
+#: hasta_la_vista_money/users/templates/users/statistics.html:243
 msgid "Переводы"
 msgstr "Transfers"
 
@@ -6023,8 +6050,8 @@ msgstr "Mon–Sun"
 #: hasta_la_vista_money/finance_account/views.py:367
 #: hasta_la_vista_money/loan/templates/loan/components/_loan_results.html:236
 #: hasta_la_vista_money/users/templates/users/dashboard.html:56
-#: hasta_la_vista_money/users/templates/users/statistics.html:255
-#: hasta_la_vista_money/users/templates/users/statistics.html:685
+#: hasta_la_vista_money/users/templates/users/statistics.html:256
+#: hasta_la_vista_money/users/templates/users/statistics.html:686
 msgid "Месяц"
 msgstr "Month"
 
@@ -6086,6 +6113,7 @@ msgstr "Transfer deleted."
 
 #: hasta_la_vista_money/finance_account/views.py:1135
 #: hasta_la_vista_money/finance_account/views.py:1694
+#: hasta_la_vista_money/notifications/models.py:29
 msgid "Проценты по вкладу"
 msgstr "Deposit interest"
 
@@ -6199,7 +6227,7 @@ msgid "Выберите счёт для списания или внешний �
 msgstr "Select the account to debit or an external source"
 
 #: hasta_la_vista_money/loan/forms.py:180
-#: hasta_la_vista_money/users/templates/users/statistics.html:850
+#: hasta_la_vista_money/users/templates/users/statistics.html:851
 msgid "Кредит"
 msgstr "Loan"
 
@@ -6333,7 +6361,7 @@ msgstr ""
 "adding the loan, a payment schedule will be automatically created"
 
 #: hasta_la_vista_money/loan/templates/loan/components/_export.html:6
-#: hasta_la_vista_money/users/templates/users/profile.html:158
+#: hasta_la_vista_money/users/templates/users/profile.html:162
 msgid "Экспорт данных"
 msgstr "Data export"
 
@@ -6520,8 +6548,8 @@ msgstr "Delete payment?"
 #: hasta_la_vista_money/loan/templates/loan/components/_loan_results.html:274
 #: hasta_la_vista_money/loan/templates/loan/modals/payment-options.html:181
 #: hasta_la_vista_money/receipts/templates/receipts/modal/instruction_modal.html:34
-#: hasta_la_vista_money/users/templates/users/statistics.html:485
-#: hasta_la_vista_money/users/templates/users/statistics.html:518
+#: hasta_la_vista_money/users/templates/users/statistics.html:486
+#: hasta_la_vista_money/users/templates/users/statistics.html:519
 msgid "Закрыть"
 msgstr "Close"
 
@@ -6534,6 +6562,7 @@ msgid "Добавить платеж"
 msgstr "Add payment"
 
 #: hasta_la_vista_money/loan/templates/loan/loan.html:9
+#: hasta_la_vista_money/notifications/models.py:241
 #: hasta_la_vista_money/templates/_mobile_menu.html:36
 #: hasta_la_vista_money/templates/header.html:63
 #: hasta_la_vista_money/templates/partials/_site_tour_texts.html:21
@@ -6944,6 +6973,389 @@ msgstr ""
 #: hasta_la_vista_money/loan/views.py:201
 msgid "Все поля должны быть заполнены"
 msgstr "Complete all fields"
+
+#: hasta_la_vista_money/notifications/forms.py:16
+msgid "Понедельник"
+msgstr "Monday"
+
+#: hasta_la_vista_money/notifications/forms.py:17
+msgid "Вторник"
+msgstr "Tuesday"
+
+#: hasta_la_vista_money/notifications/forms.py:18
+msgid "Среда"
+msgstr "Wednesday"
+
+#: hasta_la_vista_money/notifications/forms.py:19
+msgid "Четверг"
+msgstr "Thursday"
+
+#: hasta_la_vista_money/notifications/forms.py:20
+msgid "Пятница"
+msgstr "Friday"
+
+#: hasta_la_vista_money/notifications/forms.py:21
+msgid "Суббота"
+msgstr "Saturday"
+
+#: hasta_la_vista_money/notifications/forms.py:22
+msgid "Воскресенье"
+msgstr "Sunday"
+
+#: hasta_la_vista_money/notifications/forms.py:27
+msgid "Каналы доставки"
+msgstr "Delivery channels"
+
+#: hasta_la_vista_money/notifications/forms.py:31
+#: hasta_la_vista_money/recurring/templates/recurring/recurring_list.html:195
+#: hasta_la_vista_money/recurring/templates/recurring/recurring_resume.html:60
+msgid "Расписание"
+msgstr "Schedules"
+
+#: hasta_la_vista_money/notifications/forms.py:41
+#: hasta_la_vista_money/notifications/models.py:223
+msgid "Еженедельная сводка"
+msgstr "Weekly summary"
+
+#: hasta_la_vista_money/notifications/forms.py:49
+msgid "Группы правил"
+msgstr "Rule groups"
+
+#: hasta_la_vista_money/notifications/forms.py:64
+msgid "Сроки напоминаний"
+msgstr "Reminder lead times"
+
+#: hasta_la_vista_money/notifications/forms.py:74
+msgid "Семья и приватность"
+msgstr "Family and privacy"
+
+#: hasta_la_vista_money/notifications/forms.py:84
+#: hasta_la_vista_money/notifications/forms.py:172
+#: hasta_la_vista_money/notifications/models.py:228
+msgid "День недели сводки"
+msgstr "Summary weekday"
+
+#: hasta_la_vista_money/notifications/forms.py:121
+msgid "Письма отправляются, если почтовый сервер настроен."
+msgstr "Emails are sent when a mail server is configured."
+
+#: hasta_la_vista_money/notifications/forms.py:123
+msgid "Привязка Telegram будет доступна позже."
+msgstr "Telegram linking will be available later."
+
+#: hasta_la_vista_money/notifications/forms.py:124
+#: hasta_la_vista_money/notifications/forms.py:125
+#: hasta_la_vista_money/notifications/forms.py:126
+#: hasta_la_vista_money/notifications/forms.py:127
+msgid "Час в вашем часовом поясе."
+msgstr "Hour in your time zone."
+
+#: hasta_la_vista_money/notifications/forms.py:129
+msgid "На сколько дней вперёд проверять кассовые разрывы."
+msgstr "How many days ahead to check for cash gaps."
+
+#: hasta_la_vista_money/notifications/forms.py:132
+msgid "Критичные напоминания других участников семейного доступа."
+msgstr "Critical reminders from other family access members."
+
+#: hasta_la_vista_money/notifications/forms.py:135
+msgid "В Email и Telegram суммы заменяются текстом без чисел."
+msgstr "In Email and Telegram amounts are replaced with text without numbers."
+
+#: hasta_la_vista_money/notifications/models.py:26
+msgid "Льготный период"
+msgstr "Grace period"
+
+#: hasta_la_vista_money/notifications/models.py:27
+#: hasta_la_vista_money/system/models.py:31
+#: hasta_la_vista_money/system/services/audit_feed.py:95
+msgid "Платёж по кредиту"
+msgstr "Loan payment"
+
+#: hasta_la_vista_money/notifications/models.py:28
+msgid "Окончание вклада"
+msgstr "Deposit maturity"
+
+#: hasta_la_vista_money/notifications/models.py:30
+#: hasta_la_vista_money/recurring/models.py:175
+#: hasta_la_vista_money/recurring/models.py:236
+#: hasta_la_vista_money/system/audit_registry.py:94
+#: hasta_la_vista_money/system/models.py:46
+#: hasta_la_vista_money/system/services/audit_feed.py:106
+msgid "Регулярная операция"
+msgstr "Recurring transaction"
+
+#: hasta_la_vista_money/notifications/models.py:31
+#: hasta_la_vista_money/notifications/models.py:253
+msgid "Кассовый разрыв"
+msgstr "Cash gap"
+
+#: hasta_la_vista_money/notifications/models.py:32
+msgid "Лимит бюджета"
+msgstr "Budget limit"
+
+#: hasta_la_vista_money/notifications/models.py:33
+msgid "Аномалия расходов"
+msgstr "Expense anomaly"
+
+#: hasta_la_vista_money/notifications/models.py:34
+msgid "Проблема выписки"
+msgstr "Statement issue"
+
+#: hasta_la_vista_money/notifications/models.py:35
+#: hasta_la_vista_money/notifications/models.py:269
+msgid "Низкий остаток"
+msgstr "Low balance"
+
+#: hasta_la_vista_money/notifications/models.py:36
+msgid "Ошибка чека"
+msgstr "Receipt error"
+
+#: hasta_la_vista_money/notifications/models.py:39
+msgid "Информация"
+msgstr "Info"
+
+#: hasta_la_vista_money/notifications/models.py:40
+msgid "Предупреждение"
+msgstr "Warning"
+
+#: hasta_la_vista_money/notifications/models.py:41
+msgid "Критично"
+msgstr "Critical"
+
+#: hasta_la_vista_money/notifications/models.py:44
+msgid "Актуально"
+msgstr "Active"
+
+#: hasta_la_vista_money/notifications/models.py:45
+#: hasta_la_vista_money/notifications/models.py:113
+#: hasta_la_vista_money/notifications/templates/notifications/partials/_list.html:45
+msgid "Прочитано"
+msgstr "Read"
+
+#: hasta_la_vista_money/notifications/models.py:46
+msgid "Отложено"
+msgstr "Snoozed"
+
+#: hasta_la_vista_money/notifications/models.py:47
+msgid "Скрыто"
+msgstr "Dismissed"
+
+#: hasta_la_vista_money/notifications/models.py:48
+#: hasta_la_vista_money/notifications/models.py:118
+msgid "Закрыто"
+msgstr "Resolved"
+
+#: hasta_la_vista_money/notifications/models.py:65
+msgid "Важность"
+msgstr "Severity"
+
+#: hasta_la_vista_money/notifications/models.py:75
+msgid "Ключ дедупликации"
+msgstr "Deduplication key"
+
+#: hasta_la_vista_money/notifications/models.py:79
+msgid "Заголовок"
+msgstr "Title"
+
+#: hasta_la_vista_money/notifications/models.py:81
+msgid "Сообщение"
+msgstr "Message"
+
+#: hasta_la_vista_money/notifications/models.py:85
+msgid "Сообщение без сумм"
+msgstr "Message without amounts"
+
+#: hasta_la_vista_money/notifications/models.py:91
+msgid "Ссылка действия"
+msgstr "Action URL"
+
+#: hasta_la_vista_money/notifications/models.py:97
+msgid "Текст действия"
+msgstr "Action label"
+
+#: hasta_la_vista_money/notifications/models.py:108
+msgid "Отложено до"
+msgstr "Snoozed until"
+
+#: hasta_la_vista_money/notifications/models.py:131
+msgid "Служебные данные"
+msgstr "Service data"
+
+#: hasta_la_vista_money/notifications/models.py:135
+msgid "Уведомление"
+msgstr "Notification"
+
+#: hasta_la_vista_money/notifications/models.py:136
+#: hasta_la_vista_money/notifications/templates/notifications/notifications.html:13
+#: hasta_la_vista_money/notifications/templates/notifications/partials/_dropdown.html:7
+#: hasta_la_vista_money/templates/header.html:107
+#: hasta_la_vista_money/users/templates/users/profile.html:55
+#: hasta_la_vista_money/users/templates/users/profile.html:188
+msgid "Уведомления"
+msgstr "Notifications"
+
+#: hasta_la_vista_money/notifications/models.py:188
+msgid "Уведомления в приложении"
+msgstr "In-app notifications"
+
+#: hasta_la_vista_money/notifications/models.py:192
+msgid "Уведомления по Email"
+msgstr "Email notifications"
+
+#: hasta_la_vista_money/notifications/models.py:196
+msgid "Уведомления в Telegram"
+msgstr "Telegram notifications"
+
+#: hasta_la_vista_money/notifications/models.py:200
+msgid "Ежедневная сводка"
+msgstr "Daily digest"
+
+#: hasta_la_vista_money/notifications/models.py:205
+msgid "Час ежедневной сводки"
+msgstr "Daily digest hour"
+
+#: hasta_la_vista_money/notifications/models.py:209
+msgid "Тихие часы"
+msgstr "Quiet hours"
+
+#: hasta_la_vista_money/notifications/models.py:214
+msgid "Начало тихих часов"
+msgstr "Quiet hours start"
+
+#: hasta_la_vista_money/notifications/models.py:219
+msgid "Конец тихих часов"
+msgstr "Quiet hours end"
+
+#: hasta_la_vista_money/notifications/models.py:233
+msgid "Час еженедельной сводки"
+msgstr "Weekly summary hour"
+
+#: hasta_la_vista_money/notifications/models.py:237
+#: hasta_la_vista_money/users/templates/users/statistics.html:245
+msgid "Кредитные карты"
+msgstr "Credit cards"
+
+#: hasta_la_vista_money/notifications/models.py:261
+msgid "Аномалии расходов"
+msgstr "Expense anomalies"
+
+#: hasta_la_vista_money/notifications/models.py:265
+msgid "Банковские выписки"
+msgstr "Bank statements"
+
+#: hasta_la_vista_money/notifications/models.py:278
+msgid "Напомнить о льготном периоде, дней"
+msgstr "Grace period reminder, days"
+
+#: hasta_la_vista_money/notifications/models.py:283
+msgid "Напомнить о платеже по кредиту, дней"
+msgstr "Loan payment reminder, days"
+
+#: hasta_la_vista_money/notifications/models.py:288
+msgid "Напомнить о вкладе, дней"
+msgstr "Deposit reminder, days"
+
+#: hasta_la_vista_money/notifications/models.py:293
+msgid "Напомнить о регулярной операции, дней"
+msgstr "Recurring operation reminder, days"
+
+#: hasta_la_vista_money/notifications/models.py:301
+msgid "Горизонт прогноза кассовых разрывов, дней"
+msgstr "Cash gap forecast horizon, days"
+
+#: hasta_la_vista_money/notifications/models.py:305
+msgid "Критичные напоминания по семье"
+msgstr "Critical family reminders"
+
+#: hasta_la_vista_money/notifications/models.py:309
+msgid "Скрывать суммы в Email и Telegram"
+msgstr "Hide amounts in Email and Telegram"
+
+#: hasta_la_vista_money/notifications/models.py:315
+#: hasta_la_vista_money/notifications/models.py:316
+#: hasta_la_vista_money/notifications/templates/notifications/notifications.html:33
+msgid "Настройки уведомлений"
+msgstr "Notification settings"
+
+#: hasta_la_vista_money/notifications/services/notification_service.py:46
+msgid "Ссылка действия должна быть внутренним путём."
+msgstr "The action link must be an internal path."
+
+#: hasta_la_vista_money/notifications/services/notification_service.py:195
+msgid "Отложить уведомление можно на 1 или 3 дня."
+msgstr "A notification can be snoozed for 1 or 3 days."
+
+#: hasta_la_vista_money/notifications/templates/notifications/notifications.html:6
+#: hasta_la_vista_money/notifications/templates/notifications/notifications.html:14
+msgid "Центр уведомлений"
+msgstr "Notification center"
+
+#: hasta_la_vista_money/notifications/templates/notifications/notifications.html:15
+msgid "Напоминания о платежах, остатках и важных событиях."
+msgstr "Reminders about payments, balances and important events."
+
+#: hasta_la_vista_money/notifications/templates/notifications/notifications.html:28
+#: hasta_la_vista_money/notifications/templates/notifications/partials/_dropdown.html:17
+msgid "Отметить все прочитанными"
+msgstr "Mark all as read"
+
+#: hasta_la_vista_money/notifications/templates/notifications/partials/_badge.html:6
+#: hasta_la_vista_money/notifications/templates/notifications/partials/_badge.html:10
+msgid "Непрочитанные уведомления"
+msgstr "Unread notifications"
+
+#: hasta_la_vista_money/notifications/templates/notifications/partials/_dropdown.html:45
+msgid "Отметить прочитанным"
+msgstr "Mark as read"
+
+#: hasta_la_vista_money/notifications/templates/notifications/partials/_dropdown.html:54
+#: hasta_la_vista_money/notifications/templates/notifications/partials/_list.html:100
+msgid "Всё спокойно — важных напоминаний сейчас нет"
+msgstr "All calm — there are no important reminders right now"
+
+#: hasta_la_vista_money/notifications/templates/notifications/partials/_dropdown.html:58
+msgid "Все уведомления"
+msgstr "All notifications"
+
+#: hasta_la_vista_money/notifications/templates/notifications/partials/_list.html:61
+msgid "Отложить на завтра"
+msgstr "Snooze until tomorrow"
+
+#: hasta_la_vista_money/notifications/templates/notifications/partials/_list.html:75
+msgid "Отложить на 3 дня"
+msgstr "Snooze for 3 days"
+
+#: hasta_la_vista_money/notifications/templates/notifications/partials/_list.html:101
+msgid "Здесь появятся напоминания, когда что-то потребует внимания."
+msgstr "Reminders will appear here when something needs attention."
+
+#: hasta_la_vista_money/notifications/templates/notifications/partials/_tabs.html:2
+msgid "Фильтр уведомлений"
+msgstr "Notification filter"
+
+#: hasta_la_vista_money/notifications/templates/notifications/partials/_tabs.html:13
+msgid "Актуальные"
+msgstr "Actual"
+
+#: hasta_la_vista_money/notifications/templates/notifications/partials/_tabs.html:25
+msgid "Отложенные"
+msgstr "Snoozed"
+
+#: hasta_la_vista_money/notifications/templates/notifications/partials/_tabs.html:37
+#: hasta_la_vista_money/templates/_mobile_menu.html:54
+#: hasta_la_vista_money/templates/header.html:96
+#: hasta_la_vista_money/users/templates/users/statistics.html:617
+msgid "История"
+msgstr "History"
+
+#: hasta_la_vista_money/notifications/views.py:189
+msgid "Некорректный срок откладывания."
+msgstr "Invalid snooze period."
+
+#: hasta_la_vista_money/notifications/views.py:231
+msgid "Настройки уведомлений сохранены."
+msgstr "Notification settings saved."
 
 #: hasta_la_vista_money/receipts/apis.py:280
 msgid "Уже загружен"
@@ -7538,13 +7950,13 @@ msgstr "Search"
 
 #: hasta_la_vista_money/receipts/templates/receipts/filter.html:62
 #: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_filters.html:55
-#: hasta_la_vista_money/users/templates/users/statistics.html:48
+#: hasta_la_vista_money/users/templates/users/statistics.html:49
 msgid "С даты"
 msgstr "From date"
 
 #: hasta_la_vista_money/receipts/templates/receipts/filter.html:69
 #: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_filters.html:65
-#: hasta_la_vista_money/users/templates/users/statistics.html:52
+#: hasta_la_vista_money/users/templates/users/statistics.html:53
 msgid "По дату"
 msgstr "To date"
 
@@ -7556,7 +7968,7 @@ msgstr "Any"
 #: hasta_la_vista_money/receipts/templates/receipts/filter.html:90
 #: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_filters.html:92
 #: hasta_la_vista_money/receipts/views/analytics.py:138
-#: hasta_la_vista_money/system/audit_registry.py:179
+#: hasta_la_vista_money/system/audit_registry.py:184
 msgid "Продавец"
 msgstr "Merchant"
 
@@ -7596,7 +8008,7 @@ msgstr "Select products to filter by"
 #: hasta_la_vista_money/receipts/templates/receipts/filter.html:143
 #: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_filters.html:169
 #: hasta_la_vista_money/system/templates/system/auditlog.html:125
-#: hasta_la_vista_money/users/templates/users/statistics.html:67
+#: hasta_la_vista_money/users/templates/users/statistics.html:68
 msgid "Применить"
 msgstr "Apply"
 
@@ -7963,7 +8375,7 @@ msgid "Редактирование"
 msgstr "Edit"
 
 #: hasta_la_vista_money/receipts/templates/receipts/receipt_update.html:88
-#: hasta_la_vista_money/users/templates/users/profile.html:80
+#: hasta_la_vista_money/users/templates/users/profile.html:84
 msgid "Сохранить изменения"
 msgstr "Save changes"
 
@@ -8447,13 +8859,13 @@ msgstr "First payment or income date"
 #: hasta_la_vista_money/recurring/forms.py:173
 #: hasta_la_vista_money/recurring/models.py:128
 #: hasta_la_vista_money/recurring/templates/recurring/partials/_rule_fields.html:74
-#: hasta_la_vista_money/system/audit_registry.py:257
+#: hasta_la_vista_money/system/audit_registry.py:262
 msgid "Шаг повторения"
 msgstr "Repeat interval"
 
 #: hasta_la_vista_money/recurring/forms.py:181
 #: hasta_la_vista_money/recurring/models.py:134
-#: hasta_la_vista_money/system/audit_registry.py:259
+#: hasta_la_vista_money/system/audit_registry.py:264
 msgid "Единица повторения"
 msgstr "Repeat unit"
 
@@ -8463,7 +8875,7 @@ msgstr "If the date falls on a weekend or holiday"
 
 #: hasta_la_vista_money/recurring/forms.py:193
 #: hasta_la_vista_money/recurring/models.py:146
-#: hasta_la_vista_money/system/audit_registry.py:267
+#: hasta_la_vista_money/system/audit_registry.py:272
 msgid "Условие остановки"
 msgstr "End condition"
 
@@ -8473,13 +8885,13 @@ msgstr "Until date"
 
 #: hasta_la_vista_money/recurring/forms.py:205
 #: hasta_la_vista_money/recurring/models.py:156
-#: hasta_la_vista_money/system/audit_registry.py:275
+#: hasta_la_vista_money/system/audit_registry.py:280
 msgid "Число повторений"
 msgstr "Number of occurrences"
 
 #: hasta_la_vista_money/recurring/forms.py:218
 #: hasta_la_vista_money/recurring/models.py:120
-#: hasta_la_vista_money/system/audit_registry.py:252
+#: hasta_la_vista_money/system/audit_registry.py:257
 msgid "Комментарий"
 msgstr "Comment"
 
@@ -8493,7 +8905,7 @@ msgstr "For example, Internet"
 
 #: hasta_la_vista_money/recurring/forms.py:255
 #: hasta_la_vista_money/recurring/models.py:90
-#: hasta_la_vista_money/system/audit_registry.py:231
+#: hasta_la_vista_money/system/audit_registry.py:236
 msgid "Название"
 msgstr "Name"
 
@@ -8606,26 +9018,18 @@ msgid "Пропущенная"
 msgstr "Skipped"
 
 #: hasta_la_vista_money/recurring/models.py:140
-#: hasta_la_vista_money/system/audit_registry.py:263
+#: hasta_la_vista_money/system/audit_registry.py:268
 msgid "Перенос с нерабочих дней"
 msgstr "Business-day adjustment"
 
 #: hasta_la_vista_money/recurring/models.py:151
-#: hasta_la_vista_money/system/audit_registry.py:271
+#: hasta_la_vista_money/system/audit_registry.py:276
 msgid "Дата остановки"
 msgstr "End date"
 
 #: hasta_la_vista_money/recurring/models.py:168
 msgid "Дата, с которой действуют текущие условия расписания."
 msgstr "Date from which the current schedule terms apply."
-
-#: hasta_la_vista_money/recurring/models.py:175
-#: hasta_la_vista_money/recurring/models.py:236
-#: hasta_la_vista_money/system/audit_registry.py:94
-#: hasta_la_vista_money/system/models.py:46
-#: hasta_la_vista_money/system/services/audit_feed.py:106
-msgid "Регулярная операция"
-msgstr "Recurring transaction"
 
 #: hasta_la_vista_money/recurring/models.py:191
 #, python-format
@@ -8655,7 +9059,7 @@ msgid "Плановая сумма"
 msgstr "Planned amount"
 
 #: hasta_la_vista_money/recurring/models.py:267
-#: hasta_la_vista_money/users/templates/users/statistics.html:845
+#: hasta_la_vista_money/users/templates/users/statistics.html:846
 msgid "Дата примерная"
 msgstr "Tentative date"
 
@@ -8811,7 +9215,7 @@ msgid "Связать"
 msgstr "Link"
 
 #: hasta_la_vista_money/recurring/templates/recurring/partials/_rule_fields.html:53
-#: hasta_la_vista_money/system/audit_registry.py:254
+#: hasta_la_vista_money/system/audit_registry.py:259
 msgid "Дата первого исполнения"
 msgstr "First occurrence date"
 
@@ -8999,11 +9403,6 @@ msgstr ""
 "No planned transactions yet. Create a recurring transaction to see its dates "
 "here."
 
-#: hasta_la_vista_money/recurring/templates/recurring/recurring_list.html:195
-#: hasta_la_vista_money/recurring/templates/recurring/recurring_resume.html:60
-msgid "Расписание"
-msgstr "Schedules"
-
 #: hasta_la_vista_money/recurring/templates/recurring/recurring_list.html:197
 msgid "Статус регулярных операций"
 msgstr "Recurring transaction status"
@@ -9120,23 +9519,23 @@ msgstr "Receipt"
 msgid "Название счёта"
 msgstr "Account name"
 
-#: hasta_la_vista_money/system/audit_registry.py:134
+#: hasta_la_vista_money/system/audit_registry.py:139
 msgid "Льготный период, дней"
 msgstr "Grace period, days"
 
-#: hasta_la_vista_money/system/audit_registry.py:172
+#: hasta_la_vista_money/system/audit_registry.py:177
 msgid "Дата чека"
 msgstr "Receipt date"
 
-#: hasta_la_vista_money/system/audit_registry.py:174
+#: hasta_la_vista_money/system/audit_registry.py:179
 msgid "Сумма чека"
 msgstr "Receipt total"
 
-#: hasta_la_vista_money/system/audit_registry.py:196
+#: hasta_la_vista_money/system/audit_registry.py:201
 msgid "Корректировка"
 msgstr "Adjustment"
 
-#: hasta_la_vista_money/system/audit_registry.py:225
+#: hasta_la_vista_money/system/audit_registry.py:230
 msgid "Примечание"
 msgstr "Note"
 
@@ -9168,11 +9567,6 @@ msgstr "Edit account"
 #: hasta_la_vista_money/system/services/audit_feed.py:93
 msgid "Удаление счёта"
 msgstr "Delete account"
-
-#: hasta_la_vista_money/system/models.py:31
-#: hasta_la_vista_money/system/services/audit_feed.py:95
-msgid "Платёж по кредиту"
-msgstr "Loan payment"
 
 #: hasta_la_vista_money/system/models.py:34
 #: hasta_la_vista_money/system/services/audit_feed.py:97
@@ -9443,7 +9837,7 @@ msgid "Записей не найдено"
 msgstr "No entries found"
 
 #: hasta_la_vista_money/system/templates/system/auditlog.html:236
-#: hasta_la_vista_money/users/templates/users/statistics.html:152
+#: hasta_la_vista_money/users/templates/users/statistics.html:153
 msgid "Сбросить фильтры"
 msgstr "Clear filters"
 
@@ -9491,7 +9885,7 @@ msgid "Открыть страницу транзакций"
 msgstr "Open transactions"
 
 #: hasta_la_vista_money/system/views.py:145
-#: hasta_la_vista_money/users/views/profile.py:193
+#: hasta_la_vista_money/users/views/profile.py:215
 msgid "Группа не найдена"
 msgstr "Group not found"
 
@@ -9576,12 +9970,6 @@ msgstr "Close menu"
 msgid "Дашборд"
 msgstr "Dashboard"
 
-#: hasta_la_vista_money/templates/_mobile_menu.html:54
-#: hasta_la_vista_money/templates/header.html:96
-#: hasta_la_vista_money/users/templates/users/statistics.html:616
-msgid "История"
-msgstr "History"
-
 #: hasta_la_vista_money/templates/_mobile_menu.html:60
 msgid "Профиль"
 msgstr "Profile"
@@ -9590,11 +9978,15 @@ msgstr "Profile"
 msgid "Открыть меню"
 msgstr "Open menu"
 
-#: hasta_la_vista_money/templates/header.html:105
+#: hasta_la_vista_money/templates/header.html:120
+msgid "Последние уведомления"
+msgstr "Recent notifications"
+
+#: hasta_la_vista_money/templates/header.html:125
 msgid "Сменить тему"
 msgstr "Switch theme"
 
-#: hasta_la_vista_money/templates/header.html:120
+#: hasta_la_vista_money/templates/header.html:140
 msgid "Авто"
 msgstr "Auto"
 
@@ -10467,32 +10859,6 @@ msgstr "My data"
 msgid "Группа: %(name)s"
 msgstr "Group: %(name)s"
 
-#: hasta_la_vista_money/users/services/notifications.py:56
-msgid "Низкий баланс на счетах"
-msgstr "Low account balances"
-
-#: hasta_la_vista_money/users/services/notifications.py:57
-#, python-format
-msgid "На следующих счетах низкий баланс: %(accounts)s"
-msgstr "These accounts have a low balance: %(accounts)s"
-
-#: hasta_la_vista_money/users/services/notifications.py:90
-msgid "Превышение расходов"
-msgstr "Spending exceeds income"
-
-#: hasta_la_vista_money/users/services/notifications.py:93
-#, python-format
-msgid "В текущем месяце расходы превышают доходы на %(amount).2f ₽"
-msgstr "Spending exceeds income by %(amount).2f ₽ this month"
-
-#: hasta_la_vista_money/users/services/notifications.py:110
-msgid "Отличные сбережения"
-msgstr "Savings milestone"
-
-#: hasta_la_vista_money/users/services/notifications.py:112
-msgid "Вы сэкономили более 20% от доходов в текущем месяце"
-msgstr "You saved more than 20% of your income this month"
-
 #: hasta_la_vista_money/users/services/statement_balance_verification.py:204
 msgid "Банковские данные очищены: проверка недоступна."
 msgstr "The balance cannot be checked because bank data was cleared."
@@ -10653,35 +11019,35 @@ msgstr "The statement row has already been closed."
 msgid "Сумма перевода должна совпадать с суммой строки выписки."
 msgstr "The transfer amount must match the statement row amount."
 
-#: hasta_la_vista_money/users/services/summary_statistics_service.py:465
+#: hasta_la_vista_money/users/services/summary_statistics_service.py:467
 #: hasta_la_vista_money/users/views/dashboard.py:132
 msgid "Расходы за месяц"
 msgstr "Monthly expenses"
 
-#: hasta_la_vista_money/users/services/summary_statistics_service.py:470
+#: hasta_la_vista_money/users/services/summary_statistics_service.py:472
 #: hasta_la_vista_money/users/views/dashboard.py:125
 msgid "Доходы за месяц"
 msgstr "Monthly income"
 
-#: hasta_la_vista_money/users/services/summary_statistics_service.py:475
+#: hasta_la_vista_money/users/services/summary_statistics_service.py:477
 msgid "Сбережения за месяц"
 msgstr "Monthly savings"
 
-#: hasta_la_vista_money/users/services/summary_statistics_service.py:597
+#: hasta_la_vista_money/users/services/summary_statistics_service.py:599
 #, python-format
 msgid "%(card)s: грейс просрочен"
 msgstr "%(card)s: grace period has expired"
 
-#: hasta_la_vista_money/users/services/summary_statistics_service.py:611
+#: hasta_la_vista_money/users/services/summary_statistics_service.py:613
 #, python-format
 msgid "%(card)s: до конца грейса %(days)s дн."
 msgstr "%(card)s: days until the grace period ends: %(days)s"
 
-#: hasta_la_vista_money/users/services/summary_statistics_service.py:639
+#: hasta_la_vista_money/users/services/summary_statistics_service.py:641
 msgid "Расходы выше доходов"
 msgstr "Expenses exceed income"
 
-#: hasta_la_vista_money/users/services/summary_statistics_service.py:640
+#: hasta_la_vista_money/users/services/summary_statistics_service.py:642
 #, python-format
 msgid "Превышение за месяц: %(amount).2f ₽"
 msgstr "Monthly shortfall: %(amount).2f ₽"
@@ -10755,19 +11121,19 @@ msgstr "Height (pixels)"
 
 #: hasta_la_vista_money/users/templates/users/delete_user_from_group.html:3
 #: hasta_la_vista_money/users/templates/users/delete_user_from_group.html:6
-#: hasta_la_vista_money/users/templates/users/profile.html:141
+#: hasta_la_vista_money/users/templates/users/profile.html:145
 msgid "Удалить пользователя из семьи"
 msgstr "Remove user from the family group"
 
 #: hasta_la_vista_money/users/templates/users/group_create.html:3
 #: hasta_la_vista_money/users/templates/users/group_create.html:6
-#: hasta_la_vista_money/users/templates/users/profile.html:132
+#: hasta_la_vista_money/users/templates/users/profile.html:136
 msgid "Создать группу"
 msgstr "Create group"
 
 #: hasta_la_vista_money/users/templates/users/group_delete.html:3
 #: hasta_la_vista_money/users/templates/users/group_delete.html:6
-#: hasta_la_vista_money/users/templates/users/profile.html:137
+#: hasta_la_vista_money/users/templates/users/profile.html:141
 msgid "Удалить группу"
 msgstr "Delete group"
 
@@ -10813,67 +11179,6 @@ msgstr "Login"
 #: hasta_la_vista_money/users/templates/users/login.html:75
 msgid "Забыли пароль?"
 msgstr "Forgot your password?"
-
-#: hasta_la_vista_money/users/templates/users/notifications.html:5
-#: hasta_la_vista_money/users/templates/users/notifications.html:11
-msgid "Уведомления"
-msgstr "Notifications"
-
-#: hasta_la_vista_money/users/templates/users/notifications.html:13
-msgid "Назад к профилю"
-msgstr "Back to profile"
-
-#: hasta_la_vista_money/users/templates/users/notifications.html:35
-msgid "Все хорошо!"
-msgstr "All good!"
-
-#: hasta_la_vista_money/users/templates/users/notifications.html:36
-msgid "У вас нет активных уведомлений"
-msgstr "You have no active notifications"
-
-#: hasta_la_vista_money/users/templates/users/notifications.html:43
-msgid "Рекомендации"
-msgstr "Recommendations"
-
-#: hasta_la_vista_money/users/templates/users/notifications.html:48
-msgid "Для улучшения финансового состояния:"
-msgstr "To improve your financial situation:"
-
-#: hasta_la_vista_money/users/templates/users/notifications.html:50
-msgid "Регулярно отслеживайте расходы"
-msgstr "Regularly track your expenses"
-
-#: hasta_la_vista_money/users/templates/users/notifications.html:51
-msgid "Создавайте бюджет на месяц"
-msgstr "Create a monthly budget"
-
-#: hasta_la_vista_money/users/templates/users/notifications.html:52
-msgid "Анализируйте категории расходов"
-msgstr "Analyze expense categories"
-
-#: hasta_la_vista_money/users/templates/users/notifications.html:53
-msgid "Ставьте финансовые цели"
-msgstr "Set financial goals"
-
-#: hasta_la_vista_money/users/templates/users/notifications.html:57
-msgid "Полезные функции:"
-msgstr "Useful features:"
-
-#: hasta_la_vista_money/users/templates/users/notifications.html:59
-msgid "Используйте отчеты для анализа"
-msgstr "Use reports for analysis"
-
-#: hasta_la_vista_money/users/templates/users/notifications.html:60
-msgid "Добавляйте чеки для автоматизации"
-msgstr "Add receipts for automation"
-
-#: hasta_la_vista_money/users/templates/users/notifications.html:61
-msgid "Планируйте доходы и расходы"
-msgstr "Plan income and expenses"
-
-#: hasta_la_vista_money/users/templates/users/notifications.html:62
-msgid "Экспортируйте данные для анализа"
-msgstr "Export data for analysis"
 
 #: hasta_la_vista_money/users/templates/users/password_change_done.html:5
 #, python-format
@@ -10959,27 +11264,27 @@ msgstr "No email address provided"
 msgid "Зарегистрирован"
 msgstr "Registered"
 
-#: hasta_la_vista_money/users/templates/users/profile.html:88
+#: hasta_la_vista_money/users/templates/users/profile.html:92
 msgid "Безопасность"
 msgstr "Security"
 
-#: hasta_la_vista_money/users/templates/users/profile.html:92
+#: hasta_la_vista_money/users/templates/users/profile.html:96
 msgid "Изменить пароль"
 msgstr "Change password"
 
-#: hasta_la_vista_money/users/templates/users/profile.html:98
+#: hasta_la_vista_money/users/templates/users/profile.html:102
 msgid "Выйти из аккаунта"
 msgstr "Sign out"
 
-#: hasta_la_vista_money/users/templates/users/profile.html:104
+#: hasta_la_vista_money/users/templates/users/profile.html:108
 msgid "Семейный доступ"
 msgstr "Family sharing"
 
-#: hasta_la_vista_money/users/templates/users/profile.html:116
+#: hasta_la_vista_money/users/templates/users/profile.html:120
 msgid "Ссылка приглашения"
 msgstr "Invitation link"
 
-#: hasta_la_vista_money/users/templates/users/profile.html:118
+#: hasta_la_vista_money/users/templates/users/profile.html:122
 msgid ""
 "Отправьте эту ссылку члену семьи. После входа в аккаунт он присоединится к "
 "семейному доступу."
@@ -10987,39 +11292,58 @@ msgstr ""
 "Send this link to a family member. Once they sign in, they can join your "
 "family group."
 
-#: hasta_la_vista_money/users/templates/users/profile.html:125
+#: hasta_la_vista_money/users/templates/users/profile.html:129
 msgid "Вы не состоите ни в одной группе"
 msgstr "You are not a member of any group"
 
-#: hasta_la_vista_money/users/templates/users/profile.html:126
+#: hasta_la_vista_money/users/templates/users/profile.html:130
 msgid ""
 "Создайте группу или присоединитесь по ссылке приглашения от участника семьи."
 msgstr "Create a group or join using an invitation link from a family member."
 
-#: hasta_la_vista_money/users/templates/users/profile.html:146
+#: hasta_la_vista_money/users/templates/users/profile.html:150
 msgid "Выйти из группы"
 msgstr "Leave group"
 
-#: hasta_la_vista_money/users/templates/users/profile.html:154
+#: hasta_la_vista_money/users/templates/users/profile.html:158
 msgid "Управление данными"
 msgstr "Data management"
 
-#: hasta_la_vista_money/users/templates/users/profile.html:163
+#: hasta_la_vista_money/users/templates/users/profile.html:167
 #, python-format
 msgid "Экспорт данных группы «%(name)s»"
 msgstr "Export data for the group “%(name)s”"
 
-#: hasta_la_vista_money/users/templates/users/profile.html:169
+#: hasta_la_vista_money/users/templates/users/profile.html:173
 msgid "Тур"
 msgstr "Tour"
 
-#: hasta_la_vista_money/users/templates/users/profile.html:172
+#: hasta_la_vista_money/users/templates/users/profile.html:176
 msgid "Включить тур по сайту"
 msgstr "Enable site tour"
 
-#: hasta_la_vista_money/users/templates/users/profile.html:173
+#: hasta_la_vista_money/users/templates/users/profile.html:177
 msgid "Отключить тур по сайту"
 msgstr "Disable site tour"
+
+#: hasta_la_vista_money/users/templates/users/profile.html:189
+#, python-format
+msgid "Расписание уведомлений использует ваш часовой пояс: %(timezone_name)s."
+msgstr "The notification schedule uses your time zone: %(timezone_name)s."
+
+#: hasta_la_vista_money/users/templates/users/profile.html:193
+msgid "Почтовый сервер не настроен — Email-уведомления сейчас не отправляются."
+msgstr ""
+"Mail server is not configured — Email notifications are not being sent right "
+"now."
+
+#: hasta_la_vista_money/users/templates/users/profile.html:198
+msgid "Статус привязки Telegram появится здесь позже."
+msgstr "Telegram linking status will appear here later."
+
+#: hasta_la_vista_money/users/templates/users/profile.html:220
+msgid "Сохранить настройки уведомлений"
+msgstr "Save notification settings"
 
 #: hasta_la_vista_money/users/templates/users/register_by_invite.html:5
 msgid "Регистрация по приглашению"
@@ -11084,203 +11408,199 @@ msgstr "Go back"
 msgid "Сводная аналитика по выбранному периоду и семейному контуру"
 msgstr "Summary for the selected period and family members"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:56
+#: hasta_la_vista_money/users/templates/users/statistics.html:57
 msgid "Участник"
 msgstr "Member"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:71
-#: hasta_la_vista_money/users/templates/users/statistics.html:77
-#: hasta_la_vista_money/users/templates/users/statistics.html:110
-#: hasta_la_vista_money/users/templates/users/statistics.html:116
+#: hasta_la_vista_money/users/templates/users/statistics.html:72
+#: hasta_la_vista_money/users/templates/users/statistics.html:78
+#: hasta_la_vista_money/users/templates/users/statistics.html:111
+#: hasta_la_vista_money/users/templates/users/statistics.html:117
 msgid "Убрать из выбранных"
 msgstr "Remove from selection"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:82
-#: hasta_la_vista_money/users/templates/users/statistics.html:121
+#: hasta_la_vista_money/users/templates/users/statistics.html:83
+#: hasta_la_vista_money/users/templates/users/statistics.html:122
 msgid "Ничего не выбрано"
 msgstr "Nothing selected"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:85
+#: hasta_la_vista_money/users/templates/users/statistics.html:86
 msgid "Выбрать счета"
 msgstr "Select accounts"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:87
+#: hasta_la_vista_money/users/templates/users/statistics.html:88
 msgid "Поиск счетов"
 msgstr "Search accounts"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:95
+#: hasta_la_vista_money/users/templates/users/statistics.html:96
 msgid "Нет доступных счетов"
 msgstr "No available accounts"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:98
-#: hasta_la_vista_money/users/templates/users/statistics.html:137
+#: hasta_la_vista_money/users/templates/users/statistics.html:99
+#: hasta_la_vista_money/users/templates/users/statistics.html:138
 msgid "Ничего не найдено"
 msgstr "Nothing found"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:102
-#: hasta_la_vista_money/users/templates/users/statistics.html:141
+#: hasta_la_vista_money/users/templates/users/statistics.html:103
+#: hasta_la_vista_money/users/templates/users/statistics.html:142
 msgid "Выбрано"
 msgstr "Selected"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:103
-#: hasta_la_vista_money/users/templates/users/statistics.html:142
+#: hasta_la_vista_money/users/templates/users/statistics.html:104
+#: hasta_la_vista_money/users/templates/users/statistics.html:143
 msgid "Очистить"
 msgstr "Clear"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:124
+#: hasta_la_vista_money/users/templates/users/statistics.html:125
 msgid "Выбрать категории"
 msgstr "Select categories"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:126
+#: hasta_la_vista_money/users/templates/users/statistics.html:127
 msgid "Поиск категорий"
 msgstr "Search categories"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:134
+#: hasta_la_vista_money/users/templates/users/statistics.html:135
 msgid "Нет доступных категорий"
 msgstr "No available categories"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:149
+#: hasta_la_vista_money/users/templates/users/statistics.html:150
 msgid "Обновить данные"
 msgstr "Refresh data"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:150
+#: hasta_la_vista_money/users/templates/users/statistics.html:151
 msgid "Экспорт CSV"
 msgstr "Export CSV"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:175
+#: hasta_la_vista_money/users/templates/users/statistics.html:176
 msgid "Всего счетов"
 msgstr "Total accounts"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:179
+#: hasta_la_vista_money/users/templates/users/statistics.html:180
 msgid "Общий баланс"
 msgstr "Total balance"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:189
+#: hasta_la_vista_money/users/templates/users/statistics.html:190
 msgid "Операций"
 msgstr "Transactions"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:211
+#: hasta_la_vista_money/users/templates/users/statistics.html:212
 msgid "Нет данных за прошлый месяц"
 msgstr "No data for last month"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:221
-#: hasta_la_vista_money/users/templates/users/statistics.html:241
+#: hasta_la_vista_money/users/templates/users/statistics.html:222
+#: hasta_la_vista_money/users/templates/users/statistics.html:242
 msgid "Доходы и расходы"
 msgstr "Income and expenses"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:229
-#: hasta_la_vista_money/users/templates/users/statistics.html:877
+#: hasta_la_vista_money/users/templates/users/statistics.html:230
+#: hasta_la_vista_money/users/templates/users/statistics.html:878
 msgid "Баланс и прогноз"
 msgstr "Balance and forecast"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:240
+#: hasta_la_vista_money/users/templates/users/statistics.html:241
 msgid "Месячная статистика"
 msgstr "Monthly statistics"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:244
-msgid "Кредитные карты"
-msgstr "Credit cards"
-
-#: hasta_la_vista_money/users/templates/users/statistics.html:245
+#: hasta_la_vista_money/users/templates/users/statistics.html:246
 msgid "План/Факт"
 msgstr "Planned vs. actual"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:246
-#: hasta_la_vista_money/users/views/profile.py:353
+#: hasta_la_vista_money/users/templates/users/statistics.html:247
+#: hasta_la_vista_money/users/views/profile.py:375
 msgid "Календарь"
 msgstr "Calendar"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:258
-#: hasta_la_vista_money/users/views/profile.py:314
+#: hasta_la_vista_money/users/templates/users/statistics.html:259
+#: hasta_la_vista_money/users/views/profile.py:336
 msgid "Сбережения"
 msgstr "Savings"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:259
+#: hasta_la_vista_money/users/templates/users/statistics.html:260
 msgid "Процент сбережений"
 msgstr "Savings percentage"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:262
+#: hasta_la_vista_money/users/templates/users/statistics.html:263
 msgid "Отклонение"
 msgstr "Variance"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:302
+#: hasta_la_vista_money/users/templates/users/statistics.html:303
 msgid "Поиск по операциям"
 msgstr "Search transactions"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:339
-#: hasta_la_vista_money/users/templates/users/statistics.html:475
-#: hasta_la_vista_money/users/templates/users/statistics.html:508
+#: hasta_la_vista_money/users/templates/users/statistics.html:340
+#: hasta_la_vista_money/users/templates/users/statistics.html:476
+#: hasta_la_vista_money/users/templates/users/statistics.html:509
 msgid "Кто внёс"
 msgstr "Recorded by"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:397
+#: hasta_la_vista_money/users/templates/users/statistics.html:398
 msgid "Поиск по переводам"
 msgstr "Search transfers"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:427
+#: hasta_la_vista_money/users/templates/users/statistics.html:428
 msgid "Нет данных о переводах"
 msgstr "No transfer data"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:463
+#: hasta_la_vista_money/users/templates/users/statistics.html:464
 msgid "Топ категорий расходов"
 msgstr "Top expense categories"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:469
-#: hasta_la_vista_money/users/templates/users/statistics.html:502
+#: hasta_la_vista_money/users/templates/users/statistics.html:470
+#: hasta_la_vista_money/users/templates/users/statistics.html:503
 msgid "Детализация"
 msgstr "Breakdown"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:480
-#: hasta_la_vista_money/users/templates/users/statistics.html:513
+#: hasta_la_vista_money/users/templates/users/statistics.html:481
+#: hasta_la_vista_money/users/templates/users/statistics.html:514
 msgid "Нет транзакций"
 msgstr "No transactions"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:488
-#: hasta_la_vista_money/users/templates/users/statistics.html:521
+#: hasta_la_vista_money/users/templates/users/statistics.html:489
+#: hasta_la_vista_money/users/templates/users/statistics.html:522
 msgid "было"
 msgstr "previously"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:491
+#: hasta_la_vista_money/users/templates/users/statistics.html:492
 msgid "Нет данных о расходах"
 msgstr "No expense data"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:496
+#: hasta_la_vista_money/users/templates/users/statistics.html:497
 msgid "Топ категорий доходов"
 msgstr "Top income categories"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:524
+#: hasta_la_vista_money/users/templates/users/statistics.html:525
 msgid "Нет данных о доходах"
 msgstr "No income data"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:535
+#: hasta_la_vista_money/users/templates/users/statistics.html:536
 msgid "Грейс под угрозой"
 msgstr "Grace period at risk"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:539
-#: hasta_la_vista_money/users/templates/users/statistics.html:665
-#: hasta_la_vista_money/users/templates/users/statistics.html:853
+#: hasta_la_vista_money/users/templates/users/statistics.html:540
+#: hasta_la_vista_money/users/templates/users/statistics.html:666
+#: hasta_la_vista_money/users/templates/users/statistics.html:854
 msgid "Просрочено"
 msgstr "Overdue"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:543
+#: hasta_la_vista_money/users/templates/users/statistics.html:544
 msgid "Истекает за 7 дней"
 msgstr "Expires within 7 days"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:547
+#: hasta_la_vista_money/users/templates/users/statistics.html:548
 msgid "Остаток под контролем"
 msgstr "Balance on track"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:556
+#: hasta_la_vista_money/users/templates/users/statistics.html:557
 #, python-format
 msgid "%(name)s: %(pending)s непроведённых погашений"
 msgstr "%(name)s: unposted repayments (%(pending)s)"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:565
-#: hasta_la_vista_money/users/templates/users/statistics.html:614
+#: hasta_la_vista_money/users/templates/users/statistics.html:566
+#: hasta_la_vista_money/users/templates/users/statistics.html:615
 msgid "Долг"
 msgstr "Outstanding balance"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:573
+#: hasta_la_vista_money/users/templates/users/statistics.html:574
 #, python-format
 msgid ""
 "Сумма остатков по графику (%(schedule_debt)s %(currency)s) не совпадает с "
@@ -11291,16 +11611,16 @@ msgstr ""
 "match the card balance (%(debt)s %(currency)s). Some transactions may be "
 "missing."
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:583
+#: hasta_la_vista_money/users/templates/users/statistics.html:584
 msgid "Текущий беспроцентный период"
 msgstr "Current interest-free period"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:586
+#: hasta_la_vista_money/users/templates/users/statistics.html:587
 #, python-format
 msgid "До %(due)s осталось внести"
 msgstr "Remaining payment due by %(due)s"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:589
+#: hasta_la_vista_money/users/templates/users/statistics.html:590
 #, python-format
 msgid ""
 "На всё, что купите до %(period_end)s, действует беспроцентный период до "
@@ -11308,122 +11628,122 @@ msgid ""
 msgstr ""
 "Purchases made through %(period_end)s are interest-free through %(grace_end)s"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:590
+#: hasta_la_vista_money/users/templates/users/statistics.html:591
 msgid "Покупки за период:"
 msgstr "Purchases this period:"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:593
+#: hasta_la_vista_money/users/templates/users/statistics.html:594
 #, python-format
 msgid "Обязательный платёж до %(due)s:"
 msgstr "Required payment by %(due)s:"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:595
+#: hasta_la_vista_money/users/templates/users/statistics.html:596
 msgid "Обязательный платёж:"
 msgstr "Required payment:"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:595
+#: hasta_la_vista_money/users/templates/users/statistics.html:596
 msgid "есть просрочка, уточните сумму в банке"
 msgstr "Payment is overdue. Check the amount with your bank."
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:602
+#: hasta_la_vista_money/users/templates/users/statistics.html:603
 msgid "Утилизация лимита за 12 месяцев"
 msgstr "Credit limit utilization over 12 months"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:615
+#: hasta_la_vista_money/users/templates/users/statistics.html:616
 msgid "Остаток лимита"
 msgstr "Available credit"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:640
+#: hasta_la_vista_money/users/templates/users/statistics.html:641
 msgid "График платежей по беспроцентному периоду"
 msgstr "Interest-free payment schedule"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:645
+#: hasta_la_vista_money/users/templates/users/statistics.html:646
 msgid "Месяц покупок"
 msgstr "Purchase month"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:646
+#: hasta_la_vista_money/users/templates/users/statistics.html:647
 msgid "Сумма покупок"
 msgstr "Purchase amount"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:647
-#: hasta_la_vista_money/users/templates/users/statistics.html:663
+#: hasta_la_vista_money/users/templates/users/statistics.html:648
+#: hasta_la_vista_money/users/templates/users/statistics.html:664
 msgid "Оплачено"
 msgstr "Paid"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:648
-#: hasta_la_vista_money/users/templates/users/statistics.html:667
+#: hasta_la_vista_money/users/templates/users/statistics.html:649
+#: hasta_la_vista_money/users/templates/users/statistics.html:668
 msgid "Осталось"
 msgstr "Remaining"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:667
+#: hasta_la_vista_money/users/templates/users/statistics.html:668
 msgid "дн."
 msgstr "days"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:669
+#: hasta_la_vista_money/users/templates/users/statistics.html:670
 msgid "Неизвестно"
 msgstr "Unknown"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:681
+#: hasta_la_vista_money/users/templates/users/statistics.html:682
 msgid "Снятие наличных (без беспроцентного периода)"
 msgstr "Cash withdrawals (no grace period)"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:709
+#: hasta_la_vista_money/users/templates/users/statistics.html:710
 msgid "Нет кредитных карт"
 msgstr "No credit cards"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:717
+#: hasta_la_vista_money/users/templates/users/statistics.html:718
 #, python-format
 msgid "Уложились в план по %(within)s из %(total)s категорий"
 msgstr "On budget in %(within)s of %(total)s categories"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:720
-#: hasta_la_vista_money/users/templates/users/statistics.html:731
+#: hasta_la_vista_money/users/templates/users/statistics.html:721
+#: hasta_la_vista_money/users/templates/users/statistics.html:732
 msgid "Перерасход"
 msgstr "Overspending"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:721
+#: hasta_la_vista_money/users/templates/users/statistics.html:722
 msgid "Сэкономлено"
 msgstr "Saved"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:722
-#: hasta_la_vista_money/users/templates/users/statistics.html:733
-#: hasta_la_vista_money/users/templates/users/statistics.html:742
+#: hasta_la_vista_money/users/templates/users/statistics.html:723
+#: hasta_la_vista_money/users/templates/users/statistics.html:734
+#: hasta_la_vista_money/users/templates/users/statistics.html:743
 msgid "Точно по плану"
 msgstr "On budget"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:728
+#: hasta_la_vista_money/users/templates/users/statistics.html:729
 msgid "Расходы: факт / план"
 msgstr "Expenses: actual vs. planned"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:732
+#: hasta_la_vista_money/users/templates/users/statistics.html:733
 msgid "Экономия"
 msgstr "Savings"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:737
+#: hasta_la_vista_money/users/templates/users/statistics.html:738
 msgid "Доходы: факт / план"
 msgstr "Income: actual vs. planned"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:740
+#: hasta_la_vista_money/users/templates/users/statistics.html:741
 msgid "Недобор"
 msgstr "Shortfall"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:741
+#: hasta_la_vista_money/users/templates/users/statistics.html:742
 msgid "Перевыполнение"
 msgstr "Above target"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:748
+#: hasta_la_vista_money/users/templates/users/statistics.html:749
 msgid "Топ-5 отклонений факт/план"
 msgstr "5 largest differences between actual and planned"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:761
+#: hasta_la_vista_money/users/templates/users/statistics.html:762
 msgid "Нет данных Плана за выбранный период"
 msgstr "No planned amounts for the selected period"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:797
+#: hasta_la_vista_money/users/templates/users/statistics.html:798
 msgid "Нет лимитов за выбранный период"
 msgstr "No limits for the selected period"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:804
+#: hasta_la_vista_money/users/templates/users/statistics.html:805
 msgid ""
 "План — сумма, которую вы запланировали по категории на странице планирования "
 "бюджета. Лимит — максимально допустимая сумма расходов за месяц, с "
@@ -11432,62 +11752,62 @@ msgstr ""
 "A plan is the amount you set for a category in budget planning. A limit is "
 "the maximum you allow yourself to spend."
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:806
+#: hasta_la_vista_money/users/templates/users/statistics.html:807
 msgid "Открыть полную таблицу"
 msgstr "View full table"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:810
+#: hasta_la_vista_money/users/templates/users/statistics.html:811
 msgid "Предложенный план"
 msgstr "Suggested plan"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:817
+#: hasta_la_vista_money/users/templates/users/statistics.html:818
 msgid "Задать план"
 msgstr "Set planned amount"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:822
+#: hasta_la_vista_money/users/templates/users/statistics.html:823
 msgid "Все категории с реальными тратами уже запланированы"
 msgstr "All categories with recorded spending already have a plan"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:833
+#: hasta_la_vista_money/users/templates/users/statistics.html:834
 msgid "Событие"
 msgstr "Event"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:859
+#: hasta_la_vista_money/users/templates/users/statistics.html:860
 msgid "Нет предстоящих платежей на ближайшие 6 месяцев"
 msgstr "No upcoming payments in the next 6 months"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:874
+#: hasta_la_vista_money/users/templates/users/statistics.html:875
 msgid "Скользящее среднее расходов (3 мес.)"
 msgstr "Spending moving average (3 months)"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:875
+#: hasta_la_vista_money/users/templates/users/statistics.html:876
 msgid "Нижняя граница прогноза"
 msgstr "Lower forecast bound"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:876
+#: hasta_la_vista_money/users/templates/users/statistics.html:877
 msgid "Верхняя граница прогноза"
 msgstr "Upper forecast bound"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:878
+#: hasta_la_vista_money/users/templates/users/statistics.html:879
 #, python-format
 msgid "Утилизация лимита, %%"
 msgstr "Credit limit utilization, %%"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:879
+#: hasta_la_vista_money/users/templates/users/statistics.html:880
 #, python-format
 msgid "Сумма (%(currency)s)"
 msgstr "Amount (%(currency)s)"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:880
+#: hasta_la_vista_money/users/templates/users/statistics.html:881
 #, python-format
 msgid "Баланс (%(currency)s)"
 msgstr "Balance (%(currency)s)"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:881
+#: hasta_la_vista_money/users/templates/users/statistics.html:882
 msgid "Нет данных для отображения графика"
 msgstr "No data to display in the chart"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:882
+#: hasta_la_vista_money/users/templates/users/statistics.html:883
 msgid "Нет данных по утилизации лимита"
 msgstr "No credit utilization data"
 
@@ -11594,23 +11914,82 @@ msgstr "User successfully removed from group"
 msgid "Вы присоединились к семейной группе «%(group)s»."
 msgstr "You joined the family group “%(group)s”."
 
-#: hasta_la_vista_money/users/views/profile.py:284
+#: hasta_la_vista_money/users/views/profile.py:306
 msgid "Раздел"
 msgstr "Section"
 
-#: hasta_la_vista_money/users/views/profile.py:285
+#: hasta_la_vista_money/users/views/profile.py:307
 msgid "Дата/период"
 msgstr "Date or period"
 
-#: hasta_la_vista_money/users/views/profile.py:294
-#: hasta_la_vista_money/users/views/profile.py:303
-#: hasta_la_vista_money/users/views/profile.py:312
+#: hasta_la_vista_money/users/views/profile.py:316
+#: hasta_la_vista_money/users/views/profile.py:325
+#: hasta_la_vista_money/users/views/profile.py:334
 msgid "Месяцы"
 msgstr "Months"
 
-#: hasta_la_vista_money/users/views/profile.py:323
+#: hasta_la_vista_money/users/views/profile.py:345
 msgid "Операции"
 msgstr "Transactions"
+
+#~ msgid "Низкий баланс на счетах"
+#~ msgstr "Low account balances"
+
+#, python-format
+#~ msgid "На следующих счетах низкий баланс: %(accounts)s"
+#~ msgstr "These accounts have a low balance: %(accounts)s"
+
+#~ msgid "Превышение расходов"
+#~ msgstr "Spending exceeds income"
+
+#, python-format
+#~ msgid "В текущем месяце расходы превышают доходы на %(amount).2f ₽"
+#~ msgstr "Spending exceeds income by %(amount).2f ₽ this month"
+
+#~ msgid "Отличные сбережения"
+#~ msgstr "Savings milestone"
+
+#~ msgid "Вы сэкономили более 20% от доходов в текущем месяце"
+#~ msgstr "You saved more than 20% of your income this month"
+
+#~ msgid "Назад к профилю"
+#~ msgstr "Back to profile"
+
+#~ msgid "Все хорошо!"
+#~ msgstr "All good!"
+
+#~ msgid "Рекомендации"
+#~ msgstr "Recommendations"
+
+#~ msgid "Для улучшения финансового состояния:"
+#~ msgstr "To improve your financial situation:"
+
+#~ msgid "Регулярно отслеживайте расходы"
+#~ msgstr "Regularly track your expenses"
+
+#~ msgid "Создавайте бюджет на месяц"
+#~ msgstr "Create a monthly budget"
+
+#~ msgid "Анализируйте категории расходов"
+#~ msgstr "Analyze expense categories"
+
+#~ msgid "Ставьте финансовые цели"
+#~ msgstr "Set financial goals"
+
+#~ msgid "Полезные функции:"
+#~ msgstr "Useful features:"
+
+#~ msgid "Используйте отчеты для анализа"
+#~ msgstr "Use reports for analysis"
+
+#~ msgid "Добавляйте чеки для автоматизации"
+#~ msgstr "Add receipts for automation"
+
+#~ msgid "Планируйте доходы и расходы"
+#~ msgstr "Plan income and expenses"
+
+#~ msgid "Экспортируйте данные для анализа"
+#~ msgstr "Export data for analysis"
 
 #~ msgid "Может содержать ошибки подсчётов"
 #~ msgstr "May contain calculation errors"

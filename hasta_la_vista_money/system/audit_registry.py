@@ -120,6 +120,11 @@ AUDIT_FIELDS: Final[Mapping[str, Mapping[str, AuditField]]] = MappingProxyType(
                     Formatter.MONEY,
                     currency_from=CurrencySource.SELF,
                 ),
+                'low_balance_threshold': AuditField(
+                    _('Порог уведомления о низком остатке'),
+                    Formatter.MONEY,
+                    currency_from=CurrencySource.SELF,
+                ),
                 'currency': AuditField(_('Валюта'), Formatter.CHOICE),
                 'limit_credit': AuditField(
                     _('Кредитный лимит'),

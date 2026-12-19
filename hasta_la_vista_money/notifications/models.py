@@ -1,0 +1,319 @@
+from datetime import datetime
+from typing import ClassVar
+
+from django.core.validators import MaxValueValidator, MinValueValidator
+from django.db import models
+from django.utils import timezone
+from django.utils.functional import Promise
+from django.utils.translation import gettext_lazy as _
+
+from hasta_la_vista_money.users.models import User
+
+HOURS_IN_DAY = 24
+HOURS_IN_DAY_MAX = HOURS_IN_DAY - 1
+WEEKDAYS_MAX = 6
+REMIND_DAYS_MAX = 365
+CASHFLOW_HORIZON_DAYS_MIN = 1
+CASHFLOW_HORIZON_DAYS_MAX = 365
+
+
+def _hour_validators() -> list[MinValueValidator | MaxValueValidator]:
+    return [MinValueValidator(0), MaxValueValidator(HOURS_IN_DAY_MAX)]
+
+
+class Notification(models.Model):
+    class Kind(models.TextChoices):
+        CREDIT_CARD_GRACE = 'credit_card_grace', _('Льготный период')
+        LOAN_PAYMENT = 'loan_payment', _('Платёж по кредиту')
+        DEPOSIT_MATURITY = 'deposit_maturity', _('Окончание вклада')
+        DEPOSIT_INTEREST = 'deposit_interest', _('Проценты по вкладу')
+        RECURRING_OPERATION = 'recurring_operation', _('Регулярная операция')
+        CASHFLOW_GAP = 'cashflow_gap', _('Кассовый разрыв')
+        BUDGET_LIMIT = 'budget_limit', _('Лимит бюджета')
+        EXPENSE_ANOMALY = 'expense_anomaly', _('Аномалия расходов')
+        STATEMENT_ISSUE = 'statement_issue', _('Проблема выписки')
+        LOW_BALANCE = 'low_balance', _('Низкий остаток')
+        RECEIPT_ERROR = 'receipt_error', _('Ошибка чека')
+
+    class Severity(models.TextChoices):
+        INFO = 'info', _('Информация')
+        WARNING = 'warning', _('Предупреждение')
+        DANGER = 'danger', _('Критично')
+
+    class Status(models.TextChoices):
+        ACTIVE = 'active', _('Актуально')
+        READ = 'read', _('Прочитано')
+        SNOOZED = 'snoozed', _('Отложено')
+        DISMISSED = 'dismissed', _('Скрыто')
+        RESOLVED = 'resolved', _('Закрыто')
+
+    user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name='notifications',
+        verbose_name=_('Пользователь'),
+    )
+    kind = models.CharField(
+        max_length=32,
+        choices=Kind.choices,
+        verbose_name=_('Категория'),
+    )
+    severity = models.CharField(
+        max_length=16,
+        choices=Severity.choices,
+        default=Severity.INFO,
+        verbose_name=_('Важность'),
+    )
+    status = models.CharField(
+        max_length=16,
+        choices=Status.choices,
+        default=Status.ACTIVE,
+        verbose_name=_('Статус'),
+    )
+    dedup_key = models.CharField(
+        max_length=255,
+        verbose_name=_('Ключ дедупликации'),
+    )
+    title = models.CharField(
+        max_length=255,
+        verbose_name=_('Заголовок'),
+    )
+    message = models.TextField(verbose_name=_('Сообщение'))
+    masked_message = models.TextField(
+        blank=True,
+        default='',
+        verbose_name=_('Сообщение без сумм'),
+    )
+    action_url = models.CharField(
+        max_length=500,
+        blank=True,
+        default='',
+        verbose_name=_('Ссылка действия'),
+    )
+    action_label = models.CharField(
+        max_length=120,
+        blank=True,
+        default='',
+        verbose_name=_('Текст действия'),
+    )
+    currency = models.CharField(
+        max_length=3,
+        blank=True,
+        default='',
+        verbose_name=_('Валюта'),
+    )
+    snoozed_until = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name=_('Отложено до'),
+    )
+    read_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name=_('Прочитано'),
+    )
+    resolved_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name=_('Закрыто'),
+    )
+    created_at = models.DateTimeField(
+        auto_now_add=True,
+        verbose_name=_('Дата создания'),
+    )
+    updated_at = models.DateTimeField(
+        auto_now=True,
+        verbose_name=_('Дата обновления'),
+    )
+    payload = models.JSONField(
+        default=dict,
+        blank=True,
+        verbose_name=_('Служебные данные'),
+    )
+
+    class Meta:
+        verbose_name = _('Уведомление')
+        verbose_name_plural = _('Уведомления')
+        ordering: ClassVar[list[str]] = ['-created_at', '-pk']
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(
+                fields=['user', 'dedup_key'],
+                name='unique_notification_dedup_key_per_user',
+            ),
+        ]
+        indexes: ClassVar[list[models.Index]] = [
+            models.Index(
+                fields=['user', 'status', '-created_at'],
+                name='notif_user_status_created_idx',
+            ),
+            models.Index(
+                fields=['user', 'dedup_key'],
+                name='notif_user_dedup_idx',
+            ),
+            models.Index(
+                fields=['status', 'snoozed_until'],
+                name='notif_status_snoozed_idx',
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f'{self.kind}: {self.title}'
+
+    def effective_status(self, now: datetime | None = None) -> str:
+        current = now or timezone.now()
+        if self.status == self.Status.SNOOZED and (
+            self.snoozed_until is None or self.snoozed_until <= current
+        ):
+            return self.Status.ACTIVE
+        return self.status
+
+    @property
+    def effective_status_label(self) -> str | Promise:
+        return self.Status(self.effective_status()).label
+
+    @property
+    def is_effectively_active(self) -> bool:
+        return self.effective_status() == self.Status.ACTIVE
+
+
+class NotificationPreference(models.Model):
+    user = models.OneToOneField(
+        User,
+        on_delete=models.CASCADE,
+        related_name='notification_preference',
+        verbose_name=_('Пользователь'),
+    )
+    in_app_enabled = models.BooleanField(
+        default=True,
+        verbose_name=_('Уведомления в приложении'),
+    )
+    email_enabled = models.BooleanField(
+        default=False,
+        verbose_name=_('Уведомления по Email'),
+    )
+    telegram_enabled = models.BooleanField(
+        default=False,
+        verbose_name=_('Уведомления в Telegram'),
+    )
+    daily_digest_enabled = models.BooleanField(
+        default=True,
+        verbose_name=_('Ежедневная сводка'),
+    )
+    daily_digest_hour = models.PositiveSmallIntegerField(
+        default=9,
+        validators=_hour_validators(),
+        verbose_name=_('Час ежедневной сводки'),
+    )
+    quiet_hours_enabled = models.BooleanField(
+        default=True,
+        verbose_name=_('Тихие часы'),
+    )
+    quiet_hours_start = models.PositiveSmallIntegerField(
+        default=22,
+        validators=_hour_validators(),
+        verbose_name=_('Начало тихих часов'),
+    )
+    quiet_hours_end = models.PositiveSmallIntegerField(
+        default=8,
+        validators=_hour_validators(),
+        verbose_name=_('Конец тихих часов'),
+    )
+    weekly_summary_enabled = models.BooleanField(
+        default=True,
+        verbose_name=_('Еженедельная сводка'),
+    )
+    weekly_summary_weekday = models.PositiveSmallIntegerField(
+        default=6,
+        validators=[MinValueValidator(0), MaxValueValidator(WEEKDAYS_MAX)],
+        verbose_name=_('День недели сводки'),
+    )
+    weekly_summary_hour = models.PositiveSmallIntegerField(
+        default=19,
+        validators=_hour_validators(),
+        verbose_name=_('Час еженедельной сводки'),
+    )
+    notify_credit_cards = models.BooleanField(
+        default=True,
+        verbose_name=_('Кредитные карты'),
+    )
+    notify_loans = models.BooleanField(
+        default=True,
+        verbose_name=_('Кредиты'),
+    )
+    notify_deposits = models.BooleanField(
+        default=True,
+        verbose_name=_('Вклады'),
+    )
+    notify_recurring = models.BooleanField(
+        default=True,
+        verbose_name=_('Регулярные операции'),
+    )
+    notify_cashflow_gap = models.BooleanField(
+        default=True,
+        verbose_name=_('Кассовый разрыв'),
+    )
+    notify_budget = models.BooleanField(
+        default=True,
+        verbose_name=_('Бюджет'),
+    )
+    notify_anomalies = models.BooleanField(
+        default=True,
+        verbose_name=_('Аномалии расходов'),
+    )
+    notify_statements = models.BooleanField(
+        default=True,
+        verbose_name=_('Банковские выписки'),
+    )
+    notify_low_balance = models.BooleanField(
+        default=True,
+        verbose_name=_('Низкий остаток'),
+    )
+    notify_receipts = models.BooleanField(
+        default=True,
+        verbose_name=_('Чеки'),
+    )
+    grace_remind_days = models.PositiveSmallIntegerField(
+        default=7,
+        validators=[MinValueValidator(0), MaxValueValidator(REMIND_DAYS_MAX)],
+        verbose_name=_('Напомнить о льготном периоде, дней'),
+    )
+    loan_remind_days = models.PositiveSmallIntegerField(
+        default=3,
+        validators=[MinValueValidator(0), MaxValueValidator(REMIND_DAYS_MAX)],
+        verbose_name=_('Напомнить о платеже по кредиту, дней'),
+    )
+    deposit_remind_days = models.PositiveSmallIntegerField(
+        default=7,
+        validators=[MinValueValidator(0), MaxValueValidator(REMIND_DAYS_MAX)],
+        verbose_name=_('Напомнить о вкладе, дней'),
+    )
+    recurring_remind_days = models.PositiveSmallIntegerField(
+        default=2,
+        validators=[MinValueValidator(0), MaxValueValidator(REMIND_DAYS_MAX)],
+        verbose_name=_('Напомнить о регулярной операции, дней'),
+    )
+    cashflow_horizon_days = models.PositiveSmallIntegerField(
+        default=14,
+        validators=[
+            MinValueValidator(CASHFLOW_HORIZON_DAYS_MIN),
+            MaxValueValidator(CASHFLOW_HORIZON_DAYS_MAX),
+        ],
+        verbose_name=_('Горизонт прогноза кассовых разрывов, дней'),
+    )
+    include_family_critical = models.BooleanField(
+        default=False,
+        verbose_name=_('Критичные напоминания по семье'),
+    )
+    hide_amounts_external = models.BooleanField(
+        default=False,
+        verbose_name=_('Скрывать суммы в Email и Telegram'),
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = _('Настройки уведомлений')
+        verbose_name_plural = _('Настройки уведомлений')
+
+    def __str__(self) -> str:
+        return f'NotificationPreference({self.user.pk})'

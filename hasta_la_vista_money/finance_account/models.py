@@ -1,8 +1,9 @@
 from datetime import date
+from decimal import Decimal
 from typing import ClassVar
 
 from django.core.exceptions import ValidationError
-from django.core.validators import RegexValidator
+from django.core.validators import MinValueValidator, RegexValidator
 from django.db import models
 from django.db.models import Q
 from django.urls import reverse
@@ -242,6 +243,18 @@ class Account(TimeStampedModel):
         verbose_name=_('Валюта'),
         help_text=_('Валюта счёта (например, {})').format(
             ', '.join([choice[1] for choice in currency_choices('ru')]),
+        ),
+    )
+    low_balance_threshold = models.DecimalField(
+        max_digits=constants.TWENTY,
+        decimal_places=constants.TWO,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(Decimal('0.00'))],
+        verbose_name=_('Порог уведомления о низком остатке'),
+        help_text=_(
+            'Если остаток опустится ниже, придёт уведомление. '
+            'Оставьте пустым, чтобы не отслеживать.',
         ),
     )
     limit_credit = models.DecimalField(

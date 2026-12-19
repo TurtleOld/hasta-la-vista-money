@@ -1,0 +1,60 @@
+{% load i18n %}
+{% if badge_oob %}
+    {% include 'notifications/partials/_badge.html' with oob=True %}
+{% endif %}
+<div id="notifications-dropdown-panel" class="notifications-dropdown-panel" hx-history="false">
+    <div class="notifications-dropdown-head">
+        <h2>{% translate 'Уведомления' %}</h2>
+        {% if notifications %}
+            <form method="post"
+                  action="{% url 'notifications:mark_all_read' %}?source=dropdown"
+                  hx-post="{% url 'notifications:mark_all_read' %}?source=dropdown"
+                  hx-target="#notifications-dropdown"
+                  hx-swap="innerHTML"
+                  hx-history="false">
+                {% csrf_token %}
+                <button type="submit" class="notifications-dropdown-link">
+                    {% translate 'Отметить все прочитанными' %}
+                </button>
+            </form>
+        {% endif %}
+    </div>
+
+    {% if notifications %}
+        <ul class="notifications-dropdown-list">
+            {% for notification in notifications %}
+                <li class="notifications-dropdown-item notification-severity-{{ notification.severity }}{% if notification.effective_status == 'active' %} is-unread{% endif %}">
+                    <div class="notifications-dropdown-item-body">
+                        {% if notification.action_url %}
+                            <a href="{{ notification.action_url }}" class="notifications-dropdown-title">{{ notification.title }}</a>
+                        {% else %}
+                            <span class="notifications-dropdown-title">{{ notification.title }}</span>
+                        {% endif %}
+                        <p>{{ notification.message }}</p>
+                    </div>
+                    {% if notification.effective_status == 'active' %}
+                        <form method="post"
+                              action="{% url 'notifications:mark_read' notification.pk %}?source=dropdown"
+                              hx-post="{% url 'notifications:mark_read' notification.pk %}?source=dropdown"
+                              hx-target="#notifications-dropdown"
+                              hx-swap="innerHTML"
+                              hx-history="false">
+                            {% csrf_token %}
+                            <button type="submit"
+                                    class="notifications-dropdown-read"
+                                    aria-label="{% translate 'Отметить прочитанным' %}">
+                                {% include 'partials/_icon.html' with icon='check' %}
+                            </button>
+                        </form>
+                    {% endif %}
+                </li>
+            {% endfor %}
+        </ul>
+    {% else %}
+        <p class="notifications-dropdown-empty">{% translate 'Всё спокойно — важных напоминаний сейчас нет' %}</p>
+    {% endif %}
+
+    <a href="{% url 'notifications:list' %}" class="notifications-dropdown-all">
+        {% translate 'Все уведомления' %}
+    </a>
+</div>

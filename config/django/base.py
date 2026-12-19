@@ -76,6 +76,7 @@ LOCAL_APPS = [
     'hasta_la_vista_money.finance_account',
     'hasta_la_vista_money.budget',
     'hasta_la_vista_money.loan',
+    'hasta_la_vista_money.notifications',
     'hasta_la_vista_money.receipts',
     'hasta_la_vista_money.recurring',
     'hasta_la_vista_money.reports',
@@ -178,6 +179,10 @@ TEMPLATES = [
                 'django.template.context_processors.request',
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
+                (
+                    'hasta_la_vista_money.notifications.context_processors.'
+                    'unread_notifications'
+                ),
             ],
             'libraries': {
                 'comma': 'hasta_la_vista_money.templatetags.thousand_comma',

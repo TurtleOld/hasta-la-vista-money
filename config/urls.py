@@ -168,6 +168,13 @@ urlpatterns = [
         include('hasta_la_vista_money.budget.urls', namespace='budget'),
     ),
     path(
+        'notifications/',
+        include(
+            'hasta_la_vista_money.notifications.urls',
+            namespace='notifications',
+        ),
+    ),
+    path(
         'system/',
         include('hasta_la_vista_money.system.urls', namespace='system'),
     ),

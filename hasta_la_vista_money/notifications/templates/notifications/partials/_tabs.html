@@ -1,0 +1,39 @@
+{% load i18n %}
+<nav id="notifications-tabs" class="notifications-tabs" role="tablist" aria-label="{% translate 'Фильтр уведомлений' %}">
+    <a id="notifications-tab-actual"
+       href="?tab=actual"
+       hx-get="{% url 'notifications:list' %}?tab=actual"
+       hx-target="#notifications-content"
+       hx-swap="outerHTML"
+       hx-push-url="true"
+       hx-history="false"
+       class="notifications-tab{% if tab == 'actual' %} is-active{% endif %}"
+       role="tab"
+       aria-selected="{% if tab == 'actual' %}true{% else %}false{% endif %}">
+        {% translate 'Актуальные' %}
+    </a>
+    <a id="notifications-tab-snoozed"
+       href="?tab=snoozed"
+       hx-get="{% url 'notifications:list' %}?tab=snoozed"
+       hx-target="#notifications-content"
+       hx-swap="outerHTML"
+       hx-push-url="true"
+       hx-history="false"
+       class="notifications-tab{% if tab == 'snoozed' %} is-active{% endif %}"
+       role="tab"
+       aria-selected="{% if tab == 'snoozed' %}true{% else %}false{% endif %}">
+        {% translate 'Отложенные' %}
+    </a>
+    <a id="notifications-tab-history"
+       href="?tab=history"
+       hx-get="{% url 'notifications:list' %}?tab=history"
+       hx-target="#notifications-content"
+       hx-swap="outerHTML"
+       hx-push-url="true"
+       hx-history="false"
+       class="notifications-tab{% if tab == 'history' %} is-active{% endif %}"
+       role="tab"
+       aria-selected="{% if tab == 'history' %}true{% else %}false{% endif %}">
+        {% translate 'История' %}
+    </a>
+</nav>
