@@ -5,35 +5,51 @@ from hasta_la_vista_money.notifications.protocols import (
     NotificationServiceProtocol,
 )
 from hasta_la_vista_money.notifications.repositories import (
+    LowBalanceRuleRepository,
     NotificationPreferenceRepository,
     NotificationRepository,
-)
-from hasta_la_vista_money.notifications.repositories.obligations_repository import (  # noqa: E501
     ObligationsRepository,
+    ReceiptErrorsRuleRepository,
+    SpendingRuleRepository,
+    StatementIssueRuleRepository,
 )
 from hasta_la_vista_money.notifications.services import (
     NotificationEvaluationService,
     NotificationService,
 )
 from hasta_la_vista_money.notifications.services.rules import (
+    BudgetLimitRule,
     CashflowGapRule,
     CreditCardGraceRule,
     DepositInterestRule,
     DepositMaturityRule,
+    ExpenseAnomalyRule,
     LoanPaymentRule,
+    LowBalanceRule,
+    ReceiptErrorRule,
     RecurringOperationRule,
+    StatementIssueRule,
 )
 
 
 class NotificationsContainer(containers.DeclarativeContainer):
     core = providers.DependenciesContainer()
     recurring = providers.DependenciesContainer()
+    users = providers.DependenciesContainer()
 
     notification_repository = providers.Singleton(NotificationRepository)
     preference_repository = providers.Singleton(
         NotificationPreferenceRepository,
     )
     obligations_repository = providers.Singleton(ObligationsRepository)
+    spending_repository = providers.Singleton(SpendingRuleRepository)
+    low_balance_repository = providers.Singleton(LowBalanceRuleRepository)
+    statement_issues_repository = providers.Singleton(
+        StatementIssueRuleRepository,
+    )
+    receipt_errors_repository = providers.Singleton(
+        ReceiptErrorsRuleRepository,
+    )
     notification_service: providers.Factory[NotificationServiceProtocol] = (
         providers.Factory(
             NotificationService,
@@ -69,6 +85,27 @@ class NotificationsContainer(containers.DeclarativeContainer):
         account_service=core.account_service,
         recurring_service=recurring.recurring_operation_service,
     )
+    budget_limit_rule = providers.Factory(
+        BudgetLimitRule,
+        spending_repository=spending_repository,
+    )
+    expense_anomaly_rule = providers.Factory(
+        ExpenseAnomalyRule,
+        spending_repository=spending_repository,
+    )
+    statement_issue_rule = providers.Factory(
+        StatementIssueRule,
+        statements_repository=statement_issues_repository,
+        accounting_control_service=users.accounting_control_service,
+    )
+    low_balance_rule = providers.Factory(
+        LowBalanceRule,
+        low_balance_repository=low_balance_repository,
+    )
+    receipt_error_rule = providers.Factory(
+        ReceiptErrorRule,
+        receipt_errors_repository=receipt_errors_repository,
+    )
     obligation_rules = providers.List(
         credit_card_grace_rule,
         loan_payment_rule,
@@ -76,6 +113,11 @@ class NotificationsContainer(containers.DeclarativeContainer):
         deposit_interest_rule,
         recurring_operation_rule,
         cashflow_gap_rule,
+        budget_limit_rule,
+        expense_anomaly_rule,
+        statement_issue_rule,
+        low_balance_rule,
+        receipt_error_rule,
     )
     notification_evaluation_service: providers.Factory[
         NotificationEvaluationServiceProtocol

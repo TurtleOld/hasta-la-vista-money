@@ -16,6 +16,9 @@ from hasta_la_vista_money.finance_account.models import Account
 from hasta_la_vista_money.finance_account.services import (
     BalanceHistoryServiceProtocol,
 )
+from hasta_la_vista_money.notifications.services.hooks import (
+    schedule_receipt_error_evaluation,
+)
 from hasta_la_vista_money.receipts.models import (
     Receipt,
     ReceiptProcessingErrorCode,
@@ -104,12 +107,14 @@ class ReceiptProcessingService:
             user=user,
             image_hash=image_hash,
         )
-        return self.processing_log_repository.create_image_job(
+        log = self.processing_log_repository.create_image_job(
             user=user,
             account=account,
             image_file=image_file,
             image_hash=image_hash,
         )
+        schedule_receipt_error_evaluation(user.pk)
+        return log
 
     @transaction.atomic
     def create_qr_job(
@@ -126,13 +131,15 @@ class ReceiptProcessingService:
             image_hash=image_hash,
             fiscal_key=fiscal_key,
         )
-        return self.processing_log_repository.create_qr_job(
+        log = self.processing_log_repository.create_qr_job(
             user=user,
             account=account,
             qr_raw=qr_raw,
             image_hash=image_hash,
             fiscal_key=fiscal_key,
         )
+        schedule_receipt_error_evaluation(user.pk)
+        return log
 
     def create_duplicate_qr_job(
         self,
@@ -234,13 +241,16 @@ class ReceiptProcessingService:
         error_message: str,
         task_id: str,
     ) -> bool:
-        return self.processing_log_repository.mark_failed(
+        changed = self.processing_log_repository.mark_failed(
             log=log,
             error_code=error_code,
             error_stage=error_stage,
             error_message=error_message,
             task_id=task_id,
         )
+        if changed:
+            schedule_receipt_error_evaluation(log.user_id)
+        return changed
 
     def record_retry(
         self,
@@ -269,13 +279,16 @@ class ReceiptProcessingService:
         )
 
     def delete_finished(self, *, log: ReceiptProcessingLog) -> bool:
-        return self.processing_log_repository.delete_in_status(
+        deleted = self.processing_log_repository.delete_in_status(
             log=log,
             statuses=(
                 ReceiptProcessingStatus.FAILED,
                 ReceiptProcessingStatus.DUPLICATE,
             ),
         )
+        if deleted:
+            schedule_receipt_error_evaluation(log.user_id)
+        return deleted
 
     @transaction.atomic
     def complete(
@@ -331,6 +344,7 @@ class ReceiptProcessingService:
             allow_insufficient_funds=True,
         )
         self.processing_log_repository.complete(log=log, receipt=receipt)
+        schedule_receipt_error_evaluation(log.user_id)
         return receipt
 
     def reset_for_retry(

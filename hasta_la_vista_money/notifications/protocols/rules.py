@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import date, datetime
 from typing import TYPE_CHECKING, Protocol
 
@@ -33,6 +33,7 @@ class NotificationEvaluationServiceProtocol(Protocol):
         user: 'User',
         *,
         now: datetime | None = None,
+        kinds: Collection[str] | None = None,
     ) -> int: ...
 
     def evaluate_all(

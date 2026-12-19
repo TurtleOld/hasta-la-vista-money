@@ -33,6 +33,9 @@ from hasta_la_vista_money.finance_account.forms import (
     RepaymentTransferLinkForm,
 )
 from hasta_la_vista_money.finance_account.models import Account
+from hasta_la_vista_money.notifications.services.hooks import (
+    schedule_statement_issue_evaluation,
+)
 from hasta_la_vista_money.recurring.protocols import (
     PlannedMatchServiceProtocol,
     PlannedOperationActionServiceProtocol,
@@ -320,6 +323,7 @@ class BankStatementUploadView(
                             _('Не удалось поставить задачу обработки выписки.'),
                         ),
                     )
+                    schedule_statement_issue_evaluation(user.pk)
                     raise
                 logger.info(
                     'bank_statement_task_enqueued',

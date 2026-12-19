@@ -164,6 +164,7 @@ class ReceiptProcessingLogRepository:
             .filter(status=ReceiptProcessingStatus.PROCESSING)
             .update(
                 status=ReceiptProcessingStatus.FAILED,
+                failed_at=timezone.now(),
                 error_code=error_code,
                 error_stage=error_stage or '',
                 error_message=error_message,
@@ -296,6 +297,7 @@ class ReceiptProcessingLogRepository:
         log.error_message = ''
         log.error_code = ''
         log.error_stage = ''
+        log.failed_at = None
         log.processing_started_at = timezone.now()
         log.save(
             update_fields=[
@@ -303,6 +305,7 @@ class ReceiptProcessingLogRepository:
                 'error_message',
                 'error_code',
                 'error_stage',
+                'failed_at',
                 'processing_started_at',
             ],
         )

@@ -1679,17 +1679,30 @@ class FamilyNotificationTest(ObligationRulesTestCase):
 
 
 class SnoozeReactivationAndTaskTest(ObligationRulesTestCase):
-    def test_expired_snooze_returns_to_active(self) -> None:
-        notification = _notification_service().upsert_notification(
-            user=self.user,
-            kind=Notification.Kind.LOW_BALANCE,
-            severity=Notification.Severity.WARNING,
-            dedup_key='low-balance:1',
-            title='Низкий остаток',
-            message='Текст',
-            action_url='/finance_account/',
-            action_label='Открыть',
+    def _low_balance_notification(self) -> Notification:
+        account = self.make_account(
+            self.user,
+            balance='500.00',
         )
+        Account.objects.filter(pk=account.pk).update(
+            low_balance_threshold=Decimal('1000.00'),
+        )
+        return cast(
+            'Notification',
+            _notification_service().upsert_notification(
+                user=self.user,
+                kind=Notification.Kind.LOW_BALANCE,
+                severity=Notification.Severity.WARNING,
+                dedup_key=f'low_balance:{account.pk}',
+                title='Низкий остаток',
+                message='Текст',
+                action_url='/finance_account/',
+                action_label='Открыть',
+            ),
+        )
+
+    def test_expired_snooze_returns_to_active(self) -> None:
+        notification = self._low_balance_notification()
         _notification_service().snooze(self.user, notification.pk, days=1)
         Notification.objects.filter(pk=notification.pk).update(
             snoozed_until=NOW - timedelta(minutes=1),
@@ -1702,16 +1715,7 @@ class SnoozeReactivationAndTaskTest(ObligationRulesTestCase):
         self.assertIsNone(notification.snoozed_until)
 
     def test_future_snooze_stays_snoozed(self) -> None:
-        notification = _notification_service().upsert_notification(
-            user=self.user,
-            kind=Notification.Kind.LOW_BALANCE,
-            severity=Notification.Severity.WARNING,
-            dedup_key='low-balance:1',
-            title='Низкий остаток',
-            message='Текст',
-            action_url='/finance_account/',
-            action_label='Открыть',
-        )
+        notification = self._low_balance_notification()
         _notification_service().snooze(self.user, notification.pk, days=1)
         Notification.objects.filter(pk=notification.pk).update(
             snoozed_until=NOW + timedelta(hours=1),

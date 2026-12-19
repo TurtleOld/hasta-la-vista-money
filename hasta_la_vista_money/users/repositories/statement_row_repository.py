@@ -214,11 +214,15 @@ class StatementRowRepository:
         clear_canonical: bool,
     ) -> None:
         """Reopen locked rows into the decision chosen by the service."""
-        reopened: dict[str, None] = {
+        reopened: dict[str, datetime | None] = {
             'transaction': None,
             'transfer': None,
             'receipt': None,
-            'decided_at': None,
+            'decided_at': (
+                timezone.now()
+                if decision == BankStatementRow.Decision.NEEDS_TRANSFER
+                else None
+            ),
         }
         if clear_canonical:
             reopened['canonical_row'] = None
