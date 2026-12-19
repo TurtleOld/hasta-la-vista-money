@@ -1,23 +1,25 @@
-from collections.abc import Sequence
+from collections.abc import Collection, Iterator, Sequence
+from contextlib import contextmanager
 from datetime import date, datetime
 from typing import TYPE_CHECKING
 
 import structlog
+from django.db import connection, transaction
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.translation import gettext as _
 
 from hasta_la_vista_money import constants
 from hasta_la_vista_money.core.timezones import local_date
-from hasta_la_vista_money.notifications.models import Notification
+from hasta_la_vista_money.notifications.models import (
+    Notification,
+    NotificationPreference,
+)
 from hasta_la_vista_money.notifications.types import RuleNotification
 from hasta_la_vista_money.users.models import User
 from hasta_la_vista_money.users.services.groups import readable_users
 
 if TYPE_CHECKING:
-    from hasta_la_vista_money.notifications.models import (
-        NotificationPreference,
-    )
     from hasta_la_vista_money.notifications.protocols import (
         NotificationServiceProtocol,
         ObligationRuleProtocol,
@@ -40,68 +42,111 @@ class NotificationEvaluationService:
         user: User,
         *,
         now: datetime | None = None,
+        kinds: Collection[str] | None = None,
     ) -> int:
-        current = now or timezone.now()
-        today = local_date(user, current)
-        self.notification_service.reactivate_expired_snoozes(
-            user,
-            now=current,
-        )
-        preference = self.notification_service.get_preferences(user)
-        family_users = (
-            readable_users(user, constants.FAMILY_SCOPE)
-            if preference.include_family_critical
-            else [user]
-        )
-        other_family_users = [
-            member for member in family_users if member.pk != user.pk
+        selected_rules = [
+            rule for rule in self.rules if kinds is None or rule.kind in kinds
         ]
         produced = 0
-        for rule in self.rules:
-            if not getattr(preference, rule.preference_flag):
-                self.notification_service.resolve_missing(
+        for rule in selected_rules:
+            with self._kind_lock(user.pk, rule.kind):
+                current = now if now is not None else timezone.now()
+                today = local_date(user, current)
+                self.notification_service.reactivate_expired_snoozes(
                     user,
-                    rule.kind,
-                    set(),
                     now=current,
                 )
-                continue
-            active_keys: set[str] = set()
-            for candidate in rule.evaluate(
-                [user],
-                preference,
-                today,
-                now=current,
-                is_family=False,
-            ):
-                self._upsert(
-                    user,
-                    candidate,
-                    key=candidate.dedup_key,
-                    message=candidate.message,
-                    masked_message=candidate.masked_message,
-                    payload=dict(candidate.payload),
-                    now=current,
+                preference = self.notification_service.get_preferences(user)
+                family_users = (
+                    readable_users(user, constants.FAMILY_SCOPE)
+                    if preference.include_family_critical
+                    else [user]
                 )
-                active_keys.add(candidate.dedup_key)
-                produced += 1
-            if preference.include_family_critical and rule.family_enabled:
-                produced += self._evaluate_family(
+                other_family_users = [
+                    member for member in family_users if member.pk != user.pk
+                ]
+                produced += self._evaluate_rule(
                     user=user,
                     rule=rule,
                     preference=preference,
                     today=today,
+                    current=current,
                     family_users=family_users,
                     other_family_users=other_family_users,
-                    active_keys=active_keys,
-                    now=current,
                 )
+        return produced
+
+    @contextmanager
+    def _kind_lock(self, user_id: int, kind: str) -> Iterator[None]:
+        with transaction.atomic():
+            if connection.vendor == 'postgresql':
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        'SELECT pg_advisory_xact_lock(hashtext(%s), %s)',
+                        [kind, user_id],
+                    )
+            else:
+                NotificationPreference.objects.select_for_update().filter(
+                    user_id=user_id,
+                ).first()
+            yield
+
+    def _evaluate_rule(
+        self,
+        *,
+        user: User,
+        rule: 'ObligationRuleProtocol',
+        preference: NotificationPreference,
+        today: date,
+        current: datetime,
+        family_users: list[User],
+        other_family_users: list[User],
+    ) -> int:
+        if not getattr(preference, rule.preference_flag):
             self.notification_service.resolve_missing(
                 user,
                 rule.kind,
-                active_keys,
+                set(),
                 now=current,
             )
+            return 0
+        produced = 0
+        active_keys: set[str] = set()
+        for candidate in rule.evaluate(
+            [user],
+            preference,
+            today,
+            now=current,
+            is_family=False,
+        ):
+            self._upsert(
+                user,
+                candidate,
+                key=candidate.dedup_key,
+                message=candidate.message,
+                masked_message=candidate.masked_message,
+                payload=dict(candidate.payload),
+                now=current,
+            )
+            active_keys.add(candidate.dedup_key)
+            produced += 1
+        if rule.family_enabled and preference.include_family_critical:
+            produced += self._evaluate_family(
+                user=user,
+                rule=rule,
+                preference=preference,
+                today=today,
+                family_users=family_users,
+                other_family_users=other_family_users,
+                active_keys=active_keys,
+                now=current,
+            )
+        self.notification_service.resolve_missing(
+            user,
+            rule.kind,
+            active_keys,
+            now=current,
+        )
         return produced
 
     @staticmethod
@@ -152,6 +197,13 @@ class NotificationEvaluationService:
                     continue
                 key = f'family:{candidate.dedup_key}'
                 action_url, action_label = self._family_action(candidate)
+                payload: dict[str, object] = {
+                    **candidate.payload,
+                    'is_family': True,
+                    'family_member_ids': family_member_ids,
+                }
+                if candidate.owner is not None:
+                    payload['owner_id'] = candidate.owner.pk
                 self._upsert(
                     user,
                     candidate,
@@ -160,11 +212,7 @@ class NotificationEvaluationService:
                     masked_message=(
                         f'{prefix_name}: {candidate.masked_message}'
                     ),
-                    payload={
-                        **candidate.payload,
-                        'is_family': True,
-                        'family_member_ids': family_member_ids,
-                    },
+                    payload=payload,
                     action_url=action_url,
                     action_label=action_label,
                     now=now,
@@ -247,7 +295,6 @@ class NotificationEvaluationService:
         batch_size: int | None = None,
         now: datetime | None = None,
     ) -> dict[str, int]:
-        current = now or timezone.now()
         size = batch_size or constants.NOTIFICATION_EVALUATION_BATCH_SIZE
         processed = 0
         failed = 0
@@ -267,7 +314,7 @@ class NotificationEvaluationService:
             last_pk = batch_ids[-1]
             for user in User.objects.filter(pk__in=batch_ids).order_by('pk'):
                 try:
-                    produced += self.evaluate_user(user, now=current)
+                    produced += self.evaluate_user(user, now=now)
                     processed += 1
                 except Exception:
                     failed += 1

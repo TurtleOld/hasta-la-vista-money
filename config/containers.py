@@ -103,6 +103,7 @@ class ApplicationContainer(containers.DeclarativeContainer):
         NotificationsContainer,
         core=core,
         recurring=recurring,
+        users=providers.DependenciesContainer(),
     )
 
     users = providers.Container(
@@ -111,6 +112,7 @@ class ApplicationContainer(containers.DeclarativeContainer):
         recurring=recurring,
     )
 
+    notifications.users.override(users)
     transactions.users.override(users)
     finance_account.users.override(users)
     receipts.users.override(users)

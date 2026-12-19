@@ -10,6 +10,9 @@ from django.utils.translation import gettext_lazy as _
 
 from config.containers import ApplicationContainer
 from hasta_la_vista_money import constants
+from hasta_la_vista_money.notifications.services.hooks import (
+    schedule_statement_issue_evaluation,
+)
 from hasta_la_vista_money.users.models import BankStatementUpload
 from hasta_la_vista_money.users.services.bank_statement import (
     BankStatementParseError,
@@ -336,6 +339,7 @@ def _mark_upload_failed(
                 upload.closing_balance_parse = closing_balance_parse
                 update_fields.append('closing_balance_parse')
             upload.save(update_fields=update_fields)
+            schedule_statement_issue_evaluation(upload.user_id)
     except BankStatementUpload.DoesNotExist:
         return
 

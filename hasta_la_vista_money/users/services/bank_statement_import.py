@@ -1857,6 +1857,11 @@ class BankStatementImportService:
                     fingerprint.format_version if fingerprint else 0
                 ),
                 'decision': decision,
+                'decided_at': (
+                    timezone.now()
+                    if decision == BankStatementRow.Decision.NEEDS_TRANSFER
+                    else None
+                ),
             },
         )
         if not created and row.source_ref_strength != source_ref_strength:
@@ -2471,7 +2476,11 @@ class BankStatementImportService:
         rebuilt_candidates: list[ProbableDuplicate] = []
         if reopen:
             payload['decision'] = reopen_decision
-            payload['decided_at'] = None
+            payload['decided_at'] = (
+                timezone.now()
+                if reopen_decision == BankStatementRow.Decision.NEEDS_TRANSFER
+                else None
+            )
             if (
                 reopen_decision == BankStatementRow.Decision.PENDING
                 and amount is not None

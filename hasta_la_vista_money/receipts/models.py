@@ -768,6 +768,7 @@ class ReceiptProcessingLog(models.Model):
         related_name='processing_log',
     )
     processing_started_at = models.DateTimeField(null=True, blank=True)
+    failed_at = models.DateTimeField(null=True, blank=True)
     notified_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
