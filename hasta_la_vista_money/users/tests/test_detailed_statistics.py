@@ -25,6 +25,7 @@ from hasta_la_vista_money.constants import (
     RECEIPT_OPERATION_RETURN,
     RECEIPT_OPERATION_SALE_WIN,
 )
+from hasta_la_vista_money.core.timezones import local_date
 from hasta_la_vista_money.deposits.commands import FundDepositCommand
 from hasta_la_vista_money.deposits.models import DepositTerm
 from hasta_la_vista_money.finance_account.models import Account, Bank
@@ -208,6 +209,7 @@ class GetUserDetailedStatisticsServiceTest(TestCase):
         cache_key = get_user_detailed_statistics_cache_key(
             self.user.pk,
             stats_filter.cache_suffix,
+            local_day=local_date(self.user),
         )
         cached = cache.get(cache_key)
         if cached is None:
@@ -255,6 +257,7 @@ class GetUserDetailedStatisticsServiceTest(TestCase):
             get_user_detailed_statistics_cache_key(
                 self.user.pk,
                 stats_filter.cache_suffix,
+                local_day=local_date(self.user),
             ),
         )
         if cached is None:
@@ -1022,7 +1025,7 @@ class ReceiptsInStatisticsTotalsTest(TestCase):
 class CreditCardPaymentScheduleTest(TestCase):
     """Tests for credit card payment distribution."""
 
-    def test_payments_after_grace_end_do_not_close_month(self) -> None:
+    def test_payments_after_grace_end_close_earliest_debt(self) -> None:
         grace_end = timezone.make_aware(
             datetime.combine(date(2026, 8, 28), time.max),
         )
@@ -1050,12 +1053,9 @@ class CreditCardPaymentScheduleTest(TestCase):
 
         _apply_payments_to_months(months, payments)
 
-        self.assertEqual(months[0]['payments_made'], Decimal(0))
-        self.assertEqual(
-            months[0]['remaining_debt'],
-            Decimal('10000.00'),
-        )
-        self.assertFalse(months[0]['is_paid'])
+        self.assertEqual(months[0]['payments_made'], Decimal('10000.00'))
+        self.assertEqual(months[0]['remaining_debt'], Decimal(0))
+        self.assertTrue(months[0]['is_paid'])
 
 
 class SummaryCardsAndMovingAverageTest(TestCase):

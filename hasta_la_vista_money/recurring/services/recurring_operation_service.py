@@ -547,8 +547,12 @@ class RecurringOperationService:
         self,
         operation: RecurringOperation,
         today: date,
+        *,
+        end_date: date | None = None,
+        horizon_end: date | None = None,
     ) -> None:
         """Store the dates this schedule reached but has not stored yet."""
+        until = end_date or horizon_end
 
         def step(locked: RecurringOperation) -> None:
             if locked.status != RecurringOperationStatus.ACTIVE:
@@ -556,16 +560,18 @@ class RecurringOperationService:
             self._materialise(
                 locked,
                 today,
+                until=until,
                 not_before=locked.effective_from,
             )
             if self._refresh_tentative(locked, today):
                 self._materialise(
                     locked,
                     today,
+                    until=until,
                     not_before=locked.effective_from,
                 )
 
-        self._run_locked(operation, today, step)
+        self._run_locked(operation, today, step, until=until)
 
     def _run_locked(
         self,
@@ -575,6 +581,7 @@ class RecurringOperationService:
         *,
         start_dates: Sequence[date] = (),
         roll_rules: Sequence[str] = (),
+        until: date | None = None,
     ) -> RecurringOperation:
         """Run one lifecycle step with the schedule locked and ready.
 
@@ -595,6 +602,7 @@ class RecurringOperationService:
                 start_dates=starts,
                 roll_rules=rules,
                 today=today,
+                until=until,
             )
             try:
                 with transaction.atomic():
@@ -603,6 +611,7 @@ class RecurringOperationService:
                         start_dates=[locked.start_date, *start_dates],
                         roll_rules=[locked.roll_rule, *roll_rules],
                         today=today,
+                        until=until,
                     ):
                         self._run_step(locked, step)
                         return locked
@@ -663,6 +672,7 @@ class RecurringOperationService:
     def _calendar_window(
         start_dates: Sequence[date],
         today: date,
+        until: date | None = None,
     ) -> tuple[date, date]:
         """The days the roll rule may look at around the schedule.
 
@@ -674,7 +684,7 @@ class RecurringOperationService:
         """
         margin = constants.PRODUCTION_CALENDAR_ROLL_SEARCH_MARGIN_DAYS
         first = _shift_day(min([*start_dates, today]), -margin)
-        last = _shift_day(horizon_end(today), margin)
+        last = _shift_day(until or horizon_end(today), margin)
         return first, last
 
     def _prepare_calendar(
@@ -683,6 +693,7 @@ class RecurringOperationService:
         start_dates: Sequence[date],
         roll_rules: Sequence[str],
         today: date,
+        until: date | None = None,
     ) -> None:
         """Load the calendar for the years the work will touch.
 
@@ -692,7 +703,7 @@ class RecurringOperationService:
         """
         if all(rule == RollRule.NONE for rule in roll_rules):
             return
-        first, last = self._calendar_window(start_dates, today)
+        first, last = self._calendar_window(start_dates, today, until)
         self._calendar.prepare(first, last)
         self._prepared_years.update(range(first.year, last.year + 1))
 
@@ -702,11 +713,12 @@ class RecurringOperationService:
         start_dates: Sequence[date],
         roll_rules: Sequence[str],
         today: date,
+        until: date | None = None,
     ) -> bool:
         """Whether every year the locked rule needs was already loaded."""
         if all(rule == RollRule.NONE for rule in roll_rules):
             return True
-        first, last = self._calendar_window(start_dates, today)
+        first, last = self._calendar_window(start_dates, today, until)
         needed = set(range(first.year, last.year + 1))
         return needed <= self._prepared_years
 
