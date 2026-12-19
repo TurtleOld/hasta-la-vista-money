@@ -5,6 +5,7 @@ from functools import partial
 from io import StringIO
 from typing import TYPE_CHECKING, Any, Final, cast
 
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.forms import PasswordChangeForm
 from django.contrib.auth.mixins import LoginRequiredMixin
@@ -29,6 +30,9 @@ from hasta_la_vista_money.finance_account.analytics_currency import (
     AnalyticsCurrency,
     get_analytics_currency,
 )
+from hasta_la_vista_money.notifications.forms import (
+    NotificationPreferencesForm,
+)
 from hasta_la_vista_money.users.forms import (
     UpdateUserForm,
 )
@@ -52,9 +56,6 @@ from hasta_la_vista_money.users.services.groups import (
     get_family_groups,
     readable_users,
 )
-from hasta_la_vista_money.users.services.notifications import (
-    get_user_notifications,
-)
 from hasta_la_vista_money.users.services.profile import update_user_profile
 from hasta_la_vista_money.users.services.theme import (
     VALID_THEMES,
@@ -75,6 +76,7 @@ _STATISTICS_TABS: Final = (
     'budgets',
     'calendar',
 )
+_PROFILE_TABS: Final = ('personal', 'settings', 'notifications')
 
 
 def _statistics_tab(request: HttpRequest) -> str:
@@ -99,6 +101,47 @@ def _statistics_filter(
     )
 
 
+def profile_page_context(
+    request: HttpRequest,
+    *,
+    preferences_form: NotificationPreferencesForm | None = None,
+    tab: str | None = None,
+) -> dict[str, Any]:
+    user = cast('User', request.user)
+    container = cast('RequestWithContainer', request).container
+    statistics_service = container.users.user_statistics_service()
+    user_statistics = statistics_service.get_user_statistics(
+        user,
+        get_analytics_currency(request, [user]).currency,
+    )
+    family_groups = get_family_groups(user, request)
+    notification_service = container.notifications.notification_service()
+    preferences = notification_service.get_preferences(user)
+    requested_tab = tab if tab is not None else request.GET.get('tab', '')
+    profile_tab = (
+        requested_tab if requested_tab in _PROFILE_TABS else 'personal'
+    )
+    return {
+        'user_update': UpdateUserForm(instance=user),
+        'user_update_pass_form': PasswordChangeForm(user=user),
+        'user_statistics': user_statistics,
+        'user': user,
+        'family_groups': family_groups,
+        'has_owned_family_groups': any(
+            group['role'] == FamilyGroupMembership.Role.OWNER
+            for group in family_groups
+        ),
+        'timezone_choices': get_available_timezones(),
+        'profile_tab': profile_tab,
+        'notification_preferences_form': (
+            preferences_form
+            or NotificationPreferencesForm(instance=preferences)
+        ),
+        'email_configured': bool(settings.EMAIL_HOST),
+        'timezone_name': user.timezone_name,
+    }
+
+
 class ListUsers(
     LoginRequiredMixin,
     SuccessMessageMixin[BaseForm],
@@ -111,28 +154,7 @@ class ListUsers(
 
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
         context = super().get_context_data(**kwargs)
-        user = cast('User', self.request.user)
-        user_update = UpdateUserForm(instance=user)
-        user_update_pass_form = PasswordChangeForm(
-            user=user,
-        )
-        container = cast('RequestWithContainer', self.request).container
-        statistics_service = container.users.user_statistics_service()
-        user_statistics = statistics_service.get_user_statistics(
-            user,
-            get_analytics_currency(self.request, [user]).currency,
-        )
-        context['user_update'] = user_update
-        context['user_update_pass_form'] = user_update_pass_form
-        context['user_statistics'] = user_statistics
-        context['user'] = user
-        family_groups = get_family_groups(user, self.request)
-        context['family_groups'] = family_groups
-        context['has_owned_family_groups'] = any(
-            group['role'] == FamilyGroupMembership.Role.OWNER
-            for group in family_groups
-        )
-        context['timezone_choices'] = get_available_timezones()
+        context.update(profile_page_context(self.request))
         return context
 
 
@@ -369,24 +391,6 @@ class UserStatisticsExportView(LoginRequiredMixin, View):
             )
         )
         return response
-
-
-class UserNotificationsView(LoginRequiredMixin, TemplateView):
-    """View for user notifications.
-
-    Displays user notifications including low balance warnings,
-    expense over income alerts, and savings achievements.
-    """
-
-    template_name = 'users/notifications.html'
-
-    def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
-        context = super().get_context_data(**kwargs)
-        user = self.request.user
-        if isinstance(user, User):
-            context['notifications'] = get_user_notifications(user)
-        context['user'] = user
-        return context
 
 
 class SwitchThemeView(LoginRequiredMixin, View):

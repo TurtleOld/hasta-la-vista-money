@@ -1,0 +1,104 @@
+{% load i18n %}
+{% if badge_oob %}
+    {% include 'notifications/partials/_badge.html' with oob=True %}
+{% endif %}
+<div id="notifications-list" hx-history="false">
+    {% if notifications %}
+        <div class="notifications-list">
+            {% for notification in notifications %}
+                <article class="notification-card notification-severity-{{ notification.severity }}{% if notification.effective_status == 'active' %} is-unread{% endif %}">
+                    <div class="notification-icon">
+                        {% if notification.severity == 'danger' %}
+                            {% include 'partials/_icon.html' with icon='exclamation-circle' %}
+                        {% elif notification.severity == 'warning' %}
+                            {% include 'partials/_icon.html' with icon='exclamation' %}
+                        {% else %}
+                            {% include 'partials/_icon.html' with icon='information-circle' %}
+                        {% endif %}
+                    </div>
+                    <div class="notification-body">
+                        <div class="notification-head">
+                            <h2 class="notification-title">{{ notification.title }}</h2>
+                            <div class="notification-meta">
+                                <span class="notification-status notification-status-{{ notification.effective_status }}">{{ notification.effective_status_label }}</span>
+                                <time datetime="{{ notification.created_at|date:'c' }}">{{ notification.created_at|date:'d.m.Y H:i' }}</time>
+                            </div>
+                        </div>
+                        <p class="notification-message">{{ notification.message }}</p>
+                        <div class="notification-actions">
+                            {% if notification.action_url and notification.action_label %}
+                                <a href="{{ notification.action_url }}" class="notifications-btn notifications-btn-primary">
+                                    {{ notification.action_label }}
+                                </a>
+                            {% endif %}
+                            {% if notification.effective_status == 'active' %}
+                                <form method="post"
+                                      action="{% url 'notifications:mark_read' notification.pk %}?tab={{ tab }}"
+                                      hx-post="{% url 'notifications:mark_read' notification.pk %}?tab={{ tab }}"
+                                      hx-target="#notifications-list"
+                                      hx-swap="outerHTML"
+                                      hx-history="false"
+                                      class="notification-action-form">
+                                    {% csrf_token %}
+                                    <button type="submit" class="notifications-btn notifications-btn-ghost">
+                                        {% include 'partials/_icon.html' with icon='check' %}
+                                        <span>{% translate 'Прочитано' %}</span>
+                                    </button>
+                                </form>
+                            {% endif %}
+                            {% if notification.effective_status != 'dismissed' and notification.effective_status != 'resolved' %}
+                                <form method="post"
+                                      action="{% url 'notifications:snooze' notification.pk %}?tab={{ tab }}"
+                                      hx-post="{% url 'notifications:snooze' notification.pk %}?tab={{ tab }}"
+                                      hx-target="#notifications-list"
+                                      hx-swap="outerHTML"
+                                      hx-history="false"
+                                      class="notification-action-form">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="days" value="1">
+                                    <button type="submit" class="notifications-btn notifications-btn-ghost">
+                                        {% include 'partials/_icon.html' with icon='hourglass' %}
+                                        <span>{% translate 'Отложить на завтра' %}</span>
+                                    </button>
+                                </form>
+                                <form method="post"
+                                      action="{% url 'notifications:snooze' notification.pk %}?tab={{ tab }}"
+                                      hx-post="{% url 'notifications:snooze' notification.pk %}?tab={{ tab }}"
+                                      hx-target="#notifications-list"
+                                      hx-swap="outerHTML"
+                                      hx-history="false"
+                                      class="notification-action-form">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="days" value="3">
+                                    <button type="submit" class="notifications-btn notifications-btn-ghost">
+                                        {% include 'partials/_icon.html' with icon='hourglass' %}
+                                        <span>{% translate 'Отложить на 3 дня' %}</span>
+                                    </button>
+                                </form>
+                                <form method="post"
+                                      action="{% url 'notifications:dismiss' notification.pk %}?tab={{ tab }}"
+                                      hx-post="{% url 'notifications:dismiss' notification.pk %}?tab={{ tab }}"
+                                      hx-target="#notifications-list"
+                                      hx-swap="outerHTML"
+                                      hx-history="false"
+                                      class="notification-action-form">
+                                    {% csrf_token %}
+                                    <button type="submit" class="notifications-btn notifications-btn-danger">
+                                        {% include 'partials/_icon.html' with icon='x' %}
+                                        <span>{% translate 'Скрыть' %}</span>
+                                    </button>
+                                </form>
+                            {% endif %}
+                        </div>
+                    </div>
+                </article>
+            {% endfor %}
+        </div>
+    {% else %}
+        <div class="notifications-empty">
+            {% include 'partials/_icon.html' with icon='check-circle' class='notifications-empty-icon' %}
+            <h2>{% translate 'Всё спокойно — важных напоминаний сейчас нет' %}</h2>
+            <p>{% translate 'Здесь появятся напоминания, когда что-то потребует внимания.' %}</p>
+        </div>
+    {% endif %}
+</div>

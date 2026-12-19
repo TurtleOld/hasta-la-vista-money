@@ -2667,7 +2667,7 @@ class SharedMovementMigrationTest(TransactionTestCase):
         self.assertTrue(
             repeat_row.decision_audits.filter(decision='linked').exists(),
         )
-        self.account = Account.objects.get(pk=account.pk)
+        self.account = account_model.objects.get(pk=account.pk)
         self.assertEqual(self.account.balance, Decimal('1000.00'))
 
 
@@ -4164,8 +4164,13 @@ class LegacyCompatibilityMigrationTest(TransactionTestCase):
         executor = MigrationExecutor(transaction.get_connection())
         executor.migrate(self.migrate_from)
         old_apps = executor.loader.project_state(self.migrate_from).apps
-        user = User.objects.create_user(username='legacy-migration-user')
-        account = Account.objects.create(
+        user = old_apps.get_model('users', 'User').objects.create(
+            username='legacy-migration-user',
+        )
+        account = old_apps.get_model(
+            'finance_account',
+            'Account',
+        ).objects.create(
             user=user,
             name_account='Основной',
             balance=Decimal('1000.00'),

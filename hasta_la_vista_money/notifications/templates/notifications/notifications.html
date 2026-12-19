@@ -1,0 +1,30 @@
+{% extends 'base.html' %}
+{% load i18n %}
+{% load static %}
+{% load word_hash %}
+
+{% block title %}{% translate 'Центр уведомлений' %}{% endblock %}
+
+{% block content %}
+    <main class="notifications-app">
+        <div class="notifications-wrap">
+            <header class="notifications-header">
+                <div>
+                    <p class="notifications-kicker">{% translate 'Уведомления' %}</p>
+                    <h1 class="notifications-title">{% translate 'Центр уведомлений' %}</h1>
+                    <p class="notifications-lead">{% translate 'Напоминания о платежах, остатках и важных событиях.' %}</p>
+                </div>
+                <div class="notifications-header-actions">
+                    <a href="{% url 'notifications:preferences' %}" class="notifications-btn notifications-btn-ghost">
+                        {% include 'partials/_icon.html' with icon='cog' %}
+                        <span>{% translate 'Настройки уведомлений' %}</span>
+                    </a>
+                </div>
+            </header>
+
+            <section class="notifications-panel" hx-history="false">
+                {% include 'notifications/partials/_content.html' %}
+            </section>
+        </div>
+    </main>
+{% endblock %}

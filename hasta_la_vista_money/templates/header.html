@@ -100,6 +100,26 @@
 
                 <!-- User Menu -->
                 <div id="user-menu" class="flex items-center ml-4 gap-2">
+                    <div id="notifications-menu" class="notifications-menu">
+                        <button id="notifications-toggle"
+                                type="button"
+                                class="notifications-bell"
+                                aria-label="{% translate 'Уведомления' %}"
+                                aria-expanded="false"
+                                aria-controls="notifications-dropdown"
+                                hx-get="{% url 'notifications:dropdown' %}"
+                                hx-target="#notifications-dropdown"
+                                hx-swap="innerHTML"
+                                hx-trigger="click">
+                            {% include 'partials/_icon.html' with icon='bell' %}
+                            {% include 'notifications/partials/_badge.html' %}
+                        </button>
+                        <div id="notifications-dropdown"
+                             class="notifications-dropdown"
+                             role="region"
+                             aria-label="{% translate 'Последние уведомления' %}">
+                        </div>
+                    </div>
                     <button id="theme-toggle" type="button" aria-live="polite"
                             class="flex items-center justify-center w-9 h-9 rounded-xl text-gray-600 dark:text-gray-300 border border-gray-200 dark:border-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2 dark:focus:ring-offset-gray-900"
                             aria-label="{% translate 'Сменить тему' %}">

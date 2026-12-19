@@ -10,6 +10,7 @@ error handling for financial operations.
 
 from collections.abc import Sequence
 from datetime import datetime
+from decimal import Decimal
 from typing import Any, cast
 
 from django.core.exceptions import ValidationError
@@ -127,6 +128,18 @@ class AddAccountForm(BaseAccountForm, DateFieldMixin):
         decimal_places=constants.TWO,
     )
 
+    low_balance_threshold = DecimalField(
+        label=_('Порог уведомления о низком остатке'),
+        help_text=_(
+            'Если остаток опустится ниже, придёт уведомление. '
+            'Оставьте пустым, чтобы не отслеживать.',
+        ),
+        required=False,
+        max_digits=constants.TWENTY,
+        decimal_places=constants.TWO,
+        min_value=Decimal('0.00'),
+    )
+
     currency = ChoiceField(
         choices=currency_choices(),
         label=_('Валюта счёта'),
@@ -145,6 +158,8 @@ class AddAccountForm(BaseAccountForm, DateFieldMixin):
             del self.fields['balance']
             if self.instance.has_movements():
                 del self.fields['currency']
+            if self.instance.is_deposit:
+                self.fields.pop('low_balance_threshold', None)
         if self.request_user is not None:
             bank_field = cast(
                 'ModelChoiceField[Bank]',
@@ -217,6 +232,10 @@ class AddAccountForm(BaseAccountForm, DateFieldMixin):
                 payment_due_date=cleaned_data.get('payment_due_date'),
                 grace_period_days=cleaned_data.get('grace_period_days'),
             )
+            if cleaned_data.get('type_account') == (
+                constants.ACCOUNT_TYPE_DEPOSIT
+            ):
+                cleaned_data['low_balance_threshold'] = None
             self._validate_credit_type_change(cleaned_data)
 
         return cleaned_data or {}
@@ -253,6 +272,7 @@ class AddAccountForm(BaseAccountForm, DateFieldMixin):
             'payment_due_date',
             'grace_period_days',
             'balance',
+            'low_balance_threshold',
             'currency',
         ]
 

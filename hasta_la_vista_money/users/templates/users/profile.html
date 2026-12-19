@@ -42,19 +42,23 @@
 
             <section class="profile-panel">
                 <div class="profile-tabs" id="profileTabs" role="tablist">
-                    <button class="profile-tab-button active" id="personal-tab" data-tab-target="personal" type="button" role="tab" aria-selected="true" aria-controls="personal">
+                    <button class="profile-tab-button{% if profile_tab == 'personal' %} active{% endif %}" id="personal-tab" data-tab-target="personal" type="button" role="tab" aria-selected="{% if profile_tab == 'personal' %}true{% else %}false{% endif %}" aria-controls="personal">
                         {% include 'partials/_icon.html' with icon='user' %}
                         <span>{% translate 'Персональная информация' %}</span>
                     </button>
-                    <button class="profile-tab-button" id="settings-tab" data-tab-target="settings" type="button" role="tab" aria-selected="false" aria-controls="settings">
+                    <button class="profile-tab-button{% if profile_tab == 'settings' %} active{% endif %}" id="settings-tab" data-tab-target="settings" type="button" role="tab" aria-selected="{% if profile_tab == 'settings' %}true{% else %}false{% endif %}" aria-controls="settings">
                         {% include 'partials/_icon.html' with icon='cog' %}
                         <span>{% translate 'Настройки' %}</span>
+                    </button>
+                    <button class="profile-tab-button{% if profile_tab == 'notifications' %} active{% endif %}" id="notifications-tab" data-tab-target="notifications" type="button" role="tab" aria-selected="{% if profile_tab == 'notifications' %}true{% else %}false{% endif %}" aria-controls="notifications">
+                        {% include 'partials/_icon.html' with icon='bell' %}
+                        <span>{% translate 'Уведомления' %}</span>
                     </button>
                 </div>
 
                 <div class="profile-panel-body">
                     <div id="profileTabsContent">
-                        <div class="profile-tab-content active" id="personal" role="tabpanel" aria-labelledby="personal-tab">
+                        <div class="profile-tab-content{% if profile_tab == 'personal' %} active{% endif %}" id="personal" role="tabpanel" aria-labelledby="personal-tab">
                             <form class="ajax-form" method="POST" action="{% url 'users:update_user' user.id %}">
                                 {% csrf_token %}
                                 <div class="profile-form-grid">
@@ -82,7 +86,7 @@
                             </form>
                         </div>
 
-                        <div class="profile-tab-content" id="settings" role="tabpanel" aria-labelledby="settings-tab">
+                        <div class="profile-tab-content{% if profile_tab == 'settings' %} active{% endif %}" id="settings" role="tabpanel" aria-labelledby="settings-tab">
                             <div class="profile-content-grid">
                                 <section class="profile-section-card">
                                     <h2 class="profile-section-title">{% translate 'Безопасность' %}</h2>
@@ -175,6 +179,48 @@
                                     </div>
                                 </section>
                             </div>
+                        </div>
+
+                        <div class="profile-tab-content{% if profile_tab == 'notifications' %} active{% endif %}" id="notifications" role="tabpanel" aria-labelledby="notifications-tab">
+                            <form method="post" action="{% url 'notifications:preferences' %}">
+                                {% csrf_token %}
+                                <section class="profile-section-card">
+                                    <h2 class="profile-section-title">{% translate 'Уведомления' %}</h2>
+                                    <p class="profile-help-text">{% blocktranslate %}Расписание уведомлений использует ваш часовой пояс: {{ timezone_name }}.{% endblocktranslate %}</p>
+                                    {% if not email_configured %}
+                                        <div class="notifications-hint">
+                                            {% include 'partials/_icon.html' with icon='information-circle' %}
+                                            <span>{% translate 'Почтовый сервер не настроен — Email-уведомления сейчас не отправляются.' %}</span>
+                                        </div>
+                                    {% endif %}
+                                    <div class="notifications-hint notifications-hint-muted">
+                                        {% include 'partials/_icon.html' with icon='information-circle' %}
+                                        <span>{% translate 'Статус привязки Telegram появится здесь позже.' %}</span>
+                                    </div>
+                                    {% for section in notification_preferences_form.sections %}
+                                        <section class="profile-section{% if not forloop.first %} profile-section-divider{% endif %}">
+                                            <h3 class="profile-section-title">{{ section.title }}</h3>
+                                            <div class="profile-form-grid">
+                                                {% for field in section.fields %}
+                                                    <div class="form-group{% if field.errors %} has-error{% endif %}">
+                                                        {% include 'forms/_field.html' with field=field %}
+                                                        {% for error in field.errors %}
+                                                            <p class="profile-field-error">{{ error }}</p>
+                                                        {% endfor %}
+                                                    </div>
+                                                {% endfor %}
+                                            </div>
+                                        </section>
+                                    {% endfor %}
+                                    {% if notification_preferences_form.non_field_errors %}
+                                        <div class="profile-field-error">{{ notification_preferences_form.non_field_errors }}</div>
+                                    {% endif %}
+                                    <button type="submit" class="profile-button profile-button-primary">
+                                        {% include 'partials/_icon.html' with icon='check-circle' %}
+                                        <span>{% translate 'Сохранить настройки уведомлений' %}</span>
+                                    </button>
+                                </section>
+                            </form>
                         </div>
                     </div>
                 </div>

@@ -1,0 +1,11 @@
+{% load i18n %}
+{% if oob %}
+    <span id="notification-badge"
+          hx-swap-oob="true"
+          class="notification-badge{% if not notification_unread_count %} is-hidden{% endif %}"
+          aria-label="{% translate 'Непрочитанные уведомления' %}">{% if notification_unread_count %}{{ notification_unread_count }}{% endif %}</span>
+{% else %}
+    <span id="notification-badge"
+          class="notification-badge{% if not notification_unread_count %} is-hidden{% endif %}"
+          aria-label="{% translate 'Непрочитанные уведомления' %}">{% if notification_unread_count %}{{ notification_unread_count }}{% endif %}</span>
+{% endif %}

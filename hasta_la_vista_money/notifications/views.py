@@ -1,0 +1,242 @@
+from typing import TYPE_CHECKING, Any, Final, cast
+
+from django.contrib import messages
+from django.contrib.auth.mixins import LoginRequiredMixin
+from django.core.exceptions import ValidationError
+from django.http import (
+    Http404,
+    HttpRequest,
+    HttpResponse,
+    HttpResponseBadRequest,
+    HttpResponseRedirect,
+)
+from django.shortcuts import redirect, render
+from django.urls import reverse
+from django.utils.translation import gettext_lazy as _
+from django.views import View
+from django.views.generic import TemplateView
+
+from hasta_la_vista_money.notifications.forms import (
+    NotificationPreferencesForm,
+)
+from hasta_la_vista_money.notifications.models import Notification
+from hasta_la_vista_money.notifications.protocols import (
+    NotificationServiceProtocol,
+)
+from hasta_la_vista_money.users.views.profile import profile_page_context
+
+if TYPE_CHECKING:
+    from hasta_la_vista_money.core.types import RequestWithContainer
+    from hasta_la_vista_money.users.models import User
+
+TAB_FILTERS: Final[dict[str, str]] = {
+    'actual': 'actual',
+    'snoozed': 'snoozed',
+    'history': 'archive',
+}
+DROPDOWN_LIMIT: Final = 6
+
+
+def _service(request: HttpRequest) -> NotificationServiceProtocol:
+    request_with_container = cast('RequestWithContainer', request)
+    return cast(
+        'NotificationServiceProtocol',
+        request_with_container.container.notifications.notification_service(),
+    )
+
+
+def _is_htmx(request: HttpRequest) -> bool:
+    return request.headers.get('HX-Request') == 'true'
+
+
+def _current_tab(request: HttpRequest) -> str:
+    tab = request.POST.get('tab') or request.GET.get('tab') or 'actual'
+    return tab if tab in TAB_FILTERS else 'actual'
+
+
+def _list_context(
+    service: NotificationServiceProtocol,
+    user: 'User',
+    tab: str,
+) -> dict[str, Any]:
+    return {
+        'notifications': service.list_for_user(
+            user,
+            filter_name=TAB_FILTERS[tab],
+        ),
+        'tab': tab,
+    }
+
+
+def _dropdown_context(
+    service: NotificationServiceProtocol,
+    user: 'User',
+    request: HttpRequest,
+) -> dict[str, Any]:
+    return {
+        'notifications': service.list_for_user(
+            user,
+            filter_name='actual',
+            limit=DROPDOWN_LIMIT,
+        ),
+        'badge_oob': _is_htmx(request),
+    }
+
+
+def _action_response(
+    request: HttpRequest,
+    service: NotificationServiceProtocol,
+    user: 'User',
+) -> HttpResponse:
+    tab = _current_tab(request)
+    if not _is_htmx(request):
+        url = reverse('notifications:list')
+        if tab != 'actual':
+            url = f'{url}?tab={tab}'
+        return redirect(url)
+    source = request.POST.get('source') or request.GET.get('source')
+    if source == 'dropdown':
+        return render(
+            request,
+            'notifications/partials/_dropdown.html',
+            _dropdown_context(service, user, request),
+        )
+    return render(
+        request,
+        'notifications/partials/_list.html',
+        {**_list_context(service, user, tab), 'badge_oob': True},
+    )
+
+
+class NotificationCenterView(LoginRequiredMixin, TemplateView):
+    template_name = 'notifications/notifications.html'
+
+    def get_template_names(self) -> list[str]:
+        if _is_htmx(self.request):
+            return ['notifications/partials/_content.html']
+        return [str(self.template_name)]
+
+    def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
+        context = super().get_context_data(**kwargs)
+        user = cast('User', self.request.user)
+        tab = _current_tab(self.request)
+        context.update(_list_context(_service(self.request), user, tab))
+        context['badge_oob'] = _is_htmx(self.request)
+        return context
+
+
+class NotificationDropdownView(LoginRequiredMixin, View):
+    def get(self, request: HttpRequest) -> HttpResponse:
+        user = cast('User', request.user)
+        return render(
+            request,
+            'notifications/partials/_dropdown.html',
+            _dropdown_context(_service(request), user, request),
+        )
+
+
+class NotificationActionView(LoginRequiredMixin, View):
+    def perform(
+        self,
+        service: NotificationServiceProtocol,
+        user: 'User',
+        notification_id: int,
+        request: HttpRequest,
+    ) -> None:
+        raise NotImplementedError
+
+    def post(
+        self,
+        request: HttpRequest,
+        pk: int,
+    ) -> HttpResponse:
+        user = cast('User', request.user)
+        service = _service(request)
+        try:
+            self.perform(service, user, pk, request)
+        except Notification.DoesNotExist as error:
+            raise Http404 from error
+        except ValidationError as error:
+            if _is_htmx(request):
+                return HttpResponseBadRequest(str(error))
+            messages.error(request, str(error))
+            return redirect(reverse('notifications:list'))
+        return _action_response(request, service, user)
+
+
+class NotificationMarkReadView(NotificationActionView):
+    def perform(
+        self,
+        service: NotificationServiceProtocol,
+        user: 'User',
+        notification_id: int,
+        request: HttpRequest,
+    ) -> None:
+        del request
+        service.mark_read(user, notification_id)
+
+
+class NotificationSnoozeView(NotificationActionView):
+    def perform(
+        self,
+        service: NotificationServiceProtocol,
+        user: 'User',
+        notification_id: int,
+        request: HttpRequest,
+    ) -> None:
+        try:
+            days = int(request.POST.get('days', '1'))
+        except ValueError as error:
+            raise ValidationError(_('Некорректный срок откладывания.')) from (
+                error
+            )
+        service.snooze(user, notification_id, days=days)
+
+
+class NotificationDismissView(NotificationActionView):
+    def perform(
+        self,
+        service: NotificationServiceProtocol,
+        user: 'User',
+        notification_id: int,
+        request: HttpRequest,
+    ) -> None:
+        del request
+        service.dismiss(user, notification_id)
+
+
+class NotificationMarkAllReadView(LoginRequiredMixin, View):
+    def post(self, request: HttpRequest) -> HttpResponse:
+        user = cast('User', request.user)
+        service = _service(request)
+        service.mark_all_read(user)
+        return _action_response(request, service, user)
+
+
+class NotificationPreferencesView(LoginRequiredMixin, View):
+    def get(self, request: HttpRequest) -> HttpResponseRedirect:
+        user = cast('User', request.user)
+        return redirect(
+            f'{reverse("users:profile", args=[user.pk])}?tab=notifications',
+        )
+
+    def post(self, request: HttpRequest) -> HttpResponse:
+        user = cast('User', request.user)
+        service = _service(request)
+        preference = service.get_preferences(user)
+        form = NotificationPreferencesForm(request.POST, instance=preference)
+        if form.is_valid():
+            form.save()
+            messages.success(
+                request,
+                _('Настройки уведомлений сохранены.'),
+            )
+            return redirect(
+                f'{reverse("users:profile", args=[user.pk])}?tab=notifications',
+            )
+        context = profile_page_context(
+            request,
+            preferences_form=form,
+            tab='notifications',
+        )
+        return render(request, 'users/profile.html', context)

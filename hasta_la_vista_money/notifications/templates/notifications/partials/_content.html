@@ -1,0 +1,23 @@
+{% load i18n %}
+{% if badge_oob %}
+    {% include 'notifications/partials/_badge.html' with oob=True %}
+{% endif %}
+<div id="notifications-content" hx-history="false">
+    {% include 'notifications/partials/_tabs.html' %}
+    <div class="notifications-content-toolbar">
+        <form method="post"
+              action="{% url 'notifications:mark_all_read' %}?tab={{ tab }}"
+              hx-post="{% url 'notifications:mark_all_read' %}?tab={{ tab }}"
+              hx-target="#notifications-list"
+              hx-swap="outerHTML"
+              hx-history="false"
+              class="notification-action-form">
+            {% csrf_token %}
+            <button type="submit" class="notifications-btn notifications-btn-ghost">
+                {% include 'partials/_icon.html' with icon='check-circle' %}
+                <span>{% translate 'Отметить все прочитанными' %}</span>
+            </button>
+        </form>
+    </div>
+    {% include 'notifications/partials/_list.html' with badge_oob=False %}
+</div>
