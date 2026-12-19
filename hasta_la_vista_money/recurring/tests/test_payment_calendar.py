@@ -24,6 +24,7 @@ from django.utils import timezone
 
 from config.containers import ApplicationContainer
 from hasta_la_vista_money import constants
+from hasta_la_vista_money.core.timezones import local_date
 from hasta_la_vista_money.finance_account.factories import AccountFactory
 from hasta_la_vista_money.recurring import schedule
 from hasta_la_vista_money.recurring.models import (
@@ -326,6 +327,7 @@ class CacheFreshnessTests(PaymentCalendarTestCase):
         return get_user_detailed_statistics_cache_key(
             self.user.pk,
             StatisticsFilters().cache_suffix,
+            local_day=local_date(self.user),
         )
 
     def test_a_paused_schedule_leaves_the_calendar_with_a_warm_cache(

@@ -26,6 +26,47 @@ def _unread_filter(now: datetime) -> Q:
     return Q(status=Notification.Status.ACTIVE) | _expired_snooze(now)
 
 
+def _payload_member_ids(payload: Any) -> set[int]:
+    if not isinstance(payload, dict):
+        return set()
+    members: set[int] = set()
+    raw_members = payload.get('family_member_ids')
+    if isinstance(raw_members, (list, tuple, set)):
+        for item in raw_members:
+            if isinstance(item, int) and not isinstance(item, bool):
+                members.add(item)
+    owner_id = payload.get('owner_id')
+    if isinstance(owner_id, int) and not isinstance(owner_id, bool):
+        members.add(owner_id)
+    return members
+
+
+def _exclude_unreadable_family(
+    queryset: QuerySet[Notification],
+    accessible_family_ids: set[int] | None,
+) -> QuerySet[Notification]:
+    if accessible_family_ids is None:
+        return queryset
+    hidden: list[int] = []
+    family_rows = queryset.filter(
+        Q(payload__is_family=True)
+        | Q(payload__has_key='family_member_ids')
+        | Q(payload__has_key='owner_id'),
+    ).values_list('pk', 'payload')
+    for pk, payload in family_rows:
+        members = _payload_member_ids(payload)
+        is_family = isinstance(payload, dict) and bool(
+            payload.get('is_family'),
+        )
+        if (is_family and not members) or (
+            members and not members.issubset(accessible_family_ids)
+        ):
+            hidden.append(pk)
+    if hidden:
+        return queryset.exclude(pk__in=hidden)
+    return queryset
+
+
 class NotificationRepository:
     def get_or_create(
         self,
@@ -76,6 +117,7 @@ class NotificationRepository:
         filter_name: str,
         now: datetime,
         limit: int | None = None,
+        accessible_family_ids: set[int] | None = None,
     ) -> QuerySet[Notification]:
         if filter_name == 'actual':
             condition = Q(
@@ -101,38 +143,68 @@ class NotificationRepository:
         else:
             message = f'Unknown notification filter: {filter_name}'
             raise ValueError(message)
-        queryset = (
-            Notification.objects.filter(user=user)
-            .filter(
-                condition,
-            )
-            .order_by('-created_at', '-pk')
+        queryset = _exclude_unreadable_family(
+            Notification.objects.filter(user=user).filter(condition),
+            accessible_family_ids,
         )
+        queryset = queryset.order_by('-created_at', '-pk')
         if limit is not None:
             return queryset[:limit]
         return queryset
 
-    def unread_count(self, user: 'User', now: datetime) -> int:
-        return (
-            Notification.objects.filter(user=user)
-            .filter(
+    def unread_count(
+        self,
+        user: 'User',
+        now: datetime,
+        *,
+        accessible_family_ids: set[int] | None = None,
+    ) -> int:
+        queryset = _exclude_unreadable_family(
+            Notification.objects.filter(user=user).filter(
                 _unread_filter(now),
-            )
-            .count()
+            ),
+            accessible_family_ids,
         )
+        return queryset.count()
 
-    def mark_all_read(self, user: 'User', now: datetime) -> int:
+    def reactivate_expired_snoozes(
+        self,
+        user: 'User',
+        now: datetime,
+    ) -> int:
         return (
-            Notification.objects.filter(user=user)
+            Notification.objects.filter(
+                user=user,
+                status=Notification.Status.SNOOZED,
+            )
             .filter(
-                _unread_filter(now),
+                Q(snoozed_until__lte=now) | Q(snoozed_until__isnull=True),
             )
             .update(
-                status=Notification.Status.READ,
-                read_at=now,
+                status=Notification.Status.ACTIVE,
                 snoozed_until=None,
                 updated_at=now,
             )
+        )
+
+    def mark_all_read(
+        self,
+        user: 'User',
+        now: datetime,
+        *,
+        accessible_family_ids: set[int] | None = None,
+    ) -> int:
+        queryset = _exclude_unreadable_family(
+            Notification.objects.filter(user=user).filter(
+                _unread_filter(now),
+            ),
+            accessible_family_ids,
+        )
+        return queryset.update(
+            status=Notification.Status.READ,
+            read_at=now,
+            snoozed_until=None,
+            updated_at=now,
         )
 
     def resolve_missing(

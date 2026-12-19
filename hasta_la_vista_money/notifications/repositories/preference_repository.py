@@ -12,3 +12,6 @@ class NotificationPreferenceRepository:
             user=user,
         )
         return preference
+
+    def get_existing(self, user: 'User') -> NotificationPreference | None:
+        return NotificationPreference.objects.filter(user=user).first()

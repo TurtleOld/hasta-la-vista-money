@@ -1,7 +1,7 @@
 import json
 from calendar import monthrange
 from collections import defaultdict
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import date, datetime, time, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
@@ -25,6 +25,7 @@ from hasta_la_vista_money.constants import (
     RECEIPT_OPERATION_PURCHASE,
     RECEIPT_OPERATION_RETURN,
 )
+from hasta_la_vista_money.core.timezones import local_date
 from hasta_la_vista_money.finance_account.bank_constants import (
     BANK_RAIFFEISENBANK,
     BANK_SBERBANK,
@@ -41,6 +42,13 @@ from hasta_la_vista_money.finance_account.prepare import (
 from hasta_la_vista_money.finance_account.services.credit_debt import (
     card_debt_for_balance,
     split_withdrawal_total,
+)
+from hasta_la_vista_money.finance_account.services.types import (
+    CreditCardGraceObligation,
+)
+from hasta_la_vista_money.notifications.obligation_messages import (
+    credit_card_grace_level,
+    credit_card_grace_message,
 )
 from hasta_la_vista_money.receipts.models import Receipt
 from hasta_la_vista_money.receipts.services.receipt_creator import (
@@ -203,6 +211,7 @@ class PaymentScheduleItemDict(TypedDict):
     is_overdue: bool
     days_until_due: int
     is_paid: bool
+    grace_end_date: date
 
 
 class _BalanceMovement(NamedTuple):
@@ -564,12 +573,47 @@ def _balances_and_delta(
     return dict(balances_now), delta  # type: ignore[return-value]
 
 
+def _grace_alert_payload(
+    *,
+    card_name: str,
+    currency: str,
+    amount: Decimal,
+    due_date: date,
+    today: date,
+    grace_remind_days: int,
+) -> dict[str, Any] | None:
+    days_left = (due_date - today).days
+    overdue = days_left < constants.ZERO
+    days_until_due = max(days_left, constants.ZERO)
+    severity = credit_card_grace_level(
+        days_until_due,
+        overdue,
+        grace_remind_days,
+    )
+    if severity is None:
+        return None
+    return {
+        'type': severity,
+        'title': gettext('Кредитная карта'),
+        'message': credit_card_grace_message(
+            card_name,
+            days_until_due=days_until_due,
+            overdue=overdue,
+            amount=amount,
+            currency=currency,
+        ),
+    }
+
+
 def _statistics_alerts(
     users: Iterable[User],
     stats_filter: StatisticsFilters,
     budgets: list[BudgetDataDict],
     credit_cards: list[CreditCardDataDict],
     today: date,
+    *,
+    grace_obligations: Sequence[CreditCardGraceObligation] | None = None,
+    grace_remind_days: int = constants.CREDIT_CARD_GRACE_REMIND_DAYS,
 ) -> list[dict[str, Any]]:
     alerts: list[dict[str, Any]] = []
     alerts.extend(
@@ -587,35 +631,43 @@ def _statistics_alerts(
         ],
     )
 
-    for card in credit_cards:
-        for payment in card.get('payment_schedule', []):
-            if payment['remaining_debt'] <= 0:
-                continue
-            if payment['is_overdue']:
-                alerts.append(
-                    {
-                        'type': 'danger',
-                        'title': gettext('Кредитная карта'),
-                        'message': gettext('%(card)s: грейс просрочен')
-                        % {'card': card['name']},
-                    },
+    if grace_obligations is not None:
+        for obligation in grace_obligations:
+            payload = _grace_alert_payload(
+                card_name=obligation.card_name,
+                currency=obligation.currency,
+                amount=obligation.amount,
+                due_date=obligation.due_date,
+                today=obligation.evaluation_date or today,
+                grace_remind_days=grace_remind_days,
+            )
+            if payload is not None:
+                alerts.append(payload)
+    else:
+        for card in credit_cards:
+            for payment in card.get('payment_schedule', []):
+                if payment['remaining_debt'] <= 0:
+                    continue
+                overdue = bool(payment['is_overdue'])
+                days_until_due = int(payment['days_until_due'])
+                severity = credit_card_grace_level(
+                    days_until_due,
+                    overdue,
+                    grace_remind_days,
                 )
-            elif (
-                0
-                < payment['days_until_due']
-                <= constants.NUMBER_SEVENTH_MONTH_YEAR
-            ):
+                if severity is None:
+                    continue
                 alerts.append(
                     {
-                        'type': 'warning',
+                        'type': severity,
                         'title': gettext('Кредитная карта'),
-                        'message': gettext(
-                            '%(card)s: до конца грейса %(days)s дн.',
-                        )
-                        % {
-                            'card': card['name'],
-                            'days': payment['days_until_due'],
-                        },
+                        'message': credit_card_grace_message(
+                            str(card['name']),
+                            days_until_due=days_until_due,
+                            overdue=overdue,
+                            amount=Decimal(str(payment['remaining_debt'])),
+                            currency=str(card.get('currency', '')),
+                        ),
                     },
                 )
 
@@ -811,9 +863,10 @@ def _card_months_block(
     today: date,
     stats_filter: StatisticsFilters,
     account_service: AccountServiceProtocol,
+    now: datetime | None = None,
 ) -> tuple[list[CardMonthDict], list[CardHistoryDict]]:
     """Build months data block for card."""
-    now = timezone.now()
+    current = now or timezone.now()
     month_ranges = _month_ranges_for_filter(today, stats_filter)
     if not month_ranges:
         return [], []
@@ -885,7 +938,7 @@ def _card_months_block(
             receipts_dict,
             card,
             account_service,
-            now,
+            current,
         )
         month_data['cash_debt'] = cash_by_month.get(month_date, Decimal(0))
         months.append(month_data)
@@ -936,6 +989,7 @@ def _card_grace_months(
     card: Account,
     today: date,
     account_service: AccountServiceProtocol,
+    now: datetime | None = None,
 ) -> tuple[list[CardMonthDict], date]:
     """Months for the grace block, ignoring the statistics filters.
 
@@ -966,6 +1020,7 @@ def _card_grace_months(
         today,
         grace_filter,
         account_service=account_service,
+        now=now,
     )
     return months, earliest
 
@@ -1040,27 +1095,20 @@ def _apply_payments_to_months(
     payments: list[PaymentItemDict],
     pre_period_debt: Decimal = Decimal(0),
 ) -> None:
-    for m in months:
-        debt = m['debt_for_month']
+    total_payments = sum(
+        (Decimal(str(payment['amount'])) for payment in payments),
+        Decimal(0),
+    )
+    pool = max(total_payments - pre_period_debt, Decimal(0))
+    for m in sorted(months, key=lambda item: item['grace_end']):
+        debt = Decimal(str(m['debt_for_month']))
         if debt <= constants.ZERO:
             m['payments_made'] = Decimal(0)
             m['remaining_debt'] = Decimal(0)
             m['is_paid'] = True
             continue
-        paid_before_due = sum(
-            (p['amount'] for p in payments if p['date'] <= m['grace_end']),
-            Decimal(0),
-        )
-        prior_debt = pre_period_debt + sum(
-            (
-                prev['debt_for_month']
-                for prev in months
-                if prev['grace_end'] < m['grace_end']
-            ),
-            Decimal(0),
-        )
-        available_for_month = max(paid_before_due - prior_debt, Decimal(0))
-        paid = min(available_for_month, debt)
+        paid = min(pool, debt)
+        pool -= paid
         m['payments_made'] = paid
         m['remaining_debt'] = debt - paid
         m['is_paid'] = m['remaining_debt'] <= constants.ZERO
@@ -1103,6 +1151,7 @@ def _build_payment_schedule(
                 'is_overdue': m['is_overdue'],
                 'days_until_due': m['days_until_due'],
                 'is_paid': m['is_paid'],
+                'grace_end_date': local_date(card.user, m['grace_end']),
             },
         )
     return schedule
@@ -1325,10 +1374,18 @@ def _credit_cards_block(
     accounts: QuerySet[Account],
     stats_filter: StatisticsFilters,
     account_service: AccountServiceProtocol,
+    today: date | None = None,
 ) -> list[CreditCardDataDict]:
     out: list[CreditCardDataDict] = []
-    today = timezone.now().date()
-    period_start, period_end = stats_filter.date_range(today)
+    if today is None:
+        evaluation_today = timezone.now().date()
+        now = timezone.now()
+    else:
+        evaluation_today = today
+        now = timezone.make_aware(
+            datetime.combine(evaluation_today, time.max),
+        )
+    period_start, period_end = stats_filter.date_range(evaluation_today)
 
     credit_cards = accounts.filter(
         type_account__in=constants.CREDIT_ACCOUNT_TYPES,
@@ -1337,16 +1394,17 @@ def _credit_cards_block(
     # The schedule sums to the card debt only when it spans every month up
     # to today and is not narrowed down to some categories.
     schedule_covers_debt = (
-        period_end >= today and not stats_filter.category_keys
+        period_end >= evaluation_today and not stats_filter.category_keys
     )
 
     for card in credit_cards:
         debt_now = card_debt_for_balance(card, Decimal(card.balance))
         months, history = _card_months_block(
             card,
-            today,
+            evaluation_today,
             stats_filter,
             account_service=account_service,
+            now=now,
         )
 
         _apply_card_payments_for_period(
@@ -1359,13 +1417,19 @@ def _credit_cards_block(
 
         grace_months, grace_start = _card_grace_months(
             card,
-            today,
+            evaluation_today,
             account_service,
+            now=now,
         )
-        _apply_card_payments_for_period(card, grace_months, grace_start, today)
+        _apply_card_payments_for_period(
+            card,
+            grace_months,
+            grace_start,
+            evaluation_today,
+        )
         movements_since = min(
             [m['purchase_end'] for m in grace_months]
-            + [_previous_month_end(today)],
+            + [_previous_month_end(evaluation_today)],
         )
         movements = _card_balance_movements_after(card, movements_since)
         grace_summary = _card_grace_summary(
@@ -1373,7 +1437,7 @@ def _credit_cards_block(
             grace_months,
             debt_now,
             movements,
-            today,
+            evaluation_today,
         )
 
         limit_left = _card_limit_left(card)
@@ -1441,13 +1505,21 @@ def get_user_detailed_statistics(
     Returns:
         Словарь с детальной статистикой пользователя
     """
-    today = timezone.now().date()
+    today = local_date(user)
     period_start, period_end = stats_filter.date_range(today)
     users = members or _resolve_statistics_members(user, stats_filter)
+    scope_days = ''
+    if {member.pk for member in users} != {user.pk}:
+        scope_days = ','.join(
+            f'{member.pk}:{local_date(member).isoformat()}'
+            for member in sorted(users, key=lambda item: item.pk)
+        )
 
     cache_key = get_user_detailed_statistics_cache_key(
         user.pk,
         stats_filter.cache_suffix,
+        local_day=today,
+        scope_days=scope_days,
     )
     aggregates = cache.get(cache_key)
     if aggregates is None:
@@ -1591,6 +1663,20 @@ def _build_statistics_aggregates(
         accounts,
         stats_filter=stats_filter,
         account_service=account_service,
+        today=today,
+    )
+    grace_obligations = (
+        account_service.get_credit_card_grace_obligations_for_accounts(
+            accounts,
+        )
+    )
+    preference = container.notifications.preference_repository().get_existing(
+        user,
+    )
+    grace_remind_days = (
+        preference.grace_remind_days
+        if preference is not None
+        else constants.CREDIT_CARD_GRACE_REMIND_DAYS
     )
     cashflow_forecast = build_cashflow_forecast(
         users=users,
@@ -1613,6 +1699,8 @@ def _build_statistics_aggregates(
         budgets_data,
         credit_cards_data,
         today,
+        grace_obligations=grace_obligations,
+        grace_remind_days=grace_remind_days,
     )
     return {
         'months_data': months_data,
@@ -1740,7 +1828,7 @@ def _with_statistics_tables(
     payment_calendar = build_payment_calendar(
         users=users,
         credit_cards=aggregates['credit_cards_data'],
-        today=timezone.localdate(),
+        today=local_date(user),
         recurring=container.recurring.recurring_operation_service(),
     )
 

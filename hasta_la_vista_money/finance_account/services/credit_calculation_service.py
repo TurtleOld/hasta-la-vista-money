@@ -1,7 +1,8 @@
 """Service for credit card calculation operations."""
 
 from calendar import monthrange
-from datetime import date, datetime, time
+from dataclasses import dataclass
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from typing import TYPE_CHECKING, cast
 
@@ -15,6 +16,7 @@ from hasta_la_vista_money.constants import (
     RECEIPT_OPERATION_PURCHASE,
     RECEIPT_OPERATION_RETURN,
 )
+from hasta_la_vista_money.core.timezones import local_date
 from hasta_la_vista_money.finance_account.bank_constants import (
     BANK_RAIFFEISENBANK,
 )
@@ -26,6 +28,7 @@ from hasta_la_vista_money.finance_account.services.credit_debt import (
     split_withdrawal_total,
 )
 from hasta_la_vista_money.finance_account.services.types import (
+    CreditCardGraceObligation,
     PaymentScheduleStatementDict,
     RaiffeisenbankScheduleDict,
 )
@@ -39,6 +42,24 @@ if TYPE_CHECKING:
     from hasta_la_vista_money.transactions.repositories.transaction_repository import (  # noqa: E501
         TransactionRepository,
     )
+
+
+@dataclass(frozen=True)
+class _DebtEvent:
+    moment: datetime
+    local_date: date
+    amount: Decimal
+    is_payment: bool
+    is_grace: bool = True
+
+
+@dataclass
+class _DebtLot:
+    period_key: str
+    month: str
+    created_on: date
+    due_date: date
+    remaining: Decimal
 
 
 class CreditCalculationService:
@@ -290,6 +311,349 @@ class CreditCalculationService:
 
         return Decimal(str(total_income + total_return + total_transfers))
 
+    def _receipt_debt_events(
+        self,
+        account: Account,
+    ) -> list[tuple[datetime, Decimal, bool]]:
+        rows: list[tuple[datetime, Decimal, bool]] = []
+        for receipt_row in self.receipt_repository.filter(
+            account=account,
+        ).values('receipt_date', 'operation_type', 'total_sum'):
+            if receipt_row['operation_type'] == RECEIPT_OPERATION_PURCHASE:
+                rows.append(
+                    (
+                        receipt_row['receipt_date'],
+                        Decimal(str(receipt_row['total_sum'])),
+                        False,
+                    ),
+                )
+            elif receipt_row['operation_type'] == RECEIPT_OPERATION_RETURN:
+                rows.append(
+                    (
+                        receipt_row['receipt_date'],
+                        Decimal(str(receipt_row['total_sum'])),
+                        True,
+                    ),
+                )
+        return rows
+
+    def _card_debt_events(
+        self,
+        account: Account,
+        today: date,
+    ) -> list[_DebtEvent]:
+        events: list[_DebtEvent] = []
+
+        def add(
+            moment: datetime,
+            amount: Decimal,
+            *,
+            is_payment: bool,
+            is_grace: bool = True,
+        ) -> None:
+            event_day = local_date(account.user, moment)
+            if event_day > today or amount <= constants.ZERO:
+                return
+            events.append(
+                _DebtEvent(
+                    moment=moment,
+                    local_date=event_day,
+                    amount=amount,
+                    is_payment=is_payment,
+                    is_grace=is_grace,
+                ),
+            )
+
+        for expense_row in self.transaction_repository.filter(
+            account=account,
+            type=TransactionType.EXPENSE,
+        ).values('date', 'amount'):
+            add(
+                expense_row['date'],
+                Decimal(str(expense_row['amount'])),
+                is_payment=False,
+            )
+        for income_row in self.transaction_repository.filter(
+            account=account,
+            type=TransactionType.INCOME,
+        ).values('date', 'amount'):
+            add(
+                income_row['date'],
+                Decimal(str(income_row['amount'])),
+                is_payment=True,
+            )
+        for moment, amount, is_payment in self._receipt_debt_events(account):
+            add(moment, amount, is_payment=is_payment)
+        for transfer_in in TransferMoneyLog.objects.filter(
+            to_account=account,
+        ).values('exchange_date', 'amount'):
+            add(
+                transfer_in['exchange_date'],
+                Decimal(str(transfer_in['amount'])),
+                is_payment=True,
+            )
+        withdrawal_grace = account.bank.code == BANK_RAIFFEISENBANK
+        for transfer_out in TransferMoneyLog.objects.filter(
+            from_account=account,
+        ).values('exchange_date', 'amount'):
+            amount = Decimal(str(transfer_out['amount']))
+            if withdrawal_grace:
+                grace_amount, cash_amount = split_withdrawal_total(
+                    account.bank.code,
+                    amount,
+                )
+                add(
+                    transfer_out['exchange_date'],
+                    grace_amount,
+                    is_payment=False,
+                    is_grace=True,
+                )
+                add(
+                    transfer_out['exchange_date'],
+                    cash_amount,
+                    is_payment=False,
+                    is_grace=False,
+                )
+                continue
+            add(
+                transfer_out['exchange_date'],
+                amount,
+                is_payment=False,
+                is_grace=False,
+            )
+        events.sort(
+            key=lambda event: (event.moment, 0 if event.is_payment else 1),
+        )
+        return events
+
+    @staticmethod
+    def _pre_signed_debt(
+        account: Account,
+        events: list[_DebtEvent],
+    ) -> Decimal:
+        limit = Decimal(account.limit_credit or 0)
+        current_signed = limit - Decimal(account.balance)
+        total_purchases = sum(
+            (event.amount for event in events if not event.is_payment),
+            constants.ZERO,
+        )
+        total_payments = sum(
+            (event.amount for event in events if event.is_payment),
+            constants.ZERO,
+        )
+        return current_signed + total_payments - total_purchases
+
+    @staticmethod
+    def _apply_payment_to_lots(
+        lots: list[_DebtLot],
+        amount: Decimal,
+    ) -> Decimal:
+        left = amount
+        ordered_lots = sorted(
+            lots,
+            key=lambda lot: (lot.due_date, lot.created_on),
+        )
+        for lot in ordered_lots:
+            if left <= constants.ZERO:
+                break
+            if lot.remaining <= constants.ZERO:
+                continue
+            applied = min(left, lot.remaining)
+            lot.remaining -= applied
+            left -= applied
+        return left
+
+    @staticmethod
+    def _sberbank_month_lot(
+        lots_by_month: dict[date, _DebtLot],
+        month_start: date,
+    ) -> _DebtLot:
+        lot = lots_by_month.get(month_start)
+        if lot is not None:
+            return lot
+        grace_month = month_start + relativedelta(
+            months=constants.GRACE_PERIOD_MONTHS_SBERBANK,
+        )
+        due_date = grace_month.replace(
+            day=monthrange(grace_month.year, grace_month.month)[1],
+        )
+        lot = _DebtLot(
+            period_key=month_start.strftime('%m.%Y'),
+            month=month_start.strftime('%m.%Y'),
+            created_on=month_start,
+            due_date=due_date,
+            remaining=Decimal(0),
+        )
+        lots_by_month[month_start] = lot
+        return lot
+
+    def _sberbank_obligations(
+        self,
+        account: Account,
+        events: list[_DebtEvent],
+        pre_signed: Decimal,
+        evaluation_day: date,
+    ) -> list[CreditCardGraceObligation]:
+        initial_debt = max(pre_signed, Decimal(0))
+        credit_balance = max(-pre_signed, Decimal(0))
+        cash_debt = Decimal(0)
+        lots_by_month: dict[date, _DebtLot] = {}
+        for event in events:
+            if event.is_payment:
+                left = self._apply_payment_to_lots(
+                    list(lots_by_month.values()),
+                    event.amount,
+                )
+                if left > constants.ZERO and initial_debt > constants.ZERO:
+                    applied = min(left, initial_debt)
+                    initial_debt -= applied
+                    left -= applied
+                if left > constants.ZERO and cash_debt > constants.ZERO:
+                    applied = min(left, cash_debt)
+                    cash_debt -= applied
+                    left -= applied
+                if left > constants.ZERO:
+                    credit_balance += left
+                continue
+            purchase = event.amount
+            if credit_balance > constants.ZERO:
+                applied = min(credit_balance, purchase)
+                credit_balance -= applied
+                purchase -= applied
+            if purchase <= constants.ZERO:
+                continue
+            if not event.is_grace:
+                cash_debt += purchase
+                continue
+            month_start = event.local_date.replace(day=1)
+            lot = self._sberbank_month_lot(lots_by_month, month_start)
+            if initial_debt > constants.ZERO:
+                lot.remaining += initial_debt
+                initial_debt = Decimal(0)
+            lot.remaining += purchase
+        return [
+            CreditCardGraceObligation(
+                account_id=account.pk,
+                owner_id=account.user_id,
+                card_name=account.name_account,
+                currency=account.currency,
+                period_key=lot.period_key,
+                month=lot.month,
+                amount=lot.remaining,
+                due_date=lot.due_date,
+                evaluation_date=evaluation_day,
+            )
+            for lot in lots_by_month.values()
+            if lot.remaining > constants.ZERO
+        ]
+
+    def _raiffeisen_cycle_start(
+        self,
+        events: list[_DebtEvent],
+        pre_signed: Decimal,
+    ) -> tuple[date | None, Decimal]:
+        cycle_start: date | None = (
+            events[constants.ZERO].local_date
+            if pre_signed > constants.ZERO
+            else None
+        )
+        cycle_debt = max(pre_signed, Decimal(0))
+        own_funds = max(-pre_signed, Decimal(0))
+        cash_debt = Decimal(0)
+        for event in events:
+            if event.is_payment:
+                amount = event.amount
+                if cycle_debt > constants.ZERO:
+                    applied = min(amount, cycle_debt)
+                    cycle_debt -= applied
+                    amount -= applied
+                    if cycle_debt <= constants.ZERO:
+                        cycle_debt = Decimal(0)
+                        cycle_start = None
+                if amount > constants.ZERO and cash_debt > constants.ZERO:
+                    applied = min(amount, cash_debt)
+                    cash_debt -= applied
+                    amount -= applied
+                own_funds += amount
+                continue
+            amount = event.amount
+            if own_funds > constants.ZERO:
+                applied = min(own_funds, amount)
+                own_funds -= applied
+                amount -= applied
+            if amount <= constants.ZERO:
+                continue
+            if not event.is_grace:
+                cash_debt += amount
+                continue
+            if cycle_debt <= constants.ZERO:
+                cycle_start = event.local_date
+            cycle_debt += amount
+        return cycle_start, cycle_debt
+
+    def _raiffeisen_obligations(
+        self,
+        account: Account,
+        events: list[_DebtEvent],
+        pre_signed: Decimal,
+        evaluation_day: date,
+    ) -> list[CreditCardGraceObligation]:
+        if not events:
+            return []
+        cycle_start, cycle_debt = self._raiffeisen_cycle_start(
+            events,
+            pre_signed,
+        )
+        if cycle_start is None or cycle_debt <= constants.ZERO:
+            return []
+        due_date = cycle_start + timedelta(
+            days=constants.GRACE_PERIOD_DAYS_RAIFFEISENBANK,
+        )
+        month = cycle_start.strftime('%m.%Y')
+        return [
+            CreditCardGraceObligation(
+                account_id=account.pk,
+                owner_id=account.user_id,
+                card_name=account.name_account,
+                currency=account.currency,
+                period_key=f'cycle:{cycle_start.isoformat()}',
+                month=month,
+                amount=cycle_debt,
+                due_date=due_date,
+                evaluation_date=evaluation_day,
+            ),
+        ]
+
+    def get_credit_card_grace_obligations(
+        self,
+        account: Account,
+        *,
+        today: date | None = None,
+    ) -> list[CreditCardGraceObligation]:
+        """Current outstanding grace debt with the bank's due dates."""
+        if account.type_account not in constants.CREDIT_ACCOUNT_TYPES:
+            return []
+        if Decimal(account.limit_credit or 0) <= constants.ZERO:
+            return []
+        evaluation_day = today or local_date(account.user)
+        events = self._card_debt_events(account, evaluation_day)
+        if not events:
+            return []
+        pre_signed = self._pre_signed_debt(account, events)
+        if account.bank.code == BANK_RAIFFEISENBANK:
+            return self._raiffeisen_obligations(
+                account,
+                events,
+                pre_signed,
+                evaluation_day,
+            )
+        return self._sberbank_obligations(
+            account,
+            events,
+            pre_signed,
+            evaluation_day,
+        )
+
     def _find_first_purchase_in_month(
         self,
         account: Account,
@@ -516,16 +880,27 @@ class CreditCalculationService:
             )
         )
 
-        first_purchase = self._find_first_purchase_in_month(
-            account,
-            purchase_start,
+        evaluation_day = local_date(account.user, purchase_end)
+        events = self._card_debt_events(account, evaluation_day)
+        pre_signed = self._pre_signed_debt(account, events)
+        cycle_start, cycle_debt = self._raiffeisen_cycle_start(
+            events,
+            pre_signed,
         )
-
-        if not first_purchase:
-            return {}
-
-        if timezone.is_naive(first_purchase):
-            first_purchase = timezone.make_aware(first_purchase)
+        if cycle_start is None:
+            first_purchase = self._find_first_purchase_in_month(
+                account,
+                purchase_start,
+            )
+            if not first_purchase:
+                return {}
+            if timezone.is_naive(first_purchase):
+                first_purchase = timezone.make_aware(first_purchase)
+            cycle_start = local_date(account.user, first_purchase)
+        else:
+            first_purchase = timezone.make_aware(
+                datetime.combine(cycle_start, time.min),
+            )
 
         first_statement_date = self._calculate_first_statement_date(
             first_purchase,
@@ -543,9 +918,14 @@ class CreditCalculationService:
             or 0
         )
 
-        payments_schedule, final_debt = self._calculate_payment_schedule(
-            statement_dates,
-            Decimal(str(initial_debt)),
+        payments_schedule, computed_final_debt = (
+            self._calculate_payment_schedule(
+                statement_dates,
+                Decimal(str(initial_debt)),
+            )
+        )
+        final_debt = (
+            cycle_debt if cycle_debt > constants.ZERO else computed_final_debt
         )
 
         grace_end = self._calculate_grace_end_date(first_purchase)

@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Protocol, runtime_checkable
 from hasta_la_vista_money import constants
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
     from datetime import date, datetime
     from decimal import Decimal
 
@@ -19,6 +20,7 @@ if TYPE_CHECKING:
     )
     from hasta_la_vista_money.finance_account.services.types import (
         BalanceReconcileCommand,
+        CreditCardGraceObligation,
     )
     from hasta_la_vista_money.users.models import User
 
@@ -73,6 +75,33 @@ class AccountServiceProtocol(Protocol):
         Returns:
             Debt amount or None if not a credit account.
         """
+        ...
+
+    def get_credit_card_grace_obligations(
+        self,
+        account: Account,
+        *,
+        today: date | None = None,
+    ) -> list[CreditCardGraceObligation]:
+        """Current outstanding grace debt of one card."""
+        ...
+
+    def get_credit_card_grace_obligations_for_accounts(
+        self,
+        accounts: Iterable[Account],
+        *,
+        today: date | None = None,
+    ) -> list[CreditCardGraceObligation]:
+        """Current outstanding grace debt of the selected credit cards."""
+        ...
+
+    def get_credit_card_grace_obligations_for_users(
+        self,
+        users: Iterable[User],
+        *,
+        today: date | None = None,
+    ) -> list[CreditCardGraceObligation]:
+        """Current outstanding grace debt of the users' credit cards."""
         ...
 
     def calculate_raiffeisenbank_payment_schedule(

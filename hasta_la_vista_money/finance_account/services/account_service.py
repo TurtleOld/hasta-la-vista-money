@@ -1,5 +1,6 @@
 """Service for account management operations."""
 
+from collections.abc import Iterable
 from datetime import date, datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING
@@ -22,6 +23,7 @@ from hasta_la_vista_money.finance_account.services.credit_calculation_service im
 )
 from hasta_la_vista_money.finance_account.services.types import (
     BalanceReconcileCommand,
+    CreditCardGraceObligation,
     RaiffeisenbankScheduleDict,
 )
 from hasta_la_vista_money.system.models import AuditOperationKind
@@ -135,6 +137,55 @@ class AccountService:
             .annotate(total=Sum('balance'))
             .order_by('currency')
         }
+
+    def get_credit_card_grace_obligations(
+        self,
+        account: Account,
+        *,
+        today: date | None = None,
+    ) -> list[CreditCardGraceObligation]:
+        return (
+            self.credit_calculation_service.get_credit_card_grace_obligations(
+                account,
+                today=today,
+            )
+        )
+
+    def get_credit_card_grace_obligations_for_accounts(
+        self,
+        accounts: Iterable[Account],
+        *,
+        today: date | None = None,
+    ) -> list[CreditCardGraceObligation]:
+        obligations: list[CreditCardGraceObligation] = []
+        for account in accounts:
+            if account.type_account not in constants.CREDIT_ACCOUNT_TYPES:
+                continue
+            obligations.extend(
+                self.get_credit_card_grace_obligations(
+                    account,
+                    today=today,
+                ),
+            )
+        return obligations
+
+    def get_credit_card_grace_obligations_for_users(
+        self,
+        users: Iterable[User],
+        *,
+        today: date | None = None,
+    ) -> list[CreditCardGraceObligation]:
+        obligations: list[CreditCardGraceObligation] = []
+        for account in self.account_repository.get_credit_accounts_for_users(
+            users,
+        ):
+            obligations.extend(
+                self.get_credit_card_grace_obligations(
+                    account,
+                    today=today,
+                ),
+            )
+        return obligations
 
     def get_transfer_money_log(
         self,

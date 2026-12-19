@@ -53,6 +53,12 @@ class NotificationServiceProtocol(Protocol):
         notification_id: int,
     ) -> 'Notification': ...
 
+    def reactivate_expired_snoozes(
+        self,
+        user: 'User',
+        now: datetime | None = None,
+    ) -> int: ...
+
     def mark_all_read(self, user: 'User') -> int: ...
 
     def snooze(

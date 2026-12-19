@@ -8,6 +8,7 @@ from django.db.models import QuerySet
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
+from hasta_la_vista_money import constants
 from hasta_la_vista_money.notifications.models import (
     Notification,
     NotificationPreference,
@@ -16,6 +17,7 @@ from hasta_la_vista_money.notifications.repositories import (
     NotificationPreferenceRepository,
     NotificationRepository,
 )
+from hasta_la_vista_money.users.services.groups import readable_users
 
 if TYPE_CHECKING:
     from hasta_la_vista_money.users.models import User
@@ -186,10 +188,21 @@ class NotificationService:
                 )
             return notification
 
+    def reactivate_expired_snoozes(
+        self,
+        user: 'User',
+        now: datetime | None = None,
+    ) -> int:
+        return self.notification_repository.reactivate_expired_snoozes(
+            user,
+            now or timezone.now(),
+        )
+
     def mark_all_read(self, user: 'User') -> int:
         return self.notification_repository.mark_all_read(
             user,
             timezone.now(),
+            accessible_family_ids=self._accessible_family_ids(user),
         )
 
     def snooze(
@@ -241,10 +254,17 @@ class NotificationService:
                 ['status', 'snoozed_until', 'updated_at'],
             )
 
+    @staticmethod
+    def _accessible_family_ids(user: 'User') -> set[int]:
+        return {
+            member.pk for member in readable_users(user, constants.FAMILY_SCOPE)
+        }
+
     def unread_count(self, user: 'User') -> int:
         return self.notification_repository.unread_count(
             user,
             timezone.now(),
+            accessible_family_ids=self._accessible_family_ids(user),
         )
 
     def list_for_user(
@@ -259,6 +279,7 @@ class NotificationService:
             filter_name=filter_name,
             now=timezone.now(),
             limit=limit,
+            accessible_family_ids=self._accessible_family_ids(user),
         )
 
     def get_preferences(self, user: 'User') -> NotificationPreference:

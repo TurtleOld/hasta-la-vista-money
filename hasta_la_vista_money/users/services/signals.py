@@ -14,6 +14,7 @@ from hasta_la_vista_money.finance_account.models import (
     Account,
     TransferMoneyLog,
 )
+from hasta_la_vista_money.notifications.models import NotificationPreference
 from hasta_la_vista_money.receipts.models import Receipt
 from hasta_la_vista_money.transactions.models import Category, Transaction
 from hasta_la_vista_money.users.models import FamilyGroupMembership
@@ -118,3 +119,14 @@ def invalidate_cache_on_membership_change(
     transaction.on_commit(
         lambda: invalidate_group_statistics_cache(group_id, user_id),
     )
+
+
+@receiver(post_save, sender=NotificationPreference)
+@receiver(post_delete, sender=NotificationPreference)
+def invalidate_cache_on_notification_preference_change(
+    sender: type[Model],
+    instance: NotificationPreference,
+    **kwargs: object,
+) -> None:
+    del sender, kwargs
+    _invalidate_on_commit(instance.user_id)
