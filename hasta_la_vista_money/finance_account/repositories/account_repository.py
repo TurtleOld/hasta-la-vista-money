@@ -10,6 +10,7 @@ from decimal import Decimal
 from django.db.models import Min, QuerySet
 from django.utils import timezone
 
+from hasta_la_vista_money import constants
 from hasta_la_vista_money.finance_account.models import Account, AccountQuerySet
 from hasta_la_vista_money.users.models import User
 
@@ -152,6 +153,20 @@ class AccountRepository:
             .annotate(first_pk=Min('pk'))
             .order_by('first_pk')
             .values_list('currency', flat=True),
+        )
+
+    def get_credit_accounts_for_users(
+        self,
+        users: Iterable[User],
+    ) -> QuerySet[Account]:
+        return (
+            Account.objects.filter(
+                user__in=list(users),
+                type_account__in=constants.CREDIT_ACCOUNT_TYPES,
+                archived_at__isnull=True,
+            )
+            .select_related('bank', 'user')
+            .order_by('pk')
         )
 
     def get_credit_accounts(self) -> QuerySet[Account]:

@@ -77,6 +77,9 @@ class RecurringOperationServiceProtocol(Protocol):
         self,
         operation: 'RecurringOperation',
         today: date,
+        *,
+        end_date: date | None = None,
+        horizon_end: date | None = None,
     ) -> None:
         """Store the dates the schedule reached but has not stored yet."""
         ...

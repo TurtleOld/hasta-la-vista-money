@@ -42,6 +42,21 @@ class BalanceTrendPoint(TypedDict):
     balance: float
 
 
+@dataclass(frozen=True, kw_only=True)
+class CreditCardGraceObligation:
+    """Current outstanding credit-card debt with its bank due date."""
+
+    account_id: int
+    owner_id: int
+    card_name: str
+    currency: str
+    period_key: str
+    month: str
+    amount: Decimal
+    due_date: date
+    evaluation_date: date | None = None
+
+
 class BalanceTrendData(TypedDict):
     """Type definition for balance trend response."""
 

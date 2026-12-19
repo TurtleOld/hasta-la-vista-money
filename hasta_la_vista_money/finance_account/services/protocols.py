@@ -9,6 +9,7 @@ from hasta_la_vista_money.finance_account.models import Account
 from hasta_la_vista_money.finance_account.services.types import (
     BalanceReconcileCommand,
     BalanceTrendData,
+    CreditCardGraceObligation,
     FinancialMovement,
     RaiffeisenbankScheduleDict,
 )
@@ -89,6 +90,15 @@ class CreditCalculationServiceProtocol(Protocol):
             Dictionary with payment schedule information. Empty dict if
             account is not eligible.
         """
+        ...
+
+    def get_credit_card_grace_obligations(
+        self,
+        account: Account,
+        *,
+        today: date | None = None,
+    ) -> list[CreditCardGraceObligation]:
+        """Current outstanding grace debt with bank due dates."""
         ...
 
 

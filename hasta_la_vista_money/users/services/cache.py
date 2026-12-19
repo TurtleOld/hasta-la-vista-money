@@ -1,6 +1,7 @@
 import hashlib
 import time
 from collections.abc import Iterable
+from datetime import date
 from typing import cast
 
 from django.core.cache import cache
@@ -27,10 +28,17 @@ def _user_statistics_version(user_id: int) -> int:
 def get_user_detailed_statistics_cache_key(
     user_id: int,
     suffix: str = 'default',
+    local_day: date | None = None,
+    scope_days: str = '',
 ) -> str:
     """Return cache key for detailed dashboard statistics."""
     version = _user_statistics_version(user_id)
-    suffix_hash = hashlib.sha256(suffix.encode()).hexdigest()[:16]
+    key_suffix = (
+        suffix if local_day is None else f'{suffix}:{local_day.isoformat()}'
+    )
+    if scope_days:
+        key_suffix = f'{key_suffix}:{scope_days}'
+    suffix_hash = hashlib.sha256(key_suffix.encode()).hexdigest()[:16]
     return f'user_stats_{user_id}_{version}_{suffix_hash}'
 
 

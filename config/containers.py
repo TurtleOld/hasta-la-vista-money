@@ -99,7 +99,11 @@ class ApplicationContainer(containers.DeclarativeContainer):
 
     loan = providers.Container(LoanContainer, core=core)
 
-    notifications = providers.Container(NotificationsContainer)
+    notifications = providers.Container(
+        NotificationsContainer,
+        core=core,
+        recurring=recurring,
+    )
 
     users = providers.Container(
         UsersContainer,
