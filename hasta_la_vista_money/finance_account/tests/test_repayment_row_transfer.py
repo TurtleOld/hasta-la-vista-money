@@ -208,7 +208,7 @@ class RepaymentRowTransferServiceTest(RepaymentRowTransferBase):
             BankStatementRow.Decision.NEEDS_TRANSFER,
         )
         self.assertIsNone(self.row.transfer)
-        self.assertIsNone(self.row.decided_at)
+        self.assertIsNotNone(self.row.decided_at)
         self.upload.refresh_from_db()
         self.assertEqual(self.upload.needs_transfer_count, 1)
         audit = self.row.decision_audits.get(
