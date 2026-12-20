@@ -1,6 +1,7 @@
 """Month pulse card data for the accounts dashboard."""
 
 from collections.abc import Iterable
+from datetime import date
 from decimal import Decimal
 from typing import TypedDict
 from urllib.parse import urlencode
@@ -21,6 +22,7 @@ from hasta_la_vista_money.users.services.dashboard_kpis import (
 class MonthPulseDict(TypedDict):
     """Month pulse KPIs with display signs and budget progress."""
 
+    period_start: date
     income: Decimal
     income_abs: Decimal
     income_sign: str
@@ -96,6 +98,7 @@ class MonthPulseService:
         expenses = kpis['expenses']
         net_result = kpis['net_result']
         return {
+            'period_start': kpis['period_start'],
             'income': income,
             'income_abs': abs(income),
             'income_sign': (

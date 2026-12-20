@@ -2,7 +2,7 @@
 {% load comma %}
 
 <div class="accounts-pulse-hd">
-    <span class="accounts-pulse-title">{% translate 'Пульс месяца' %}</span>
+    <span class="accounts-pulse-title">{% translate 'Пульс' %}{% if month_pulse.period_start %} · {{ month_pulse.period_start|date:"F" }}{% endif %}</span>
     {% include 'includes/analytics_currency_switcher.html' with analytics_currency=analytics_currency analytics_currency_hx_target='#account-cards-block' %}
 </div>
 

@@ -8,7 +8,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.test import TestCase
 from django.urls import reverse
-from django.utils import timezone
+from django.utils import formats, timezone
 
 from hasta_la_vista_money import constants
 from hasta_la_vista_money.budget.models import Budget, DateList
@@ -83,8 +83,10 @@ class MonthPulseViewTest(TestCase):
         self.assertEqual(pulse['expenses'], Decimal('12000.00'))
         self.assertEqual(pulse['net_result'], Decimal('38000.00'))
         self.assertIsNone(pulse['budget_limit'])
+        self.assertEqual(pulse['period_start'], self.period_start)
+        month_name = formats.date_format(self.period_start, 'F')
         self.assertContains(response, 'accounts-month-pulse')
-        self.assertContains(response, 'Пульс месяца')
+        self.assertContains(response, f'Пульс · {month_name}')
         self.assertNotContains(response, 'Общий лимит:')
 
     def test_total_budget_limit_shown_and_category_limit_ignored(self) -> None:
@@ -156,6 +158,7 @@ class MonthPulseViewTest(TestCase):
         self.assertEqual(pulse['currency'], 'USD')
         self.assertEqual(pulse['income'], Decimal('250.00'))
         self.assertContains(response, 'aria-label="Валюта аналитики"')
+        self.assertContains(response, 'analytics-currency-switcher')
         self.assertContains(response, 'hx-target="#account-cards-block"')
 
     def test_htmx_group_switch_updates_month_pulse_oob(self) -> None:

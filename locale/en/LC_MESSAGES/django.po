@@ -12717,8 +12717,8 @@ msgstr "Recurring"
 msgid "Скоро"
 msgstr "Soon"
 
-msgid "Пульс месяца"
-msgstr "Month pulse"
+msgid "Пульс"
+msgstr "Pulse"
 
 msgid "Общий лимит:"
 msgstr "Total limit:"
