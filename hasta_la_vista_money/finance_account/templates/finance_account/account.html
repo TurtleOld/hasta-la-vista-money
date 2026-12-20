@@ -31,14 +31,6 @@
                     </span>
                 </div>
                 <div class="accounts-hero-breakdown">
-                    <div id="accounts-hero-credit-debt" class="accounts-hero-summary{% if not credit_debt_by_currency %} is-hidden-icon{% endif %}">
-                        <span class="accounts-hero-summary-label">{% translate 'Долг по кредиткам:' %}</span>
-                        <span class="accounts-hero-summary-value accounts-hero-summary-value-negative hide-target">
-                            {% for currency, amount in credit_debt_by_currency.items %}
-                                {{ amount|comma }}<span class="cur">{{ currency }}</span>{% if not forloop.last %} · {% endif %}
-                            {% endfor %}
-                        </span>
-                    </div>
                     <div id="accounts-hero-credit" class="accounts-hero-summary{% if not credit_card_available_by_currency %} is-hidden-icon{% endif %}">
                         <span class="accounts-hero-summary-label">{% translate 'Доступно по кредиткам:' %}</span>
                         <span class="accounts-hero-summary-value hide-target">
@@ -146,8 +138,6 @@
 
             <aside class="accounts-sidebar">
 
-                {% include 'finance_account/_balance_trend_widget.html' %}
-
                 <section class="accounts-panel">
                     <div class="accounts-panel-hd">
                         <h2>
@@ -179,6 +169,8 @@
                         {% include 'finance_account/_last_operations.html' %}
                     </div>
                 </section>
+
+                {% include 'finance_account/_balance_trend_widget.html' %}
             </aside>
         </div>
     </div>

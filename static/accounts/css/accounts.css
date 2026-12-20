@@ -534,6 +534,52 @@
   gap: 0.5rem;
 }
 
+.accounts-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.accounts-section + .accounts-section {
+  margin-top: 0.25rem;
+}
+
+.accounts-section-hd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.25rem 0.25rem 0;
+}
+
+.accounts-section-title {
+  margin: 0;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--acc-muted);
+}
+
+.accounts-section-count {
+  flex-shrink: 0;
+  padding: 0.0625rem 0.4375rem;
+  border: 1px solid var(--acc-border);
+  border-radius: 999px;
+  background: var(--acc-surface-2);
+  color: var(--acc-muted);
+  font-family: var(--font-family-mono);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.accounts-section-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
 .accounts-row {
   position: relative;
   border-radius: 0.75rem;
@@ -608,7 +654,8 @@
   margin-top: 0.125rem;
   display: flex;
   align-items: center;
-  gap: 0.375rem;
+  flex-wrap: wrap;
+  gap: 0.125rem 0.375rem;
 }
 
 .accounts-row-kind .sep {
@@ -623,6 +670,26 @@
   display: flex;
   flex-direction: column;
   gap: 0.125rem;
+}
+
+.accounts-row-debt {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 0.125rem 0.25rem;
+  font-family: var(--font-family-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: color-mix(in oklab, var(--acc-negative) 55%, var(--acc-text));
+}
+
+.accounts-row-debt .cur {
+  color: inherit;
+  font-size: 0.85em;
+  font-weight: 400;
+  margin-left: 0.15rem;
 }
 
 .accounts-row-amt {
@@ -1196,8 +1263,14 @@
     grid-column: 1 / -1;
     text-align: left;
     flex-direction: row;
+    flex-wrap: wrap;
     justify-content: space-between;
     align-items: center;
+    gap: 0.125rem 0.5rem;
+  }
+
+  .accounts-row-debt {
+    justify-content: flex-start;
   }
 
   .accounts-hero {

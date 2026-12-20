@@ -73,6 +73,18 @@
             </div>
             <div class="accounts-row-kind">
                 <span>{{ account.get_type_account_display }}</span>
+                {% if row.details.grace_until %}
+                    <span class="sep"></span>
+                    <span class="accounts-row-grace">{% blocktranslate with grace_until=row.details.grace_until|date:'d.m' %}Грейс до {{ grace_until }}{% endblocktranslate %}</span>
+                {% endif %}
+                {% if row.details.deposit_rate is not None %}
+                    <span class="sep"></span>
+                    <span class="accounts-row-rate">{{ row.details.deposit_rate }}%</span>
+                {% endif %}
+                {% if row.details.deposit_matures_on %}
+                    <span class="sep"></span>
+                    <span class="accounts-row-matures">{% blocktranslate with date=row.details.deposit_matures_on|date:'d.m.Y' %}До {{ date }}{% endblocktranslate %}</span>
+                {% endif %}
                 {% if account.is_deposit and account.is_archived %}
                     <span class="sep"></span>
                     <a href="{{ account.deposit.get_absolute_url }}" class="accounts-row-link">{% translate 'Карточка вклада' %}</a>
@@ -83,6 +95,12 @@
             <div class="accounts-row-amt">
                 <span class="hide-target">{{ account.balance|comma }}<span class="cur">{{ account.currency }}</span></span>
             </div>
+            {% if row.details.debt %}
+                <div class="accounts-row-debt">
+                    <span>{% translate 'Долг:' %}</span>
+                    <span class="hide-target">{{ row.details.debt|comma }} <span class="cur">{{ account.currency }}</span></span>
+                </div>
+            {% endif %}
         </div>
     </div>
 </article>

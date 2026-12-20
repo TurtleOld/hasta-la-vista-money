@@ -12722,3 +12722,16 @@ msgstr "Pulse"
 
 msgid "Общий лимит:"
 msgstr "Total limit:"
+
+msgid "Дебетовые и наличные"
+msgstr "Debit and cash"
+
+msgid "Кредитные карты и счета"
+msgstr "Credit cards and accounts"
+
+#, python-format
+msgid "Грейс до %(grace_until)s"
+msgstr "Grace until %(grace_until)s"
+
+msgid "Долг:"
+msgstr "Debt:"

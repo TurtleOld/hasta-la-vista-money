@@ -1,4 +1,4 @@
-"""Tests for the upcoming payments sidebar widget and Hero credit debt."""
+"""Tests for the upcoming payments sidebar widget and Hero summaries."""
 
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
@@ -414,7 +414,7 @@ class UpcomingPaymentsContextTest(TestCase):
 
 
 class AccountDashboardHeroAndUpcomingViewTest(TestCase):
-    """Integration tests for Hero credit debt and upcoming payments card."""
+    """Integration tests for Hero summaries and upcoming payments card."""
 
     def setUp(self) -> None:
         self.user = User.objects.create_user(
@@ -433,11 +433,13 @@ class AccountDashboardHeroAndUpcomingViewTest(TestCase):
             bank=self.sberbank,
         )
 
-    def test_hero_shows_real_debt_and_empty_upcoming_state(self) -> None:
+    def test_hero_omits_debt_row_and_row_shows_card_debt(self) -> None:
         response = self.client.get(reverse('finance_account:list'))
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'accounts-hero-credit-debt')
+        self.assertNotContains(response, 'accounts-hero-credit-debt')
+        self.assertNotContains(response, 'Долг по кредиткам:')
+        self.assertContains(response, 'accounts-row-debt')
         self.assertContains(response, '30 000')
         self.assertContains(response, 'id="accounts-hero-credit"')
         self.assertContains(response, 'Доступно по кредиткам:')
@@ -514,10 +516,8 @@ class AccountDashboardHeroAndUpcomingViewTest(TestCase):
 
         self.assertEqual(response.status_code, 200)
         content = response.content.decode('utf-8')
-        self.assertIn(
-            'id="accounts-hero-credit-debt" hx-swap-oob="true"',
-            content,
-        )
+        self.assertNotIn('accounts-hero-credit-debt', content)
+        self.assertNotIn('Долг по кредиткам:', content)
         self.assertIn(
             'id="accounts-hero-credit" hx-swap-oob="true"',
             content,
@@ -540,7 +540,8 @@ class AccountDashboardHeroAndUpcomingViewTest(TestCase):
             content,
         )
         self.assertIn(f'?group_id={family_group.pk}', content)
-        self.assertIn('45 000', content)
+        self.assertIn('30 000', content)
+        self.assertIn('15 000', content)
 
         full_response = self.client.get(
             reverse('finance_account:list'),

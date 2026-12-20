@@ -87,4 +87,5 @@ class FinanceAccountContainer(containers.DeclarativeContainer):
         account_service=account_service,
         transfer_service=transfer_service,
         balance_trend_service=balance_trend_service,
+        deposit_service=deposits.deposit_service,
     )
