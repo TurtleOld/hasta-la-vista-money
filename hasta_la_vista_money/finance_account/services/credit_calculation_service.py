@@ -710,7 +710,7 @@ class CreditCalculationService:
                 is_payment=True,
             )
 
-        receipt_kind_is_payment = {
+        receipt_kind_is_payment: dict[int | None, bool] = {
             RECEIPT_OPERATION_PURCHASE: False,
             RECEIPT_OPERATION_RETURN: True,
         }
