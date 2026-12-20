@@ -12,6 +12,9 @@ from hasta_la_vista_money.notifications.views import (
     TelegramDisconnectView,
     TelegramLinkGenerateView,
     TelegramTestNotificationView,
+    TelegramWebhookDeleteView,
+    TelegramWebhookRegisterView,
+    TelegramWebhookStatusView,
 )
 
 app_name = 'notifications'
@@ -63,5 +66,20 @@ urlpatterns = [
         'telegram/test/',
         TelegramTestNotificationView.as_view(),
         name='telegram_test',
+    ),
+    path(
+        'telegram/webhook/status/',
+        TelegramWebhookStatusView.as_view(),
+        name='telegram_webhook_status',
+    ),
+    path(
+        'telegram/webhook/register/',
+        TelegramWebhookRegisterView.as_view(),
+        name='telegram_webhook_register',
+    ),
+    path(
+        'telegram/webhook/delete/',
+        TelegramWebhookDeleteView.as_view(),
+        name='telegram_webhook_delete',
     ),
 ]

@@ -107,6 +107,7 @@ def profile_page_context(
     preferences_form: NotificationPreferencesForm | None = None,
     tab: str | None = None,
     telegram_link_data: dict[str, Any] | None = None,
+    telegram_webhook_status: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     user = cast('User', request.user)
     container = cast('RequestWithContainer', request).container
@@ -125,6 +126,12 @@ def profile_page_context(
         if telegram_configured
         else None
     )
+    webhook_status: dict[str, Any] | None = telegram_webhook_status
+    if webhook_status is None and user.is_superuser:
+        webhook_admin_service = (
+            container.notifications.telegram_webhook_admin_service()
+        )
+        webhook_status = webhook_admin_service.get_status(include_live=False)
     requested_tab = tab if tab is not None else request.GET.get('tab', '')
     profile_tab = (
         requested_tab if requested_tab in _PROFILE_TABS else 'personal'
@@ -149,6 +156,7 @@ def profile_page_context(
         'telegram_configured': telegram_configured,
         'telegram_connection': telegram_connection,
         'telegram_link_data': telegram_link_data,
+        'telegram_webhook_status': webhook_status,
         'timezone_name': user.timezone_name,
     }
 

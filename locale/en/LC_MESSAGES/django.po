@@ -12605,3 +12605,87 @@ msgstr "Action already completed."
 
 #~ msgid "Может содержать ошибки подсчётов"
 #~ msgstr "May contain calculation errors"
+
+msgid "Управление Telegram-ботом (администратор)"
+msgstr "Telegram bot management (admin)"
+
+msgid "Настроен"
+msgstr "Configured"
+
+msgid "Не настроен"
+msgstr "Not configured"
+
+msgid "URL по умолчанию"
+msgstr "Default URL"
+
+msgid "Активный webhook URL"
+msgstr "Active webhook URL"
+
+msgid "не установлен"
+msgstr "not set"
+
+msgid "Проверить статус"
+msgstr "Check status"
+
+msgid "Удалить webhook"
+msgstr "Delete webhook"
+
+msgid "Явный HTTPS URL (необязательно)"
+msgstr "Explicit HTTPS URL (optional)"
+
+msgid "Оставьте пустым для URL по умолчанию"
+msgstr "Leave empty for default URL"
+
+msgid "Зарегистрировать webhook"
+msgstr "Register webhook"
+
+msgid "Статус Telegram webhook обновлён."
+msgstr "Telegram webhook status updated."
+
+msgid "Telegram webhook удалён."
+msgstr "Telegram webhook deleted."
+
+#, python-format
+msgid "Не удалось получить статус Telegram webhook: %(error)s"
+msgstr "Failed to get Telegram webhook status: %(error)s"
+
+#, python-format
+msgid "Не удалось зарегистрировать Telegram webhook: %(error)s"
+msgstr "Failed to register Telegram webhook: %(error)s"
+
+#, python-format
+msgid "Telegram webhook зарегистрирован: %(url)s"
+msgstr "Telegram webhook registered: %(url)s"
+
+#, python-format
+msgid "Не удалось удалить Telegram webhook: %(error)s"
+msgstr "Failed to delete Telegram webhook: %(error)s"
+
+#, python-format
+msgid "Ожидающих обновлений: %(count)s"
+msgstr "Pending updates: %(count)s"
+
+#, python-format
+msgid "Последняя ошибка: %(error)s"
+msgstr "Last error: %(error)s"
+
+msgid "Не удалось получить статус Telegram webhook."
+msgstr "Failed to get Telegram webhook status."
+
+msgid "Не удалось зарегистрировать Telegram webhook: проверьте настройки сервера (HTTPS BASE_URL, токен, секрет)."
+msgstr "Failed to register Telegram webhook: check server settings (HTTPS BASE_URL, token, secret)."
+
+msgid "Не удалось зарегистрировать Telegram webhook."
+msgstr "Failed to register Telegram webhook."
+
+msgid "Не удалось удалить Telegram webhook: проверьте настройки сервера."
+msgstr "Failed to delete Telegram webhook: check server settings."
+
+msgid "Не удалось удалить Telegram webhook."
+msgstr "Failed to delete Telegram webhook."
+
+msgid "Последняя ошибка доставки: есть"
+msgstr "Last delivery error: yes"
+
+msgid "Последняя ошибка доставки: нет"
+msgstr "Last delivery error: no"

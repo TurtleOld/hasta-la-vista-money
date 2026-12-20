@@ -1,8 +1,9 @@
+import logging
 from typing import TYPE_CHECKING, Any, Final, cast
 
 from django.contrib import messages
-from django.contrib.auth.mixins import LoginRequiredMixin
-from django.core.exceptions import ValidationError
+from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.http import (
     Http404,
     HttpRequest,
@@ -26,6 +27,13 @@ from hasta_la_vista_money.notifications.models import (
 from hasta_la_vista_money.notifications.protocols import (
     NotificationServiceProtocol,
     TelegramLinkServiceProtocol,
+    TelegramWebhookAdminServiceProtocol,
+)
+from hasta_la_vista_money.notifications.services.telegram_client import (
+    TelegramBotAPIError,
+)
+from hasta_la_vista_money.notifications.services.telegram_webhook_admin_service import (  # noqa: E501
+    TelegramWebhookConfigError,
 )
 from hasta_la_vista_money.users.views.profile import profile_page_context
 
@@ -54,6 +62,16 @@ def _telegram_link_service(request: HttpRequest) -> TelegramLinkServiceProtocol:
     return cast(
         'TelegramLinkServiceProtocol',
         request_with_container.container.notifications.telegram_link_service(),
+    )
+
+
+def _telegram_webhook_admin_service(
+    request: HttpRequest,
+) -> TelegramWebhookAdminServiceProtocol:
+    request_with_container = cast('RequestWithContainer', request)
+    return cast(
+        'TelegramWebhookAdminServiceProtocol',
+        request_with_container.container.notifications.telegram_webhook_admin_service(),
     )
 
 
@@ -306,5 +324,121 @@ class TelegramTestNotificationView(LoginRequiredMixin, View):
             messages.error(
                 request,
                 _('Не удалось отправить тестовое уведомление в Telegram.'),
+            )
+        return _profile_notifications_redirect(user)
+
+
+logger = logging.getLogger(__name__)
+
+
+class SuperuserTelegramWebhookBaseView(
+    LoginRequiredMixin,
+    UserPassesTestMixin,
+    View,
+):
+    def test_func(self) -> bool:
+        return bool(self.request.user.is_superuser)
+
+    def handle_no_permission(self) -> HttpResponseRedirect:
+        if self.request.user.is_authenticated:
+            raise PermissionDenied
+        return super().handle_no_permission()
+
+
+class TelegramWebhookStatusView(SuperuserTelegramWebhookBaseView):
+    def post(self, request: HttpRequest) -> HttpResponse:
+        service = _telegram_webhook_admin_service(request)
+        status_data = service.get_status(include_live=True)
+        if status_data['live_error']:
+            logger.warning(
+                'telegram_webhook_status_failed',
+                extra={'error': status_data['live_error']},
+            )
+            status_data = {**status_data, 'live_error': 'api_error'}
+            messages.error(
+                request,
+                _('Не удалось получить статус Telegram webhook.'),
+            )
+        else:
+            messages.success(
+                request,
+                _('Статус Telegram webhook обновлён.'),
+            )
+        context = profile_page_context(
+            request,
+            tab='notifications',
+            telegram_webhook_status=status_data,
+        )
+        return render(request, 'users/profile.html', context)
+
+
+class TelegramWebhookRegisterView(SuperuserTelegramWebhookBaseView):
+    def post(self, request: HttpRequest) -> HttpResponseRedirect:
+        user = cast('User', request.user)
+        service = _telegram_webhook_admin_service(request)
+        try:
+            webhook_url = service.register_webhook()
+        except TelegramWebhookConfigError as exc:
+            logger.warning(
+                'telegram_webhook_register_config_error',
+                extra={'error': str(exc)},
+            )
+            messages.error(
+                request,
+                _(
+                    'Не удалось зарегистрировать Telegram webhook: '
+                    'проверьте настройки сервера (HTTPS BASE_URL, токен, '
+                    'секрет).',
+                ),
+            )
+        except TelegramBotAPIError as exc:
+            logger.warning(
+                'telegram_webhook_register_api_error',
+                extra={'status_code': exc.status_code},
+            )
+            messages.error(
+                request,
+                _('Не удалось зарегистрировать Telegram webhook.'),
+            )
+        else:
+            messages.success(
+                request,
+                _('Telegram webhook зарегистрирован: %(url)s')
+                % {'url': webhook_url},
+            )
+        return _profile_notifications_redirect(user)
+
+
+class TelegramWebhookDeleteView(SuperuserTelegramWebhookBaseView):
+    def post(self, request: HttpRequest) -> HttpResponseRedirect:
+        user = cast('User', request.user)
+        service = _telegram_webhook_admin_service(request)
+        try:
+            service.delete_webhook()
+        except TelegramWebhookConfigError as exc:
+            logger.warning(
+                'telegram_webhook_delete_config_error',
+                extra={'error': str(exc)},
+            )
+            messages.error(
+                request,
+                _(
+                    'Не удалось удалить Telegram webhook: '
+                    'проверьте настройки сервера.',
+                ),
+            )
+        except TelegramBotAPIError as exc:
+            logger.warning(
+                'telegram_webhook_delete_api_error',
+                extra={'status_code': exc.status_code},
+            )
+            messages.error(
+                request,
+                _('Не удалось удалить Telegram webhook.'),
+            )
+        else:
+            messages.success(
+                request,
+                _('Telegram webhook удалён.'),
             )
         return _profile_notifications_redirect(user)

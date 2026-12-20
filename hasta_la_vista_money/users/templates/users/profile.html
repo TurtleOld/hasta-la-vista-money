@@ -289,6 +289,91 @@
                                     </button>
                                 </form>
                             </section>
+                            {% if request.user.is_superuser and telegram_webhook_status %}
+                                <section class="profile-section-card mt-4" hx-history="false">
+                                    <h2 class="profile-section-title">{% translate 'Управление Telegram-ботом (администратор)' %}</h2>
+                                    <ul class="profile-help-text space-y-1">
+                                        <li>
+                                            TELEGRAM_BOT_TOKEN:
+                                            {% if telegram_webhook_status.token_configured %}
+                                                <strong>{% translate 'Настроен' %}</strong>
+                                            {% else %}
+                                                <strong>{% translate 'Не настроен' %}</strong>
+                                            {% endif %}
+                                        </li>
+                                        <li>
+                                            TELEGRAM_WEBHOOK_SECRET:
+                                            {% if telegram_webhook_status.secret_configured %}
+                                                <strong>{% translate 'Настроен' %}</strong>
+                                            {% else %}
+                                                <strong>{% translate 'Не настроен' %}</strong>
+                                            {% endif %}
+                                        </li>
+                                        <li>
+                                            BASE_URL:
+                                            {% if telegram_webhook_status.base_url_configured %}
+                                                <strong>{% translate 'Настроен' %}</strong>
+                                            {% else %}
+                                                <strong>{% translate 'Не настроен' %}</strong>
+                                            {% endif %}
+                                        </li>
+                                        {% if telegram_webhook_status.default_webhook_url %}
+                                            <li>
+                                                {% translate 'URL по умолчанию' %}: <code>{{ telegram_webhook_status.default_webhook_url }}</code>
+                                            </li>
+                                        {% endif %}
+                                    </ul>
+
+                                    {% if telegram_webhook_status.live_status %}
+                                        <div class="notifications-hint mt-3">
+                                            {% include 'partials/_icon.html' with icon='information-circle' %}
+                                            <div>
+                                                <p>
+                                                    {% translate 'Активный webhook URL' %}:
+                                                    {% if telegram_webhook_status.live_status.url %}
+                                                        <code>{{ telegram_webhook_status.live_status.url }}</code>
+                                                    {% else %}
+                                                        {% translate 'не установлен' %}
+                                                    {% endif %}
+                                                </p>
+                                                <p>
+                                                    {% blocktranslate with count=telegram_webhook_status.live_status.pending_update_count %}Ожидающих обновлений: {{ count }}{% endblocktranslate %}
+                                                </p>
+                                                <p>
+                                                    {% if telegram_webhook_status.live_status.has_last_error %}
+                                                        {% translate 'Последняя ошибка доставки: есть' %}
+                                                    {% else %}
+                                                        {% translate 'Последняя ошибка доставки: нет' %}
+                                                    {% endif %}
+                                                </p>
+                                            </div>
+                                        </div>
+                                    {% elif telegram_webhook_status.live_error %}
+                                        <p class="profile-field-error mt-3">{% translate 'Не удалось получить статус Telegram webhook.' %}</p>
+                                    {% endif %}
+
+                                    <div class="flex flex-wrap gap-2 mt-3">
+                                        <form method="post" action="{% url 'notifications:telegram_webhook_status' %}">
+                                            {% csrf_token %}
+                                            <button type="submit" class="profile-button profile-button-secondary">
+                                                <span>{% translate 'Проверить статус' %}</span>
+                                            </button>
+                                        </form>
+                                        <form method="post" action="{% url 'notifications:telegram_webhook_register' %}">
+                                            {% csrf_token %}
+                                            <button type="submit" class="profile-button profile-button-primary">
+                                                <span>{% translate 'Зарегистрировать webhook' %}</span>
+                                            </button>
+                                        </form>
+                                        <form method="post" action="{% url 'notifications:telegram_webhook_delete' %}">
+                                            {% csrf_token %}
+                                            <button type="submit" class="profile-button profile-button-danger">
+                                                <span>{% translate 'Удалить webhook' %}</span>
+                                            </button>
+                                        </form>
+                                    </div>
+                                </section>
+                            {% endif %}
                         </div>
                     </div>
                 </div>

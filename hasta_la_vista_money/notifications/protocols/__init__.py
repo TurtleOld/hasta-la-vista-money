@@ -14,6 +14,7 @@ from hasta_la_vista_money.notifications.protocols.services import (
 from hasta_la_vista_money.notifications.protocols.telegram import (
     TelegramBotClientProtocol,
     TelegramLinkServiceProtocol,
+    TelegramWebhookAdminServiceProtocol,
     TelegramWebhookServiceProtocol,
 )
 
@@ -25,5 +26,6 @@ __all__ = [
     'ObligationRuleProtocol',
     'TelegramBotClientProtocol',
     'TelegramLinkServiceProtocol',
+    'TelegramWebhookAdminServiceProtocol',
     'TelegramWebhookServiceProtocol',
 ]
