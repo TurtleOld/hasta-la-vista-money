@@ -1,5 +1,41 @@
 # История изменений
 
+## [2.30.0](https://github.com/TurtleOld/hasta-la-vista-money/compare/v2.29.0...v2.30.0) (2026-12-20)
+
+
+### ✨ Новые возможности
+
+* **dashboard:** remove disclaimer and add default starter widgets ([#1334](https://github.com/TurtleOld/hasta-la-vista-money/issues/1334)) ([6825613](https://github.com/TurtleOld/hasta-la-vista-money/commit/682561356f7ede15af5fdd327bafa6714485c0bc))
+* **finance_account:** add local merchant categorization service with pg_trgm ([#1318](https://github.com/TurtleOld/hasta-la-vista-money/issues/1318)) ([a8b02ff](https://github.com/TurtleOld/hasta-la-vista-money/commit/a8b02ff13778b2575c5307926e1587094da52854))
+* **finance_account:** add merchant rules management in categories and TransactionUpdateView ([#1321](https://github.com/TurtleOld/hasta-la-vista-money/issues/1321)) ([fcfd246](https://github.com/TurtleOld/hasta-la-vista-money/commit/fcfd246430c46b144729aead7173a2932713f10b))
+* **finance_account:** add month pulse to accounts dashboard ([#1354](https://github.com/TurtleOld/hasta-la-vista-money/issues/1354)) ([40761a5](https://github.com/TurtleOld/hasta-la-vista-money/commit/40761a571a242bcff0f2814b3520491b788f773d))
+* **finance_account:** add transparent category suggestions and memory policy to statement markup ([#1320](https://github.com/TurtleOld/hasta-la-vista-money/issues/1320)) ([9b921e4](https://github.com/TurtleOld/hasta-la-vista-money/commit/9b921e4d6acf35e0daee054576d122516dd11395))
+* **finance_account:** group accounts on the dashboard ([#1355](https://github.com/TurtleOld/hasta-la-vista-money/issues/1355)) ([8e4f371](https://github.com/TurtleOld/hasta-la-vista-money/commit/8e4f371da58732e59348e44c10ff415893793e80))
+* **finance_account:** show account balance and currency and add transfer tab ([#1333](https://github.com/TurtleOld/hasta-la-vista-money/issues/1333)) ([ccfcad3](https://github.com/TurtleOld/hasta-la-vista-money/commit/ccfcad3ade8c462b0a93f487f68f399783e4ec31))
+* **finance_account:** show credit debt and upcoming payments ([#1353](https://github.com/TurtleOld/hasta-la-vista-money/issues/1353)) ([f1b0a1d](https://github.com/TurtleOld/hasta-la-vista-money/commit/f1b0a1d44db49170c14cc125e18eb582d6e7e1b4))
+* **finance_account:** unify merchant key normalization and sberbank row b extraction ([#1316](https://github.com/TurtleOld/hasta-la-vista-money/issues/1316)) ([c04ae8d](https://github.com/TurtleOld/hasta-la-vista-money/commit/c04ae8d4ac5f42f9b1c809e1f2b3061cb2d0c9ea))
+* **notifications:** add budget and anomaly monitoring rules ([#1345](https://github.com/TurtleOld/hasta-la-vista-money/issues/1345)) ([d5dd4c4](https://github.com/TurtleOld/hasta-la-vista-money/commit/d5dd4c4ded2a8a9dfc5e23099411f66011d40ccf))
+* **notifications:** add email delivery and scheduled digests ([#1346](https://github.com/TurtleOld/hasta-la-vista-money/issues/1346)) ([181b7d8](https://github.com/TurtleOld/hasta-la-vista-money/commit/181b7d8181777fcb8fda85667d72105e5f26963c))
+* **notifications:** add notification center and preferences ([#1343](https://github.com/TurtleOld/hasta-la-vista-money/issues/1343)) ([0bf1fa6](https://github.com/TurtleOld/hasta-la-vista-money/commit/0bf1fa6ca64975c70b172263469c4aa1ae797675))
+* **notifications:** add telegram bot delivery ([#1347](https://github.com/TurtleOld/hasta-la-vista-money/issues/1347)) ([dbc115a](https://github.com/TurtleOld/hasta-la-vista-money/commit/dbc115ad5c3cc7777a2b387e438952c764c2700f))
+* **notifications:** evaluate obligations and cashflow risk ([#1344](https://github.com/TurtleOld/hasta-la-vista-money/issues/1344)) ([3c4e26b](https://github.com/TurtleOld/hasta-la-vista-money/commit/3c4e26b20e0bac56557bfa0f05d9e8d7d8d254ef))
+* **notifications:** manage telegram webhook from profile ([#1348](https://github.com/TurtleOld/hasta-la-vista-money/issues/1348)) ([7d71f14](https://github.com/TurtleOld/hasta-la-vista-money/commit/7d71f14ce1dbb58bf203649b4c7cfc57d9313fdc))
+* **users:** add email password reset with axes protection and extensible delivery channels ([#1335](https://github.com/TurtleOld/hasta-la-vista-money/issues/1335)) ([350a707](https://github.com/TurtleOld/hasta-la-vista-money/commit/350a707e6d55eabee41f2ac89a776b412738f1c9))
+* **users:** replace multiselect filters with chip dropdown and fix back navigation on detailed statistics ([#1336](https://github.com/TurtleOld/hasta-la-vista-money/issues/1336)) ([1b9f113](https://github.com/TurtleOld/hasta-la-vista-money/commit/1b9f11318802e5b1545f3ee87e818ed79996db74))
+
+
+### 🐛 Исправления
+
+* **finance_account:** harden merchant rule migration, transfer detection, and rule updates ([#1322](https://github.com/TurtleOld/hasta-la-vista-money/issues/1322)) ([1600d7d](https://github.com/TurtleOld/hasta-la-vista-money/commit/1600d7d7cbdfee50c9c610ae40be3eb2856ef142))
+* **notifications:** harden delivery and authorization ([#1349](https://github.com/TurtleOld/hasta-la-vista-money/issues/1349)) ([5687c6d](https://github.com/TurtleOld/hasta-la-vista-money/commit/5687c6d0c38b5ef61dd1cb4ca7ad8eac5de65f09))
+* **ui:** show budget link in mobile menu for all authenticated users ([#1331](https://github.com/TurtleOld/hasta-la-vista-money/issues/1331)) ([2892c06](https://github.com/TurtleOld/hasta-la-vista-money/commit/2892c06227ffe4c5672bcf8e1f5d1e13c8cbfb14))
+* **users:** restore family group management in profile ([#1332](https://github.com/TurtleOld/hasta-la-vista-money/issues/1332)) ([f8ea152](https://github.com/TurtleOld/hasta-la-vista-money/commit/f8ea152b417dd858f842532f2b3d94b508b30385))
+
+
+### ♻️ Рефакторинг
+
+* **finance_account:** remove statement LLM classifier and route broad rules to markup ([#1319](https://github.com/TurtleOld/hasta-la-vista-money/issues/1319)) ([b531c0a](https://github.com/TurtleOld/hasta-la-vista-money/commit/b531c0a4717755381331634a5315ce23ae48612d))
+
 ## [2.29.0](https://github.com/TurtleOld/hasta-la-vista-money/compare/v2.28.1...v2.29.0) (2026-12-12)
 
 
