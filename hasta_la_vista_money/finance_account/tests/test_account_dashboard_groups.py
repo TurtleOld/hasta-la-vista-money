@@ -475,7 +475,7 @@ class HeroAndSidebarLayoutTest(AccountDashboardBase):
         self.assertEqual(content.count('analytics-currency-switcher'), 1)
         self.assertEqual(content.count('Валюта аналитики'), 1)
         pulse_start = content.index('id="accounts-month-pulse"')
-        pulse_end = content.index('accounts-page-hd', pulse_start)
+        pulse_end = content.index('accounts-toolbar', pulse_start)
         pulse = content[pulse_start:pulse_end]
         self.assertIn('analytics-currency-switcher', pulse)
         trend_start = content.index('id="balance-trend-widget"')
