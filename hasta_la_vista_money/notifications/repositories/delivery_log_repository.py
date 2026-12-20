@@ -1,10 +1,11 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
 from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.utils import timezone
 
+from hasta_la_vista_money import constants
 from hasta_la_vista_money.notifications.models import (
     Notification,
     NotificationDeliveryLog,
@@ -112,8 +113,35 @@ class NotificationDeliveryLogRepository:
             notification=notification,
             channel=channel,
             delivery_kind=NotificationDeliveryLog.DeliveryKind.INSTANT,
-            period_key='',
+            period_key=f'occ:{notification.occurrence_version}',
             now=now,
+        )
+
+    def fail_stale_pending(
+        self,
+        *,
+        user: 'User | None' = None,
+        now: datetime | None = None,
+        lease_minutes: int | None = None,
+    ) -> int:
+        current = now if now is not None else timezone.now()
+        minutes = (
+            lease_minutes
+            if lease_minutes is not None
+            else constants.NOTIFICATION_DELIVERY_PENDING_LEASE_MINUTES
+        )
+        cutoff = current - timedelta(minutes=minutes)
+        queryset = NotificationDeliveryLog.objects.filter(
+            status=NotificationDeliveryLog.Status.PENDING,
+            updated_at__lt=cutoff,
+        )
+        if user is not None:
+            queryset = queryset.filter(user=user)
+        return queryset.update(
+            status=NotificationDeliveryLog.Status.FAILED,
+            error_message=constants.NOTIFICATION_STALE_PENDING_ERROR,
+            next_retry_at=None,
+            updated_at=current,
         )
 
     def claim_period(
@@ -168,25 +196,22 @@ class NotificationDeliveryLogRepository:
         error_message: str = '',
         sent_at: datetime | None = None,
         next_retry_at: datetime | None = None,
-    ) -> None:
-        with transaction.atomic():
-            log = (
-                NotificationDeliveryLog.objects.select_for_update(
-                    of=('self',),
-                )
-                .order_by('pk')
-                .get(pk=log_id)
-            )
-            log.status = status
-            log.error_message = error_message
-            log.sent_at = sent_at
-            log.next_retry_at = next_retry_at
-            log.save(
-                update_fields=[
-                    'status',
-                    'error_message',
-                    'sent_at',
-                    'next_retry_at',
-                    'updated_at',
-                ],
-            )
+    ) -> bool:
+        updated = NotificationDeliveryLog.objects.filter(
+            pk=log_id,
+            status=NotificationDeliveryLog.Status.PENDING,
+        ).update(
+            status=status,
+            error_message=error_message,
+            sent_at=sent_at,
+            next_retry_at=next_retry_at,
+            updated_at=timezone.now(),
+        )
+        return updated > 0
+
+    def release_pending(self, log_id: int) -> bool:
+        deleted, _ = NotificationDeliveryLog.objects.filter(
+            pk=log_id,
+            status=NotificationDeliveryLog.Status.PENDING,
+        ).delete()
+        return deleted > 0

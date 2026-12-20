@@ -50,6 +50,35 @@ class CashflowGapRule:
         self.account_service = account_service
         self.recurring_service = recurring_service
 
+    def prepare(
+        self,
+        owners: Sequence['User'],
+        preference: 'NotificationPreference',
+        today: date,
+        *,
+        now: datetime | None = None,
+        is_family: bool = False,
+    ) -> None:
+        del is_family
+        owners_list = sorted(owners, key=lambda owner: owner.pk)
+        if not owners_list:
+            return
+        horizon_end = today + timedelta(days=preference.cashflow_horizon_days)
+        for operation in self.obligations_repository.recurring_operations(
+            owners_list,
+        ):
+            owner_today = (
+                local_date(operation.user, now) if now is not None else today
+            )
+            try:
+                self.recurring_service.ensure_planned(
+                    operation,
+                    owner_today,
+                    end_date=horizon_end,
+                )
+            except ValidationError:
+                continue
+
     def evaluate(
         self,
         owners: Sequence['User'],
@@ -86,7 +115,6 @@ class CashflowGapRule:
             base_today,
             horizon_end,
             mandatory,
-            now=now,
         )
         balances = self.obligations_repository.liquid_balances_by_currency(
             owners_list,
@@ -197,25 +225,9 @@ class CashflowGapRule:
         today: date,
         horizon_end: date,
         mandatory: dict[str, Decimal],
-        *,
-        now: datetime | None = None,
     ) -> None:
         if not owners:
             return
-        for operation in self.obligations_repository.recurring_operations(
-            owners,
-        ):
-            owner_today = (
-                local_date(operation.user, now) if now is not None else today
-            )
-            try:
-                self.recurring_service.ensure_planned(
-                    operation,
-                    owner_today,
-                    end_date=horizon_end,
-                )
-            except ValidationError:
-                continue
         for planned in self.obligations_repository.expected_planned_operations(
             owners,
             due_from=today,

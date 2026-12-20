@@ -4,7 +4,7 @@ from datetime import timedelta
 from typing import TYPE_CHECKING
 
 from django.conf import settings
-from django.db import transaction
+from django.db import connection, transaction
 from django.utils import timezone
 from django.utils.translation import gettext as _
 
@@ -19,6 +19,7 @@ from hasta_la_vista_money.notifications.services.telegram_client import (
     format_delivery_error,
 )
 from hasta_la_vista_money.notifications.types import DeliveryResult
+from hasta_la_vista_money.users.models import User
 
 if TYPE_CHECKING:
     from hasta_la_vista_money.notifications.protocols.telegram import (
@@ -31,7 +32,6 @@ if TYPE_CHECKING:
         TelegramConnectionRepository,
         TelegramLinkTokenRepository,
     )
-    from hasta_la_vista_money.users.models import User
 
 
 def _hash_token(raw_token: str) -> str:
@@ -66,6 +66,17 @@ class TelegramLinkService:
     def get_connection(self, user: 'User') -> TelegramConnection | None:
         return self.connection_repository.get_by_user(user)
 
+    @staticmethod
+    def _lock_user(user_id: int) -> None:
+        if connection.vendor == 'postgresql':
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    'SELECT pg_advisory_xact_lock(hashtext(%s), %s)',
+                    ['telegram_link', user_id],
+                )
+        else:
+            User.objects.select_for_update().filter(pk=user_id).first()
+
     def create_link_token(
         self,
         user: 'User',
@@ -77,6 +88,7 @@ class TelegramLinkService:
             minutes=constants.TELEGRAM_LINK_TOKEN_TTL_MINUTES,
         )
         with transaction.atomic():
+            self._lock_user(user.pk)
             self.token_repository.invalidate_unused_for_user(user, now)
             token_obj = self.token_repository.create(
                 user,
@@ -100,18 +112,22 @@ class TelegramLinkService:
         if not clean_token:
             return None
         token_hash = _hash_token(clean_token)
-        now = timezone.now()
+        user_id = self.token_repository.get_user_id_by_token_hash(token_hash)
+        if user_id is None:
+            return None
         with transaction.atomic():
+            self._lock_user(user_id)
+            now = timezone.now()
             token = self.token_repository.consume(token_hash, now)
             if token is None:
                 return None
-            connection = self.connection_repository.bind_chat(
+            connection_obj = self.connection_repository.bind_chat(
                 token.user,
                 chat_id=chat_id,
                 telegram_username=telegram_username,
                 now=now,
             )
-            if connection is None:
+            if connection_obj is None:
                 transaction.set_rollback(True)
                 return None
             preference = self.preference_repository.get_or_create(token.user)
@@ -120,11 +136,16 @@ class TelegramLinkService:
                 preference.save(
                     update_fields=['telegram_enabled', 'updated_at'],
                 )
-            return connection
+            return connection_obj
 
     def disconnect(self, user: 'User') -> bool:
         with transaction.atomic():
+            self._lock_user(user.pk)
             removed = self.connection_repository.disconnect_user(user)
+            self.token_repository.invalidate_unused_for_user(
+                user,
+                timezone.now(),
+            )
             preference = self.preference_repository.get_existing(user)
             if preference is not None and preference.telegram_enabled:
                 preference.telegram_enabled = False
@@ -134,10 +155,21 @@ class TelegramLinkService:
             return removed
 
     def stop_by_chat_id(self, chat_id: int) -> bool:
+        user_id = self.connection_repository.get_user_id_by_chat_id(chat_id)
+        if user_id is None:
+            return False
         with transaction.atomic():
+            self._lock_user(user_id)
             user = self.connection_repository.stop_by_chat_id(chat_id)
-            if user is None:
+            if user is None or user.pk != user_id:
+                if user is None:
+                    return False
+                transaction.set_rollback(True)
                 return False
+            self.token_repository.invalidate_unused_for_user(
+                user,
+                timezone.now(),
+            )
             preference = self.preference_repository.get_existing(user)
             if preference is not None and preference.telegram_enabled:
                 preference.telegram_enabled = False

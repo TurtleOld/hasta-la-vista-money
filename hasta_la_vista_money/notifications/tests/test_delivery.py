@@ -417,6 +417,7 @@ class NotificationDispatchServiceTest(TestCase):
             notification=retryable,
             channel=NotificationDeliveryLog.Channel.EMAIL,
             delivery_kind=NotificationDeliveryLog.DeliveryKind.INSTANT,
+            period_key='occ:1',
             status=NotificationDeliveryLog.Status.FAILED,
             error_message='retryable: connection refused',
         )

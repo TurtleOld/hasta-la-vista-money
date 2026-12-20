@@ -71,6 +71,10 @@ class Notification(models.Model):
         default=Status.ACTIVE,
         verbose_name=_('Статус'),
     )
+    occurrence_version = models.PositiveIntegerField(
+        default=1,
+        verbose_name=_('Версия возникновения'),
+    )
     dedup_key = models.CharField(
         max_length=255,
         verbose_name=_('Ключ дедупликации'),
@@ -402,7 +406,13 @@ class NotificationDeliveryLog(models.Model):
         ordering: ClassVar[list[str]] = ['-created_at', '-pk']
         constraints: ClassVar[list[models.BaseConstraint]] = [
             models.UniqueConstraint(
-                fields=['user', 'notification', 'channel', 'delivery_kind'],
+                fields=[
+                    'user',
+                    'notification',
+                    'channel',
+                    'delivery_kind',
+                    'period_key',
+                ],
                 condition=models.Q(
                     delivery_kind='instant',
                     notification__isnull=False,

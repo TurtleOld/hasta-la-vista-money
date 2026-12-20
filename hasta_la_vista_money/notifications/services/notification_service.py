@@ -17,6 +17,9 @@ from hasta_la_vista_money.notifications.repositories import (
     NotificationPreferenceRepository,
     NotificationRepository,
 )
+from hasta_la_vista_money.notifications.repositories.notification_repository import (  # noqa: E501
+    is_family_notification_accessible,
+)
 from hasta_la_vista_money.users.services.groups import readable_users
 
 if TYPE_CHECKING:
@@ -36,6 +39,7 @@ UPSERT_UPDATE_FIELDS: Final = (
     'currency',
     'payload',
     'status',
+    'occurrence_version',
     'resolved_at',
     'snoozed_until',
     'updated_at',
@@ -118,6 +122,7 @@ class NotificationService:
             if notification.status == Notification.Status.RESOLVED:
                 notification.status = Notification.Status.ACTIVE
                 notification.resolved_at = None
+                notification.occurrence_version += 1
             elif notification.status == Notification.Status.SNOOZED and (
                 notification.snoozed_until is None
                 or notification.snoozed_until <= now
@@ -165,6 +170,7 @@ class NotificationService:
                 user,
                 notification_id,
             )
+            self._ensure_family_accessible(user, notification)
             now = timezone.now()
             if notification.status in (
                 Notification.Status.ACTIVE,
@@ -220,6 +226,7 @@ class NotificationService:
                 user,
                 notification_id,
             )
+            self._ensure_family_accessible(user, notification)
             if notification.status in (
                 Notification.Status.DISMISSED,
                 Notification.Status.RESOLVED,
@@ -242,6 +249,7 @@ class NotificationService:
                 user,
                 notification_id,
             )
+            self._ensure_family_accessible(user, notification)
             if notification.status in (
                 Notification.Status.DISMISSED,
                 Notification.Status.RESOLVED,
@@ -259,6 +267,18 @@ class NotificationService:
         return {
             member.pk for member in readable_users(user, constants.FAMILY_SCOPE)
         }
+
+    def _ensure_family_accessible(
+        self,
+        user: 'User',
+        notification: Notification,
+    ) -> None:
+        accessible_family_ids = self._accessible_family_ids(user)
+        if not is_family_notification_accessible(
+            notification.payload,
+            accessible_family_ids,
+        ):
+            raise Notification.DoesNotExist
 
     def unread_count(self, user: 'User') -> int:
         return self.notification_repository.unread_count(

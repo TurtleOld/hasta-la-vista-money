@@ -41,6 +41,19 @@ def _payload_member_ids(payload: Any) -> set[int]:
     return members
 
 
+def is_family_notification_accessible(
+    payload: Any,
+    accessible_family_ids: set[int] | None,
+) -> bool:
+    if accessible_family_ids is None:
+        return True
+    members = _payload_member_ids(payload)
+    is_family = isinstance(payload, dict) and bool(payload.get('is_family'))
+    if is_family and not members:
+        return False
+    return not (members and not members.issubset(accessible_family_ids))
+
+
 def _exclude_unreadable_family(
     queryset: QuerySet[Notification],
     accessible_family_ids: set[int] | None,
@@ -54,12 +67,9 @@ def _exclude_unreadable_family(
         | Q(payload__has_key='owner_id'),
     ).values_list('pk', 'payload')
     for pk, payload in family_rows:
-        members = _payload_member_ids(payload)
-        is_family = isinstance(payload, dict) and bool(
-            payload.get('is_family'),
-        )
-        if (is_family and not members) or (
-            members and not members.issubset(accessible_family_ids)
+        if not is_family_notification_accessible(
+            payload,
+            accessible_family_ids,
         ):
             hidden.append(pk)
     if hidden:
@@ -95,12 +105,20 @@ class NotificationRepository:
         self,
         user: 'User',
         notification_id: int,
+        *,
+        accessible_family_ids: set[int] | None = None,
     ) -> Notification:
-        return (
+        notification = (
             Notification.objects.select_for_update(of=('self',))
             .order_by('pk')
             .get(pk=notification_id, user=user)
         )
+        if not is_family_notification_accessible(
+            notification.payload,
+            accessible_family_ids,
+        ):
+            raise Notification.DoesNotExist
+        return notification
 
     def save_fields(
         self,
@@ -166,6 +184,31 @@ class NotificationRepository:
             queryset,
             accessible_family_ids,
         ).order_by('-created_at', '-pk')
+
+    def get_active_for_delivery(
+        self,
+        user: 'User',
+        notification_id: int,
+        *,
+        now: datetime,
+        accessible_family_ids: set[int] | None = None,
+    ) -> Notification | None:
+        notification = (
+            Notification.objects.filter(
+                user=user,
+                pk=notification_id,
+            )
+            .filter(_unread_filter(now))
+            .first()
+        )
+        if notification is None:
+            return None
+        if not is_family_notification_accessible(
+            notification.payload,
+            accessible_family_ids,
+        ):
+            return None
+        return notification
 
     def unread_count(
         self,

@@ -42,7 +42,7 @@ class RecurringOperationRule:
         self.obligations_repository = obligations_repository
         self.recurring_service = recurring_service
 
-    def evaluate(
+    def prepare(
         self,
         owners: Sequence['User'],
         preference: 'NotificationPreference',
@@ -50,13 +50,13 @@ class RecurringOperationRule:
         *,
         now: datetime | None = None,
         is_family: bool = False,
-    ) -> list[RuleNotification]:
+    ) -> None:
         del is_family
-        owners_list = list(owners)
+        owners_list = sorted(owners, key=lambda owner: owner.pk)
+        if not owners_list:
+            return
         rule_today = (
-            local_date(owners_list[0], now)
-            if now is not None and owners_list
-            else today
+            local_date(owners_list[0], now) if now is not None else today
         )
         until = rule_today + timedelta(days=preference.recurring_remind_days)
         for operation in self.obligations_repository.recurring_operations(
@@ -75,6 +75,24 @@ class RecurringOperationRule:
                 )
             except ValidationError:
                 continue
+
+    def evaluate(
+        self,
+        owners: Sequence['User'],
+        preference: 'NotificationPreference',
+        today: date,
+        *,
+        now: datetime | None = None,
+        is_family: bool = False,
+    ) -> list[RuleNotification]:
+        del is_family
+        owners_list = list(owners)
+        rule_today = (
+            local_date(owners_list[0], now)
+            if now is not None and owners_list
+            else today
+        )
+        until = rule_today + timedelta(days=preference.recurring_remind_days)
         notifications: list[RuleNotification] = []
         for planned in self.obligations_repository.expected_planned_operations(
             owners_list,
