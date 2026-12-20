@@ -12693,6 +12693,9 @@ msgstr "Last delivery error: no"
 msgid "Долг по кредиткам:"
 msgstr "Credit card debt:"
 
+msgid "Доступно по кредиткам:"
+msgstr "Available on credit cards:"
+
 msgid "Доступно на кредитных счетах:"
 msgstr "Available on credit accounts:"
 

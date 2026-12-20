@@ -39,6 +39,14 @@
                             {% endfor %}
                         </span>
                     </div>
+                    <div id="accounts-hero-credit" class="accounts-hero-summary{% if not credit_card_available_by_currency %} is-hidden-icon{% endif %}">
+                        <span class="accounts-hero-summary-label">{% translate 'Доступно по кредиткам:' %}</span>
+                        <span class="accounts-hero-summary-value hide-target">
+                            {% for currency, amount in credit_card_available_by_currency.items %}
+                                {{ amount|comma }}<span class="cur">{{ currency }}</span>{% if not forloop.last %} · {% endif %}
+                            {% endfor %}
+                        </span>
+                    </div>
                     <div id="accounts-hero-deposits" class="accounts-hero-summary{% if not deposit_balances_in_group %} is-hidden-icon{% endif %}">
                         <span class="accounts-hero-summary-label">{% translate 'Вклады:' %}</span>
                         <span class="accounts-hero-summary-value hide-target">

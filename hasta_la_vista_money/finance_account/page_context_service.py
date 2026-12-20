@@ -222,6 +222,14 @@ class AccountPageContextService:
                 accounts_for_summary.credit(),
             )
         )
+        credit_card_available_by_currency = (
+            self.account_service.get_balances_by_currency(
+                accounts_for_summary.filter(
+                    type_account=constants.ACCOUNT_TYPE_CREDIT_CARD,
+                    balance__gt=0,
+                ),
+            )
+        )
         deposit_balances_in_group = (
             self.account_service.get_balances_by_currency(
                 accounts_for_summary.filter(
@@ -234,6 +242,9 @@ class AccountPageContextService:
             'sum_all_accounts': sum_all_accounts,
             'sum_all_accounts_in_group': debit_balances_in_group,
             'credit_balances_in_group': credit_balances_in_group,
+            'credit_card_available_by_currency': (
+                credit_card_available_by_currency
+            ),
             'deposit_balances_in_group': deposit_balances_in_group,
             'total_credit_debt': total_credit_debt,
             'credit_debt_by_currency': debt_by_currency,

@@ -439,10 +439,46 @@ class AccountDashboardHeroAndUpcomingViewTest(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'accounts-hero-credit-debt')
         self.assertContains(response, '30 000')
+        self.assertContains(response, 'id="accounts-hero-credit"')
+        self.assertContains(response, 'Доступно по кредиткам:')
+        self.assertContains(response, '70 000')
+        content = response.content.decode('utf-8')
+        hero_credit_block = content.split('id="accounts-hero-credit"', 1)[
+            1
+        ].split('</div>', 1)[0]
+        self.assertNotIn(
+            'accounts-hero-summary-value-negative',
+            hero_credit_block,
+        )
         self.assertContains(
             response,
             'На ближайшие 14 дней обязательных платежей нет',
         )
+
+    def test_hero_credit_available_counts_only_credit_cards(self) -> None:
+        Account.objects.create(
+            user=self.user,
+            name_account='Потребительский кредит',
+            balance=Decimal('200000.00'),
+            limit_credit=Decimal('200000.00'),
+            currency='RUB',
+            type_account=constants.ACCOUNT_TYPE_CREDIT,
+            bank=self.sberbank,
+        )
+
+        response = self.client.get(reverse('finance_account:list'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.context['credit_card_available_by_currency'],
+            {'RUB': Decimal('70000.00')},
+        )
+        content = response.content.decode('utf-8')
+        hero_credit_block = content.split('id="accounts-hero-credit"', 1)[
+            1
+        ].split('</div>', 1)[0]
+        self.assertIn('70 000', hero_credit_block)
+        self.assertNotIn('270 000', hero_credit_block)
 
     def test_htmx_group_switch_includes_oob_blocks(self) -> None:
         family_group = Group.objects.create(name='Семья')
@@ -482,6 +518,19 @@ class AccountDashboardHeroAndUpcomingViewTest(TestCase):
             'id="accounts-hero-credit-debt" hx-swap-oob="true"',
             content,
         )
+        self.assertIn(
+            'id="accounts-hero-credit" hx-swap-oob="true"',
+            content,
+        )
+        hero_credit_oob = content.split(
+            'id="accounts-hero-credit" hx-swap-oob="true"',
+            1,
+        )[1].split('</div>', 1)[0]
+        self.assertNotIn(
+            'accounts-hero-summary-value-negative',
+            hero_credit_oob,
+        )
+        self.assertIn('155 000', hero_credit_oob)
         self.assertIn(
             'id="accounts-upcoming-payments" hx-swap-oob="true"',
             content,
