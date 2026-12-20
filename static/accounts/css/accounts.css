@@ -1368,7 +1368,7 @@
   }
 
   .accounts-row:hover .accounts-row-content:not(.swiping) {
-    transform: translate3d(-12rem, 0, 0);
+    transform: translate3d(calc(-1 * var(--swipe-reveal, 12rem)), 0, 0);
   }
 }
 
