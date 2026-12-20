@@ -41,6 +41,9 @@ from hasta_la_vista_money.finance_account.services.credit_debt import (
     card_debt_for_balance,
     compute_total_credit_debt,
 )
+from hasta_la_vista_money.finance_account.services.month_pulse import (
+    MonthPulseService,
+)
 from hasta_la_vista_money.finance_account.services.protocols import (
     AnalyticsCurrencyServiceProtocol,
     BalanceHistoryServiceProtocol,
@@ -49,6 +52,7 @@ from hasta_la_vista_money.finance_account.services.protocols import (
     BankCalculatorProtocol,
     CreditCalculationServiceProtocol,
     FinancialMovementSourceProtocol,
+    MonthPulseServiceProtocol,
 )
 from hasta_la_vista_money.finance_account.services.transfer_service import (
     TransferService,
@@ -87,6 +91,8 @@ __all__ = [
     'FinancialMovement',
     'FinancialMovementSourceProtocol',
     'GracePeriodInfoDict',
+    'MonthPulseService',
+    'MonthPulseServiceProtocol',
     'PaymentScheduleItemDict',
     'PaymentScheduleStatementDict',
     'RaiffeisenbankCalculator',

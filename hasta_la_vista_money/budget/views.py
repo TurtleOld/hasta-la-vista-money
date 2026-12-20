@@ -21,6 +21,7 @@ from hasta_la_vista_money.budget.presentation import build_budget_matrix_context
 from hasta_la_vista_money.budget.services.budget import (
     get_categories,
 )
+from hasta_la_vista_money.core.ids import positive_int
 from hasta_la_vista_money.finance_account.analytics_currency import (
     AnalyticsCurrency,
     get_analytics_currency,
@@ -49,6 +50,7 @@ class BudgetPageContextDict(TypedDict):
     scope_users: list[User]
     budget_scope: str
     budget_scope_choices: list[BudgetScopeChoiceDict]
+    selected_group_id: str | None
     analytics_currency: AnalyticsCurrency
 
 
@@ -71,10 +73,21 @@ def _scope_choices(
     return choices
 
 
+def _selected_group_pk(request: Any) -> int | None:
+    raw_group_id = request.GET.get('group_id')
+    request_data = getattr(request, 'data', None)
+    request_data_get = getattr(request_data, 'get', None)
+    if raw_group_id is None and callable(request_data_get):
+        raw_group_id = request_data_get('group_id')
+    if raw_group_id is None:
+        return None
+    return positive_int(str(raw_group_id))
+
+
 def _resolve_budget_scope(
     user: User,
     request: Any,
-) -> tuple[str, list[User], list[BudgetScopeChoiceDict]]:
+) -> tuple[str, list[User], list[BudgetScopeChoiceDict], str | None]:
     choices = _scope_choices(user, request)
     allowed_scopes = {choice['value'] for choice in choices}
     raw_scope = request.GET.get('scope')
@@ -85,8 +98,14 @@ def _resolve_budget_scope(
     scope = _normalize_budget_scope(raw_scope)
     if scope not in allowed_scopes:
         scope = 'my'
+    group_pk = _selected_group_pk(request)
+    if group_pk is not None:
+        group_users = readable_users(user, str(group_pk))
+        if group_users:
+            group_scope = 'family' if 'family' in allowed_scopes else scope
+            return group_scope, group_users, choices, str(group_pk)
     scope_users = readable_users(user, scope)
-    return scope, scope_users, choices
+    return scope, scope_users, choices, None
 
 
 class BaseView:
@@ -104,9 +123,11 @@ class BudgetContextMixin:
             raise AttributeError('request attribute is required')
         request = cast('RequestWithContainer', request_obj)
         user = get_object_or_404(User, username=request.user)
-        budget_scope, scope_users, budget_scope_choices = _resolve_budget_scope(
-            user,
-            request,
+        budget_scope, scope_users, budget_scope_choices, selected_group_id = (
+            _resolve_budget_scope(
+                user,
+                request,
+            )
         )
         date_list_repository = request.container.budget.date_list_repository()
         dates = date_list_repository.filter(user__in=scope_users).values_list(
@@ -128,6 +149,7 @@ class BudgetContextMixin:
             'scope_users': scope_users,
             'budget_scope': budget_scope,
             'budget_scope_choices': budget_scope_choices,
+            'selected_group_id': selected_group_id,
             'analytics_currency': get_analytics_currency(request, scope_users),
         }
 
@@ -161,6 +183,7 @@ class BudgetView(
             {
                 'budget_scope': budget_context['budget_scope'],
                 'budget_scope_choices': budget_context['budget_scope_choices'],
+                'selected_group_id': budget_context['selected_group_id'],
                 'analytics_currency': analytics_currency,
             },
         )
@@ -225,6 +248,7 @@ class ExpenseTableView(
             {
                 'budget_scope': budget_context['budget_scope'],
                 'budget_scope_choices': budget_context['budget_scope_choices'],
+                'selected_group_id': budget_context['selected_group_id'],
                 'analytics_currency': analytics_currency,
             },
         )
@@ -273,6 +297,7 @@ class IncomeTableView(
             {
                 'budget_scope': budget_context['budget_scope'],
                 'budget_scope_choices': budget_context['budget_scope_choices'],
+                'selected_group_id': budget_context['selected_group_id'],
                 'analytics_currency': analytics_currency,
             },
         )
@@ -324,7 +349,7 @@ class ExpenseBudgetAPIView(APIView):
     def get(self, request: Any, *args: Any, **kwargs: Any) -> Response:
         user = request.user
         request_with_container = cast('RequestWithContainer', request)
-        _budget_scope, scope_users, _choices = _resolve_budget_scope(
+        _budget_scope, scope_users, _choices, _group_id = _resolve_budget_scope(
             user,
             request,
         )
@@ -392,7 +417,7 @@ class IncomeBudgetAPIView(APIView):
     def get(self, request: Any, *args: Any, **kwargs: Any) -> Response:
         user = request.user
         request_with_container = cast('RequestWithContainer', request)
-        _budget_scope, scope_users, _choices = _resolve_budget_scope(
+        _budget_scope, scope_users, _choices, _group_id = _resolve_budget_scope(
             user,
             request,
         )

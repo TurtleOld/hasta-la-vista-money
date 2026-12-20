@@ -6,6 +6,9 @@ from decimal import Decimal
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 from hasta_la_vista_money.finance_account.models import Account
+from hasta_la_vista_money.finance_account.services.month_pulse import (
+    MonthPulseDict,
+)
 from hasta_la_vista_money.finance_account.services.types import (
     BalanceReconcileCommand,
     BalanceTrendData,
@@ -224,4 +227,19 @@ class BalanceTrendServiceProtocol(Protocol):
         period: str = '30d',
     ) -> BalanceTrendData:
         """Current balance, delta and daily series for `period`."""
+        ...
+
+
+class MonthPulseServiceProtocol(Protocol):
+    """Month pulse KPIs and total budget progress."""
+
+    def build_context(
+        self,
+        user: 'User',
+        users: Iterable['User'],
+        currency: str,
+        *,
+        group_id: str | None = None,
+    ) -> MonthPulseDict:
+        """Build current-month KPIs, budget progress and budget link."""
         ...

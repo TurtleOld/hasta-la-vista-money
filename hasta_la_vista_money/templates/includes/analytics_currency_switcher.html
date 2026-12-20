@@ -1,5 +1,5 @@
 {% load i18n %}{% if analytics_currency.currencies|length > 1 %}
-<div class="btn-group btn-group-sm" role="group" aria-label="{% translate 'Валюта аналитики' %}">
+<div class="btn-group btn-group-sm analytics-currency-switcher" role="group" aria-label="{% translate 'Валюта аналитики' %}">
   {% for code in analytics_currency.currencies %}
     {% if analytics_currency_query %}
       {% querystring analytics_currency_query currency=code as currency_url %}

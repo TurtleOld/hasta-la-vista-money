@@ -18,6 +18,8 @@ from hasta_la_vista_money.finance_account.services import (
     BalanceTrendService,
     BalanceTrendServiceProtocol,
     BankService,
+    MonthPulseService,
+    MonthPulseServiceProtocol,
     TransferService,
 )
 
@@ -28,6 +30,7 @@ class FinanceAccountContainer(containers.DeclarativeContainer):
     transactions = providers.DependenciesContainer()
     deposits = providers.DependenciesContainer()
     users = providers.DependenciesContainer()
+    budget = providers.DependenciesContainer()
 
     account_repository = providers.Singleton(AccountRepository)
     transfer_money_log_repository = providers.Singleton(
@@ -70,6 +73,12 @@ class FinanceAccountContainer(containers.DeclarativeContainer):
     bank_service = providers.Factory(
         BankService,
         bank_repository=bank_repository,
+    )
+    month_pulse_service: providers.Factory[MonthPulseServiceProtocol] = (
+        providers.Factory(
+            MonthPulseService,
+            budget_service=budget.budget_service,
+        )
     )
     account_page_context_service = providers.Factory(
         AccountPageContextService,
