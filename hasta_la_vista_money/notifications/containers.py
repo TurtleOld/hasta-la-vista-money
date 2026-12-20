@@ -7,6 +7,7 @@ from hasta_la_vista_money.notifications.protocols import (
     NotificationServiceProtocol,
     TelegramBotClientProtocol,
     TelegramLinkServiceProtocol,
+    TelegramWebhookAdminServiceProtocol,
     TelegramWebhookServiceProtocol,
 )
 from hasta_la_vista_money.notifications.repositories import (
@@ -50,6 +51,9 @@ from hasta_la_vista_money.notifications.services.telegram_client import (
 )
 from hasta_la_vista_money.notifications.services.telegram_link_service import (
     TelegramLinkService,
+)
+from hasta_la_vista_money.notifications.services.telegram_webhook_admin_service import (  # noqa: E501
+    TelegramWebhookAdminService,
 )
 from hasta_la_vista_money.notifications.services.telegram_webhook_service import (  # noqa: E501
     TelegramWebhookService,
@@ -186,6 +190,12 @@ class NotificationsContainer(containers.DeclarativeContainer):
         callback_event_repository=telegram_callback_event_repository,
         link_service=telegram_link_service,
         notification_service=notification_service,
+        bot_client=telegram_bot_client,
+    )
+    telegram_webhook_admin_service: providers.Factory[
+        TelegramWebhookAdminServiceProtocol
+    ] = providers.Factory(
+        TelegramWebhookAdminService,
         bot_client=telegram_bot_client,
     )
     telegram_channel: providers.Factory[NotificationChannelProtocol] = (

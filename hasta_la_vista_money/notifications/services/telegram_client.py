@@ -263,3 +263,10 @@ class TelegramBotClient:
             },
         )
         return True
+
+    def get_webhook_info(self) -> dict[str, Any]:
+        return self._call('getWebhookInfo', {})
+
+    def delete_webhook(self) -> bool:
+        self._call('deleteWebhook', {})
+        return True

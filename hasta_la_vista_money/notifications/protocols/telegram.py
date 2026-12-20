@@ -40,6 +40,10 @@ class TelegramBotClientProtocol(Protocol):
 
     def set_webhook(self, url: str, *, secret_token: str) -> bool: ...
 
+    def get_webhook_info(self) -> dict[str, Any]: ...
+
+    def delete_webhook(self) -> bool: ...
+
 
 class TelegramLinkServiceProtocol(Protocol):
     def is_configured(self) -> bool: ...
@@ -70,3 +74,15 @@ class TelegramLinkServiceProtocol(Protocol):
 
 class TelegramWebhookServiceProtocol(Protocol):
     def handle_update(self, payload: Mapping[str, Any]) -> None: ...
+
+
+class TelegramWebhookAdminServiceProtocol(Protocol):
+    def get_status(
+        self,
+        *,
+        include_live: bool = False,
+    ) -> dict[str, Any]: ...
+
+    def register_webhook(self, explicit_url: str | None = None) -> str: ...
+
+    def delete_webhook(self) -> bool: ...
