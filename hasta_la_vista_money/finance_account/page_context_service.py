@@ -1,10 +1,14 @@
 """Service for building page context for account views."""
 
+from dataclasses import dataclass
 from datetime import date
+from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
 from django.db.models import QuerySet
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from django.utils.translation import gettext_lazy as _
 
 from hasta_la_vista_money import constants
 from hasta_la_vista_money.finance_account.forms import (
@@ -13,8 +17,8 @@ from hasta_la_vista_money.finance_account.forms import (
 )
 from hasta_la_vista_money.finance_account.models import Account
 from hasta_la_vista_money.finance_account.services.credit_debt import (
+    card_debt_for_balance,
     compute_total_credit_debt,
-    credit_debt_by_currency,
 )
 from hasta_la_vista_money.users.models import User
 from hasta_la_vista_money.users.services.groups import (
@@ -24,6 +28,7 @@ from hasta_la_vista_money.users.services.groups import (
 
 if TYPE_CHECKING:
     from core.protocols.services import AccountServiceProtocol
+    from hasta_la_vista_money.deposits.protocols import DepositServiceProtocol
     from hasta_la_vista_money.finance_account.repositories import (
         AccountRepository,
         TransferMoneyLogRepository,
@@ -32,6 +37,33 @@ if TYPE_CHECKING:
         BalanceTrendServiceProtocol,
         TransferService,
     )
+
+
+@dataclass(frozen=True, kw_only=True)
+class AccountRowDetails:
+    """Batch-loaded details shown inside one account row."""
+
+    debt: Decimal | None = None
+    grace_until: date | None = None
+    deposit_rate: Decimal | None = None
+    deposit_matures_on: date | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class AccountRow:
+    """Account paired with its precomputed row details."""
+
+    account: Account
+    details: AccountRowDetails
+
+
+@dataclass(frozen=True, kw_only=True)
+class AccountGroup:
+    """One visible section of active accounts."""
+
+    key: str
+    title: str
+    rows: list[AccountRow]
 
 
 class AccountPageContextService:
@@ -44,6 +76,8 @@ class AccountPageContextService:
         account_service: 'AccountServiceProtocol',
         transfer_service: 'TransferService',
         balance_trend_service: 'BalanceTrendServiceProtocol',
+        *,
+        deposit_service: 'DepositServiceProtocol',
     ) -> None:
         """Initialize service with required repositories and services.
 
@@ -54,12 +88,14 @@ class AccountPageContextService:
             account_service: Service for account business logic.
             transfer_service: Service for transfer operations.
             balance_trend_service: Service for balance trend computation.
+            deposit_service: Service for deposit term details.
         """
         self.account_repository = account_repository
         self.transfer_money_log_repository = transfer_money_log_repository
         self.account_service = account_service
         self.transfer_service = transfer_service
         self.balance_trend_service = balance_trend_service
+        self.deposit_service = deposit_service
 
     def get_user_with_groups(self, user_pk: int) -> User:
         """Get user with prefetched groups to avoid repeated queries.
@@ -136,7 +172,14 @@ class AccountPageContextService:
 
         context.update(self._build_forms_context(user))
         context.update(self._build_transfer_log_context(user))
-        context.update(self._build_sums_context(user, group_id=group_id))
+        context.update(self._build_account_rows_context(account_list))
+        context.update(
+            self._build_sums_context(
+                user,
+                currency=currency,
+                group_id=group_id,
+            ),
+        )
         context.update(
             self._build_balance_trend_context(
                 accounts,
@@ -189,15 +232,141 @@ class AccountPageContextService:
             'transfer_money_log': transfer_money_log,
         }
 
+    def _build_account_rows_context(
+        self,
+        account_list: list[Account],
+    ) -> dict[str, Any]:
+        """Group active accounts and batch-load their row details."""
+        credit_accounts = [
+            account
+            for account in account_list
+            if account.type_account in constants.CREDIT_ACCOUNT_TYPES
+        ]
+        obligations = (
+            self.account_service.get_credit_card_grace_obligations_for_accounts(
+                credit_accounts,
+            )
+        )
+        grace_until_by_account: dict[int, date] = {}
+        for obligation in obligations:
+            if obligation.amount <= constants.ZERO:
+                continue
+            evaluation_day = obligation.evaluation_date or timezone.localdate()
+            if obligation.due_date < evaluation_day:
+                continue
+            current = grace_until_by_account.get(obligation.account_id)
+            if current is None or obligation.due_date < current:
+                grace_until_by_account[obligation.account_id] = (
+                    obligation.due_date
+                )
+
+        deposit_account_ids = [
+            account.pk
+            for account in account_list
+            if account.type_account == constants.ACCOUNT_TYPE_DEPOSIT
+        ]
+        deposit_summaries = self.deposit_service.get_account_summaries(
+            deposit_account_ids,
+        )
+
+        rows_by_account: dict[int, AccountRow] = {}
+        for account in account_list:
+            debt: Decimal | None = None
+            grace_until: date | None = None
+            if account.type_account in constants.CREDIT_ACCOUNT_TYPES:
+                card_debt = card_debt_for_balance(
+                    account,
+                    account.balance,
+                )
+                if card_debt > constants.ZERO:
+                    debt = card_debt
+                    grace_until = grace_until_by_account.get(account.pk)
+            deposit_summary = deposit_summaries.get(account.pk)
+            rows_by_account[account.pk] = AccountRow(
+                account=account,
+                details=AccountRowDetails(
+                    debt=debt,
+                    grace_until=grace_until,
+                    deposit_rate=(
+                        deposit_summary.annual_rate
+                        if deposit_summary is not None
+                        else None
+                    ),
+                    deposit_matures_on=(
+                        deposit_summary.matures_on
+                        if deposit_summary is not None
+                        else None
+                    ),
+                ),
+            )
+
+        active_accounts = [
+            account for account in account_list if account.archived_at is None
+        ]
+        group_definitions = (
+            (
+                'liquid',
+                str(_('Дебетовые и наличные')),
+                constants.LIQUID_ACCOUNT_TYPES,
+            ),
+            (
+                'credit',
+                str(_('Кредитные карты и счета')),
+                constants.CREDIT_ACCOUNT_TYPES,
+            ),
+            (
+                'deposit',
+                str(_('Вклады')),
+                frozenset({constants.ACCOUNT_TYPE_DEPOSIT}),
+            ),
+        )
+        groups: list[AccountGroup] = []
+        for key, title, account_types in group_definitions:
+            rows = [
+                rows_by_account[account.pk]
+                for account in active_accounts
+                if account.type_account in account_types
+            ]
+            if rows:
+                groups.append(AccountGroup(key=key, title=title, rows=rows))
+
+        return {
+            'account_groups': groups,
+            'archived_account_rows': [
+                rows_by_account[account.pk]
+                for account in account_list
+                if account.archived_at is not None
+            ],
+        }
+
+    @staticmethod
+    def _ordered_by_currency(
+        totals: dict[str, Decimal],
+        preferred_currency: str,
+    ) -> dict[str, Decimal]:
+        """Put the analytics currency first, then sort by currency code."""
+        return dict(
+            sorted(
+                totals.items(),
+                key=lambda item: (
+                    0 if item[0] == preferred_currency else 1,
+                    item[0],
+                ),
+            ),
+        )
+
     def _build_sums_context(
         self,
         user: User,
+        *,
+        currency: str,
         group_id: str | None = None,
     ) -> dict[str, Any]:
         """Build context with account balance statistics.
 
         Args:
             user: User instance.
+            currency: Analytics currency shown first in every row.
             group_id: Optional group ID for scoping summary debt.
 
         Returns:
@@ -212,7 +381,6 @@ class AccountPageContextService:
             readable_users(user, group_id or 'family'),
         )
         total_credit_debt = compute_total_credit_debt(accounts_for_summary)
-        debt_by_currency = credit_debt_by_currency(accounts_for_summary)
 
         debit_balances_in_group = self.account_service.get_balances_by_currency(
             accounts_for_summary.debit(),
@@ -240,14 +408,20 @@ class AccountPageContextService:
 
         return {
             'sum_all_accounts': sum_all_accounts,
-            'sum_all_accounts_in_group': debit_balances_in_group,
-            'credit_balances_in_group': credit_balances_in_group,
-            'credit_card_available_by_currency': (
-                credit_card_available_by_currency
+            'sum_all_accounts_in_group': self._ordered_by_currency(
+                debit_balances_in_group,
+                currency,
             ),
-            'deposit_balances_in_group': deposit_balances_in_group,
+            'credit_balances_in_group': credit_balances_in_group,
+            'credit_card_available_by_currency': self._ordered_by_currency(
+                credit_card_available_by_currency,
+                currency,
+            ),
+            'deposit_balances_in_group': self._ordered_by_currency(
+                deposit_balances_in_group,
+                currency,
+            ),
             'total_credit_debt': total_credit_debt,
-            'credit_debt_by_currency': debt_by_currency,
         }
 
     def _build_balance_trend_context(

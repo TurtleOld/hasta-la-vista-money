@@ -1,3 +1,7 @@
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
 from typing import TYPE_CHECKING, Protocol
 
 from django.db.models import QuerySet
@@ -36,6 +40,14 @@ from hasta_la_vista_money.users.models import User
 
 if TYPE_CHECKING:
     from hasta_la_vista_money.deposits.services import DepositOverview
+
+
+@dataclass(frozen=True, kw_only=True)
+class DepositAccountSummary:
+    """Current term rate and maturity for one deposit account."""
+
+    annual_rate: Decimal | None
+    matures_on: date | None
 
 
 class DepositServiceProtocol(Protocol):
@@ -124,6 +136,13 @@ class DepositServiceProtocol(Protocol):
     def get_user_deposit_overview(self, user: User) -> 'DepositOverview': ...
 
     def get_user_deposit(self, deposit_id: int, user: User) -> Deposit: ...
+
+    def get_account_summaries(
+        self,
+        account_ids: Iterable[int],
+    ) -> dict[int, DepositAccountSummary]:
+        """Current term rate and maturity keyed by deposit account ID."""
+        ...
 
     def calculate_reconciliation(
         self,

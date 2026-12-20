@@ -1,3 +1,4 @@
+from collections.abc import Iterable
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
@@ -326,6 +327,24 @@ class DepositRepository:
             )
             .first()
         )
+
+    def get_current_terms_for_accounts(
+        self,
+        account_ids: Iterable[int],
+    ) -> dict[int, DepositTerm]:
+        """Current terms with prefetched rate periods by account ID."""
+        ids = list(account_ids)
+        if not ids:
+            return {}
+        terms = (
+            DepositTerm.objects.filter(
+                deposit__account_id__in=ids,
+                is_current=True,
+            )
+            .select_related('deposit')
+            .prefetch_related('rate_periods')
+        )
+        return {term.deposit.account_id: term for term in terms}
 
     def get_overlapping_terms(
         self,

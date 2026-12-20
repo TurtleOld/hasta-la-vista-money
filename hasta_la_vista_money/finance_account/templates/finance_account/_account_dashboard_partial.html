@@ -17,14 +17,6 @@
     {% endfor %}
 </span>
 
-<div id="accounts-hero-credit-debt" hx-swap-oob="true" class="accounts-hero-summary{% if not credit_debt_by_currency %} is-hidden-icon{% endif %}">
-    <span class="accounts-hero-summary-label">{% translate 'Долг по кредиткам:' %}</span>
-    <span class="accounts-hero-summary-value accounts-hero-summary-value-negative hide-target">
-        {% for currency, amount in credit_debt_by_currency.items %}
-            {{ amount|comma }}<span class="cur">{{ currency }}</span>{% if not forloop.last %} · {% endif %}
-        {% endfor %}
-    </span>
-</div>
 <div id="accounts-hero-credit" hx-swap-oob="true" class="accounts-hero-summary{% if not credit_card_available_by_currency %} is-hidden-icon{% endif %}">
     <span class="accounts-hero-summary-label">{% translate 'Доступно по кредиткам:' %}</span>
     <span class="accounts-hero-summary-value hide-target">

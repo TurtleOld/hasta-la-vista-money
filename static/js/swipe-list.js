@@ -32,6 +32,29 @@ function isSwipeDisabled(content) {
 }
 
 /**
+ * Measures how far the row content must shift to expose every action button
+ * with the same gap the action panel keeps from the row's right edge.
+ * @param {HTMLElement} row
+ * @returns {number}
+ */
+function measureReveal(row) {
+  const actions = row.querySelector('[data-swipe-actions]');
+  if (!(actions instanceof HTMLElement)) {
+    return 0;
+  }
+  const actionsRect = actions.getBoundingClientRect();
+  const rowRect = row.getBoundingClientRect();
+  if (actionsRect.width <= 0 || rowRect.width <= 0) {
+    return 0;
+  }
+  const style = window.getComputedStyle(actions);
+  const rightInset = Number.parseFloat(style.right) || 0;
+  const paddingLeft = Number.parseFloat(style.paddingLeft) || 0;
+  const gap = Math.max(0, rightInset - paddingLeft);
+  return Math.ceil(rowRect.right - actionsRect.left + gap);
+}
+
+/**
  * @param {HTMLElement} content
  * @returns {number}
  */
@@ -44,11 +67,18 @@ function getRevealWidth(content) {
   if (Number.isFinite(customReveal) && customReveal > 0) {
     return customReveal;
   }
-  const actions = row.querySelector('[data-swipe-actions]');
-  if (actions instanceof HTMLElement && actions.offsetWidth > 0) {
-    return actions.offsetWidth;
+  const measured = measureReveal(row);
+  return measured > 0 ? measured : DEFAULT_REVEAL;
+}
+
+/**
+ * @param {HTMLElement} row
+ */
+function syncRevealVar(row) {
+  const reveal = measureReveal(row);
+  if (reveal > 0) {
+    row.style.setProperty('--swipe-reveal', `${reveal}px`);
   }
-  return DEFAULT_REVEAL;
 }
 
 /**
@@ -209,6 +239,8 @@ export function bindSwipeContent(content, options = {}) {
 
   const row = content.closest('[data-swipe-row]');
   if (row) {
+    syncRevealVar(row);
+    row.addEventListener('pointerenter', () => syncRevealVar(row));
     row
       .querySelectorAll('[data-swipe-actions] a, [data-swipe-actions] button')
       .forEach((action) => {

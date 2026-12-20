@@ -160,6 +160,41 @@ class MonthPulseViewTest(TestCase):
         self.assertContains(response, 'aria-label="Валюта аналитики"')
         self.assertContains(response, 'analytics-currency-switcher')
         self.assertContains(response, 'hx-target="#account-cards-block"')
+        content = response.content.decode('utf-8')
+        self.assertEqual(content.count('analytics-currency-switcher'), 1)
+
+    def test_currency_switch_updates_pulse_and_trend_in_htmx(self) -> None:
+        usd_account = Account.objects.create(
+            user=self.user,
+            name_account='USD Card',
+            currency='USD',
+            balance=Decimal('500.00'),
+        )
+        Transaction.objects.create(
+            user=self.user,
+            account=usd_account,
+            category=self.income_category,
+            amount=Decimal('250.00'),
+            type=TransactionType.INCOME,
+            date=self.now,
+        )
+
+        response = self.client.get(
+            self.url,
+            {'currency': 'USD'},
+            headers={'HX-Request': 'true'},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        content = response.content.decode('utf-8')
+        self.assertEqual(content.count('analytics-currency-switcher'), 1)
+        self.assertIn('id="accounts-month-pulse" hx-swap-oob="true"', content)
+        self.assertIn(
+            'id="balance-trend-widget" hx-swap-oob="true"',
+            content,
+        )
+        self.assertEqual(response.context['month_pulse']['currency'], 'USD')
+        self.assertEqual(response.context['analytics_currency'].currency, 'USD')
 
     def test_htmx_group_switch_updates_month_pulse_oob(self) -> None:
         member = User.objects.create_user(

@@ -19,6 +19,8 @@
   --acc-accent: var(--app-accent);
   --acc-border-2: color-mix(in oklab, var(--acc-border) 60%, var(--acc-text));
   --acc-muted-2: color-mix(in oklab, var(--acc-muted) 80%, transparent);
+  --accounts-sidebar-width: clamp(20rem, 40%, 33rem);
+  --accounts-grid-gap: 2rem;
 
   background:
     radial-gradient(
@@ -74,9 +76,11 @@
 /* ── Hero ───────────────────────────────────────────────────────── */
 .accounts-hero {
   display: grid;
-  grid-template-columns: 1.4fr 1fr;
-  gap: 3rem;
-  align-items: end;
+  grid-template-columns:
+    minmax(0, 1fr)
+    var(--accounts-sidebar-width);
+  gap: var(--accounts-grid-gap);
+  align-items: center;
   padding: 2.5rem 0 2rem;
   border-bottom: 1px solid var(--acc-border);
 }
@@ -269,10 +273,29 @@
   flex-wrap: wrap;
 }
 
+.accounts-toolbar {
+  display: grid;
+  grid-template-columns:
+    minmax(0, 1fr)
+    var(--accounts-sidebar-width);
+  gap: var(--accounts-grid-gap);
+  align-items: center;
+  padding: 1.5rem 0 1rem;
+}
+
+.accounts-toolbar-left {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-width: 0;
+}
+
 .accounts-page-title {
   display: flex;
   align-items: center;
   gap: 0.75rem;
+  min-width: 0;
 }
 
 .accounts-page-ico {
@@ -298,8 +321,10 @@
 .accounts-actions {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 0.5rem;
   flex-wrap: wrap;
+  min-width: 0;
 }
 
 .accounts-btn {
@@ -343,21 +368,13 @@
   border-color: color-mix(in oklab, var(--acc-text) 88%, var(--acc-accent));
 }
 
-.accounts-btn-ghost-accent {
-  color: var(--acc-accent);
-  border-color: color-mix(in oklab, var(--acc-accent) 30%, var(--acc-border));
-}
-
-.accounts-btn-ghost-accent:hover {
-  background: color-mix(in oklab, var(--acc-accent) 10%, var(--acc-surface));
-  color: var(--acc-accent);
-}
-
 /* ── Main grid ──────────────────────────────────────────────────── */
 .accounts-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
-  gap: 2rem;
+  grid-template-columns:
+    minmax(0, 1fr)
+    var(--accounts-sidebar-width);
+  gap: var(--accounts-grid-gap);
   align-items: start;
   padding-top: 0.5rem;
 }
@@ -534,6 +551,39 @@
   gap: 0.5rem;
 }
 
+.accounts-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.accounts-section + .accounts-section {
+  margin-top: 0.25rem;
+}
+
+.accounts-section-hd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.25rem 0.25rem 0;
+}
+
+.accounts-section-title {
+  margin: 0;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--acc-muted);
+}
+
+.accounts-section-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
 .accounts-row {
   position: relative;
   border-radius: 0.75rem;
@@ -608,7 +658,8 @@
   margin-top: 0.125rem;
   display: flex;
   align-items: center;
-  gap: 0.375rem;
+  flex-wrap: wrap;
+  gap: 0.125rem 0.375rem;
 }
 
 .accounts-row-kind .sep {
@@ -623,6 +674,26 @@
   display: flex;
   flex-direction: column;
   gap: 0.125rem;
+}
+
+.accounts-row-debt {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 0.125rem 0.25rem;
+  font-family: var(--font-family-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: color-mix(in oklab, var(--acc-negative) 55%, var(--acc-text));
+}
+
+.accounts-row-debt .cur {
+  color: inherit;
+  font-size: 0.85em;
+  font-weight: 400;
+  margin-left: 0.15rem;
 }
 
 .accounts-row-amt {
@@ -1147,6 +1218,7 @@
 
 /* ── Responsive ─────────────────────────────────────────────────── */
 @media (max-width: 1080px) {
+  .accounts-toolbar,
   .accounts-grid {
     grid-template-columns: 1fr;
     gap: 1.5rem;
@@ -1169,14 +1241,17 @@
     align-items: flex-start;
   }
 
+  .accounts-toolbar {
+    gap: 1rem;
+  }
+
   .accounts-actions {
     display: grid;
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     width: 100%;
   }
 
-  .accounts-actions .accounts-btn,
-  .accounts-actions .accounts-eye {
+  .accounts-actions .accounts-btn {
     width: 100%;
     justify-content: center;
     white-space: nowrap;
@@ -1196,8 +1271,14 @@
     grid-column: 1 / -1;
     text-align: left;
     flex-direction: row;
+    flex-wrap: wrap;
     justify-content: space-between;
     align-items: center;
+    gap: 0.125rem 0.5rem;
+  }
+
+  .accounts-row-debt {
+    justify-content: flex-start;
   }
 
   .accounts-hero {
@@ -1308,7 +1389,7 @@
   }
 
   .accounts-row:hover .accounts-row-content:not(.swiping) {
-    transform: translate3d(-12rem, 0, 0);
+    transform: translate3d(calc(-1 * var(--swipe-reveal, 12rem)), 0, 0);
   }
 }
 
@@ -1741,7 +1822,8 @@
 }
 
 /* ── Hide-balance icon button ───────────────────────────────────── */
-.accounts-eye {
+.accounts-eye,
+.accounts-eye-btn {
   appearance: none;
   border: 1px solid var(--acc-border);
   background: var(--acc-surface);
@@ -1750,6 +1832,7 @@
   border-radius: 0.625rem;
   display: inline-grid;
   place-items: center;
+  flex-shrink: 0;
   cursor: pointer;
   color: var(--acc-muted);
   transition:
@@ -1758,7 +1841,8 @@
     border-color 0.15s;
 }
 
-.accounts-eye:hover {
+.accounts-eye:hover,
+.accounts-eye-btn:hover {
   background: var(--acc-surface-2);
   color: var(--acc-text);
   border-color: var(--acc-border-2);
@@ -3023,6 +3107,10 @@
 }
 
 @media (max-width: 480px) {
+  .accounts-actions {
+    grid-template-columns: 1fr;
+  }
+
   .accounts-pulse {
     padding: 1rem;
   }

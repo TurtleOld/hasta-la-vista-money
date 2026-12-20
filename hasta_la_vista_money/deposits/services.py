@@ -1,5 +1,5 @@
 import contextlib
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
@@ -72,6 +72,7 @@ from hasta_la_vista_money.deposits.models import (
     DepositTerm,
     InterestPayoutDestination,
 )
+from hasta_la_vista_money.deposits.protocols import DepositAccountSummary
 from hasta_la_vista_money.deposits.repositories import DepositRepository
 from hasta_la_vista_money.finance_account.models import Account, Bank
 from hasta_la_vista_money.finance_account.repositories import (
@@ -1437,6 +1438,32 @@ class DepositService:
 
     def get_user_deposit(self, deposit_id: int, user: User) -> Deposit:
         return self.deposit_repository.get_by_id_and_user(deposit_id, user)
+
+    def get_account_summaries(
+        self,
+        account_ids: Iterable[int],
+    ) -> dict[int, DepositAccountSummary]:
+        terms = self.deposit_repository.get_current_terms_for_accounts(
+            account_ids,
+        )
+        today = timezone.localdate()
+        summaries: dict[int, DepositAccountSummary] = {}
+        for account_id, term in terms.items():
+            active_rate = next(
+                (
+                    rate
+                    for rate in term.rate_periods.all()
+                    if rate.starts_on <= today <= rate.ends_on
+                ),
+                None,
+            )
+            summaries[account_id] = DepositAccountSummary(
+                annual_rate=(
+                    active_rate.annual_rate if active_rate is not None else None
+                ),
+                matures_on=term.matures_on,
+            )
+        return summaries
 
     def reverse_deposit_event(
         self,
