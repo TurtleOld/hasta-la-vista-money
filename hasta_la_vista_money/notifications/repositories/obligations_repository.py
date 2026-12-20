@@ -97,7 +97,7 @@ class ObligationsRepository:
                 status=RecurringOperationStatus.ACTIVE,
             )
             .select_related('account', 'category', 'user')
-            .order_by('pk')
+            .order_by('user_id', 'pk')
         )
 
     def expected_planned_operations(

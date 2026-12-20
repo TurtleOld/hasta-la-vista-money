@@ -32,6 +32,13 @@ class TelegramConnectionRepository:
             .first()
         )
 
+    def get_user_id_by_chat_id(self, chat_id: int) -> int | None:
+        return (
+            TelegramConnection.objects.filter(chat_id=chat_id)
+            .values_list('user_id', flat=True)
+            .first()
+        )
+
     def bind_chat(
         self,
         user: 'User',
@@ -117,6 +124,13 @@ class TelegramLinkTokenRepository:
             user=user,
             used_at__isnull=True,
         ).update(used_at=now)
+
+    def get_user_id_by_token_hash(self, token_hash: str) -> int | None:
+        return (
+            TelegramLinkToken.objects.filter(token_hash=token_hash)
+            .values_list('user_id', flat=True)
+            .first()
+        )
 
     def consume(
         self,

@@ -7,10 +7,16 @@ TASK_PATH = 'notifications.evaluate_obligation_rules'
 def seed_obligation_evaluation_task(apps, _schema_editor):
     interval_model = apps.get_model('django_celery_beat', 'IntervalSchedule')
     periodic_model = apps.get_model('django_celery_beat', 'PeriodicTask')
-    schedule, _created = interval_model.objects.get_or_create(
-        every=1,
-        period='hours',
+    schedule = (
+        interval_model.objects.filter(every=1, period='hours')
+        .order_by('pk')
+        .first()
     )
+    if schedule is None:
+        schedule = interval_model.objects.create(
+            every=1,
+            period='hours',
+        )
     periodic_model.objects.get_or_create(
         name=PERIODIC_TASK_NAME,
         defaults={

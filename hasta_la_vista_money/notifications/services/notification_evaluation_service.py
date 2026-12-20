@@ -49,6 +49,27 @@ class NotificationEvaluationService:
         ]
         produced = 0
         for rule in selected_rules:
+            current = now if now is not None else timezone.now()
+            today = local_date(user, current)
+            preference = self.notification_service.get_preferences(user)
+            if getattr(preference, rule.preference_flag):
+                family_users = (
+                    readable_users(user, constants.FAMILY_SCOPE)
+                    if preference.include_family_critical
+                    else [user]
+                )
+                other_family_users = [
+                    member for member in family_users if member.pk != user.pk
+                ]
+                self._prepare_rule(
+                    user=user,
+                    rule=rule,
+                    preference=preference,
+                    today=today,
+                    current=current,
+                    family_users=family_users,
+                    other_family_users=other_family_users,
+                )
             with self._kind_lock(user.pk, rule.kind):
                 current = now if now is not None else timezone.now()
                 today = local_date(user, current)
@@ -75,6 +96,47 @@ class NotificationEvaluationService:
                     other_family_users=other_family_users,
                 )
         return produced
+
+    @staticmethod
+    def _prepare_rule(
+        *,
+        user: User,
+        rule: 'ObligationRuleProtocol',
+        preference: NotificationPreference,
+        today: date,
+        current: datetime,
+        family_users: list[User],
+        other_family_users: list[User],
+    ) -> None:
+        prepare = getattr(rule, 'prepare', None)
+        if prepare is None:
+            return
+        prepare(
+            [user],
+            preference,
+            today,
+            now=current,
+            is_family=False,
+        )
+        if not (rule.family_enabled and preference.include_family_critical):
+            return
+        if rule.aggregates_owners:
+            if len(family_users) > 1:
+                prepare(
+                    sorted(family_users, key=lambda member: member.pk),
+                    preference,
+                    today,
+                    now=current,
+                    is_family=True,
+                )
+        elif other_family_users:
+            prepare(
+                sorted(other_family_users, key=lambda member: member.pk),
+                preference,
+                today,
+                now=current,
+                is_family=True,
+            )
 
     @contextmanager
     def _kind_lock(self, user_id: int, kind: str) -> Iterator[None]:

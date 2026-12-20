@@ -186,6 +186,8 @@ class NotificationDispatchService:
         }
         if not any(channel.is_configured() for channel in self.channels):
             return stats
+        current = now if now is not None else timezone.now()
+        self.delivery_log_repository.fail_stale_pending(now=current)
         size = batch_size or constants.NOTIFICATION_DISPATCH_BATCH_SIZE
         last_pk = 0
         while True:
@@ -228,6 +230,10 @@ class NotificationDispatchService:
             'failed_deliveries': 0,
         }
         current = now if now is not None else timezone.now()
+        self.delivery_log_repository.fail_stale_pending(
+            user=user,
+            now=current,
+        )
         preference = self.preference_repository.get_existing(user)
         if preference is None:
             return stats
@@ -253,16 +259,13 @@ class NotificationDispatchService:
                 accessible_family_ids=accessible_family_ids,
             ),
         )
-        hide_amounts = preference.hide_amounts_external
 
         if not is_in_quiet_hours(preference, local_hour):
             self._dispatch_instant_batch(
                 stats=stats,
                 channels=active_channels,
                 user=user,
-                preference=preference,
                 notifications=active_notifications,
-                hide_amounts=hide_amounts,
                 now_override=now,
                 current=current,
             )
@@ -285,11 +288,8 @@ class NotificationDispatchService:
                         stats=stats,
                         channels=chs,
                         user=user,
-                        preference=preference,
-                        notifications=active_notifications,
                         today=local_date(user, ref_moment),
                         period_key=key,
-                        hide_amounts=hide_amounts,
                         now_override=now,
                         current=current,
                         retry_only=retry_only,
@@ -317,10 +317,8 @@ class NotificationDispatchService:
                         stats=stats,
                         channels=chs,
                         user=user,
-                        preference=preference,
                         reference_moment=ref_moment,
                         period_key=key,
-                        hide_amounts=hide_amounts,
                         now_override=now,
                         current=current,
                         retry_only=retry_only,
@@ -376,15 +374,56 @@ class NotificationDispatchService:
                 retry_only=True,
             )
 
+    def _refresh_send_context(
+        self,
+        user: User,
+        channel: 'NotificationChannelProtocol',
+    ) -> tuple[NotificationPreference, set[int]] | None:
+        preference = self.preference_repository.get_existing(user)
+        if preference is None:
+            return None
+        if not channel.is_configured() or not channel.is_enabled_for(
+            user,
+            preference,
+        ):
+            return None
+        accessible_family_ids = {
+            member.pk for member in readable_users(user, constants.FAMILY_SCOPE)
+        }
+        return preference, accessible_family_ids
+
+    def _skip_delivery(self, log_id: int, reason: str) -> str:
+        self.delivery_log_repository.mark_finished(
+            log_id,
+            status=NotificationDeliveryLog.Status.SKIPPED,
+            error_message=_truncate_error(reason),
+        )
+        return NotificationDeliveryLog.Status.SKIPPED
+
+    def _release_delivery(
+        self,
+        log_id: int,
+        *,
+        retry_only: bool = False,
+        now: datetime | None = None,
+    ) -> None:
+        if retry_only:
+            self.delivery_log_repository.mark_finished(
+                log_id,
+                status=NotificationDeliveryLog.Status.FAILED,
+                error_message='retryable:deferred',
+                next_retry_at=now if now is not None else timezone.now(),
+            )
+            return
+        self.delivery_log_repository.release_pending(log_id)
+
     def _dispatch_instant_batch(
         self,
         *,
         stats: dict[str, int],
         channels: Sequence['NotificationChannelProtocol'],
         user: User,
-        preference: NotificationPreference,
         notifications: Sequence[Notification],
-        hide_amounts: bool,
         now_override: datetime | None,
         current: datetime,
     ) -> None:
@@ -395,31 +434,38 @@ class NotificationDispatchService:
             and item.payload.get('is_critical') is True
         ]
         for notification in critical_notifications:
-            text = _safe_external_text(
-                notification,
-                hide_amounts=hide_amounts,
-            )
-            action_url = _safe_action_url(
-                notification.action_url,
-                hide_amounts=hide_amounts,
-            )
             for channel in channels:
                 moment = (
                     now_override if now_override is not None else timezone.now()
                 )
+                refreshed = self._refresh_send_context(user, channel)
+                if refreshed is None:
+                    continue
+                preference, accessible_family_ids = refreshed
                 if is_in_quiet_hours(
                     preference,
                     _local_datetime(user, moment).hour,
                 ):
                     return
+                fresh_notification = (
+                    self.notification_repository.get_active_for_delivery(
+                        user,
+                        notification.pk,
+                        now=moment,
+                        accessible_family_ids=accessible_family_ids,
+                    )
+                )
+                if fresh_notification is None:
+                    break
+                if (
+                    not isinstance(fresh_notification.payload, dict)
+                    or fresh_notification.payload.get('is_critical') is not True
+                ):
+                    break
                 status = self._deliver_instant(
                     channel=channel,
                     user=user,
-                    preference=preference,
-                    notification=notification,
-                    text=text,
-                    action_url=action_url,
-                    hide_amounts=hide_amounts,
+                    notification=fresh_notification,
                     now_override=now_override,
                     current=moment if now_override is None else current,
                 )
@@ -434,36 +480,74 @@ class NotificationDispatchService:
         stats: dict[str, int],
         channels: Sequence['NotificationChannelProtocol'],
         user: User,
-        preference: NotificationPreference,
-        notifications: Sequence[Notification],
         today: date,
         period_key: str,
-        hide_amounts: bool,
         now_override: datetime | None,
         current: datetime,
         retry_only: bool,
     ) -> None:
-        digest = self._build_daily_digest(
-            today=today,
-            notifications=notifications,
-            hide_amounts=hide_amounts,
-            period_key=period_key,
-        )
         for channel in channels:
-            status = self._deliver_period(
-                channel=channel,
-                user=user,
-                delivery_kind=(
-                    NotificationDeliveryLog.DeliveryKind.DAILY_DIGEST
-                ),
-                period_key=digest.period_key,
-                now_override=now_override,
-                current=current,
+            precheck = self._refresh_send_context(user, channel)
+            if precheck is None or not precheck[0].daily_digest_enabled:
+                continue
+            log = self.delivery_log_repository.claim_period(
+                user,
+                channel.channel_name,
+                NotificationDeliveryLog.DeliveryKind.DAILY_DIGEST,
+                period_key,
+                now=current,
                 retry_only=retry_only,
-                sender=lambda ch=channel: ch.send_daily_digest(
+            )
+            if log is None:
+                continue
+            moment = (
+                now_override if now_override is not None else timezone.now()
+            )
+            refreshed = self._refresh_send_context(user, channel)
+            if refreshed is None:
+                self._release_delivery(
+                    log.pk,
+                    retry_only=retry_only,
+                    now=current,
+                )
+                continue
+            preference, accessible_family_ids = refreshed
+            if not preference.daily_digest_enabled:
+                self._release_delivery(
+                    log.pk,
+                    retry_only=retry_only,
+                    now=current,
+                )
+                continue
+            fresh_notifications = list(
+                self.notification_repository.list_active_for_delivery(
                     user,
-                    preference,
-                    digest,
+                    now=moment,
+                    accessible_family_ids=accessible_family_ids,
+                ),
+            )
+            if not fresh_notifications:
+                self._release_delivery(
+                    log.pk,
+                    retry_only=retry_only,
+                    now=current,
+                )
+                continue
+            digest = self._build_daily_digest(
+                today=today,
+                notifications=fresh_notifications,
+                hide_amounts=preference.hide_amounts_external,
+                period_key=period_key,
+            )
+            status = self._execute_and_finalize(
+                log_id=log.pk,
+                now_override=now_override,
+                sender=lambda ch=channel, pref=preference, payload=digest: (
+                    ch.send_daily_digest(
+                        user,
+                        pref,
+                        payload,
+                    )
                 ),
             )
             if status == NotificationDeliveryLog.Status.SENT:
@@ -471,29 +555,32 @@ class NotificationDispatchService:
             elif status == NotificationDeliveryLog.Status.FAILED:
                 stats['failed_deliveries'] += 1
 
+    def _refresh_weekly_preference(
+        self,
+        user: User,
+        channel: 'NotificationChannelProtocol',
+    ) -> NotificationPreference | None:
+        refreshed = self._refresh_send_context(user, channel)
+        if refreshed is None or not refreshed[0].weekly_summary_enabled:
+            return None
+        return refreshed[0]
+
     def _dispatch_weekly_summary(
         self,
         *,
         stats: dict[str, int],
         channels: Sequence['NotificationChannelProtocol'],
         user: User,
-        preference: NotificationPreference,
         reference_moment: datetime,
         period_key: str,
-        hide_amounts: bool,
         now_override: datetime | None,
         current: datetime,
         retry_only: bool,
     ) -> None:
         reference_today = local_date(user, reference_moment)
-        summary = self._build_weekly_summary(
-            user=user,
-            today=reference_today,
-            current=reference_moment,
-            period_key=period_key,
-            hide_amounts=hide_amounts,
-        )
         for channel in channels:
+            if self._refresh_weekly_preference(user, channel) is None:
+                continue
             log = self.delivery_log_repository.claim_period(
                 user,
                 channel.channel_name,
@@ -504,11 +591,42 @@ class NotificationDispatchService:
             )
             if log is None:
                 continue
+            preference = self._refresh_weekly_preference(user, channel)
+            if preference is None:
+                self._release_delivery(
+                    log.pk,
+                    retry_only=retry_only,
+                    now=current,
+                )
+                continue
+            summary = self._build_weekly_summary(
+                user=user,
+                today=reference_today,
+                current=reference_moment,
+                period_key=period_key,
+                hide_amounts=preference.hide_amounts_external,
+            )
+            latest = self._refresh_weekly_preference(user, channel)
+            if latest is None:
+                self._release_delivery(
+                    log.pk,
+                    retry_only=retry_only,
+                    now=current,
+                )
+                continue
+            if latest.hide_amounts_external and not summary.hide_amounts:
+                summary = self._build_weekly_summary(
+                    user=user,
+                    today=reference_today,
+                    current=reference_moment,
+                    period_key=period_key,
+                    hide_amounts=True,
+                )
             status = self._execute_and_finalize(
                 log_id=log.pk,
                 now_override=now_override,
-                sender=lambda ch=channel, payload=summary: (
-                    ch.send_weekly_summary(user, preference, payload)
+                sender=lambda ch=channel, pref=latest, payload=summary: (
+                    ch.send_weekly_summary(user, pref, payload)
                 ),
             )
             if status == NotificationDeliveryLog.Status.SENT:
@@ -521,14 +639,11 @@ class NotificationDispatchService:
         *,
         channel: 'NotificationChannelProtocol',
         user: User,
-        preference: NotificationPreference,
         notification: Notification,
-        text: str,
-        action_url: str,
-        hide_amounts: bool,
         now_override: datetime | None,
         current: datetime,
     ) -> str | None:
+        claimed_occurrence = notification.occurrence_version
         log = self.delivery_log_repository.claim_instant(
             user,
             notification,
@@ -537,45 +652,50 @@ class NotificationDispatchService:
         )
         if log is None:
             return None
+        moment = now_override if now_override is not None else timezone.now()
+        refreshed = self._refresh_send_context(user, channel)
+        if refreshed is None:
+            self._release_delivery(log.pk)
+            return None
+        preference, accessible_family_ids = refreshed
+        fresh_notification = (
+            self.notification_repository.get_active_for_delivery(
+                user,
+                notification.pk,
+                now=moment,
+                accessible_family_ids=accessible_family_ids,
+            )
+        )
+        if (
+            is_in_quiet_hours(preference, _local_datetime(user, moment).hour)
+            or fresh_notification is None
+            or not isinstance(fresh_notification.payload, dict)
+            or fresh_notification.payload.get('is_critical') is not True
+        ):
+            self._release_delivery(log.pk)
+            return None
+        if fresh_notification.occurrence_version != claimed_occurrence:
+            return self._skip_delivery(log.pk, 'occurrence_changed')
+        hide_amounts = preference.hide_amounts_external
+        text = _safe_external_text(
+            fresh_notification,
+            hide_amounts=hide_amounts,
+        )
+        action_url = _safe_action_url(
+            fresh_notification.action_url,
+            hide_amounts=hide_amounts,
+        )
         return self._execute_and_finalize(
             log_id=log.pk,
             now_override=now_override,
             sender=lambda: channel.send_instant(
                 user,
                 preference,
-                notification,
+                fresh_notification,
                 text=text,
                 action_url=action_url,
                 hide_amounts=hide_amounts,
             ),
-        )
-
-    def _deliver_period(
-        self,
-        *,
-        channel: 'NotificationChannelProtocol',
-        user: User,
-        delivery_kind: str,
-        period_key: str,
-        now_override: datetime | None,
-        current: datetime,
-        sender: Any,
-        retry_only: bool = False,
-    ) -> str | None:
-        log = self.delivery_log_repository.claim_period(
-            user,
-            channel.channel_name,
-            delivery_kind,
-            period_key,
-            now=current,
-            retry_only=retry_only,
-        )
-        if log is None:
-            return None
-        return self._execute_and_finalize(
-            log_id=log.pk,
-            now_override=now_override,
-            sender=sender,
         )
 
     def _execute_and_finalize(
