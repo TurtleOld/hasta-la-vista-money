@@ -12689,3 +12689,30 @@ msgstr "Last delivery error: yes"
 
 msgid "Последняя ошибка доставки: нет"
 msgstr "Last delivery error: no"
+
+msgid "Долг по кредиткам:"
+msgstr "Credit card debt:"
+
+msgid "Доступно по кредиткам:"
+msgstr "Available on credit cards:"
+
+msgid "Доступно на кредитных счетах:"
+msgstr "Available on credit accounts:"
+
+msgid "Ближайшие платежи · 14 дней"
+msgstr "Upcoming payments · 14 days"
+
+msgid "К оплате за 14 дней"
+msgstr "Due in 14 days"
+
+msgid "На ближайшие 14 дней обязательных платежей нет"
+msgstr "No upcoming mandatory payments in the next 14 days"
+
+msgid "Грейс"
+msgstr "Grace"
+
+msgid "Регулярная"
+msgstr "Recurring"
+
+msgid "Скоро"
+msgstr "Soon"

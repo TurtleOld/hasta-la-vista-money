@@ -17,10 +17,18 @@
     {% endfor %}
 </span>
 
-<div id="accounts-hero-credit" hx-swap-oob="true" class="accounts-hero-summary{% if not credit_balances_in_group %} is-hidden-icon{% endif %}">
-    <span class="accounts-hero-summary-label">{% translate 'Кредитные деньги:' %}</span>
+<div id="accounts-hero-credit-debt" hx-swap-oob="true" class="accounts-hero-summary{% if not credit_debt_by_currency %} is-hidden-icon{% endif %}">
+    <span class="accounts-hero-summary-label">{% translate 'Долг по кредиткам:' %}</span>
     <span class="accounts-hero-summary-value accounts-hero-summary-value-negative hide-target">
-        {% for currency, amount in credit_balances_in_group.items %}
+        {% for currency, amount in credit_debt_by_currency.items %}
+            {{ amount|comma }}<span class="cur">{{ currency }}</span>{% if not forloop.last %} · {% endif %}
+        {% endfor %}
+    </span>
+</div>
+<div id="accounts-hero-credit" hx-swap-oob="true" class="accounts-hero-summary{% if not credit_card_available_by_currency %} is-hidden-icon{% endif %}">
+    <span class="accounts-hero-summary-label">{% translate 'Доступно по кредиткам:' %}</span>
+    <span class="accounts-hero-summary-value hide-target">
+        {% for currency, amount in credit_card_available_by_currency.items %}
             {{ amount|comma }}<span class="cur">{{ currency }}</span>{% if not forloop.last %} · {% endif %}
         {% endfor %}
     </span>
@@ -36,6 +44,15 @@
 
 <div id="balance-trend-widget" hx-swap-oob="true" class="accounts-trend">
     {% include 'finance_account/_balance_trend_widget_body.html' %}
+</div>
+
+<a id="accounts-upcoming-calendar-link" hx-swap-oob="true" href="{% url 'users:statistics' %}?tab=calendar{% if request.GET.group_id %}&group_id={{ request.GET.group_id|urlencode }}{% endif %}" class="accounts-panel-link">
+    {% translate 'Календарь' %}
+    <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+</a>
+
+<div id="accounts-upcoming-payments" hx-swap-oob="true">
+    {% include 'finance_account/_upcoming_payments.html' %}
 </div>
 
 <div id="accounts-last-operations" hx-swap-oob="true">

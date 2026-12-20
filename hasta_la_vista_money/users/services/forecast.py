@@ -142,6 +142,7 @@ def build_payment_calendar(
     today: date,
     months: int = 6,
     recurring: RecurringCalendarSource | None = None,
+    include_overdue: bool = False,
 ) -> list[dict[str, Any]]:
     """Return the whole payment calendar: cards, loans and recurring dates.
 
@@ -163,18 +164,25 @@ def build_payment_calendar(
                 due = date(int(year), int(month), int(day))
             except ValueError:
                 continue
-            if today <= due <= end:
-                events.append(
-                    {
-                        'date': due,
-                        'type': constants.PAYMENT_CALENDAR_CREDIT_CARD,
-                        'title': _('%(card)s: конец грейса')
-                        % {'card': card['name']},
-                        'amount': payment['remaining_debt'],
-                        'currency': card.get('currency', ''),
-                        'is_overdue': payment.get('is_overdue', False),
-                    },
-                )
+            in_range = (
+                (due <= end) if include_overdue else (today <= due <= end)
+            )
+            if in_range:
+                card_obj = card.get('card_obj')
+                event: dict[str, Any] = {
+                    'date': due,
+                    'type': constants.PAYMENT_CALENDAR_CREDIT_CARD,
+                    'title': _('%(card)s: конец грейса')
+                    % {'card': card['name']},
+                    'amount': payment['remaining_debt'],
+                    'currency': card.get('currency', ''),
+                    'is_overdue': payment.get('is_overdue', False)
+                    or due < today,
+                }
+                if card_obj is not None:
+                    event['account_id'] = getattr(card_obj, 'pk', None)
+                    event['owner_id'] = getattr(card_obj, 'user_id', None)
+                events.append(event)
 
     schedules = (
         PaymentSchedule.objects.filter(
@@ -195,6 +203,7 @@ def build_payment_calendar(
                 'amount': float(schedule.monthly_payment),
                 'currency': schedule.loan.account.currency,
                 'is_overdue': False,
+                'owner_id': schedule.loan.user_id,
             }
             for schedule in schedules
         ],

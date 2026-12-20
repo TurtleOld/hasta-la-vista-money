@@ -1,6 +1,7 @@
 """Service for credit card calculation operations."""
 
 from calendar import monthrange
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
@@ -653,6 +654,181 @@ class CreditCalculationService:
             pre_signed,
             evaluation_day,
         )
+
+    def _batch_card_debt_events(
+        self,
+        credit_cards: list[Account],
+        eval_days: dict[int, date],
+    ) -> dict[int, list[_DebtEvent]]:
+        card_ids = [card.pk for card in credit_cards]
+        events_by_card: dict[int, list[_DebtEvent]] = {
+            card.pk: [] for card in credit_cards
+        }
+        cards_by_id = {card.pk: card for card in credit_cards}
+
+        def add_for_card(
+            account_id: int,
+            moment: datetime,
+            amount: Decimal,
+            *,
+            is_payment: bool,
+            is_grace: bool = True,
+        ) -> None:
+            card = cards_by_id[account_id]
+            event_day = local_date(card.user, moment)
+            if event_day > eval_days[account_id] or amount <= constants.ZERO:
+                return
+            events_by_card[account_id].append(
+                _DebtEvent(
+                    moment=moment,
+                    local_date=event_day,
+                    amount=amount,
+                    is_payment=is_payment,
+                    is_grace=is_grace,
+                ),
+            )
+
+        for expense_row in self.transaction_repository.filter(
+            account_id__in=card_ids,
+            type=TransactionType.EXPENSE,
+        ).values('account_id', 'date', 'amount'):
+            add_for_card(
+                expense_row['account_id'],
+                expense_row['date'],
+                Decimal(str(expense_row['amount'])),
+                is_payment=False,
+            )
+
+        for income_row in self.transaction_repository.filter(
+            account_id__in=card_ids,
+            type=TransactionType.INCOME,
+        ).values('account_id', 'date', 'amount'):
+            add_for_card(
+                income_row['account_id'],
+                income_row['date'],
+                Decimal(str(income_row['amount'])),
+                is_payment=True,
+            )
+
+        receipt_kind_is_payment: dict[int | None, bool] = {
+            RECEIPT_OPERATION_PURCHASE: False,
+            RECEIPT_OPERATION_RETURN: True,
+        }
+        for receipt_row in self.receipt_repository.filter(
+            account_id__in=card_ids,
+        ).values(
+            'account_id',
+            'receipt_date',
+            'operation_type',
+            'total_sum',
+        ):
+            is_payment = receipt_kind_is_payment.get(
+                receipt_row['operation_type'],
+            )
+            if is_payment is not None:
+                add_for_card(
+                    receipt_row['account_id'],
+                    receipt_row['receipt_date'],
+                    Decimal(str(receipt_row['total_sum'])),
+                    is_payment=is_payment,
+                )
+
+        for transfer_in in TransferMoneyLog.objects.filter(
+            to_account_id__in=card_ids,
+        ).values('to_account_id', 'exchange_date', 'amount'):
+            add_for_card(
+                transfer_in['to_account_id'],
+                transfer_in['exchange_date'],
+                Decimal(str(transfer_in['amount'])),
+                is_payment=True,
+            )
+
+        for transfer_out in TransferMoneyLog.objects.filter(
+            from_account_id__in=card_ids,
+        ).values('from_account_id', 'exchange_date', 'amount'):
+            account_id = transfer_out['from_account_id']
+            card = cards_by_id[account_id]
+            amount = Decimal(str(transfer_out['amount']))
+            if card.bank.code == BANK_RAIFFEISENBANK:
+                grace_amount, cash_amount = split_withdrawal_total(
+                    card.bank.code,
+                    amount,
+                )
+                add_for_card(
+                    account_id,
+                    transfer_out['exchange_date'],
+                    grace_amount,
+                    is_payment=False,
+                    is_grace=True,
+                )
+                add_for_card(
+                    account_id,
+                    transfer_out['exchange_date'],
+                    cash_amount,
+                    is_payment=False,
+                    is_grace=False,
+                )
+            else:
+                add_for_card(
+                    account_id,
+                    transfer_out['exchange_date'],
+                    amount,
+                    is_payment=False,
+                    is_grace=False,
+                )
+
+        return events_by_card
+
+    def get_credit_card_grace_obligations_for_accounts(
+        self,
+        accounts: Iterable[Account],
+        *,
+        today: date | None = None,
+    ) -> list[CreditCardGraceObligation]:
+        """Batch-load all 5 movement sets once for all credit cards."""
+        credit_cards = [
+            account
+            for account in accounts
+            if account.type_account in constants.CREDIT_ACCOUNT_TYPES
+            and Decimal(account.limit_credit or 0) > constants.ZERO
+        ]
+        if not credit_cards:
+            return []
+
+        eval_days = {
+            card.pk: today or local_date(card.user) for card in credit_cards
+        }
+        events_by_card = self._batch_card_debt_events(credit_cards, eval_days)
+
+        obligations: list[CreditCardGraceObligation] = []
+        for card in credit_cards:
+            events = events_by_card[card.pk]
+            if not events:
+                continue
+            events.sort(
+                key=lambda event: (event.moment, 0 if event.is_payment else 1),
+            )
+            pre_signed = self._pre_signed_debt(card, events)
+            eval_day = eval_days[card.pk]
+            if card.bank.code == BANK_RAIFFEISENBANK:
+                obligations.extend(
+                    self._raiffeisen_obligations(
+                        card,
+                        events,
+                        pre_signed,
+                        eval_day,
+                    ),
+                )
+            else:
+                obligations.extend(
+                    self._sberbank_obligations(
+                        card,
+                        events,
+                        pre_signed,
+                        eval_day,
+                    ),
+                )
+        return obligations
 
     def _find_first_purchase_in_month(
         self,
