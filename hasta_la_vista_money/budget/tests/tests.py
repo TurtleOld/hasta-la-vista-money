@@ -194,6 +194,136 @@ class BudgetViewsTest(TestCase):
         self.assertNotContains(response, '?scope=family')
         self.assertFalse(Group.objects.exists())
 
+    def test_budget_view_group_id_narrows_scope_to_group(self) -> None:
+        member_a = User.objects.create_user(
+            username='budget-group-a',
+            password='pass',  # nosec B106: test-only password
+        )
+        member_b = User.objects.create_user(
+            username='budget-group-b',
+            password='pass',  # nosec B106: test-only password
+        )
+        group_a = Group.objects.create(name='Group A')
+        group_b = Group.objects.create(name='Group B')
+        for group, member in ((group_a, member_a), (group_b, member_b)):
+            FamilyGroupMembership.objects.create(group=group, user=self.user)
+            FamilyGroupMembership.objects.create(
+                group=group,
+                user=member,
+            )
+        Budget.objects.create(
+            user=self.user,
+            category=None,
+            period=self.date,
+            currency='RUB',
+            amount_limit=Decimal('30000.00'),
+        )
+        Budget.objects.create(
+            user=member_b,
+            category=None,
+            period=self.date,
+            currency='RUB',
+            amount_limit=Decimal('20000.00'),
+        )
+        DateList.objects.create(user=member_b, date=self.date)
+
+        response = self.client.get(
+            reverse('budget:list'),
+            {'group_id': str(group_a.pk)},
+        )
+
+        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+        monthly_limits = response.context['budget_limit_overview'][
+            'monthly_limits'
+        ]
+        self.assertEqual(
+            monthly_limits[0]['limit'],
+            Decimal('30000.00'),
+        )
+        self.assertContains(
+            response,
+            f'group_id={group_a.pk}',
+        )
+        self.assertContains(
+            response,
+            f'name="group_id" value="{group_a.pk}"',
+        )
+
+    def test_save_limit_htmx_keeps_selected_group_scope(self) -> None:
+        member_a = User.objects.create_user(
+            username='limit-group-a',
+            password='pass',  # nosec B106: test-only password
+        )
+        member_b = User.objects.create_user(
+            username='limit-group-b',
+            password='pass',  # nosec B106: test-only password
+        )
+        group_a = Group.objects.create(name='Limit Group A')
+        group_b = Group.objects.create(name='Limit Group B')
+        for group, member in ((group_a, member_a), (group_b, member_b)):
+            FamilyGroupMembership.objects.create(group=group, user=self.user)
+            FamilyGroupMembership.objects.create(
+                group=group,
+                user=member,
+            )
+        Budget.objects.create(
+            user=member_b,
+            category=None,
+            period=self.date,
+            currency='RUB',
+            amount_limit=Decimal('20000.00'),
+        )
+        DateList.objects.create(user=member_b, date=self.date)
+
+        response = self.client.post(
+            reverse('budget:save_limit'),
+            {
+                'month': self.date.isoformat(),
+                'amount_limit': '30000.00',
+                'alert_threshold': '80',
+                'category_id': '',
+                'scope': 'family',
+                'group_id': str(group_a.pk),
+                'currency': 'RUB',
+            },
+            HTTP_HX_REQUEST='true',
+        )
+
+        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+        saved_limit = Budget.objects.get(
+            user=self.user,
+            category=None,
+            period=self.date,
+            currency='RUB',
+        )
+        self.assertEqual(saved_limit.amount_limit, Decimal('30000.00'))
+        self.assertContains(
+            response,
+            f'name="group_id" value="{group_a.pk}"',
+        )
+        self.assertContains(response, '30000')
+        self.assertNotContains(response, '50000')
+
+    def test_budget_view_ignores_invalid_or_foreign_group_id(self) -> None:
+        other_user = User.objects.create_user(
+            username='budget-other',
+            password='pass',  # nosec B106: test-only password
+        )
+        foreign_group = Group.objects.create(name='Foreign Group')
+        FamilyGroupMembership.objects.create(
+            group=foreign_group,
+            user=other_user,
+        )
+
+        for raw_group_id in ('abc', '²', str(foreign_group.pk), '0'):
+            with self.subTest(raw_group_id=raw_group_id):
+                response = self.client.get(
+                    reverse('budget:list'),
+                    {'group_id': raw_group_id, 'scope': 'my'},
+                )
+                self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+                self.assertEqual(response.context['budget_scope'], 'my')
+
     def test_expense_table_range_buttons_render(self) -> None:
         Category.objects.create(
             user=self.user,

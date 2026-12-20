@@ -5,6 +5,7 @@ from datetime import datetime as dt
 from decimal import Decimal
 from json import dumps
 from typing import TYPE_CHECKING, Any, cast
+from urllib.parse import urlencode
 
 from django.core.exceptions import ValidationError as FormValidationError
 from django.shortcuts import get_object_or_404, render
@@ -109,9 +110,11 @@ def _requested_currency(request: Request, users: list[User]) -> str:
 def _render_budget_matrix(request: Request, table_type: str) -> Any:
     request_with_container = cast('RequestWithContainer', request)
     user = cast('User', request.user)
-    budget_scope, scope_users, budget_scope_choices = _resolve_budget_scope(
-        user,
-        request,
+    budget_scope, scope_users, budget_scope_choices, selected_group_id = (
+        _resolve_budget_scope(
+            user,
+            request,
+        )
     )
     date_list_repository = (
         request_with_container.container.budget.date_list_repository()
@@ -170,6 +173,7 @@ def _render_budget_matrix(request: Request, table_type: str) -> Any:
         {
             'budget_scope': budget_scope,
             'budget_scope_choices': budget_scope_choices,
+            'selected_group_id': selected_group_id,
             'analytics_currency': analytics_currency,
         },
     )
@@ -179,9 +183,11 @@ def _render_budget_matrix(request: Request, table_type: str) -> Any:
 def _render_budget_limits(request: Request) -> Any:
     request_with_container = cast('RequestWithContainer', request)
     user = cast('User', request.user)
-    budget_scope, scope_users, budget_scope_choices = _resolve_budget_scope(
-        user,
-        request,
+    budget_scope, scope_users, budget_scope_choices, selected_group_id = (
+        _resolve_budget_scope(
+            user,
+            request,
+        )
     )
     date_list_repository = (
         request_with_container.container.budget.date_list_repository()
@@ -209,6 +215,7 @@ def _render_budget_limits(request: Request) -> Any:
         ),
         'budget_scope': budget_scope,
         'budget_scope_choices': budget_scope_choices,
+        'selected_group_id': selected_group_id,
         'analytics_currency': analytics_currency,
     }
     return render(request, 'budget/partials/_budget_limits.html', context)
@@ -265,7 +272,12 @@ class GenerateDatesAPIView(APIView, UserAuthMixin, FormErrorHandlingMixin):
         """
         user = cast('User', request.user)
         queryset_user = get_object_or_404(User, username=user)
-        _scope, scope_users, _choices = _resolve_budget_scope(user, request)
+        _scope, scope_users, _choices, selected_group_id = (
+            _resolve_budget_scope(
+                user,
+                request,
+            )
+        )
         currency = get_analytics_currency(
             cast('HttpRequest', request),
             scope_users,
@@ -290,6 +302,10 @@ class GenerateDatesAPIView(APIView, UserAuthMixin, FormErrorHandlingMixin):
             )
 
         redirect_url = str(reverse_lazy('budget:list'))
+        if selected_group_id:
+            redirect_url = (
+                f'{redirect_url}?{urlencode({"group_id": selected_group_id})}'
+            )
 
         if _is_htmx_request(request):
             response = Response({'success': True}, status=status.HTTP_200_OK)
@@ -448,7 +464,7 @@ class SavePlanningAPIView(APIView, UserAuthMixin, FormErrorHandlingMixin):
         """
         request_with_container = cast('RequestWithContainer', request)
         user = cast('User', request.user)
-        budget_scope, scope_users, _choices = _resolve_budget_scope(
+        budget_scope, scope_users, _choices, _group_id = _resolve_budget_scope(
             user,
             request,
         )
@@ -552,7 +568,7 @@ class SaveBudgetLimitAPIView(APIView, UserAuthMixin, FormErrorHandlingMixin):
     ) -> Response | Any:
         request_with_container = cast('RequestWithContainer', request)
         user = cast('User', request.user)
-        budget_scope, scope_users, _choices = _resolve_budget_scope(
+        budget_scope, scope_users, _choices, _group_id = _resolve_budget_scope(
             user,
             request,
         )

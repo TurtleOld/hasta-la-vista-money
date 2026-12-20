@@ -14,7 +14,7 @@
             </div>
             <div class="budget-actions">
                 {% include 'includes/analytics_currency_switcher.html' %}
-                <a href="{% url 'budget:list' %}?scope={{ budget_scope }}" class="budget-button budget-button-secondary">{% translate 'Назад к бюджету' %}</a>
+                <a href="{% url 'budget:list' %}?scope={{ budget_scope }}{% if selected_group_id %}&group_id={{ selected_group_id }}{% endif %}" class="budget-button budget-button-secondary">{% translate 'Назад к бюджету' %}</a>
             </div>
         </header>
         {% include 'budget/partials/_budget_matrix.html' %}

@@ -72,6 +72,7 @@ class ApplicationContainer(containers.DeclarativeContainer):
         transactions=transactions,
         deposits=providers.DependenciesContainer(),
         users=providers.DependenciesContainer(),
+        budget=providers.DependenciesContainer(),
     )
 
     core.account_service.override(finance_account.account_service)
@@ -90,6 +91,8 @@ class ApplicationContainer(containers.DeclarativeContainer):
         BudgetContainer,
         transactions=transactions,
     )
+
+    finance_account.budget.override(budget)
 
     recurring = providers.Container(
         RecurringContainer,

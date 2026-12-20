@@ -15,8 +15,8 @@
             </div>
             <div class="budget-actions">
                 {% include 'includes/analytics_currency_switcher.html' %}
-                <a id="budget-expense-table-btn" href="{% url 'budget:expense_table' %}?scope={{ budget_scope }}" class="budget-button budget-button-secondary budget-button-expense">{% translate 'Таблица расходов' %}</a>
-                <a id="budget-income-table-btn" href="{% url 'budget:income_table' %}?scope={{ budget_scope }}" class="budget-button budget-button-secondary budget-button-income">{% translate 'Таблица доходов' %}</a>
+                <a id="budget-expense-table-btn" href="{% url 'budget:expense_table' %}?scope={{ budget_scope }}{% if selected_group_id %}&group_id={{ selected_group_id }}{% endif %}" class="budget-button budget-button-secondary budget-button-expense">{% translate 'Таблица расходов' %}</a>
+                <a id="budget-income-table-btn" href="{% url 'budget:income_table' %}?scope={{ budget_scope }}{% if selected_group_id %}&group_id={{ selected_group_id }}{% endif %}" class="budget-button budget-button-secondary budget-button-income">{% translate 'Таблица доходов' %}</a>
                 <a id="budget-reports-btn" href="{% url 'users:statistics' %}?tab=budgets" class="budget-button budget-button-secondary">{% translate 'Статистика' %}</a>
             </div>
         </header>
@@ -63,6 +63,7 @@
                         <form id="generate-dates-form" class="budget-generate-form" hx-post="{% url 'budget:generate_date' %}" hx-swap="none">
                             {% csrf_token %}
                             <input type="hidden" name="scope" value="{{ budget_scope }}">
+                            {% if selected_group_id %}<input type="hidden" name="group_id" value="{{ selected_group_id }}">{% endif %}
                             <button id="budget-add-months-btn" type="submit" class="budget-button budget-button-primary">{% translate 'Добавить месяцы' %}</button>
                         </form>
                     </div>

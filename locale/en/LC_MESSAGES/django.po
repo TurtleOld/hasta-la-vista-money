@@ -12716,3 +12716,9 @@ msgstr "Recurring"
 
 msgid "Скоро"
 msgstr "Soon"
+
+msgid "Пульс месяца"
+msgstr "Month pulse"
+
+msgid "Общий лимит:"
+msgstr "Total limit:"

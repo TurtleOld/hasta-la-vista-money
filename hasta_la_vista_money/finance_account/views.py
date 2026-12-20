@@ -2102,6 +2102,12 @@ class AccountView(
 
         context.update(page_context)
         context['analytics_currency'] = analytics_currency
+        context['month_pulse'] = container.month_pulse_service().build_context(
+            current_user,
+            users_in_group,
+            analytics_currency.currency,
+            group_id=group_id,
+        )
         context['last_operations'] = _recent_transactions(
             current_user,
             users_in_group,

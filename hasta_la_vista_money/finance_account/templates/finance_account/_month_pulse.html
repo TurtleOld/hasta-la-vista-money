@@ -1,0 +1,35 @@
+{% load i18n %}
+{% load comma %}
+
+<div class="accounts-pulse-hd">
+    <span class="accounts-pulse-title">{% translate 'Пульс месяца' %}</span>
+    {% include 'includes/analytics_currency_switcher.html' with analytics_currency=analytics_currency analytics_currency_hx_target='#account-cards-block' %}
+</div>
+
+<div class="accounts-pulse-grid">
+    <div class="accounts-pulse-metric">
+        <span class="accounts-pulse-label">{% translate 'Доходы' %}</span>
+        <span class="accounts-pulse-val {% if month_pulse.income < 0 %}accounts-pulse-neg{% else %}accounts-pulse-pos{% endif %} hide-target">{{ month_pulse.income_sign }}{{ month_pulse.income_abs|comma }} {{ month_pulse.currency }}</span>
+    </div>
+    <div class="accounts-pulse-metric">
+        <span class="accounts-pulse-label">{% translate 'Расходы' %}</span>
+        <span class="accounts-pulse-val hide-target">{{ month_pulse.expenses_sign }}{{ month_pulse.expenses_abs|comma }} {{ month_pulse.currency }}</span>
+    </div>
+    <div class="accounts-pulse-metric">
+        <span class="accounts-pulse-label">{% translate 'Итог месяца' %}</span>
+        <span class="accounts-pulse-val {% if month_pulse.net_result < 0 %}accounts-pulse-neg{% else %}accounts-pulse-pos{% endif %} hide-target">{{ month_pulse.net_result_sign }}{{ month_pulse.net_result_abs|comma }} {{ month_pulse.currency }}</span>
+    </div>
+</div>
+
+{% if month_pulse.budget_limit %}
+<div class="accounts-pulse-budget">
+    <a href="{{ month_pulse.budget_url }}" class="accounts-pulse-budget-row">
+        <span class="accounts-pulse-budget-label">{% translate 'Общий лимит:' %}</span>
+        <span class="accounts-pulse-budget-value">
+            <span class="hide-target">{{ month_pulse.budget_spent|comma }} / {{ month_pulse.budget_limit|comma }} {{ month_pulse.currency }}</span>
+            <span>({{ month_pulse.budget_pct }}%)</span>
+        </span>
+    </a>
+    <progress class="accounts-pulse-progress{% if month_pulse.budget_over %} is-over{% endif %}" value="{{ month_pulse.budget_bar_value }}" max="100"></progress>
+</div>
+{% endif %}

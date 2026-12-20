@@ -2817,3 +2817,159 @@
     text-align: left;
   }
 }
+
+/* ── Month pulse card in hero right column ──────────────────────── */
+.accounts-pulse {
+  background: var(--acc-surface);
+  border: 1px solid var(--acc-border);
+  border-radius: 1rem;
+  padding: 1.125rem 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.accounts-pulse-hd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.accounts-pulse-title {
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  color: var(--acc-muted);
+}
+
+.accounts-pulse-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem 1rem;
+}
+
+.accounts-pulse-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.accounts-pulse-label {
+  font-size: 0.75rem;
+  color: var(--acc-muted);
+  white-space: nowrap;
+}
+
+.accounts-pulse-val {
+  font-family: var(--font-family-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--acc-text);
+  overflow-wrap: anywhere;
+}
+
+.accounts-pulse-pos {
+  color: color-mix(in oklab, var(--acc-positive) 55%, var(--acc-text));
+}
+
+.accounts-pulse-neg {
+  color: color-mix(in oklab, var(--acc-negative) 55%, var(--acc-text));
+}
+
+.accounts-pulse-budget {
+  border-top: 1px solid var(--acc-border);
+  padding-top: 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.accounts-pulse-budget-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  font-size: 0.8125rem;
+  color: var(--acc-text);
+  text-decoration: none;
+}
+
+.accounts-pulse-budget-row:hover {
+  color: color-mix(in oklab, var(--acc-accent) 45%, var(--acc-text));
+}
+
+.accounts-pulse-budget-label {
+  color: var(--acc-muted);
+}
+
+.accounts-pulse-budget-value {
+  font-family: var(--font-family-mono);
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  display: inline-flex;
+  gap: 0.375rem;
+  flex-wrap: wrap;
+}
+
+.accounts-pulse-progress {
+  width: 100%;
+  height: 0.375rem;
+  border: 0;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--acc-surface-2);
+  appearance: none;
+}
+
+.accounts-pulse-progress::-webkit-progress-bar {
+  background: var(--acc-surface-2);
+  border-radius: 999px;
+}
+
+.accounts-pulse-progress::-webkit-progress-value {
+  background: var(--acc-positive);
+  border-radius: 999px;
+}
+
+.accounts-pulse-progress::-moz-progress-bar {
+  background: var(--acc-positive);
+  border-radius: 999px;
+}
+
+.accounts-pulse-progress.is-over::-webkit-progress-value {
+  background: var(--acc-negative);
+}
+
+.accounts-pulse-progress.is-over::-moz-progress-bar {
+  background: var(--acc-negative);
+}
+
+@media (max-width: 900px) {
+  .accounts-hero {
+    grid-template-columns: 1fr;
+    gap: 1.25rem;
+  }
+
+  .accounts-pulse-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 480px) {
+  .accounts-pulse {
+    padding: 1rem;
+  }
+
+  .accounts-pulse-grid {
+    grid-template-columns: 1fr;
+    gap: 0.625rem;
+  }
+}
