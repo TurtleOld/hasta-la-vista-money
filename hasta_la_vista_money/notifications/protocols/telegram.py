@@ -1,0 +1,72 @@
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Any, Protocol
+
+if TYPE_CHECKING:
+    from hasta_la_vista_money.notifications.models import (
+        TelegramConnection,
+        TelegramLinkToken,
+    )
+    from hasta_la_vista_money.notifications.types import DeliveryResult
+    from hasta_la_vista_money.users.models import User
+
+
+class TelegramBotClientProtocol(Protocol):
+    def is_configured(self) -> bool: ...
+
+    def send_message(
+        self,
+        chat_id: int,
+        text: str,
+        *,
+        reply_markup: dict[str, Any] | None = None,
+        parse_mode: str | None = 'HTML',
+    ) -> dict[str, Any]: ...
+
+    def answer_callback_query(
+        self,
+        callback_query_id: str,
+        *,
+        text: str = '',
+        show_alert: bool = False,
+    ) -> None: ...
+
+    def edit_message_reply_markup(
+        self,
+        chat_id: int,
+        message_id: int,
+        *,
+        reply_markup: dict[str, Any] | None = None,
+    ) -> None: ...
+
+    def set_webhook(self, url: str, *, secret_token: str) -> bool: ...
+
+
+class TelegramLinkServiceProtocol(Protocol):
+    def is_configured(self) -> bool: ...
+
+    def get_connection(self, user: 'User') -> 'TelegramConnection | None': ...
+
+    def create_link_token(
+        self,
+        user: 'User',
+    ) -> tuple[str, 'TelegramLinkToken', str]: ...
+
+    def consume_link_token(
+        self,
+        raw_token: str,
+        *,
+        chat_id: int,
+        telegram_username: str = '',
+    ) -> 'TelegramConnection | None': ...
+
+    def disconnect(self, user: 'User') -> bool: ...
+
+    def stop_by_chat_id(self, chat_id: int) -> bool: ...
+
+    def deactivate_by_chat_id(self, chat_id: int) -> bool: ...
+
+    def send_test_notification(self, user: 'User') -> 'DeliveryResult': ...
+
+
+class TelegramWebhookServiceProtocol(Protocol):
+    def handle_update(self, payload: Mapping[str, Any]) -> None: ...

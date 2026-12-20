@@ -5,6 +5,9 @@ from hasta_la_vista_money.notifications.protocols import (
     NotificationDispatchServiceProtocol,
     NotificationEvaluationServiceProtocol,
     NotificationServiceProtocol,
+    TelegramBotClientProtocol,
+    TelegramLinkServiceProtocol,
+    TelegramWebhookServiceProtocol,
 )
 from hasta_la_vista_money.notifications.repositories import (
     LowBalanceRuleRepository,
@@ -16,6 +19,9 @@ from hasta_la_vista_money.notifications.repositories import (
     ReceiptErrorsRuleRepository,
     SpendingRuleRepository,
     StatementIssueRuleRepository,
+    TelegramCallbackEventRepository,
+    TelegramConnectionRepository,
+    TelegramLinkTokenRepository,
 )
 from hasta_la_vista_money.notifications.services import (
     NotificationDispatchService,
@@ -24,6 +30,7 @@ from hasta_la_vista_money.notifications.services import (
 )
 from hasta_la_vista_money.notifications.services.channels import (
     EmailNotificationChannel,
+    TelegramNotificationChannel,
 )
 from hasta_la_vista_money.notifications.services.rules import (
     BudgetLimitRule,
@@ -37,6 +44,15 @@ from hasta_la_vista_money.notifications.services.rules import (
     ReceiptErrorRule,
     RecurringOperationRule,
     StatementIssueRule,
+)
+from hasta_la_vista_money.notifications.services.telegram_client import (
+    TelegramBotClient,
+)
+from hasta_la_vista_money.notifications.services.telegram_link_service import (
+    TelegramLinkService,
+)
+from hasta_la_vista_money.notifications.services.telegram_webhook_service import (  # noqa: E501
+    TelegramWebhookService,
 )
 
 
@@ -141,7 +157,45 @@ class NotificationsContainer(containers.DeclarativeContainer):
     email_channel: providers.Factory[NotificationChannelProtocol] = (
         providers.Factory(EmailNotificationChannel)
     )
-    delivery_channels = providers.List(email_channel)
+    telegram_callback_event_repository = providers.Singleton(
+        TelegramCallbackEventRepository,
+    )
+    telegram_connection_repository = providers.Singleton(
+        TelegramConnectionRepository,
+    )
+    telegram_link_token_repository = providers.Singleton(
+        TelegramLinkTokenRepository,
+    )
+    telegram_bot_client: providers.Factory[TelegramBotClientProtocol] = (
+        providers.Factory(TelegramBotClient)
+    )
+    telegram_link_service: providers.Factory[TelegramLinkServiceProtocol] = (
+        providers.Factory(
+            TelegramLinkService,
+            connection_repository=telegram_connection_repository,
+            token_repository=telegram_link_token_repository,
+            preference_repository=preference_repository,
+            bot_client=telegram_bot_client,
+        )
+    )
+    telegram_webhook_service: providers.Factory[
+        TelegramWebhookServiceProtocol
+    ] = providers.Factory(
+        TelegramWebhookService,
+        connection_repository=telegram_connection_repository,
+        callback_event_repository=telegram_callback_event_repository,
+        link_service=telegram_link_service,
+        notification_service=notification_service,
+        bot_client=telegram_bot_client,
+    )
+    telegram_channel: providers.Factory[NotificationChannelProtocol] = (
+        providers.Factory(
+            TelegramNotificationChannel,
+            connection_repository=telegram_connection_repository,
+            bot_client=telegram_bot_client,
+        )
+    )
+    delivery_channels = providers.List(email_channel, telegram_channel)
     notification_dispatch_service: providers.Factory[
         NotificationDispatchServiceProtocol
     ] = providers.Factory(

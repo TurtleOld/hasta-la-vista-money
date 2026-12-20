@@ -120,7 +120,10 @@ class NotificationPreferencesForm(forms.ModelForm[NotificationPreference]):
             'email_enabled': _(
                 'Письма отправляются, если почтовый сервер настроен.',
             ),
-            'telegram_enabled': _('Привязка Telegram будет доступна позже.'),
+            'telegram_enabled': _(
+                'Сообщения отправляются, если Telegram-бот настроен и '
+                'аккаунт привязан.',
+            ),
             'daily_digest_hour': _('Час в вашем часовом поясе.'),
             'quiet_hours_start': _('Час в вашем часовом поясе.'),
             'quiet_hours_end': _('Час в вашем часовом поясе.'),

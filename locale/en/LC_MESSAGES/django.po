@@ -12400,6 +12400,150 @@ msgstr "Months"
 msgid "Операции"
 msgstr "Transactions"
 
+
+msgid "ID чата Telegram"
+msgstr "Telegram chat ID"
+
+msgid "Имя пользователя Telegram"
+msgstr "Telegram username"
+
+msgid "Активно"
+msgstr "Active"
+
+msgid "Дата подключения"
+msgstr "Connected at"
+
+msgid "Привязка Telegram"
+msgstr "Telegram connection"
+
+msgid "Привязки Telegram"
+msgstr "Telegram connections"
+
+msgid "Хеш токена"
+msgstr "Token hash"
+
+msgid "Истекает"
+msgstr "Expires at"
+
+msgid "Использован"
+msgstr "Used at"
+
+msgid "Токен привязки Telegram"
+msgstr "Telegram link token"
+
+msgid "Токены привязки Telegram"
+msgstr "Telegram link tokens"
+
+msgid "Сообщения отправляются, если Telegram-бот настроен и аккаунт привязан."
+msgstr "Messages are sent when the Telegram bot is configured and the account is linked."
+
+msgid "Telegram-бот не настроен на сервере."
+msgstr "The Telegram bot is not configured on the server."
+
+msgid "Telegram подключён: @%(username)s."
+msgstr "Telegram connected: @%(username)s."
+
+msgid "Telegram подключён."
+msgstr "Telegram connected."
+
+msgid "Отправить тестовое уведомление"
+msgstr "Send test notification"
+
+msgid "Отвязать Telegram"
+msgstr "Disconnect Telegram"
+
+msgid "Подключение к Telegram приостановлено. Подключите бота заново."
+msgstr "Telegram connection is paused. Please reconnect the bot."
+
+msgid "Telegram не подключён."
+msgstr "Telegram is not connected."
+
+msgid "Подключить Telegram"
+msgstr "Connect Telegram"
+
+msgid "Открыть бота в Telegram"
+msgstr "Open bot in Telegram"
+
+msgid "Или отправьте боту команду: <code>/start %(command)s</code>"
+msgstr "Or send the bot this command: <code>/start %(command)s</code>"
+
+msgid "Ссылка действует до %(expires)s."
+msgstr "Link is valid until %(expires)s."
+
+msgid "Telegram-аккаунт отвязан."
+msgstr "Telegram account disconnected."
+
+msgid "Тестовое уведомление отправлено в Telegram."
+msgstr "Test notification sent to Telegram."
+
+msgid "Не удалось отправить тестовое уведомление в Telegram."
+msgstr "Failed to send test notification to Telegram."
+
+msgid ""
+"Тестовое уведомление от <b>Hasta La Vista, Money!</b>\n"
+"Доставка в Telegram работает корректно."
+msgstr ""
+"Test notification from <b>Hasta La Vista, Money!</b>\n"
+"Telegram delivery is working properly."
+
+msgid "Для привязки аккаунта перейдите по ссылке из раздела «Уведомления» в профиле."
+msgstr "To link your account, open the link from the Notifications section in your profile."
+
+msgid "Не удалось привязать аккаунт. Ссылка недействительна или устарела."
+msgstr "Could not link account. The link is invalid or expired."
+
+msgid "Аккаунт успешно привязан. Уведомления в Telegram включены. Для отключения отправьте /stop."
+msgstr "Account linked successfully. Telegram notifications are enabled. Send /stop to disable them."
+
+msgid "Уведомления в Telegram отключены."
+msgstr "Telegram notifications disabled."
+
+msgid "Этот чат не привязан к аккаунту."
+msgstr "This chat is not linked to an account."
+
+msgid "Не удалось выполнить действие."
+msgstr "Could not perform action."
+
+msgid "Действие недоступно."
+msgstr "Action unavailable."
+
+msgid "Некорректное действие."
+msgstr "Invalid action."
+
+msgid "Отмечено как прочитанное."
+msgstr "Marked as read."
+
+msgid "Отложено на завтра."
+msgstr "Snoozed until tomorrow."
+
+msgid "Уведомление не найдено."
+msgstr "Notification not found."
+
+msgid "Доходы: %(income)s | Расходы: %(expense)s"
+msgstr "Income: %(income)s | Expenses: %(expense)s"
+
+msgid "Бюджеты: превышено %(exceeded)s, у лимита %(near)s из %(total)s"
+msgstr "Budgets: %(exceeded)s exceeded, %(near)s near limit out of %(total)s"
+
+msgid "Ближайшие платежи"
+msgstr "Upcoming payments"
+
+
+msgid "Следующая попытка"
+msgstr "Next retry at"
+
+msgid "ID callback-запроса Telegram"
+msgstr "Telegram callback query ID"
+
+msgid "Событие кнопки Telegram"
+msgstr "Telegram callback event"
+
+msgid "События кнопок Telegram"
+msgstr "Telegram callback events"
+
+msgid "Действие уже выполнено."
+msgstr "Action already completed."
+
 #~ msgid "Низкий баланс на счетах"
 #~ msgstr "Low account balances"
 

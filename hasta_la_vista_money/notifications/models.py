@@ -7,6 +7,7 @@ from django.utils import timezone
 from django.utils.functional import Promise
 from django.utils.translation import gettext_lazy as _
 
+from hasta_la_vista_money import constants
 from hasta_la_vista_money.users.models import User
 
 HOURS_IN_DAY = 24
@@ -381,6 +382,11 @@ class NotificationDeliveryLog(models.Model):
         blank=True,
         verbose_name=_('Отправлено'),
     )
+    next_retry_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name=_('Следующая попытка'),
+    )
     created_at = models.DateTimeField(
         auto_now_add=True,
         verbose_name=_('Дата создания'),
@@ -429,3 +435,106 @@ class NotificationDeliveryLog(models.Model):
             f'NotificationDeliveryLog({self.user_id}, {self.channel}, '
             f'{self.delivery_kind}, {target}, {self.status})'
         )
+
+
+class TelegramConnection(models.Model):
+    user = models.OneToOneField(
+        User,
+        on_delete=models.CASCADE,
+        related_name='telegram_connection',
+        verbose_name=_('Пользователь'),
+    )
+    chat_id = models.BigIntegerField(
+        unique=True,
+        null=True,
+        blank=True,
+        verbose_name=_('ID чата Telegram'),
+    )
+    telegram_username = models.CharField(
+        max_length=constants.TELEGRAM_USERNAME_MAX_LENGTH,
+        blank=True,
+        default='',
+        verbose_name=_('Имя пользователя Telegram'),
+    )
+    is_active = models.BooleanField(
+        default=True,
+        verbose_name=_('Активно'),
+    )
+    connected_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name=_('Дата подключения'),
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = _('Привязка Telegram')
+        verbose_name_plural = _('Привязки Telegram')
+
+    def __str__(self) -> str:
+        return f'TelegramConnection({self.user_id}, active={self.is_active})'
+
+
+class TelegramLinkToken(models.Model):
+    user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name='telegram_link_tokens',
+        verbose_name=_('Пользователь'),
+    )
+    token_hash = models.CharField(
+        max_length=64,
+        unique=True,
+        verbose_name=_('Хеш токена'),
+    )
+    expires_at = models.DateTimeField(verbose_name=_('Истекает'))
+    used_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name=_('Использован'),
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = _('Токен привязки Telegram')
+        verbose_name_plural = _('Токены привязки Telegram')
+        indexes: ClassVar[list[models.Index]] = [
+            models.Index(
+                fields=['user', 'expires_at'],
+                name='tg_link_tok_user_exp_idx',
+            ),
+        ]
+
+    def __str__(self) -> str:
+        used = self.used_at is not None
+        return f'TelegramLinkToken({self.user_id}, used={used})'
+
+
+class TelegramCallbackEvent(models.Model):
+    callback_query_id = models.CharField(
+        max_length=128,
+        unique=True,
+        verbose_name=_('ID callback-запроса Telegram'),
+    )
+    chat_id = models.BigIntegerField(verbose_name=_('ID чата Telegram'))
+    notification = models.ForeignKey(
+        Notification,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name='telegram_callback_events',
+        verbose_name=_('Уведомление'),
+    )
+    action = models.CharField(
+        max_length=32,
+        verbose_name=_('Действие'),
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = _('Событие кнопки Telegram')
+        verbose_name_plural = _('События кнопок Telegram')
+
+    def __str__(self) -> str:
+        return f'TelegramCallbackEvent({self.callback_query_id}, {self.action})'

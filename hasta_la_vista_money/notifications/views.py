@@ -19,9 +19,13 @@ from django.views.generic import TemplateView
 from hasta_la_vista_money.notifications.forms import (
     NotificationPreferencesForm,
 )
-from hasta_la_vista_money.notifications.models import Notification
+from hasta_la_vista_money.notifications.models import (
+    Notification,
+    NotificationDeliveryLog,
+)
 from hasta_la_vista_money.notifications.protocols import (
     NotificationServiceProtocol,
+    TelegramLinkServiceProtocol,
 )
 from hasta_la_vista_money.users.views.profile import profile_page_context
 
@@ -42,6 +46,14 @@ def _service(request: HttpRequest) -> NotificationServiceProtocol:
     return cast(
         'NotificationServiceProtocol',
         request_with_container.container.notifications.notification_service(),
+    )
+
+
+def _telegram_link_service(request: HttpRequest) -> TelegramLinkServiceProtocol:
+    request_with_container = cast('RequestWithContainer', request)
+    return cast(
+        'TelegramLinkServiceProtocol',
+        request_with_container.container.notifications.telegram_link_service(),
     )
 
 
@@ -240,3 +252,59 @@ class NotificationPreferencesView(LoginRequiredMixin, View):
             tab='notifications',
         )
         return render(request, 'users/profile.html', context)
+
+
+def _profile_notifications_redirect(user: 'User') -> HttpResponseRedirect:
+    return redirect(
+        f'{reverse("users:profile", args=[user.pk])}?tab=notifications',
+    )
+
+
+class TelegramLinkGenerateView(LoginRequiredMixin, View):
+    def post(self, request: HttpRequest) -> HttpResponse:
+        user = cast('User', request.user)
+        link_service = _telegram_link_service(request)
+        if not link_service.is_configured():
+            messages.error(
+                request,
+                _('Telegram-бот не настроен на сервере.'),
+            )
+            return _profile_notifications_redirect(user)
+        raw_token, token_obj, deep_link = link_service.create_link_token(user)
+        context = profile_page_context(
+            request,
+            tab='notifications',
+            telegram_link_data={
+                'token': raw_token,
+                'deep_link': deep_link,
+                'expires_at': token_obj.expires_at,
+            },
+        )
+        return render(request, 'users/profile.html', context)
+
+
+class TelegramDisconnectView(LoginRequiredMixin, View):
+    def post(self, request: HttpRequest) -> HttpResponseRedirect:
+        user = cast('User', request.user)
+        link_service = _telegram_link_service(request)
+        link_service.disconnect(user)
+        messages.success(request, _('Telegram-аккаунт отвязан.'))
+        return _profile_notifications_redirect(user)
+
+
+class TelegramTestNotificationView(LoginRequiredMixin, View):
+    def post(self, request: HttpRequest) -> HttpResponseRedirect:
+        user = cast('User', request.user)
+        link_service = _telegram_link_service(request)
+        result = link_service.send_test_notification(user)
+        if result.status == NotificationDeliveryLog.Status.SENT:
+            messages.success(
+                request,
+                _('Тестовое уведомление отправлено в Telegram.'),
+            )
+        else:
+            messages.error(
+                request,
+                _('Не удалось отправить тестовое уведомление в Telegram.'),
+            )
+        return _profile_notifications_redirect(user)
