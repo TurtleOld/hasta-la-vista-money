@@ -60,3 +60,28 @@ def compute_total_credit_debt(accounts: QuerySet[Account]) -> Decimal:
         ),
         Decimal(0),
     )
+
+
+def credit_debt_by_currency(
+    accounts: QuerySet[Account],
+) -> dict[str, Decimal]:
+    """Group positive balance-derived credit debt by account currency.
+
+    Args:
+        accounts: Accounts to inspect; non-credit accounts are ignored.
+
+    Returns:
+        Mapping of currency code to positive total debt without mixing
+        currencies.
+    """
+    totals: dict[str, Decimal] = {}
+    credit_accounts = accounts.filter(
+        type_account__in=constants.CREDIT_ACCOUNT_TYPES,
+    )
+    for account in credit_accounts:
+        debt = card_debt_for_balance(account, Decimal(account.balance))
+        if debt <= Decimal(0):
+            continue
+        currency = account.currency
+        totals[currency] = totals.get(currency, Decimal(0)) + debt
+    return totals

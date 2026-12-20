@@ -14,6 +14,7 @@ from hasta_la_vista_money.finance_account.forms import (
 from hasta_la_vista_money.finance_account.models import Account
 from hasta_la_vista_money.finance_account.services.credit_debt import (
     compute_total_credit_debt,
+    credit_debt_by_currency,
 )
 from hasta_la_vista_money.users.models import User
 from hasta_la_vista_money.users.services.groups import (
@@ -135,7 +136,7 @@ class AccountPageContextService:
 
         context.update(self._build_forms_context(user))
         context.update(self._build_transfer_log_context(user))
-        context.update(self._build_sums_context(user))
+        context.update(self._build_sums_context(user, group_id=group_id))
         context.update(
             self._build_balance_trend_context(
                 accounts,
@@ -188,11 +189,16 @@ class AccountPageContextService:
             'transfer_money_log': transfer_money_log,
         }
 
-    def _build_sums_context(self, user: User) -> dict[str, Any]:
+    def _build_sums_context(
+        self,
+        user: User,
+        group_id: str | None = None,
+    ) -> dict[str, Any]:
         """Build context with account balance statistics.
 
         Args:
             user: User instance.
+            group_id: Optional group ID for scoping summary debt.
 
         Returns:
             Dictionary with balance statistics.
@@ -203,9 +209,10 @@ class AccountPageContextService:
         )
 
         accounts_for_summary = self.account_repository.get_by_users(
-            readable_users(user, 'family'),
+            readable_users(user, group_id or 'family'),
         )
         total_credit_debt = compute_total_credit_debt(accounts_for_summary)
+        debt_by_currency = credit_debt_by_currency(accounts_for_summary)
 
         debit_balances_in_group = self.account_service.get_balances_by_currency(
             accounts_for_summary.debit(),
@@ -229,6 +236,7 @@ class AccountPageContextService:
             'credit_balances_in_group': credit_balances_in_group,
             'deposit_balances_in_group': deposit_balances_in_group,
             'total_credit_debt': total_credit_debt,
+            'credit_debt_by_currency': debt_by_currency,
         }
 
     def _build_balance_trend_context(

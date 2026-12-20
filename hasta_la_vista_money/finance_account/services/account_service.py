@@ -157,17 +157,11 @@ class AccountService:
         *,
         today: date | None = None,
     ) -> list[CreditCardGraceObligation]:
-        obligations: list[CreditCardGraceObligation] = []
-        for account in accounts:
-            if account.type_account not in constants.CREDIT_ACCOUNT_TYPES:
-                continue
-            obligations.extend(
-                self.get_credit_card_grace_obligations(
-                    account,
-                    today=today,
-                ),
-            )
-        return obligations
+        service = self.credit_calculation_service
+        return service.get_credit_card_grace_obligations_for_accounts(
+            accounts,
+            today=today,
+        )
 
     def get_credit_card_grace_obligations_for_users(
         self,

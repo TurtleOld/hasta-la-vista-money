@@ -55,6 +55,7 @@ from hasta_la_vista_money.constants import (
     RECEIPT_OPERATION_PURCHASE,
 )
 from hasta_la_vista_money.core.ids import positive_int
+from hasta_la_vista_money.core.timezones import local_date
 from hasta_la_vista_money.deposits.models import (
     Deposit,
     DepositCapitalizationEvent,
@@ -77,6 +78,10 @@ from hasta_la_vista_money.finance_account.mixins import GroupAccountMixin
 from hasta_la_vista_money.finance_account.models import (
     Account,
     TransferMoneyLog,
+)
+from hasta_la_vista_money.finance_account.services.upcoming_payments import (
+    build_upcoming_credit_card_schedules,
+    build_upcoming_payments_context,
 )
 from hasta_la_vista_money.receipts.models import Receipt
 from hasta_la_vista_money.services.views import get_cached_category_tree
@@ -2101,6 +2106,22 @@ class AccountView(
             current_user,
             users_in_group,
             limit=12,
+        )
+        today = local_date(current_user)
+        credit_cards_data = build_upcoming_credit_card_schedules(
+            accounts,
+            container.account_service(),
+            today=today,
+        )
+        context.update(
+            build_upcoming_payments_context(
+                users=users_in_group,
+                credit_cards=credit_cards_data,
+                today=today,
+                recurring=request.container.recurring.recurring_operation_service(),
+                current_user_id=current_user.pk,
+                group_id=group_id,
+            ),
         )
         context['drawer_accounts'] = (
             Account.objects.available_for_operations()

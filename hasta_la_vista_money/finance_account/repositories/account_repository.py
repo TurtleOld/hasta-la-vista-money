@@ -141,7 +141,7 @@ class AccountRepository:
         return (
             Account.objects.get_queryset()
             .filter(user__in=users)
-            .select_related('user', 'deposit')
+            .select_related('user', 'deposit', 'bank')
         )
 
     def get_currencies_by_users(self, users: Iterable[User]) -> list[str]:

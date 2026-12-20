@@ -12,7 +12,7 @@
 {% endblock %}
 
 {% block content %}
-<main class="accounts-app">
+<main class="accounts-app" hx-history="false">
     <div class="accounts-wrap">
 
         <section class="accounts-hero">
@@ -31,10 +31,10 @@
                     </span>
                 </div>
                 <div class="accounts-hero-breakdown">
-                    <div id="accounts-hero-credit" class="accounts-hero-summary{% if not credit_balances_in_group %} is-hidden-icon{% endif %}">
-                        <span class="accounts-hero-summary-label">{% translate 'Кредитные деньги:' %}</span>
+                    <div id="accounts-hero-credit-debt" class="accounts-hero-summary{% if not credit_debt_by_currency %} is-hidden-icon{% endif %}">
+                        <span class="accounts-hero-summary-label">{% translate 'Долг по кредиткам:' %}</span>
                         <span class="accounts-hero-summary-value accounts-hero-summary-value-negative hide-target">
-                            {% for currency, amount in credit_balances_in_group.items %}
+                            {% for currency, amount in credit_debt_by_currency.items %}
                                 {{ amount|comma }}<span class="cur">{{ currency }}</span>{% if not forloop.last %} · {% endif %}
                             {% endfor %}
                         </span>
@@ -137,6 +137,22 @@
             <aside class="accounts-sidebar">
 
                 {% include 'finance_account/_balance_trend_widget.html' %}
+
+                <section class="accounts-panel">
+                    <div class="accounts-panel-hd">
+                        <h2>
+                            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+                            {% translate 'Ближайшие платежи · 14 дней' %}
+                        </h2>
+                        <a id="accounts-upcoming-calendar-link" href="{% url 'users:statistics' %}?tab=calendar{% if request.GET.group_id %}&group_id={{ request.GET.group_id|urlencode }}{% endif %}" class="accounts-panel-link">
+                            {% translate 'Календарь' %}
+                            <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+                        </a>
+                    </div>
+                    <div id="accounts-upcoming-payments">
+                        {% include 'finance_account/_upcoming_payments.html' %}
+                    </div>
+                </section>
 
                 <section class="accounts-panel">
                     <div class="accounts-panel-hd">

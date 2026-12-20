@@ -1,0 +1,40 @@
+{% load i18n %}
+{% load comma %}
+
+{% if upcoming_payments %}
+    <div class="accounts-upcoming-total">
+        <span class="accounts-upcoming-total-label">{% translate 'К оплате за 14 дней' %}</span>
+        <span class="accounts-upcoming-total-value hide-target">
+            {% for currency, amount in upcoming_payments_totals.items %}
+                {{ amount|comma }}<span class="cur">{{ currency }}</span>{% if not forloop.last %} · {% endif %}
+            {% endfor %}
+        </span>
+    </div>
+    <div class="accounts-upcoming-list">
+        {% for event in upcoming_payments %}
+            <a href="{{ event.action_url }}" class="accounts-upcoming-item">
+                <div class="accounts-upcoming-date{% if event.is_overdue %} is-overdue{% elif event.is_urgent %} is-urgent{% endif %}">
+                    {{ event.date|date:'d.m' }}
+                </div>
+                <div class="accounts-upcoming-mid">
+                    <div class="accounts-upcoming-title">{{ event.title }}</div>
+                    <div class="accounts-upcoming-meta">
+                        <span>{{ event.type_label }}</span>
+                        {% if event.is_overdue %}
+                            <span class="accounts-upcoming-badge is-overdue">{% translate 'Просрочено' %}</span>
+                        {% elif event.is_urgent %}
+                            <span class="accounts-upcoming-badge is-urgent">{% translate 'Скоро' %}</span>
+                        {% endif %}
+                    </div>
+                </div>
+                <div class="accounts-upcoming-amt hide-target">
+                    {{ event.amount|comma }}{% if event.currency %} <span class="cur">{{ event.currency }}</span>{% endif %}
+                </div>
+            </a>
+        {% endfor %}
+    </div>
+{% else %}
+    <div class="accounts-ops-empty">
+        {% translate 'На ближайшие 14 дней обязательных платежей нет' %}
+    </div>
+{% endif %}

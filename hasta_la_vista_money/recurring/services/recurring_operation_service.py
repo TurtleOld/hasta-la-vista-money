@@ -480,6 +480,27 @@ class RecurringOperationService:
             result.append(row)
         return result
 
+    def planned_calendar_events(
+        self,
+        *,
+        users: Iterable['User'],
+        today: date,
+        months: int,
+    ) -> list[dict[str, Any]]:
+        """Read already materialised expected dates without locking rules."""
+        readable_users = list(users)
+        rows = self._planned_repository.list_for_users(
+            readable_users,
+            statuses=[PlannedOperationStatus.EXPECTED],
+            until=schedule.add_months(today, months),
+        )
+        return [
+            _calendar_event(row, today)
+            for row in rows
+            if row.recurring.status == RecurringOperationStatus.ACTIVE
+            or row.due_date < today
+        ]
+
     def calendar_events(
         self,
         *,
@@ -509,17 +530,11 @@ class RecurringOperationService:
                 self.ensure_planned(operation, today)
             except ValidationError:
                 continue
-        rows = self._planned_repository.list_for_users(
-            readable_users,
-            statuses=[PlannedOperationStatus.EXPECTED],
-            until=schedule.add_months(today, months),
+        return self.planned_calendar_events(
+            users=readable_users,
+            today=today,
+            months=months,
         )
-        return [
-            _calendar_event(row, today)
-            for row in rows
-            if row.recurring.status == RecurringOperationStatus.ACTIVE
-            or row.due_date < today
-        ]
 
     def preview(
         self,
