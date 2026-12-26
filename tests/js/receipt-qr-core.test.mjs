@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { readBarcodes } from 'zxing-wasm/reader';
+import { writeBarcode } from 'zxing-wasm/writer';
+
 import {
   autozoomStep,
   calculateCenteredScanRegion,
@@ -12,6 +15,7 @@ import {
   magnificationRegion,
   measureQR,
   PHOTO_MAGNIFICATION,
+  QR_READER_OPTIONS,
   createPhotoButton,
   parseQRVersion,
   photoButton,
@@ -998,4 +1002,145 @@ test('photo upload is accepted only after a successful redirect', () => {
   assert.equal(isPhotoUploadAccepted({ ok: true, redirected: true }), true);
   assert.equal(isPhotoUploadAccepted({ ok: true, redirected: false }), false);
   assert.equal(isPhotoUploadAccepted({ ok: false, redirected: true }), false);
+});
+
+const SAMPLE_FNS_QR =
+  't=20260101T1200&s=1234.56&fn=9999999999999999&i=12345&fp=1234567890&n=1';
+
+function renderThermalQR(
+  symbol,
+  { modulePx, dotPx, dark = 75, light = 215, quietModules = 4 },
+) {
+  const modules = symbol.width;
+  const side = (modules + quietModules * 2) * modulePx;
+  const data = new Uint8ClampedArray(side * side * 4);
+  for (let i = 0; i < side * side; i += 1) {
+    const o = i * 4;
+    data[o] = light;
+    data[o + 1] = light;
+    data[o + 2] = light;
+    data[o + 3] = 255;
+  }
+  const offset = Math.floor((modulePx - dotPx) / 2);
+  for (let my = 0; my < modules; my += 1) {
+    for (let mx = 0; mx < modules; mx += 1) {
+      if (symbol.data[my * modules + mx] >= 128) {
+        continue;
+      }
+      const x0 = (mx + quietModules) * modulePx + offset;
+      const y0 = (my + quietModules) * modulePx + offset;
+      for (let dy = 0; dy < dotPx; dy += 1) {
+        const y = y0 + dy;
+        if (y < 0 || y >= side) {
+          continue;
+        }
+        for (let dx = 0; dx < dotPx; dx += 1) {
+          const x = x0 + dx;
+          if (x < 0 || x >= side) {
+            continue;
+          }
+          const o = (y * side + x) * 4;
+          data[o] = dark;
+          data[o + 1] = dark;
+          data[o + 2] = dark;
+        }
+      }
+    }
+  }
+  return { data, width: side, height: side };
+}
+
+function magnifyTestImage(image, region) {
+  const outW = Math.max(1, Math.round(region.width * region.scale));
+  const outH = Math.max(1, Math.round(region.height * region.scale));
+  const out = new Uint8ClampedArray(outW * outH * 4);
+  for (let y = 0; y < outH; y += 1) {
+    const sy = ((y + 0.5) * region.height) / outH - 0.5;
+    const y0 = Math.max(0, Math.min(region.height - 1, Math.floor(sy)));
+    const y1 = Math.max(0, Math.min(region.height - 1, y0 + 1));
+    const fy = Math.max(0, sy - y0);
+    for (let x = 0; x < outW; x += 1) {
+      const sx = ((x + 0.5) * region.width) / outW - 0.5;
+      const x0 = Math.max(0, Math.min(region.width - 1, Math.floor(sx)));
+      const x1 = Math.max(0, Math.min(region.width - 1, x0 + 1));
+      const fx = Math.max(0, sx - x0);
+      for (let c = 0; c < 4; c += 1) {
+        const v00 =
+          image.data[((region.y + y0) * image.width + (region.x + x0)) * 4 + c];
+        const v10 =
+          image.data[((region.y + y0) * image.width + (region.x + x1)) * 4 + c];
+        const v01 =
+          image.data[((region.y + y1) * image.width + (region.x + x0)) * 4 + c];
+        const v11 =
+          image.data[((region.y + y1) * image.width + (region.x + x1)) * 4 + c];
+        const top = v00 + (v10 - v00) * fx;
+        const bottom = v01 + (v11 - v01) * fx;
+        out[(y * outW + x) * 4 + c] = Math.round(top + (bottom - top) * fy);
+      }
+    }
+  }
+  return { data: out, width: outW, height: outH };
+}
+
+async function decodeWithZXing(image) {
+  const results = await readBarcodes(image, QR_READER_OPTIONS);
+  return results.map((result) => ({
+    text: result.isValid === false ? '' : result.text,
+    position: result.position,
+    version: parseQRVersion(result.extra),
+  }));
+}
+
+test('scanFrames decodes faded thin-dot thermal receipt QR codes', async () => {
+  const { symbol } = await writeBarcode(SAMPLE_FNS_QR, {
+    format: 'QRCode',
+    withQuietZones: false,
+  });
+  const image = renderThermalQR(symbol, { modulePx: 7, dotPx: 3 });
+
+  const rawResults = await decodeWithZXing(image);
+  assert.equal(
+    rawResults.some((item) => item.text),
+    false,
+    'fixture must be unreadable by raw zxing-wasm',
+  );
+
+  const result = await scanFrames({
+    frames: [{ image, x: 0, y: 0 }],
+    frameSize: { width: image.width, height: image.height },
+    decode: decodeWithZXing,
+    magnify: magnifyTestImage,
+  });
+
+  assert.equal(result.value, SAMPLE_FNS_QR);
+  assert.equal(isFNSReceiptQR(result.value), true);
+});
+
+test('scanFrames decodes over-inked thermal receipt QR codes', async () => {
+  const { symbol } = await writeBarcode(SAMPLE_FNS_QR, {
+    format: 'QRCode',
+    withQuietZones: false,
+  });
+  const image = renderThermalQR(symbol, {
+    modulePx: 7,
+    dotPx: 13,
+    dark: 20,
+    light: 230,
+  });
+
+  const rawResults = await decodeWithZXing(image);
+  assert.equal(
+    rawResults.some((item) => item.text),
+    false,
+    'fixture must be unreadable by raw zxing-wasm',
+  );
+
+  const result = await scanFrames({
+    frames: [{ image, x: 0, y: 0 }],
+    frameSize: { width: image.width, height: image.height },
+    decode: decodeWithZXing,
+    magnify: magnifyTestImage,
+  });
+
+  assert.equal(result.value, SAMPLE_FNS_QR);
 });
