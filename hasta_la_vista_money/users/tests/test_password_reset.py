@@ -578,6 +578,21 @@ class PasswordResetServiceDeliveryTest(TestCase):
         scheduler.tasks[0]()
         self.assertEqual(len(mail.outbox), 0)
 
+    def test_email_channel_returns_false_when_user_email_empty(self) -> None:
+        user_without_email: UserType = User.objects.create_user(
+            username='no-email-user',
+            email='',
+            password=OLD_PASSWORD,
+        )
+        sent = EmailPasswordResetChannel().send_reset_link(
+            user=user_without_email,
+            reset_url=(
+                'https://money.example.com/users/password-reset/confirm/MQ/tok/'
+            ),
+        )
+        self.assertFalse(sent)
+        self.assertEqual(len(mail.outbox), 0)
+
     def test_duplicate_emails_all_usable_active_users_delivered(self) -> None:
         second = User.objects.create_user(
             username='second-user',
@@ -956,12 +971,6 @@ class TelegramPasswordResetTest(TestCase):
             is_active=True,
         )
 
-    @staticmethod
-    def _normalize_page(content: bytes) -> str:
-        text = re.sub(r'nonce="[^"]*"', '', content.decode())
-        text = re.sub(r'"inlineStyleNonce"\s*:\s*"[^"]*"', '', text)
-        return re.sub(r'\?v=[0-9a-f]+', '', text)
-
     def _channel(
         self,
         bot_client: _FakeBotClient,
@@ -1064,6 +1073,31 @@ class TelegramPasswordResetTest(TestCase):
         joined = '\n'.join(logs.output)
         self.assertNotIn('super-secret-token', joined)
         self.assertNotIn(secret_url, joined)
+
+    def test_channel_keeps_connection_active_on_transient_error(self) -> None:
+        error = TelegramBotAPIError(
+            'Internal Server Error',
+            status_code=500,
+            retryable=True,
+            is_permanent_blocked=False,
+        )
+        bot_client = _FakeBotClient(error=error)
+        channel = self._channel(bot_client)
+        reset_url = (
+            'https://money.example.com/users/password-reset/confirm/MQ/tok/'
+        )
+        with self.assertLogs(
+            'hasta_la_vista_money.notifications.services.channels.'
+            'telegram_password_reset_channel',
+            level='WARNING',
+        ):
+            sent = channel.send_reset_link(
+                user=self.user,
+                reset_url=reset_url,
+            )
+        self.assertFalse(sent)
+        self.connection.refresh_from_db()
+        self.assertTrue(self.connection.is_active)
 
     def test_full_flow_by_username_without_email_host_or_email(self) -> None:
         bot_client = _FakeBotClient()
