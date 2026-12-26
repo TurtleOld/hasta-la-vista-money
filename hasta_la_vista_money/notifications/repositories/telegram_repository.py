@@ -16,7 +16,6 @@ from hasta_la_vista_money.transactions.models import (
     TransactionType,
 )
 from hasta_la_vista_money.users.models import FamilyGroupMembership, User
-from hasta_la_vista_money.users.services.groups import readable_users
 
 
 class TelegramConnectionRepository:
@@ -185,9 +184,6 @@ class TelegramCallbackEventRepository:
 
 
 class TelegramCommandRepository:
-    def get_family_users(self, user: 'User') -> list[User]:
-        return readable_users(user, 'family')
-
     def has_family_group(self, user: 'User') -> bool:
         return FamilyGroupMembership.objects.filter(user=user).exists()
 

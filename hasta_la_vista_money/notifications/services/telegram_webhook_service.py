@@ -25,6 +25,7 @@ if TYPE_CHECKING:
         TelegramCallbackEventRepository,
         TelegramConnectionRepository,
     )
+    from hasta_la_vista_money.users.models import User
 
 logger = structlog.get_logger(__name__)
 _CALLBACK_QUERY_ID_MAX_LENGTH = 128
@@ -61,7 +62,7 @@ def _parse_scope_callback(data: str) -> tuple[str, str] | None:
     command, scope = parts[0].strip().lower(), parts[1].strip().lower()
     if command not in constants.TELEGRAM_SCOPE_COMMANDS:
         return None
-    if scope not in ('my', 'family'):
+    if scope not in constants.TELEGRAM_SUPPORTED_SCOPES:
         return None
     return command, scope
 
@@ -280,7 +281,7 @@ class TelegramWebhookService:
         *,
         callback_query_id: str,
         chat_id: int,
-        user: Any,
+        user: 'User',
         action: str,
         notification_id: int,
     ) -> tuple[bool, str | None]:
@@ -377,7 +378,7 @@ class TelegramWebhookService:
         callback_query_id: str,
         chat_id: int,
         message: Mapping[str, Any],
-        user: Any,
+        user: 'User',
         action: str,
         notification_id: int,
     ) -> None:
@@ -405,7 +406,7 @@ class TelegramWebhookService:
         callback_query_id: str,
         chat_id: int,
         message: Mapping[str, Any],
-        user: Any,
+        user: 'User',
         command: str,
         scope: str,
     ) -> None:

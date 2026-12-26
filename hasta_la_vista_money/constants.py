@@ -839,6 +839,7 @@ TELEGRAM_CALLBACK_PREFIX_READ: Final = 'notif:read:'
 TELEGRAM_CALLBACK_PREFIX_SNOOZE: Final = 'notif:snooze1d:'
 TELEGRAM_CALLBACK_PREFIX_SCOPE: Final = 'cmd:scope:'
 TELEGRAM_UPCOMING_HORIZON_DAYS: Final = 14
+TELEGRAM_SUPPORTED_SCOPES: Final[tuple[str, ...]] = ('my', 'family')
 TELEGRAM_SCOPE_COMMANDS: Final[tuple[str, ...]] = (
     'balance',
     'upcoming',

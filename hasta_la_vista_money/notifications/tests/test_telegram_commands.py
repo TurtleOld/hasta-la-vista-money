@@ -1,6 +1,6 @@
 from datetime import timedelta
 from decimal import Decimal
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from django.contrib.auth.models import Group
 from django.test import TestCase, override_settings
@@ -9,10 +9,13 @@ from django.utils import timezone
 from config.containers import ApplicationContainer
 from hasta_la_vista_money import constants
 from hasta_la_vista_money.budget.models import Budget
-from hasta_la_vista_money.finance_account.models import Account
+from hasta_la_vista_money.finance_account.models import Account, Bank
 from hasta_la_vista_money.notifications.models import (
     NotificationPreference,
     TelegramConnection,
+)
+from hasta_la_vista_money.notifications.services.telegram_client import (
+    TelegramBotClient,
 )
 from hasta_la_vista_money.notifications.services.telegram_webhook_admin_service import (  # noqa: E501
     TelegramWebhookAdminService,
@@ -372,3 +375,136 @@ class TelegramCommandsTestCase(TestCase):
         bot.set_my_commands.assert_called_once_with(
             constants.TELEGRAM_BOT_COMMANDS,
         )
+
+    def test_balance_with_credit_card_grace_and_deposit(self) -> None:
+        credit_card = Account.objects.create(
+            user=self.user,
+            name_account='Gold Credit',
+            balance=Decimal('40000.00'),
+            limit_credit=Decimal('100000.00'),
+            currency='RUB',
+            type_account=constants.ACCOUNT_TYPE_CREDIT,
+            grace_period_days=55,
+        )
+        bank = Bank.objects.create(name='Test Bank')
+        Account.objects.create_deposit(
+            user=self.user,
+            name_account='Savings Deposit',
+            balance=Decimal('200000.00'),
+            currency='RUB',
+            bank=bank,
+        )
+        purchase_dt = timezone.now() - timedelta(days=45)
+        cat = Category.objects.create(
+            user=self.user,
+            name='Shopping',
+            type=TransactionType.EXPENSE,
+        )
+        Transaction.objects.create(
+            user=self.user,
+            account=credit_card,
+            category=cat,
+            type=TransactionType.EXPENSE,
+            amount=Decimal('60000.00'),
+            date=purchase_dt,
+        )
+        obligations = (
+            ApplicationContainer()
+            .finance_account.account_service()
+            .get_credit_card_grace_obligations_for_accounts(
+                [credit_card],
+                today=timezone.localdate(),
+            )
+        )
+        expected_due = min(ob.due_date for ob in obligations)
+        self._send_command('/balance')
+        self.bot_client.send_message.assert_called_once()
+        text = self.bot_client.send_message.call_args.args[1]
+        self.assertIn('Кредитные карты', text)
+        self.assertIn('Вклады', text)
+        self.assertIn('60 000.00 RUB', text)
+        self.assertIn('грейс до', text)
+        self.assertIn(expected_due.strftime('%d.%m.%Y'), text)
+
+    def test_balance_truncates_long_message_and_keeps_footer(self) -> None:
+        for i in range(150):
+            Account.objects.create(
+                user=self.user,
+                name_account=f'Account {i:03d} ' + ('X' * 30),
+                balance=Decimal('10.00'),
+                currency='RUB',
+                type_account=constants.ACCOUNT_TYPE_DEBIT,
+            )
+        self._send_command('/balance')
+        self.bot_client.send_message.assert_called_once()
+        text = self.bot_client.send_message.call_args.args[1]
+        self.assertLessEqual(len(text), constants.TELEGRAM_MAX_MESSAGE_LENGTH)
+        self.assertIn('…', text)
+        self.assertIn('Итого по валютам', text)
+
+    def test_empty_states_for_all_readonly_commands(self) -> None:
+        for cmd, expected in (
+            ('/balance', 'Активных счетов пока нет.'),
+            ('/upcoming', 'Платежей на ближайшие 14 дней нет.'),
+            ('/budget', 'Лимиты бюджета не заданы.'),
+            ('/month', 'Активных счетов пока нет.'),
+        ):
+            self.bot_client.send_message.reset_mock()
+            self._send_command(cmd)
+            self.bot_client.send_message.assert_called_once()
+            text = self.bot_client.send_message.call_args.args[1]
+            self.assertIn(expected, text)
+
+    def test_budget_zero_limit_returns_empty_state_without_currency_header(
+        self,
+    ) -> None:
+        current_month = timezone.localdate().replace(day=1)
+        Budget.objects.create(
+            user=self.user,
+            category=None,
+            period=current_month,
+            currency='EUR',
+            amount_limit=Decimal('0.00'),
+        )
+        self._send_command('/budget')
+        self.bot_client.send_message.assert_called_once()
+        text = self.bot_client.send_message.call_args.args[1]
+        self.assertIn('Лимиты бюджета не заданы.', text)
+        self.assertNotIn('<b>EUR</b>', text)
+
+    def test_bot_client_edit_message_text_and_set_my_commands(self) -> None:
+        client = TelegramBotClient()
+        markup = {'inline_keyboard': [[{'text': 'OK', 'callback_data': 'x'}]]}
+        with patch.object(client, '_call', return_value={}) as mock_call:
+            client.edit_message_text(
+                123,
+                456,
+                '<b>Updated</b>',
+                reply_markup=markup,
+            )
+            mock_call.assert_called_once_with(
+                'editMessageText',
+                {
+                    'chat_id': 123,
+                    'message_id': 456,
+                    'text': '<b>Updated</b>',
+                    'parse_mode': 'HTML',
+                    'reply_markup': markup,
+                },
+            )
+
+        with patch.object(client, '_call', return_value={}) as mock_call:
+            result = client.set_my_commands(constants.TELEGRAM_BOT_COMMANDS)
+            self.assertTrue(result)
+            mock_call.assert_called_once_with(
+                'setMyCommands',
+                {
+                    'commands': [
+                        {
+                            'command': item['command'],
+                            'description': item['description'],
+                        }
+                        for item in constants.TELEGRAM_BOT_COMMANDS
+                    ],
+                },
+            )

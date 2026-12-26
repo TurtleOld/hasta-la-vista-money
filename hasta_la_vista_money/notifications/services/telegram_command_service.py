@@ -1,5 +1,5 @@
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import date
 from decimal import Decimal
 from html import escape
@@ -17,6 +17,7 @@ from hasta_la_vista_money.finance_account.services.upcoming_payments import (
 from hasta_la_vista_money.users.services.dashboard_kpis import (
     get_dashboard_month_kpis,
 )
+from hasta_la_vista_money.users.services.groups import readable_users
 
 if TYPE_CHECKING:
     from core.protocols.services import AccountServiceProtocol
@@ -30,9 +31,6 @@ if TYPE_CHECKING:
         RecurringOperationServiceProtocol,
     )
     from hasta_la_vista_money.users.models import User
-
-_SUPPORTED_SCOPES = ('my', 'family')
-_BUDGET_OVER_PERCENT = 100
 
 
 def format_money(amount: Decimal, currency: str) -> str:
@@ -165,9 +163,11 @@ def _format_budget_row(
     currency: str,
     alert_threshold: int,
 ) -> str:
-    pct = int((fact / limit) * 100) if limit > Decimal(0) else 0
+    pct = (
+        int((fact / limit) * constants.ONE_HUNDRED) if limit > Decimal(0) else 0
+    )
     marker = ''
-    if pct >= _BUDGET_OVER_PERCENT:
+    if pct >= constants.ONE_HUNDRED:
         marker = ' 🔴'
     elif pct >= alert_threshold:
         marker = ' 🟡'
@@ -177,6 +177,35 @@ def _format_budget_row(
         f'{escape(format_money(limit, currency))} '
         f'({pct}%){marker}'
     )
+
+
+def _budget_limit_rows(
+    items: Sequence[Mapping[str, Any]],
+    currency: str,
+    *,
+    default_label: str,
+    use_category: bool,
+) -> list[str]:
+    rows: list[str] = []
+    for item in items:
+        limit = Decimal(str(item['limit']))
+        if item.get('status') == 'empty' or limit <= Decimal(0):
+            continue
+        label = (
+            str(item.get('category') or default_label)
+            if use_category
+            else default_label
+        )
+        rows.append(
+            _format_budget_row(
+                label,
+                Decimal(str(item['fact'])),
+                limit,
+                currency,
+                int(item.get('alert_threshold', constants.EIGHTY)),
+            ),
+        )
+    return rows
 
 
 class TelegramCommandService:
@@ -201,10 +230,12 @@ class TelegramCommandService:
         user: 'User',
         scope: str,
     ) -> tuple[str, list['User'], bool]:
-        normalized = scope if scope in _SUPPORTED_SCOPES else 'my'
+        normalized = (
+            scope if scope in constants.TELEGRAM_SUPPORTED_SCOPES else 'my'
+        )
         has_family = self.command_repository.has_family_group(user)
         if normalized == 'family' and has_family:
-            family_users = self.command_repository.get_family_users(user)
+            family_users = readable_users(user, 'family')
             if family_users:
                 return 'family', family_users, True
         return 'my', [user], has_family
@@ -343,7 +374,7 @@ class TelegramCommandService:
             today=today,
             recurring=self.recurring_service,
             horizon_days=constants.TELEGRAM_UPCOMING_HORIZON_DAYS,
-            limit=20,
+            limit=constants.TWENTY,
         )
         events = context.get('upcoming_payments') or []
         totals_by_currency: dict[str, Decimal] = (
@@ -403,6 +434,7 @@ class TelegramCommandService:
             users,
         )
         lines: list[str] = [header]
+        has_rows = False
         for currency in currencies:
             overview = self.budget_service.aggregate_budget_limit_overview(
                 user,
@@ -411,36 +443,27 @@ class TelegramCommandService:
                 currency=currency,
                 users=users,
             )
-            monthly_limits = overview.get('monthly_limits') or []
-            category_limits = overview.get('category_limits') or []
-            if not monthly_limits and not category_limits:
+            rows = _budget_limit_rows(
+                overview.get('monthly_limits') or [],
+                currency,
+                default_label=str(_('Общий лимит')),
+                use_category=False,
+            ) + _budget_limit_rows(
+                overview.get('category_limits') or [],
+                currency,
+                default_label=str(_('Без категории')),
+                use_category=True,
+            )
+            if not rows:
                 continue
 
+            has_rows = True
             lines.append('')
             lines.append(f'<b>{escape(currency)}</b>')
-            lines.extend(
-                _format_budget_row(
-                    str(_('Общий лимит')),
-                    Decimal(str(item['fact'])),
-                    Decimal(str(item['limit'])),
-                    currency,
-                    int(item.get('alert_threshold', constants.EIGHTY)),
-                )
-                for item in monthly_limits
-                if item.get('status') != 'empty'
-                and Decimal(str(item['limit'])) > Decimal(0)
-            )
-            lines.extend(
-                _format_budget_row(
-                    str(item.get('category') or _('Без категории')),
-                    Decimal(str(item['fact'])),
-                    Decimal(str(item['limit'])),
-                    currency,
-                    int(item.get('alert_threshold', constants.EIGHTY)),
-                )
-                for item in category_limits
-                if item.get('status') != 'empty'
-                and Decimal(str(item['limit'])) > Decimal(0)
+            lines.extend(rows)
+        if not has_rows:
+            return _join_html_lines(
+                [header, escape(str(_('Лимиты бюджета не заданы.')))],
             )
         return _join_html_lines(lines)
 
