@@ -102,6 +102,7 @@ class ReceiptProcessingService:
         account: Account,
         image_file: Any,
         image_hash: str,
+        telegram_chat_id: int | None = None,
     ) -> ReceiptProcessingLog:
         self.processing_log_repository.delete_failed(
             user=user,
@@ -112,6 +113,7 @@ class ReceiptProcessingService:
             account=account,
             image_file=image_file,
             image_hash=image_hash,
+            telegram_chat_id=telegram_chat_id,
         )
         schedule_receipt_error_evaluation(user.pk)
         return log

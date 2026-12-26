@@ -6,6 +6,8 @@ from typing import Any, Final
 import httpx
 from django.conf import settings
 
+from hasta_la_vista_money import constants
+
 _BOT_TOKEN_URL_RE: Final = re.compile(r'/bot[^/\s]+/')
 _REDACTED_BOT_SEGMENT: Final = '/bot<redacted>/'
 
@@ -63,6 +65,10 @@ class TelegramBotAPIError(Exception):
         self.is_uncertain = is_uncertain
 
 
+class TelegramFileTooLargeError(TelegramBotAPIError):
+    pass
+
+
 def format_delivery_error(exc: TelegramBotAPIError) -> str:
     if exc.is_permanent_blocked:
         return f'blocked: {exc.description}'
@@ -105,6 +111,34 @@ def _is_permanent_block(status_code: int, description: str) -> bool:
         lowered = description.lower()
         return any(marker in lowered for marker in _PERMANENT_BLOCK_MARKERS)
     return False
+
+
+def _read_stream_with_limit(response: httpx.Response, limit: int) -> bytes:
+    if response.status_code >= _HTTP_BAD_REQUEST:
+        msg = f'HTTP {response.status_code}'
+        raise TelegramBotAPIError(
+            msg,
+            status_code=response.status_code,
+            retryable=response.status_code >= _HTTP_SERVER_ERROR_MIN,
+        )
+    content_length = response.headers.get('content-length')
+    if content_length:
+        try:
+            declared = int(content_length)
+        except ValueError:
+            declared = 0
+        if declared > limit:
+            msg = 'Telegram file exceeds size limit'
+            raise TelegramFileTooLargeError(msg)
+    buffer = bytearray()
+    for chunk in response.iter_bytes(
+        chunk_size=constants.TELEGRAM_RECEIPT_DOWNLOAD_CHUNK_SIZE,
+    ):
+        buffer.extend(chunk)
+        if len(buffer) > limit:
+            msg = 'Telegram file exceeds size limit'
+            raise TelegramFileTooLargeError(msg)
+    return bytes(buffer)
 
 
 class TelegramBotClient:
@@ -309,3 +343,56 @@ class TelegramBotClient:
     def delete_webhook(self) -> bool:
         self._call('deleteWebhook', {})
         return True
+
+    def get_file(self, file_id: str) -> dict[str, Any]:
+        return self._call('getFile', {'file_id': file_id})
+
+    def download_file(
+        self,
+        file_path: str,
+        *,
+        max_bytes: int | None = None,
+    ) -> bytes:
+        token = _bot_token()
+        if not token:
+            msg = 'Telegram bot token is not configured'
+            raise TelegramBotAPIError(msg)
+        limit = (
+            max_bytes
+            if max_bytes is not None
+            else constants.MAX_RECEIPT_IMAGE_SIZE
+        )
+        normalized = file_path.strip()
+        if (
+            not normalized
+            or normalized.startswith('/')
+            or '..' in normalized.split('/')
+            or '\\' in normalized
+        ):
+            msg = 'Invalid Telegram file path'
+            raise TelegramBotAPIError(msg)
+        url = f'{_api_base_url()}/file/bot{token}/{normalized}'
+        try:
+            with (
+                httpx.Client(
+                    timeout=constants.TELEGRAM_RECEIPT_DOWNLOAD_TIMEOUT_SECONDS,
+                ) as client,
+                client.stream('GET', url) as response,
+            ):
+                return _read_stream_with_limit(response, limit)
+        except TelegramBotAPIError:
+            raise
+        except (httpx.ConnectTimeout, httpx.ConnectError) as exc:
+            msg_0 = f'connect_error: {type(exc).__name__}'
+            raise TelegramBotAPIError(
+                msg_0,
+                retryable=True,
+                is_uncertain=False,
+            ) from exc
+        except httpx.HTTPError as exc:
+            msg_0 = f'http_error: {type(exc).__name__}'
+            raise TelegramBotAPIError(
+                msg_0,
+                retryable=False,
+                is_uncertain=True,
+            ) from exc

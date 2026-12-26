@@ -2,8 +2,10 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.forms.formsets import BaseFormSet
+from django.utils.translation import gettext as _
 
 from core.protocols.services import AccountServiceProtocol
 from core.repositories.protocols import (
@@ -12,6 +14,7 @@ from core.repositories.protocols import (
     SellerRepositoryProtocol,
 )
 from hasta_la_vista_money import constants
+from hasta_la_vista_money.finance_account.models import Account
 from hasta_la_vista_money.receipts.forms import ProductForm, ReceiptForm
 from hasta_la_vista_money.receipts.models import (
     ProductCategory,
@@ -209,6 +212,43 @@ class ReceiptUpdaterService:
             deltas.get(receipt.account_id, 0) + new_delta
         )
         self.account_service.apply_account_deltas(deltas)
+        return receipt
+
+    @audit_operation(kind=AuditOperationKind.RECEIPT_EDIT)
+    @transaction.atomic
+    def change_account(
+        self,
+        *,
+        user: User,
+        receipt: Receipt,
+        account: Account,
+    ) -> Receipt:
+        receipt = (
+            Receipt.objects.select_for_update(of=('self',))
+            .select_related('account')
+            .get(pk=receipt.pk)
+        )
+        if receipt.user_id != user.pk:
+            raise PermissionDenied(_('Чек не найден.'))
+        if account.user_id != user.pk:
+            raise PermissionDenied(_('Счёт не найден.'))
+        if account.currency != receipt.account.currency:
+            raise ValidationError(
+                _('Нельзя перенести чек на счёт в другой валюте.'),
+            )
+        if receipt.account_id == account.pk:
+            return receipt
+        old_account_id = receipt.account_id
+        delta = receipt_balance_delta(
+            receipt.operation_type,
+            receipt.total_sum,
+        )
+        receipt.account = account
+        receipt.save(update_fields=['account'])
+        self.statement_row_links.release_receipt_rows(receipt.pk, user.pk)
+        self.account_service.apply_account_deltas(
+            {old_account_id: -delta, account.pk: delta},
+        )
         return receipt
 
     def _remember_category_correction(

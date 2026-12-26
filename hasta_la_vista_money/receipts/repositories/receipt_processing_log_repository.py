@@ -68,12 +68,14 @@ class ReceiptProcessingLogRepository:
         account: Account,
         image_file: Any,
         image_hash: str,
+        telegram_chat_id: int | None = None,
     ) -> ReceiptProcessingLog:
         return ReceiptProcessingLog.objects.create(
             user=user,
             account=account,
             image_file=image_file,
             image_hash=image_hash,
+            telegram_chat_id=telegram_chat_id,
             processing_started_at=timezone.now(),
         )
 

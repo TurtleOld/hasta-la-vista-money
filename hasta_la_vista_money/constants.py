@@ -882,6 +882,31 @@ TELEGRAM_BOT_COMMANDS: Final[tuple[dict[str, str], ...]] = (
 )
 TELEGRAM_WEBHOOK_AUTH_HEADER: Final = 'X-Telegram-Bot-Api-Secret-Token'
 TELEGRAM_USERNAME_MAX_LENGTH: Final = 64
+
+MAX_RECEIPT_IMAGE_SIZE_MB: Final = 10
+MAX_RECEIPT_IMAGE_SIZE: Final = (
+    MAX_RECEIPT_IMAGE_SIZE_MB * KB_IN_MB * BYTES_IN_KB
+)
+TELEGRAM_RECEIPT_DOWNLOAD_TIMEOUT_SECONDS: Final = 30.0
+TELEGRAM_RECEIPT_DOWNLOAD_CHUNK_SIZE: Final = 64 * 1024
+TELEGRAM_RECEIPT_ALLOWED_FORMATS: Final[frozenset[str]] = frozenset(
+    {'JPEG', 'PNG', 'WEBP'},
+)
+TELEGRAM_RECEIPT_IMAGE_EXTENSIONS: Final[dict[str, str]] = {
+    'JPEG': '.jpg',
+    'PNG': '.png',
+    'WEBP': '.webp',
+}
+TELEGRAM_CALLBACK_PREFIX_RECEIPT: Final = 'receipt:'
+TELEGRAM_CALLBACK_PREFIX_RECEIPT_ACC: Final = 'receipt:acc:'
+TELEGRAM_CALLBACK_PREFIX_RECEIPT_SETACC: Final = 'receipt:setacc:'
+TELEGRAM_CALLBACK_PREFIX_RECEIPT_BACK: Final = 'receipt:back:'
+TELEGRAM_PROCESS_RECEIPT_PHOTO_TASK_NAME: Final = (
+    'notifications.process_telegram_receipt_photo'
+)
+TELEGRAM_NOTIFY_RECEIPT_RESULT_TASK_NAME: Final = (
+    'notifications.notify_telegram_receipt_result'
+)
 BUDGET_BURN_RATE_START_DAY: Final = 5
 BUDGET_BURN_RATE_MIN_USED_PERCENT: Final = 50
 BUDGET_BURN_RATE_LEAD_PERCENT: Final = 25

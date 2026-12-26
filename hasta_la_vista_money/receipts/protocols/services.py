@@ -166,6 +166,7 @@ class ReceiptProcessingServiceProtocol(Protocol):
         account: Account,
         image_file: Any,
         image_hash: str,
+        telegram_chat_id: int | None = None,
     ) -> ReceiptProcessingLog: ...
 
     def create_qr_job(
@@ -280,6 +281,14 @@ class ReceiptUpdaterServiceProtocol(Protocol):
         receipt: Receipt,
         form: ReceiptForm,
         product_formset: BaseFormSet[Any],
+    ) -> Receipt: ...
+
+    def change_account(
+        self,
+        *,
+        user: User,
+        receipt: Receipt,
+        account: Account,
     ) -> Receipt: ...
 
 

@@ -64,3 +64,37 @@ def _dispatch_pending_notifications() -> dict[str, int]:
 dispatch_pending_notifications = shared_task(
     name=constants.NOTIFICATION_DISPATCH_TASK_NAME,
 )(_dispatch_pending_notifications)
+
+
+def _process_telegram_receipt_photo(
+    chat_id: int,
+    file_id: str,
+    caption: str = '',
+    declared_size: int | None = None,
+) -> None:
+    service: Any = (
+        ApplicationContainer().notifications.telegram_receipt_service()
+    )
+    service.process_incoming_photo(
+        chat_id=chat_id,
+        file_id=file_id,
+        caption=caption,
+        declared_size=declared_size,
+    )
+
+
+process_telegram_receipt_photo = shared_task(
+    name=constants.TELEGRAM_PROCESS_RECEIPT_PHOTO_TASK_NAME,
+)(_process_telegram_receipt_photo)
+
+
+def _notify_telegram_receipt_result(processing_log_id: int) -> None:
+    service: Any = (
+        ApplicationContainer().notifications.telegram_receipt_service()
+    )
+    service.notify_processing_result(processing_log_id)
+
+
+notify_telegram_receipt_result = shared_task(
+    name=constants.TELEGRAM_NOTIFY_RECEIPT_RESULT_TASK_NAME,
+)(_notify_telegram_receipt_result)

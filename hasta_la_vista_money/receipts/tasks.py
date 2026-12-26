@@ -13,8 +13,9 @@ from typing import Any, cast
 
 import httpx
 import structlog
-from celery import shared_task
+from celery import current_app, shared_task
 from django.conf import settings
+from django.db import transaction
 from django.utils import timezone
 
 from config.containers import ApplicationContainer
@@ -245,6 +246,20 @@ def _log_context(
     }
 
 
+def _schedule_telegram_receipt_notification(
+    log: ReceiptProcessingLog,
+) -> None:
+    if log.telegram_chat_id is None:
+        return
+    log_id = log.pk
+    transaction.on_commit(
+        lambda: current_app.send_task(
+            constants.TELEGRAM_NOTIFY_RECEIPT_RESULT_TASK_NAME,
+            args=[log_id],
+        ),
+    )
+
+
 @shared_task(  # type: ignore[untyped-decorator]
     bind=True,
     name=constants.RECEIPT_PROCESSING_LOG_TASK_NAME,
@@ -283,6 +298,7 @@ def process_receipt_processing_log(
     try:
         receipt_data = _run_processing_log_pipeline(log, service, task_id)
         if receipt_data is None:
+            _schedule_telegram_receipt_notification(log)
             return
         with processing_stage(ReceiptProcessingStage.CREATE):
             service.complete(
@@ -290,6 +306,7 @@ def process_receipt_processing_log(
                 receipt_data=receipt_data,
                 task_id=task_id,
             )
+        _schedule_telegram_receipt_notification(log)
     except Exception as exc:
         error = classify_processing_error(exc, stage=None)
     else:
@@ -323,6 +340,7 @@ def process_receipt_processing_log(
             exc_info=error.cause,
             **context,
         )
+        _schedule_telegram_receipt_notification(log)
         return
     logger.info('receipt_processing_outcome_discarded', **context)
 
