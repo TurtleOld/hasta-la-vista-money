@@ -1,5 +1,12 @@
 # История изменений
 
+## [2.30.1](https://github.com/TurtleOld/hasta-la-vista-money/compare/v2.30.0...v2.30.1) (2026-12-26)
+
+
+### 🐛 Исправления
+
+* **receipts:** decode faded and over-inked thermal QR codes ([#1374](https://github.com/TurtleOld/hasta-la-vista-money/issues/1374)) ([72e26ac](https://github.com/TurtleOld/hasta-la-vista-money/commit/72e26acba44e39849cbf521d5908db8b399e48d9))
+
 ## [2.30.0](https://github.com/TurtleOld/hasta-la-vista-money/compare/v2.29.0...v2.30.0) (2026-12-20)
 
 
