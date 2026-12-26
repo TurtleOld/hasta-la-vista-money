@@ -12822,3 +12822,96 @@ msgstr "Current month summary"
 
 msgid "Справка по командам бота"
 msgstr "Bot commands help"
+
+msgid "Счёт по умолчанию для Telegram"
+msgstr "Default account for Telegram"
+
+msgid "Авто (последний использованный счёт)"
+msgstr "Auto (last used account)"
+
+msgid "Используется для быстрого ввода операций текстом, если счёт не указан в сообщении."
+msgstr "Used for quick text entry when no account is specified in the message."
+
+msgid "Сохранить счёт по умолчанию"
+msgstr "Save default account"
+
+msgid "Счёт по умолчанию для Telegram сохранён."
+msgstr "Default account for Telegram saved."
+
+msgid "Не удалось распознать операцию"
+msgstr "Could not recognize the transaction"
+
+msgid "Примеры:"
+msgstr "Examples:"
+
+msgid "Без знака или «-» — расход, с «+» — доход."
+msgstr "No sign or '-' means expense, '+' means income."
+
+msgid "«кофе 350», «350 кофе», «2400 продукты сбер», «+85000 зарплата» или /add ..."
+msgstr "\"coffee 350\", \"350 coffee\", \"2400 groceries card\", \"+85000 salary\", or /add ..."
+
+msgid "Быстро добавить расход или доход"
+msgstr "Quickly add an expense or income"
+
+msgid "Сменить категорию"
+msgstr "Change category"
+
+msgid "Сменить счёт"
+msgstr "Change account"
+
+msgid "Не удалось записать операцию."
+msgstr "Could not record the transaction."
+
+msgid "Операция записана."
+msgstr "Transaction recorded."
+
+msgid "Нет активных не-депозитных счетов для операции."
+msgstr "No active non-deposit accounts available for the transaction."
+
+msgid "Нет подходящего счёта для этой операции."
+msgstr "No suitable account for this transaction."
+
+msgid "Не найдено категорий нужного типа. Создайте категорию в приложении."
+msgstr "No categories of the required type found. Create a category in the app."
+
+msgid "Выберите категорию:"
+msgstr "Choose a category:"
+
+msgid "Черновик устарел или уже обработан."
+msgstr "Draft expired or already processed."
+
+msgid "Черновик устарел."
+msgstr "Draft expired."
+
+msgid "Счёт или категория недоступны."
+msgstr "Account or category is unavailable."
+
+msgid "Операция отменена."
+msgstr "Transaction cancelled."
+
+msgid "Черновик уже удалён."
+msgstr "Draft already removed."
+
+msgid "Операция старше 24 часов и недоступна."
+msgstr "Transaction is older than 24 hours and cannot be modified."
+
+msgid "Выберите новую категорию:"
+msgstr "Choose a new category:"
+
+msgid "Категория не найдена."
+msgstr "Category not found."
+
+msgid "Категория обновлена."
+msgstr "Category updated."
+
+msgid "Выберите новый счёт:"
+msgstr "Choose a new account:"
+
+msgid "Счёт обновлён."
+msgstr "Account updated."
+
+msgid "Черновик уже обработан."
+msgstr "Draft has already been processed."
+
+msgid "Нельзя перенести операцию на счёт в другой валюте."
+msgstr "Cannot move the transaction to an account in another currency."

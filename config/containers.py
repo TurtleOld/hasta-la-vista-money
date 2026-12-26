@@ -107,6 +107,7 @@ class ApplicationContainer(containers.DeclarativeContainer):
         budget=budget,
         core=core,
         recurring=recurring,
+        transactions=transactions,
         users=providers.DependenciesContainer(),
     )
 

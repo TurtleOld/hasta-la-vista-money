@@ -221,6 +221,22 @@
                                             </button>
                                         </form>
                                     </div>
+                                    {% if telegram_default_account_form %}
+                                        <form method="post" action="{% url 'notifications:telegram_default_account' %}" class="mt-4">
+                                            {% csrf_token %}
+                                            <div class="profile-form-grid">
+                                                <div class="form-group{% if telegram_default_account_form.default_account.errors %} has-error{% endif %}">
+                                                    {% include 'forms/_field.html' with field=telegram_default_account_form.default_account %}
+                                                    {% for error in telegram_default_account_form.default_account.errors %}
+                                                        <p class="profile-field-error">{{ error }}</p>
+                                                    {% endfor %}
+                                                </div>
+                                            </div>
+                                            <button type="submit" class="profile-button profile-button-secondary mt-2">
+                                                <span>{% translate 'Сохранить счёт по умолчанию' %}</span>
+                                            </button>
+                                        </form>
+                                    {% endif %}
                                 {% else %}
                                     <div class="notifications-hint notifications-hint-muted">
                                         {% include 'partials/_icon.html' with icon='information-circle' %}

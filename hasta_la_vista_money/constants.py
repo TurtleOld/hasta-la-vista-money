@@ -838,6 +838,25 @@ TELEGRAM_MAX_MESSAGE_LENGTH: Final = 4096
 TELEGRAM_CALLBACK_PREFIX_READ: Final = 'notif:read:'
 TELEGRAM_CALLBACK_PREFIX_SNOOZE: Final = 'notif:snooze1d:'
 TELEGRAM_CALLBACK_PREFIX_SCOPE: Final = 'cmd:scope:'
+TELEGRAM_CALLBACK_PREFIX_TX: Final = 'tx:'
+TELEGRAM_CALLBACK_PREFIX_TX_CAT: Final = 'tx:cat:'
+TELEGRAM_CALLBACK_PREFIX_TX_SETCAT: Final = 'tx:setcat:'
+TELEGRAM_CALLBACK_PREFIX_TX_ACC: Final = 'tx:acc:'
+TELEGRAM_CALLBACK_PREFIX_TX_SETACC: Final = 'tx:setacc:'
+TELEGRAM_CALLBACK_PREFIX_TX_DEL: Final = 'tx:del:'
+TELEGRAM_CALLBACK_PREFIX_TX_BACK: Final = 'tx:back:'
+TELEGRAM_CALLBACK_PREFIX_TX_DCAT: Final = 'tx:dcat:'
+TELEGRAM_CALLBACK_PREFIX_TX_DCANCEL: Final = 'tx:dcancel:'
+TELEGRAM_TX_EDIT_TTL_HOURS: Final = 24
+TELEGRAM_DRAFT_TTL_SECONDS: Final = 600
+TELEGRAM_DRAFT_CACHE_PREFIX: Final = 'tg_tx_draft:'
+TELEGRAM_DRAFT_TOP_CATEGORIES: Final = 5
+TELEGRAM_EDIT_CATEGORY_LIMIT: Final = 8
+TELEGRAM_CATEGORY_SIMILARITY_CONFIDENT: Final = 0.6
+TELEGRAM_CATEGORY_SIMILARITY_LEAD: Final = 0.1
+TELEGRAM_ACCOUNT_MATCH_MIN_LENGTH: Final = 3
+TELEGRAM_MIN_TRANSACTION_AMOUNT: Final = Decimal('0.01')
+TELEGRAM_DESCRIPTION_MAX_LENGTH: Final = 250
 TELEGRAM_UPCOMING_HORIZON_DAYS: Final = 14
 TELEGRAM_SUPPORTED_SCOPES: Final[tuple[str, ...]] = ('my', 'family')
 TELEGRAM_SCOPE_COMMANDS: Final[tuple[str, ...]] = (
@@ -849,11 +868,13 @@ TELEGRAM_SCOPE_COMMANDS: Final[tuple[str, ...]] = (
 TELEGRAM_READONLY_COMMANDS: Final[tuple[str, ...]] = tuple(
     f'/{cmd}' for cmd in (*TELEGRAM_SCOPE_COMMANDS, 'help')
 )
+TELEGRAM_ADD_COMMAND: Final = '/add'
 TELEGRAM_BOT_COMMANDS: Final[tuple[dict[str, str], ...]] = (
     {'command': 'balance', 'description': 'Балансы счетов и итоги по валютам'},
     {'command': 'upcoming', 'description': 'Платежи на ближайшие 14 дней'},
     {'command': 'budget', 'description': 'Лимиты бюджета за текущий месяц'},
     {'command': 'month', 'description': 'Итоги текущего месяца'},
+    {'command': 'add', 'description': 'Быстро добавить расход или доход'},
     {'command': 'help', 'description': 'Справка по командам бота'},
 )
 TELEGRAM_WEBHOOK_AUTH_HEADER: Final = 'X-Telegram-Bot-Api-Secret-Token'

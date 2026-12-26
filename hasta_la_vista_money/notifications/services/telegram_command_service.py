@@ -285,9 +285,16 @@ class TelegramCommandService:
             f'/stop — {escape(str(_("отключить уведомления в Telegram")))}',
         )
         lines.append('')
+        help_example = _(
+            '«кофе 350», «350 кофе», «2400 продукты сбер», '
+            '«+85000 зарплата» или /add ...',
+        )
         lines.append(
             f'<b>{escape(str(_("Быстрый ввод")))}</b>: '
-            f'{escape(str(_("например, «500 кофе» или «+50000 зарплата»")))}',
+            f'{escape(str(help_example))}',
+        )
+        lines.append(
+            escape(str(_('Без знака или «-» — расход, с «+» — доход.'))),
         )
         return _join_html_lines(lines)
 

@@ -1,3 +1,4 @@
+import re
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
@@ -11,6 +12,10 @@ from hasta_la_vista_money.notifications.models import Notification
 from hasta_la_vista_money.notifications.services.telegram_client import (
     TelegramBotAPIError,
 )
+from hasta_la_vista_money.notifications.services.telegram_quick_entry_service import (  # noqa: E501
+    QuickEntryResponse,
+    format_hint_text,
+)
 
 if TYPE_CHECKING:
     from hasta_la_vista_money.notifications.protocols import (
@@ -20,6 +25,7 @@ if TYPE_CHECKING:
         TelegramBotClientProtocol,
         TelegramCommandServiceProtocol,
         TelegramLinkServiceProtocol,
+        TelegramQuickEntryServiceProtocol,
     )
     from hasta_la_vista_money.notifications.repositories.telegram_repository import (  # noqa: E501
         TelegramCallbackEventRepository,
@@ -29,6 +35,8 @@ if TYPE_CHECKING:
 
 logger = structlog.get_logger(__name__)
 _CALLBACK_QUERY_ID_MAX_LENGTH = 128
+_DRAFT_TOKEN_RE = re.compile(r'^[A-Za-z0-9_-]{1,32}$')
+_TX_PAIR_PARTS = 2
 
 
 def _extract_int(value: Any) -> int | None:
@@ -82,6 +90,34 @@ def _parse_callback_action(data: str) -> tuple[str, int] | None:
     return action, notification_id
 
 
+def _parse_tx_pair(raw: str) -> tuple[int, int] | None:
+    parts = raw.split(':', maxsplit=1)
+    if len(parts) != _TX_PAIR_PARTS:
+        return None
+    first = positive_int(parts[0])
+    second = positive_int(parts[1])
+    if first is None or second is None:
+        return None
+    return first, second
+
+
+def _parse_draft_cat(raw: str) -> tuple[str, int] | None:
+    parts = raw.split(':', maxsplit=1)
+    if len(parts) != _TX_PAIR_PARTS:
+        return None
+    token, raw_cat_id = parts[0], parts[1]
+    if not _DRAFT_TOKEN_RE.fullmatch(token):
+        return None
+    cat_id = positive_int(raw_cat_id)
+    if cat_id is None:
+        return None
+    return token, cat_id
+
+
+def _is_tx_callback(data: str) -> bool:
+    return data.startswith(constants.TELEGRAM_CALLBACK_PREFIX_TX)
+
+
 class TelegramWebhookService:
     def __init__(
         self,
@@ -92,6 +128,7 @@ class TelegramWebhookService:
         notification_service: 'NotificationServiceProtocol',
         bot_client: 'TelegramBotClientProtocol',
         command_service: 'TelegramCommandServiceProtocol | None' = None,
+        quick_entry_service: 'TelegramQuickEntryServiceProtocol | None' = None,
     ) -> None:
         self.connection_repository = connection_repository
         self.callback_event_repository = callback_event_repository
@@ -99,6 +136,7 @@ class TelegramWebhookService:
         self.notification_service = notification_service
         self.bot_client = bot_client
         self.command_service = command_service
+        self.quick_entry_service = quick_entry_service
 
     def handle_update(self, payload: Mapping[str, Any]) -> None:
         callback_query = payload.get('callback_query')
@@ -189,8 +227,42 @@ class TelegramWebhookService:
             self._handle_start(chat_id, arg, username)
         elif command == '/stop':
             self._handle_stop(chat_id)
+        elif command == constants.TELEGRAM_ADD_COMMAND:
+            self._handle_quick_entry(chat_id, arg)
         elif command in constants.TELEGRAM_READONLY_COMMANDS:
             self._handle_readonly_command(chat_id, command, arg)
+        elif not command.startswith('/'):
+            self._handle_quick_entry(chat_id, text)
+
+    def _handle_quick_entry(self, chat_id: int, entry_text: str) -> None:
+        connection = self.connection_repository.get_by_chat_id(chat_id)
+        if connection is None or not connection.is_active:
+            self._safe_send(
+                chat_id,
+                str(
+                    _(
+                        'Чтобы использовать команды бота, подключите Telegram '
+                        'в разделе «Уведомления» в профиле.',
+                    ),
+                ),
+            )
+            return
+        if self.quick_entry_service is None:
+            return
+        clean = entry_text.strip()
+        if not clean:
+            self._safe_send(chat_id, format_hint_text())
+            return
+        result = self.quick_entry_service.handle_text_entry(
+            connection.user,
+            connection,
+            clean,
+        )
+        self._safe_send(
+            chat_id,
+            result.text,
+            reply_markup=result.reply_markup,
+        )
 
     def _handle_readonly_command(
         self,
@@ -345,9 +417,15 @@ class TelegramWebhookService:
                 str(_('Действие недоступно.')),
             )
             return
-        scope_parsed = _parse_scope_callback(data)
-        parsed = _parse_callback_action(data)
-        if scope_parsed is not None:
+        if _is_tx_callback(data):
+            self._handle_tx_callback(
+                callback_query_id=callback_query_id,
+                chat_id=chat_id,
+                message=message,
+                user=connection.user,
+                data=data,
+            )
+        elif (scope_parsed := _parse_scope_callback(data)) is not None:
             self._handle_scope_callback(
                 callback_query_id=callback_query_id,
                 chat_id=chat_id,
@@ -356,21 +434,20 @@ class TelegramWebhookService:
                 command=scope_parsed[0],
                 scope=scope_parsed[1],
             )
-            return
-        if parsed is None:
+        elif (parsed := _parse_callback_action(data)) is not None:
+            self._process_notification_callback(
+                callback_query_id=callback_query_id,
+                chat_id=chat_id,
+                message=message,
+                user=connection.user,
+                action=parsed[0],
+                notification_id=parsed[1],
+            )
+        else:
             self._safe_answer(
                 callback_query_id,
                 str(_('Некорректное действие.')),
             )
-            return
-        self._process_notification_callback(
-            callback_query_id=callback_query_id,
-            chat_id=chat_id,
-            message=message,
-            user=connection.user,
-            action=parsed[0],
-            notification_id=parsed[1],
-        )
 
     def _process_notification_callback(
         self,
@@ -438,3 +515,174 @@ class TelegramWebhookService:
                 reply_markup=reply_markup,
             )
         self._safe_answer(callback_query_id, '')
+
+    def _claim_callback(
+        self,
+        callback_query_id: str,
+        chat_id: int,
+        action: str,
+    ) -> bool:
+        return self.callback_event_repository.claim(
+            callback_query_id=callback_query_id,
+            chat_id=chat_id,
+            action=action,
+            notification_id=None,
+        )
+
+    def _dispatch_draft_callback(
+        self,
+        service: 'TelegramQuickEntryServiceProtocol',
+        *,
+        callback_query_id: str,
+        chat_id: int,
+        user: 'User',
+        data: str,
+    ) -> QuickEntryResponse | None:
+        already = QuickEntryResponse(
+            text='',
+            callback_answer=str(_('Действие уже выполнено.')),
+        )
+        result: QuickEntryResponse | None = None
+        if data.startswith(constants.TELEGRAM_CALLBACK_PREFIX_TX_DCAT):
+            pair = _parse_draft_cat(
+                data[len(constants.TELEGRAM_CALLBACK_PREFIX_TX_DCAT) :],
+            )
+            if pair is not None:
+                result = (
+                    service.handle_draft_category(
+                        user,
+                        chat_id,
+                        pair[0],
+                        pair[1],
+                    )
+                    if self._claim_callback(
+                        callback_query_id,
+                        chat_id,
+                        'tx_dcat',
+                    )
+                    else already
+                )
+        elif data.startswith(constants.TELEGRAM_CALLBACK_PREFIX_TX_DCANCEL):
+            token = data[len(constants.TELEGRAM_CALLBACK_PREFIX_TX_DCANCEL) :]
+            if _DRAFT_TOKEN_RE.fullmatch(token):
+                result = (
+                    service.handle_draft_cancel(user, chat_id, token)
+                    if self._claim_callback(
+                        callback_query_id,
+                        chat_id,
+                        'tx_dcancel',
+                    )
+                    else already
+                )
+        return result
+
+    def _dispatch_tx_callback(
+        self,
+        *,
+        callback_query_id: str,
+        chat_id: int,
+        user: 'User',
+        data: str,
+    ) -> QuickEntryResponse | None:
+        service = self.quick_entry_service
+        if service is None:
+            return None
+        if data.startswith(
+            (
+                constants.TELEGRAM_CALLBACK_PREFIX_TX_DCAT,
+                constants.TELEGRAM_CALLBACK_PREFIX_TX_DCANCEL,
+            ),
+        ):
+            return self._dispatch_draft_callback(
+                service,
+                callback_query_id=callback_query_id,
+                chat_id=chat_id,
+                user=user,
+                data=data,
+            )
+        result: QuickEntryResponse | None = None
+        single_handlers = (
+            (
+                constants.TELEGRAM_CALLBACK_PREFIX_TX_CAT,
+                service.handle_show_categories,
+            ),
+            (
+                constants.TELEGRAM_CALLBACK_PREFIX_TX_ACC,
+                service.handle_show_accounts,
+            ),
+            (
+                constants.TELEGRAM_CALLBACK_PREFIX_TX_BACK,
+                service.handle_show_summary,
+            ),
+        )
+        for prefix, handler in single_handlers:
+            if data.startswith(prefix):
+                tx_id = positive_int(data[len(prefix) :])
+                return handler(user, tx_id) if tx_id is not None else None
+        pair_handlers = (
+            (
+                constants.TELEGRAM_CALLBACK_PREFIX_TX_SETCAT,
+                service.handle_set_category,
+            ),
+            (
+                constants.TELEGRAM_CALLBACK_PREFIX_TX_SETACC,
+                service.handle_set_account,
+            ),
+        )
+        for prefix, pair_handler in pair_handlers:
+            if data.startswith(prefix):
+                pair = _parse_tx_pair(data[len(prefix) :])
+                return (
+                    pair_handler(user, pair[0], pair[1])
+                    if pair is not None
+                    else None
+                )
+        if data.startswith(constants.TELEGRAM_CALLBACK_PREFIX_TX_DEL):
+            tx_id = positive_int(
+                data[len(constants.TELEGRAM_CALLBACK_PREFIX_TX_DEL) :],
+            )
+            if tx_id is not None:
+                result = (
+                    service.handle_delete_transaction(user, tx_id)
+                    if self._claim_callback(
+                        callback_query_id,
+                        chat_id,
+                        'tx_del',
+                    )
+                    else QuickEntryResponse(
+                        text='',
+                        callback_answer=str(_('Действие уже выполнено.')),
+                    )
+                )
+        return result
+
+    def _handle_tx_callback(
+        self,
+        *,
+        callback_query_id: str,
+        chat_id: int,
+        message: Mapping[str, Any],
+        user: 'User',
+        data: str,
+    ) -> None:
+        result = self._dispatch_tx_callback(
+            callback_query_id=callback_query_id,
+            chat_id=chat_id,
+            user=user,
+            data=data,
+        )
+        if result is None:
+            self._safe_answer(
+                callback_query_id,
+                str(_('Некорректное действие.')),
+            )
+            return
+        message_id = _extract_int(message.get('message_id'))
+        if result.edit_message and message_id is not None and result.text:
+            self._safe_edit_text(
+                chat_id,
+                message_id,
+                result.text,
+                reply_markup=result.reply_markup,
+            )
+        self._safe_answer(callback_query_id, result.callback_answer)

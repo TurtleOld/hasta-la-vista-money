@@ -6,6 +6,9 @@ if TYPE_CHECKING:
         TelegramConnection,
         TelegramLinkToken,
     )
+    from hasta_la_vista_money.notifications.services.telegram_quick_entry_service import (  # noqa: E501
+        QuickEntryResponse,
+    )
     from hasta_la_vista_money.notifications.types import DeliveryResult
     from hasta_la_vista_money.users.models import User
 
@@ -97,6 +100,68 @@ class TelegramCommandServiceProtocol(Protocol):
         *,
         scope: str = 'my',
     ) -> tuple[str, dict[str, Any] | None]: ...
+
+
+class TelegramQuickEntryServiceProtocol(Protocol):
+    def handle_text_entry(
+        self,
+        user: 'User',
+        connection: 'TelegramConnection',
+        text: str,
+    ) -> 'QuickEntryResponse': ...
+
+    def handle_draft_category(
+        self,
+        user: 'User',
+        chat_id: int,
+        draft_token: str,
+        category_id: int,
+    ) -> 'QuickEntryResponse': ...
+
+    def handle_draft_cancel(
+        self,
+        user: 'User',
+        chat_id: int,
+        draft_token: str,
+    ) -> 'QuickEntryResponse': ...
+
+    def handle_show_summary(
+        self,
+        user: 'User',
+        transaction_id: int,
+    ) -> 'QuickEntryResponse': ...
+
+    def handle_show_categories(
+        self,
+        user: 'User',
+        transaction_id: int,
+    ) -> 'QuickEntryResponse': ...
+
+    def handle_set_category(
+        self,
+        user: 'User',
+        transaction_id: int,
+        category_id: int,
+    ) -> 'QuickEntryResponse': ...
+
+    def handle_show_accounts(
+        self,
+        user: 'User',
+        transaction_id: int,
+    ) -> 'QuickEntryResponse': ...
+
+    def handle_set_account(
+        self,
+        user: 'User',
+        transaction_id: int,
+        account_id: int,
+    ) -> 'QuickEntryResponse': ...
+
+    def handle_delete_transaction(
+        self,
+        user: 'User',
+        transaction_id: int,
+    ) -> 'QuickEntryResponse': ...
 
 
 class TelegramWebhookServiceProtocol(Protocol):

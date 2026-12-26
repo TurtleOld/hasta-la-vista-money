@@ -9,6 +9,7 @@ from hasta_la_vista_money.notifications.views import (
     NotificationMarkReadView,
     NotificationPreferencesView,
     NotificationSnoozeView,
+    TelegramDefaultAccountView,
     TelegramDisconnectView,
     TelegramLinkGenerateView,
     TelegramTestNotificationView,
@@ -66,6 +67,11 @@ urlpatterns = [
         'telegram/test/',
         TelegramTestNotificationView.as_view(),
         name='telegram_test',
+    ),
+    path(
+        'telegram/default-account/',
+        TelegramDefaultAccountView.as_view(),
+        name='telegram_default_account',
     ),
     path(
         'telegram/webhook/status/',
