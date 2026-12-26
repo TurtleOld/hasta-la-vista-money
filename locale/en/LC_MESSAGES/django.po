@@ -12915,3 +12915,56 @@ msgstr "Draft has already been processed."
 
 msgid "Нельзя перенести операцию на счёт в другой валюте."
 msgstr "Cannot move the transaction to an account in another currency."
+
+msgid "Чек добавлен"
+msgstr "Receipt added"
+
+msgid "Этот чек уже был добавлен ранее."
+msgstr "This receipt has already been added earlier."
+
+msgid "Открыть существующий чек"
+msgstr "Open existing receipt"
+
+#, python-format
+msgid "Файл слишком большой. Максимальный размер — %(limit)s МБ."
+msgstr "File is too large. Maximum size is %(limit)s MB."
+
+msgid "Нет активных не-депозитных счетов для чека."
+msgstr "No active non-deposit accounts available for the receipt."
+
+msgid "Не удалось прочитать изображение. Отправьте фото в формате JPG, PNG или WEBP."
+msgstr "Could not read the image. Please send a photo in JPG, PNG, or WEBP format."
+
+#, python-format
+msgid "Чек принят в обработку (счёт: %(account)s). Сообщу результат, как только ФНС ответит."
+msgstr "Receipt accepted for processing (account: %(account)s). I will notify you as soon as FNS responds."
+
+msgid "Не удалось получить файл из Telegram."
+msgstr "Could not retrieve the file from Telegram."
+
+msgid "Не удалось скачать фото чека из Telegram."
+msgstr "Could not download the receipt photo from Telegram."
+
+msgid "Неизвестная ошибка."
+msgstr "Unknown error."
+
+msgid "Не удалось обработать чек"
+msgstr "Could not process the receipt"
+
+msgid "Загрузить вручную"
+msgstr "Upload manually"
+
+msgid "Чек не найден."
+msgstr "Receipt not found."
+
+msgid "Выберите новый счёт для чека:"
+msgstr "Choose a new account for the receipt:"
+
+msgid "Нельзя перенести чек на счёт в другой валюте."
+msgstr "Cannot move the receipt to an account in another currency."
+
+msgid "Нельзя перенести чек на депозитный счёт."
+msgstr "Cannot move the receipt to a deposit account."
+
+msgid "Счёт чека обновлён."
+msgstr "Receipt account updated."

@@ -760,6 +760,11 @@ class ReceiptProcessingLog(models.Model):
         default='',
     )
     task_id = models.CharField(max_length=64, blank=True, default='')
+    telegram_chat_id = models.BigIntegerField(
+        null=True,
+        blank=True,
+        verbose_name=_('ID чата Telegram'),
+    )
     receipt = models.OneToOneField(
         Receipt,
         null=True,

@@ -62,6 +62,15 @@ class TelegramBotClientProtocol(Protocol):
 
     def delete_webhook(self) -> bool: ...
 
+    def get_file(self, file_id: str) -> dict[str, Any]: ...
+
+    def download_file(
+        self,
+        file_path: str,
+        *,
+        max_bytes: int | None = None,
+    ) -> bytes: ...
+
 
 class TelegramLinkServiceProtocol(Protocol):
     def is_configured(self) -> bool: ...
@@ -161,6 +170,38 @@ class TelegramQuickEntryServiceProtocol(Protocol):
         self,
         user: 'User',
         transaction_id: int,
+    ) -> 'QuickEntryResponse': ...
+
+
+class TelegramReceiptServiceProtocol(Protocol):
+    def process_incoming_photo(
+        self,
+        *,
+        chat_id: int,
+        file_id: str,
+        caption: str = '',
+        declared_size: int | None = None,
+    ) -> None: ...
+
+    def notify_processing_result(self, processing_log_id: int) -> None: ...
+
+    def handle_show_summary(
+        self,
+        user: 'User',
+        receipt_id: int,
+    ) -> 'QuickEntryResponse': ...
+
+    def handle_show_accounts(
+        self,
+        user: 'User',
+        receipt_id: int,
+    ) -> 'QuickEntryResponse': ...
+
+    def handle_set_account(
+        self,
+        user: 'User',
+        receipt_id: int,
+        account_id: int,
     ) -> 'QuickEntryResponse': ...
 
 

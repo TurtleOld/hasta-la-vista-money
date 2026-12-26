@@ -9,6 +9,7 @@ from hasta_la_vista_money.notifications.protocols import (
     TelegramCommandServiceProtocol,
     TelegramLinkServiceProtocol,
     TelegramQuickEntryServiceProtocol,
+    TelegramReceiptServiceProtocol,
     TelegramWebhookAdminServiceProtocol,
     TelegramWebhookServiceProtocol,
 )
@@ -27,6 +28,7 @@ from hasta_la_vista_money.notifications.repositories import (
     TelegramConnectionRepository,
     TelegramLinkTokenRepository,
     TelegramQuickEntryRepository,
+    TelegramReceiptRepository,
 )
 from hasta_la_vista_money.notifications.services import (
     NotificationDispatchService,
@@ -62,6 +64,9 @@ from hasta_la_vista_money.notifications.services.telegram_link_service import (
 from hasta_la_vista_money.notifications.services.telegram_quick_entry_service import (  # noqa: E501
     TelegramQuickEntryService,
 )
+from hasta_la_vista_money.notifications.services.telegram_receipt_service import (  # noqa: E501
+    TelegramReceiptService,
+)
 from hasta_la_vista_money.notifications.services.telegram_webhook_admin_service import (  # noqa: E501
     TelegramWebhookAdminService,
 )
@@ -73,6 +78,7 @@ from hasta_la_vista_money.notifications.services.telegram_webhook_service import
 class NotificationsContainer(containers.DeclarativeContainer):
     budget = providers.DependenciesContainer()
     core = providers.DependenciesContainer()
+    receipts = providers.DependenciesContainer()
     recurring = providers.DependenciesContainer()
     transactions = providers.DependenciesContainer()
     users = providers.DependenciesContainer()
@@ -188,6 +194,9 @@ class NotificationsContainer(containers.DeclarativeContainer):
     telegram_quick_entry_repository = providers.Singleton(
         TelegramQuickEntryRepository,
     )
+    telegram_receipt_repository = providers.Singleton(
+        TelegramReceiptRepository,
+    )
     telegram_bot_client: providers.Factory[TelegramBotClientProtocol] = (
         providers.Factory(TelegramBotClient)
     )
@@ -216,6 +225,17 @@ class NotificationsContainer(containers.DeclarativeContainer):
         quick_entry_repository=telegram_quick_entry_repository,
         transaction_service=transactions.transaction_service,
     )
+    telegram_receipt_service: providers.Factory[
+        TelegramReceiptServiceProtocol
+    ] = providers.Factory(
+        TelegramReceiptService,
+        connection_repository=telegram_connection_repository,
+        quick_entry_repository=telegram_quick_entry_repository,
+        receipt_repository=telegram_receipt_repository,
+        receipt_processing_service=receipts.receipt_processing_service,
+        receipt_updater_service=receipts.receipt_updater_service,
+        bot_client=telegram_bot_client,
+    )
     telegram_webhook_service: providers.Factory[
         TelegramWebhookServiceProtocol
     ] = providers.Factory(
@@ -227,6 +247,7 @@ class NotificationsContainer(containers.DeclarativeContainer):
         bot_client=telegram_bot_client,
         command_service=telegram_command_service,
         quick_entry_service=telegram_quick_entry_service,
+        receipt_service=telegram_receipt_service,
     )
     telegram_webhook_admin_service: providers.Factory[
         TelegramWebhookAdminServiceProtocol

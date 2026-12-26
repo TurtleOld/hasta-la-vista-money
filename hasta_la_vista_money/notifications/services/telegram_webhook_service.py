@@ -3,6 +3,7 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 import structlog
+from celery import current_app
 from django.db import transaction
 from django.utils.translation import gettext as _
 
@@ -16,6 +17,9 @@ from hasta_la_vista_money.notifications.services.telegram_quick_entry_service im
     QuickEntryResponse,
     format_hint_text,
 )
+from hasta_la_vista_money.notifications.services.telegram_receipt_service import (  # noqa: E501
+    receipt_size_limit_message,
+)
 
 if TYPE_CHECKING:
     from hasta_la_vista_money.notifications.protocols import (
@@ -26,6 +30,7 @@ if TYPE_CHECKING:
         TelegramCommandServiceProtocol,
         TelegramLinkServiceProtocol,
         TelegramQuickEntryServiceProtocol,
+        TelegramReceiptServiceProtocol,
     )
     from hasta_la_vista_money.notifications.repositories.telegram_repository import (  # noqa: E501
         TelegramCallbackEventRepository,
@@ -118,6 +123,30 @@ def _is_tx_callback(data: str) -> bool:
     return data.startswith(constants.TELEGRAM_CALLBACK_PREFIX_TX)
 
 
+def _is_receipt_callback(data: str) -> bool:
+    return data.startswith(constants.TELEGRAM_CALLBACK_PREFIX_RECEIPT)
+
+
+def _extract_receipt_media(
+    message: Mapping[str, Any],
+) -> tuple[str, int | None] | None:
+    photo = message.get('photo')
+    if isinstance(photo, list) and photo:
+        best = photo[-1]
+        if isinstance(best, Mapping):
+            file_id = best.get('file_id')
+            if isinstance(file_id, str) and file_id.strip():
+                return file_id.strip(), _extract_int(best.get('file_size'))
+    document = message.get('document')
+    if isinstance(document, Mapping):
+        mime_type = str(document.get('mime_type') or '').lower()
+        if mime_type.startswith('image/'):
+            file_id = document.get('file_id')
+            if isinstance(file_id, str) and file_id.strip():
+                return file_id.strip(), _extract_int(document.get('file_size'))
+    return None
+
+
 class TelegramWebhookService:
     def __init__(
         self,
@@ -129,6 +158,7 @@ class TelegramWebhookService:
         bot_client: 'TelegramBotClientProtocol',
         command_service: 'TelegramCommandServiceProtocol | None' = None,
         quick_entry_service: 'TelegramQuickEntryServiceProtocol | None' = None,
+        receipt_service: 'TelegramReceiptServiceProtocol | None' = None,
     ) -> None:
         self.connection_repository = connection_repository
         self.callback_event_repository = callback_event_repository
@@ -137,6 +167,7 @@ class TelegramWebhookService:
         self.bot_client = bot_client
         self.command_service = command_service
         self.quick_entry_service = quick_entry_service
+        self.receipt_service = receipt_service
 
     def handle_update(self, payload: Mapping[str, Any]) -> None:
         callback_query = payload.get('callback_query')
@@ -212,6 +243,16 @@ class TelegramWebhookService:
         chat_id = _private_self_chat_id(chat, sender)
         if chat_id is None or not isinstance(chat, Mapping):
             return
+        media = _extract_receipt_media(message)
+        if media is not None:
+            caption = str(message.get('caption') or '').strip()
+            self._handle_receipt_photo(
+                chat_id=chat_id,
+                file_id=media[0],
+                declared_size=media[1],
+                caption=caption,
+            )
+            return
         text = str(message.get('text') or '').strip()
         if not text:
             return
@@ -233,6 +274,37 @@ class TelegramWebhookService:
             self._handle_readonly_command(chat_id, command, arg)
         elif not command.startswith('/'):
             self._handle_quick_entry(chat_id, text)
+
+    def _handle_receipt_photo(
+        self,
+        *,
+        chat_id: int,
+        file_id: str,
+        declared_size: int | None,
+        caption: str,
+    ) -> None:
+        connection = self.connection_repository.get_by_chat_id(chat_id)
+        if connection is None or not connection.is_active:
+            self._safe_send(
+                chat_id,
+                str(
+                    _(
+                        'Чтобы использовать команды бота, подключите Telegram '
+                        'в разделе «Уведомления» в профиле.',
+                    ),
+                ),
+            )
+            return
+        if (
+            declared_size is not None
+            and declared_size > constants.MAX_RECEIPT_IMAGE_SIZE
+        ):
+            self._safe_send(chat_id, receipt_size_limit_message())
+            return
+        current_app.send_task(
+            constants.TELEGRAM_PROCESS_RECEIPT_PHOTO_TASK_NAME,
+            args=[chat_id, file_id, caption, declared_size],
+        )
 
     def _handle_quick_entry(self, chat_id: int, entry_text: str) -> None:
         connection = self.connection_repository.get_by_chat_id(chat_id)
@@ -417,7 +489,15 @@ class TelegramWebhookService:
                 str(_('Действие недоступно.')),
             )
             return
-        if _is_tx_callback(data):
+        if _is_receipt_callback(data):
+            self._handle_receipt_callback(
+                callback_query_id=callback_query_id,
+                chat_id=chat_id,
+                message=message,
+                user=connection.user,
+                data=data,
+            )
+        elif _is_tx_callback(data):
             self._handle_tx_callback(
                 callback_query_id=callback_query_id,
                 chat_id=chat_id,
@@ -656,21 +736,52 @@ class TelegramWebhookService:
                 )
         return result
 
-    def _handle_tx_callback(
+    def _dispatch_receipt_callback(
+        self,
+        *,
+        user: 'User',
+        data: str,
+    ) -> QuickEntryResponse | None:
+        service = self.receipt_service
+        if service is None:
+            return None
+        if data.startswith(constants.TELEGRAM_CALLBACK_PREFIX_RECEIPT_ACC):
+            receipt_id = positive_int(
+                data[len(constants.TELEGRAM_CALLBACK_PREFIX_RECEIPT_ACC) :],
+            )
+            return (
+                service.handle_show_accounts(user, receipt_id)
+                if receipt_id is not None
+                else None
+            )
+        if data.startswith(constants.TELEGRAM_CALLBACK_PREFIX_RECEIPT_BACK):
+            receipt_id = positive_int(
+                data[len(constants.TELEGRAM_CALLBACK_PREFIX_RECEIPT_BACK) :],
+            )
+            return (
+                service.handle_show_summary(user, receipt_id)
+                if receipt_id is not None
+                else None
+            )
+        if data.startswith(constants.TELEGRAM_CALLBACK_PREFIX_RECEIPT_SETACC):
+            pair = _parse_tx_pair(
+                data[len(constants.TELEGRAM_CALLBACK_PREFIX_RECEIPT_SETACC) :],
+            )
+            return (
+                service.handle_set_account(user, pair[0], pair[1])
+                if pair is not None
+                else None
+            )
+        return None
+
+    def _deliver_callback_response(
         self,
         *,
         callback_query_id: str,
         chat_id: int,
         message: Mapping[str, Any],
-        user: 'User',
-        data: str,
+        result: QuickEntryResponse | None,
     ) -> None:
-        result = self._dispatch_tx_callback(
-            callback_query_id=callback_query_id,
-            chat_id=chat_id,
-            user=user,
-            data=data,
-        )
         if result is None:
             self._safe_answer(
                 callback_query_id,
@@ -686,3 +797,42 @@ class TelegramWebhookService:
                 reply_markup=result.reply_markup,
             )
         self._safe_answer(callback_query_id, result.callback_answer)
+
+    def _handle_receipt_callback(
+        self,
+        *,
+        callback_query_id: str,
+        chat_id: int,
+        message: Mapping[str, Any],
+        user: 'User',
+        data: str,
+    ) -> None:
+        result = self._dispatch_receipt_callback(user=user, data=data)
+        self._deliver_callback_response(
+            callback_query_id=callback_query_id,
+            chat_id=chat_id,
+            message=message,
+            result=result,
+        )
+
+    def _handle_tx_callback(
+        self,
+        *,
+        callback_query_id: str,
+        chat_id: int,
+        message: Mapping[str, Any],
+        user: 'User',
+        data: str,
+    ) -> None:
+        result = self._dispatch_tx_callback(
+            callback_query_id=callback_query_id,
+            chat_id=chat_id,
+            user=user,
+            data=data,
+        )
+        self._deliver_callback_response(
+            callback_query_id=callback_query_id,
+            chat_id=chat_id,
+            message=message,
+            result=result,
+        )
