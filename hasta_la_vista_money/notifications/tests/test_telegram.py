@@ -240,6 +240,109 @@ class TelegramBotClientTest(TestCase):
         self.assertNotIn('SECRET-TOK', rendered)
         self.assertIn('/bot<redacted>/sendMessage', rendered)
 
+    def test_call_uses_no_proxy_when_setting_empty(self) -> None:
+        mock_http = MagicMock()
+        mock_http.__enter__.return_value = mock_http
+        mock_http.post.return_value = _mock_response(
+            200,
+            {'ok': True, 'result': {'message_id': 1}},
+        )
+        with (
+            override_settings(TELEGRAM_PROXY_URL=''),
+            patch(
+                'hasta_la_vista_money.notifications.services.telegram_client.httpx.Client',
+                return_value=mock_http,
+            ) as client_cls,
+        ):
+            TelegramBotClient().send_message(42, 'hi')
+
+        self.assertIsNone(client_cls.call_args.kwargs['proxy'])
+
+    def test_download_file_uses_no_proxy_when_setting_empty(self) -> None:
+        mock_response = MagicMock()
+        mock_response.status_code = 200
+        mock_response.headers = {}
+        mock_response.iter_bytes.return_value = [b'img']
+        mock_response.__enter__.return_value = mock_response
+        mock_http = MagicMock()
+        mock_http.__enter__.return_value = mock_http
+        mock_http.stream.return_value = mock_response
+        with (
+            override_settings(TELEGRAM_PROXY_URL=''),
+            patch(
+                'hasta_la_vista_money.notifications.services.telegram_client.httpx.Client',
+                return_value=mock_http,
+            ) as client_cls,
+        ):
+            data = TelegramBotClient().download_file('photos/file.jpg')
+
+        self.assertEqual(data, b'img')
+        self.assertIsNone(client_cls.call_args.kwargs['proxy'])
+
+    def test_call_and_download_file_pass_supported_proxy_schemes(self) -> None:
+        proxies = (
+            'http://127.0.0.1:8080',
+            'https://proxy.example.com:8443',
+            'socks5://127.0.0.1:1080',
+            'socks5h://127.0.0.1:1080',
+        )
+        for proxy_url in proxies:
+            with (
+                self.subTest(proxy=proxy_url),
+                override_settings(TELEGRAM_PROXY_URL=proxy_url),
+            ):
+                mock_http = MagicMock()
+                mock_http.__enter__.return_value = mock_http
+                mock_http.post.return_value = _mock_response(
+                    200,
+                    {'ok': True, 'result': {'message_id': 1}},
+                )
+                mock_stream = MagicMock()
+                mock_stream.status_code = 200
+                mock_stream.headers = {}
+                mock_stream.iter_bytes.return_value = [b'ok']
+                mock_stream.__enter__.return_value = mock_stream
+                mock_http.stream.return_value = mock_stream
+                with patch(
+                    'hasta_la_vista_money.notifications.services.telegram_client.httpx.Client',
+                    return_value=mock_http,
+                ) as client_cls:
+                    TelegramBotClient().send_message(42, 'hi')
+                    self.assertEqual(
+                        client_cls.call_args.kwargs['proxy'],
+                        proxy_url,
+                    )
+                    TelegramBotClient().download_file('photos/file.jpg')
+                    self.assertEqual(
+                        client_cls.call_args.kwargs['proxy'],
+                        proxy_url,
+                    )
+
+    def test_socks5h_real_httpx_client_initializes(self) -> None:
+        with httpx.Client(proxy='socks5h://127.0.0.1:1080') as client:
+            self.assertIsInstance(client, httpx.Client)
+
+    def test_invalid_proxy_scheme_raises_without_leaking_credentials(
+        self,
+    ) -> None:
+        bad_proxies = (
+            'ftp://secret-user:super-secret-pass@proxy.example.com:21',
+            'secret-user:secret-pass@proxy.example.com:8080',
+            'http://secret-user:secret-pass@[bad',
+        )
+        for bad_proxy in bad_proxies:
+            with (
+                self.subTest(proxy=bad_proxy),
+                override_settings(TELEGRAM_PROXY_URL=bad_proxy),
+                self.assertRaises(TelegramBotAPIError) as ctx,
+            ):
+                TelegramBotClient().send_message(42, 'hi')
+
+            error_text = str(ctx.exception)
+            self.assertNotIn('secret-user', error_text)
+            self.assertNotIn('secret-pass', error_text)
+            self.assertNotIn('super-secret-pass', error_text)
+
 
 @override_settings(
     TELEGRAM_BOT_TOKEN='123456:TEST-TOKEN',

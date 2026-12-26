@@ -900,6 +900,9 @@ MAX_RECEIPT_IMAGE_SIZE: Final = (
     MAX_RECEIPT_IMAGE_SIZE_MB * KB_IN_MB * BYTES_IN_KB
 )
 TELEGRAM_RECEIPT_DOWNLOAD_TIMEOUT_SECONDS: Final = 30.0
+TELEGRAM_PROXY_ALLOWED_SCHEMES: Final[frozenset[str]] = frozenset(
+    {'http', 'https', 'socks5', 'socks5h'},
+)
 TELEGRAM_RECEIPT_DOWNLOAD_CHUNK_SIZE: Final = 64 * 1024
 TELEGRAM_RECEIPT_ALLOWED_FORMATS: Final[frozenset[str]] = frozenset(
     {'JPEG', 'PNG', 'WEBP'},

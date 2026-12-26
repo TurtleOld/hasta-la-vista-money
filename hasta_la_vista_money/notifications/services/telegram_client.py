@@ -2,6 +2,7 @@ import logging
 import re
 from collections.abc import Mapping, Sequence
 from typing import Any, Final
+from urllib.parse import urlsplit
 
 import httpx
 from django.conf import settings
@@ -104,6 +105,30 @@ def _timeout_seconds() -> float:
     return float(getattr(settings, 'TELEGRAM_TIMEOUT_SECONDS', 10.0))
 
 
+def _proxy_url() -> str | None:
+    raw = str(getattr(settings, 'TELEGRAM_PROXY_URL', '') or '').strip()
+    if not raw:
+        return None
+    if '://' not in raw:
+        msg = (
+            'Unsupported Telegram proxy URL scheme. '
+            'Allowed: http, https, socks5, socks5h'
+        )
+        raise TelegramBotAPIError(msg)
+    try:
+        scheme = urlsplit(raw).scheme.lower()
+    except ValueError:
+        msg = 'Invalid Telegram proxy URL'
+        raise TelegramBotAPIError(msg) from None
+    if scheme not in constants.TELEGRAM_PROXY_ALLOWED_SCHEMES:
+        msg = (
+            'Unsupported Telegram proxy URL scheme. '
+            'Allowed: http, https, socks5, socks5h'
+        )
+        raise TelegramBotAPIError(msg)
+    return raw
+
+
 def _is_permanent_block(status_code: int, description: str) -> bool:
     if status_code == _HTTP_FORBIDDEN:
         return True
@@ -155,8 +180,12 @@ class TelegramBotClient:
             msg = 'Telegram bot token is not configured'
             raise TelegramBotAPIError(msg)
         url = f'{_api_base_url()}/bot{token}/{method}'
+        proxy_url = _proxy_url()
         try:
-            with httpx.Client(timeout=_timeout_seconds()) as client:
+            with httpx.Client(
+                timeout=_timeout_seconds(),
+                proxy=proxy_url,
+            ) as client:
                 response = client.post(url, json=payload)
         except (httpx.ConnectTimeout, httpx.ConnectError) as exc:
             msg_0 = f'connect_error: {type(exc).__name__}'
@@ -372,10 +401,12 @@ class TelegramBotClient:
             msg = 'Invalid Telegram file path'
             raise TelegramBotAPIError(msg)
         url = f'{_api_base_url()}/file/bot{token}/{normalized}'
+        proxy_url = _proxy_url()
         try:
             with (
                 httpx.Client(
                     timeout=constants.TELEGRAM_RECEIPT_DOWNLOAD_TIMEOUT_SECONDS,
+                    proxy=proxy_url,
                 ) as client,
                 client.stream('GET', url) as response,
             ):
