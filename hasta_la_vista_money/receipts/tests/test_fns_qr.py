@@ -23,6 +23,7 @@ from hasta_la_vista_money.receipts.services.fns_qr import (
 _FNS_QR_TEXT = (
     't=20260101T1200&s=1234.56&fn=9999999999999999&i=12345&fp=1234567890&n=1'
 )
+_LUMA_MIDPOINT = 128
 
 
 def _qr_jpeg_bytes(text: str, *, rotate_degrees: int = 0) -> io.BytesIO:
@@ -41,6 +42,39 @@ def _qr_jpeg_bytes(text: str, *, rotate_degrees: int = 0) -> io.BytesIO:
     image.save(buffer, format='JPEG')
     buffer.seek(0)
     buffer.name = 'receipt.jpg'
+    return buffer
+
+
+def _degraded_thermal_qr_jpeg(
+    text: str,
+    *,
+    module_px: int = 7,
+    dot_px: int = 3,
+    dark: int = 75,
+    light: int = 215,
+) -> io.BytesIO:
+    """Render a QR with thin/bleeding thermal dots that raw zxing misses."""
+    barcode = zxingcpp.create_barcode(text, zxingcpp.QRCode)
+    matrix = np.array(zxingcpp.write_barcode_to_image(barcode, scale=1))
+    modules = matrix.shape[0]
+    quiet = 4
+    side = (modules + quiet * 2) * module_px
+    canvas = np.full((side, side), light, dtype=np.uint8)
+    offset = (module_px - dot_px) // 2
+    for my in range(modules):
+        for mx in range(modules):
+            if matrix[my, mx] >= _LUMA_MIDPOINT:
+                continue
+            y0 = max(0, (my + quiet) * module_px + offset)
+            x0 = max(0, (mx + quiet) * module_px + offset)
+            y1 = min(side, y0 + dot_px)
+            x1 = min(side, x0 + dot_px)
+            canvas[y0:y1, x0:x1] = dark
+    image = Image.fromarray(canvas, mode='L').convert('RGB')
+    buffer = io.BytesIO()
+    image.save(buffer, format='JPEG', quality=95)
+    buffer.seek(0)
+    buffer.name = 'thermal.jpg'
     return buffer
 
 
@@ -115,3 +149,49 @@ class QRCodeExtractorTests(SimpleTestCase):
 
         self.assertIsNone(ctx.exception.width)
         self.assertIsNone(ctx.exception.height)
+
+    def test_extracts_faded_thin_dot_thermal_qr(self) -> None:
+        image_file = _degraded_thermal_qr_jpeg(
+            _FNS_QR_TEXT,
+            module_px=7,
+            dot_px=3,
+        )
+        with Image.open(image_file) as raw_image:
+            raw = zxingcpp.read_barcodes(
+                raw_image,
+                formats=zxingcpp.BarcodeFormats(zxingcpp.QRCode),
+                try_rotate=True,
+                try_downscale=True,
+                try_invert=True,
+                binarizer=zxingcpp.Binarizer.LocalAverage,
+                text_mode=zxingcpp.TextMode.Plain,
+            )
+        self.assertEqual(raw, [])
+
+        result = self.extractor.extract(image_file)
+
+        self.assertEqual(result.raw, _FNS_QR_TEXT)
+
+    def test_extracts_over_inked_thermal_qr(self) -> None:
+        image_file = _degraded_thermal_qr_jpeg(
+            _FNS_QR_TEXT,
+            module_px=7,
+            dot_px=13,
+            dark=20,
+            light=230,
+        )
+        with Image.open(image_file) as raw_image:
+            raw = zxingcpp.read_barcodes(
+                raw_image,
+                formats=zxingcpp.BarcodeFormats(zxingcpp.QRCode),
+                try_rotate=True,
+                try_downscale=True,
+                try_invert=True,
+                binarizer=zxingcpp.Binarizer.LocalAverage,
+                text_mode=zxingcpp.TextMode.Plain,
+            )
+        self.assertEqual(raw, [])
+
+        result = self.extractor.extract(image_file)
+
+        self.assertEqual(result.raw, _FNS_QR_TEXT)
