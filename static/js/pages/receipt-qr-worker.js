@@ -2,23 +2,13 @@ import { prepareZXingModule, readBarcodes } from 'zxing-wasm/reader';
 
 import {
   PHOTO_MAGNIFICATION,
+  QR_READER_OPTIONS,
   frameMetrics,
   parseQRVersion,
   scanFrames,
 } from '../receipt-qr-core.mjs';
 
-const READER_OPTIONS = {
-  formats: ['QRCode'],
-  returnErrors: true,
-  maxNumberOfSymbols: 2,
-  binarizer: 'LocalAverage',
-  tryHarder: true,
-  tryRotate: false,
-  tryInvert: true,
-  tryDownscale: true,
-  tryDenoise: false,
-  textMode: 'Plain',
-};
+const READER_OPTIONS = QR_READER_OPTIONS;
 
 let decoderReady = null;
 

@@ -1,9 +1,28 @@
 const REQUIRED_FNS_FIELDS = ['t', 's', 'fn', 'i', 'fp', 'n'];
 
+export const QR_READER_OPTIONS = Object.freeze({
+  formats: ['QRCode'],
+  returnErrors: true,
+  maxNumberOfSymbols: 2,
+  binarizer: 'LocalAverage',
+  tryHarder: true,
+  tryRotate: false,
+  tryInvert: true,
+  tryDownscale: true,
+  tryDenoise: false,
+  textMode: 'Plain',
+});
+
 const TARGET_PX_PER_MODULE = 6;
 const MIN_MAGNIFICATION_SCALE = 1;
 const MAX_MAGNIFICATION_SCALE = 4;
 const MAX_MAGNIFIED_SIDE = 1200;
+const ENHANCE_TARGET_PX_PER_MODULE = 10;
+const ENHANCE_MIN_SCALE = 0.25;
+const ENHANCE_MAX_SCALE = 4;
+const ENHANCE_MAX_SIDE = 800;
+const ENHANCE_DETECT_MAX_SIDE = 1600;
+const ENHANCE_RESCALE_TOLERANCE = 0.15;
 const DEFAULT_QR_VERSION = 5;
 const MIN_PADDING_MODULES = 4;
 const PADDING_RATIO = 0.15;
@@ -233,11 +252,148 @@ function distanceToCenter(position, frameSize) {
   );
 }
 
+function scalePosition(position, factor) {
+  const scale = (point) => ({ x: point.x * factor, y: point.y * factor });
+  return {
+    topLeft: scale(position.topLeft),
+    topRight: scale(position.topRight),
+    bottomRight: scale(position.bottomRight),
+    bottomLeft: scale(position.bottomLeft),
+  };
+}
+
+function rgbaToLuma(image) {
+  const { width, height, data } = image;
+  const total = width * height;
+  const luma = new Uint8ClampedArray(total);
+  for (let i = 0; i < total; i += 1) {
+    const offset = i * 4;
+    luma[i] =
+      (77 * data[offset] + 150 * data[offset + 1] + 29 * data[offset + 2]) >> 8;
+  }
+  return luma;
+}
+
+function morphLuma(luma, width, height, radius, isMin) {
+  const total = width * height;
+  const horizontal = new Uint8ClampedArray(total);
+  for (let y = 0; y < height; y += 1) {
+    const row = y * width;
+    for (let x = 0; x < width; x += 1) {
+      let best = luma[row + x];
+      const x0 = x > radius ? x - radius : 0;
+      const x1 = x + radius < width ? x + radius : width - 1;
+      for (let k = x0; k <= x1; k += 1) {
+        const value = luma[row + k];
+        if (isMin ? value < best : value > best) {
+          best = value;
+        }
+      }
+      horizontal[row + x] = best;
+    }
+  }
+
+  const out = new Uint8ClampedArray(total * 4);
+  for (let y = 0; y < height; y += 1) {
+    const y0 = y > radius ? y - radius : 0;
+    const y1 = y + radius < height ? y + radius : height - 1;
+    const row = y * width;
+    for (let x = 0; x < width; x += 1) {
+      let best = horizontal[row + x];
+      for (let k = y0; k <= y1; k += 1) {
+        const value = horizontal[k * width + x];
+        if (isMin ? value < best : value > best) {
+          best = value;
+        }
+      }
+      const offset = (row + x) * 4;
+      out[offset] = best;
+      out[offset + 1] = best;
+      out[offset + 2] = best;
+      out[offset + 3] = 255;
+    }
+  }
+  return { data: out, width, height };
+}
+
+function nearestDetection(results, offsetX, offsetY, frameSize) {
+  let nearest = null;
+  let nearestDistance = Infinity;
+  for (const item of results) {
+    if (!item.position) {
+      continue;
+    }
+    const full = translatePosition(item.position, offsetX, offsetY);
+    const distance = distanceToCenter(full, frameSize);
+    if (distance < nearestDistance) {
+      nearest = { item, full, distance };
+      nearestDistance = distance;
+    }
+  }
+  return nearest;
+}
+
+const ENHANCE_REGION_OPTIONS = Object.freeze({
+  targetPxPerModule: ENHANCE_TARGET_PX_PER_MODULE,
+  minScale: ENHANCE_MIN_SCALE,
+  maxScale: ENHANCE_MAX_SCALE,
+  maxSide: ENHANCE_MAX_SIDE,
+});
+
+// Thin thermal dots need dark dilation (min); over-inked bleed needs dark erosion (max).
+async function decodeMorphVariants(normalized, decode) {
+  const luma = rgbaToLuma(normalized);
+  for (const [radius, isMin] of [
+    [2, true],
+    [1, true],
+    [1, false],
+  ]) {
+    const results = await decode(
+      morphLuma(luma, normalized.width, normalized.height, radius, isMin),
+    );
+    const read = results.find((item) => item.text);
+    if (read) {
+      return read.text;
+    }
+  }
+  return '';
+}
+
+async function normalizeForEnhance(
+  image,
+  position,
+  version,
+  zoomed,
+  zoomedRegion,
+  magnify,
+) {
+  const target = magnificationRegion(
+    position,
+    version,
+    { width: image.width, height: image.height },
+    ENHANCE_REGION_OPTIONS,
+  );
+  if (zoomed && zoomedRegion) {
+    const rescale = target.scale / zoomedRegion.scale;
+    if (Math.abs(rescale - 1) <= ENHANCE_RESCALE_TOLERANCE) {
+      return zoomed;
+    }
+    return magnify(zoomed, {
+      x: 0,
+      y: 0,
+      width: zoomed.width,
+      height: zoomed.height,
+      scale: rescale,
+    });
+  }
+  return magnify(image, target);
+}
+
 /**
  * Runs the passes center -> magnified center -> full frame -> magnified full
- * frame and stops at the first successful read. `decode` returns
- * `{text, position, version}` items for an image, `magnify` crops and scales
- * an image by a region. At most one magnification is made.
+ * frame and stops at the first successful read. When raw decoding fails on
+ * real pixel data (faded/thin-dot or over-inked thermal receipts), falls back
+ * to morphological dark dilation/erosion on a module-normalized crop.
  */
 export async function scanFrames({
   frames,
@@ -247,33 +403,30 @@ export async function scanFrames({
   regionOptions,
 }) {
   let magnified = false;
+  let enhanced = false;
   let detection = null;
   let detectionDistance = Infinity;
 
-  for (const frame of frames) {
+  const rememberDetection = (candidate) => {
+    if (candidate && candidate.distance < detectionDistance) {
+      detection = {
+        position: candidate.full,
+        version: candidate.item.version ?? null,
+      };
+      detectionDistance = candidate.distance;
+    }
+  };
+
+  for (let index = 0; index < frames.length; index += 1) {
+    const frame = frames[index];
     const results = await decode(frame.image);
     const read = results.find((item) => item.text);
     if (read) {
       return { value: read.text, detection: null, magnified };
     }
 
-    let nearest = null;
-    let nearestDistance = Infinity;
-    for (const item of results) {
-      if (!item.position) {
-        continue;
-      }
-      const full = translatePosition(item.position, frame.x, frame.y);
-      const distance = distanceToCenter(full, frameSize);
-      if (distance < nearestDistance) {
-        nearest = { item, full };
-        nearestDistance = distance;
-      }
-      if (distance < detectionDistance) {
-        detection = { position: full, version: item.version ?? null };
-        detectionDistance = distance;
-      }
-    }
+    const nearest = nearestDetection(results, frame.x, frame.y, frameSize);
+    rememberDetection(nearest);
 
     if (nearest && !magnified) {
       magnified = true;
@@ -283,10 +436,104 @@ export async function scanFrames({
         { width: frame.image.width, height: frame.image.height },
         regionOptions,
       );
-      const zoomed = await decode(await magnify(frame.image, region));
-      const zoomedRead = zoomed.find((item) => item.text);
+      const zoomed = await magnify(frame.image, region);
+      const zoomedRead = (await decode(zoomed)).find((item) => item.text);
       if (zoomedRead) {
         return { value: zoomedRead.text, detection: null, magnified };
+      }
+      if (zoomed?.data) {
+        const normalized = await normalizeForEnhance(
+          frame.image,
+          nearest.item.position,
+          nearest.item.version,
+          zoomed,
+          region,
+          magnify,
+        );
+        const enhancedValue = await decodeMorphVariants(normalized, decode);
+        if (enhancedValue) {
+          return { value: enhancedValue, detection: null, magnified };
+        }
+      }
+      continue;
+    }
+
+    if (!nearest && !enhanced && index === 0 && frame.image?.data) {
+      enhanced = true;
+      const longest = Math.max(frame.image.width, frame.image.height);
+      const detectScale =
+        longest > ENHANCE_DETECT_MAX_SIDE
+          ? ENHANCE_DETECT_MAX_SIDE / longest
+          : 1;
+      const detectImage =
+        detectScale < 1
+          ? await magnify(frame.image, {
+              x: 0,
+              y: 0,
+              width: frame.image.width,
+              height: frame.image.height,
+              scale: detectScale,
+            })
+          : frame.image;
+
+      const detectLuma = rgbaToLuma(detectImage);
+      let enhancedNearest = null;
+      for (const [radius, isMin] of [
+        [1, true],
+        [2, true],
+        [1, false],
+      ]) {
+        const morphResults = await decode(
+          morphLuma(
+            detectLuma,
+            detectImage.width,
+            detectImage.height,
+            radius,
+            isMin,
+          ),
+        );
+        const morphRead = morphResults.find((item) => item.text);
+        if (morphRead) {
+          return { value: morphRead.text, detection: null, magnified };
+        }
+        const scaled =
+          detectScale < 1
+            ? morphResults.map((item) =>
+                item.position
+                  ? {
+                      ...item,
+                      position: scalePosition(item.position, 1 / detectScale),
+                    }
+                  : item,
+              )
+            : morphResults;
+        enhancedNearest = nearestDetection(scaled, frame.x, frame.y, frameSize);
+        if (enhancedNearest) {
+          break;
+        }
+      }
+
+      if (enhancedNearest) {
+        rememberDetection(enhancedNearest);
+        if (!magnified) {
+          magnified = true;
+          const normalized = await normalizeForEnhance(
+            frame.image,
+            enhancedNearest.item.position,
+            enhancedNearest.item.version,
+            null,
+            null,
+            magnify,
+          );
+          const rawRead = (await decode(normalized)).find((item) => item.text);
+          if (rawRead) {
+            return { value: rawRead.text, detection: null, magnified };
+          }
+          const enhancedValue = await decodeMorphVariants(normalized, decode);
+          if (enhancedValue) {
+            return { value: enhancedValue, detection: null, magnified };
+          }
+        }
       }
     }
   }
