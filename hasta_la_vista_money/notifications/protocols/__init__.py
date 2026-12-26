@@ -15,6 +15,7 @@ from hasta_la_vista_money.notifications.protocols.telegram import (
     TelegramBotClientProtocol,
     TelegramCommandServiceProtocol,
     TelegramLinkServiceProtocol,
+    TelegramQuickEntryServiceProtocol,
     TelegramWebhookAdminServiceProtocol,
     TelegramWebhookServiceProtocol,
 )
@@ -28,6 +29,7 @@ __all__ = [
     'TelegramBotClientProtocol',
     'TelegramCommandServiceProtocol',
     'TelegramLinkServiceProtocol',
+    'TelegramQuickEntryServiceProtocol',
     'TelegramWebhookAdminServiceProtocol',
     'TelegramWebhookServiceProtocol',
 ]

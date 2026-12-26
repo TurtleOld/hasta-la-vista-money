@@ -19,6 +19,7 @@ from django.views.generic import TemplateView
 
 from hasta_la_vista_money.notifications.forms import (
     NotificationPreferencesForm,
+    TelegramDefaultAccountForm,
 )
 from hasta_la_vista_money.notifications.models import (
     Notification,
@@ -326,6 +327,34 @@ class TelegramTestNotificationView(LoginRequiredMixin, View):
                 _('Не удалось отправить тестовое уведомление в Telegram.'),
             )
         return _profile_notifications_redirect(user)
+
+
+class TelegramDefaultAccountView(LoginRequiredMixin, View):
+    def post(self, request: HttpRequest) -> HttpResponse:
+        user = cast('User', request.user)
+        link_service = _telegram_link_service(request)
+        connection = link_service.get_connection(user)
+        if connection is None:
+            messages.error(request, _('Telegram не подключён.'))
+            return _profile_notifications_redirect(user)
+        form = TelegramDefaultAccountForm(
+            request.POST,
+            instance=connection,
+            user=user,
+        )
+        if form.is_valid():
+            form.save()
+            messages.success(
+                request,
+                _('Счёт по умолчанию для Telegram сохранён.'),
+            )
+            return _profile_notifications_redirect(user)
+        context = profile_page_context(
+            request,
+            tab='notifications',
+            telegram_default_account_form=form,
+        )
+        return render(request, 'users/profile.html', context)
 
 
 logger = logging.getLogger(__name__)

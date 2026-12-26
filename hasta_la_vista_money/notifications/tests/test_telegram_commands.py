@@ -109,7 +109,7 @@ class TelegramCommandsTestCase(TestCase):
         self.assertIn('/upcoming', text)
         self.assertIn('/budget', text)
         self.assertIn('/month', text)
-        self.assertIn('500 кофе', text)
+        self.assertIn('кофе 350', text)
 
     def test_balance_multicurrency_html_escape_and_hide_amounts_ignored(
         self,

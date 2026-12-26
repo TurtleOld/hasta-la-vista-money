@@ -20,18 +20,26 @@ from hasta_la_vista_money.users.models import FamilyGroupMembership, User
 
 class TelegramConnectionRepository:
     def get_by_user(self, user: 'User') -> TelegramConnection | None:
-        return TelegramConnection.objects.filter(user=user).first()
+        return (
+            TelegramConnection.objects.select_related('default_account')
+            .filter(user=user)
+            .first()
+        )
 
     def get_active_by_user(self, user: 'User') -> TelegramConnection | None:
-        return TelegramConnection.objects.filter(
-            user=user,
-            is_active=True,
-            chat_id__isnull=False,
-        ).first()
+        return (
+            TelegramConnection.objects.select_related('default_account')
+            .filter(
+                user=user,
+                is_active=True,
+                chat_id__isnull=False,
+            )
+            .first()
+        )
 
     def get_by_chat_id(self, chat_id: int) -> TelegramConnection | None:
         return (
-            TelegramConnection.objects.select_related('user')
+            TelegramConnection.objects.select_related('user', 'default_account')
             .filter(chat_id=chat_id)
             .first()
         )

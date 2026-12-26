@@ -32,6 +32,7 @@ from hasta_la_vista_money.finance_account.analytics_currency import (
 )
 from hasta_la_vista_money.notifications.forms import (
     NotificationPreferencesForm,
+    TelegramDefaultAccountForm,
 )
 from hasta_la_vista_money.users.forms import (
     UpdateUserForm,
@@ -108,6 +109,7 @@ def profile_page_context(
     tab: str | None = None,
     telegram_link_data: dict[str, Any] | None = None,
     telegram_webhook_status: dict[str, Any] | None = None,
+    telegram_default_account_form: TelegramDefaultAccountForm | None = None,
 ) -> dict[str, Any]:
     user = cast('User', request.user)
     container = cast('RequestWithContainer', request).container
@@ -126,6 +128,14 @@ def profile_page_context(
         if telegram_configured
         else None
     )
+    default_account_form: TelegramDefaultAccountForm | None = (
+        telegram_default_account_form
+    )
+    if default_account_form is None and telegram_connection is not None:
+        default_account_form = TelegramDefaultAccountForm(
+            instance=telegram_connection,
+            user=user,
+        )
     webhook_status: dict[str, Any] | None = telegram_webhook_status
     if webhook_status is None and user.is_superuser:
         webhook_admin_service = (
@@ -155,6 +165,7 @@ def profile_page_context(
         'email_configured': bool(settings.EMAIL_HOST),
         'telegram_configured': telegram_configured,
         'telegram_connection': telegram_connection,
+        'telegram_default_account_form': default_account_form,
         'telegram_link_data': telegram_link_data,
         'telegram_webhook_status': webhook_status,
         'timezone_name': user.timezone_name,

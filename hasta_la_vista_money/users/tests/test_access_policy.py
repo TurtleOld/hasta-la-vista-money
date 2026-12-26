@@ -135,6 +135,7 @@ OWN_ONLY_SURFACES = frozenset(
         'notifications:mark_read',
         'notifications:preferences',
         'notifications:snooze',
+        'notifications:telegram_default_account',
         'notifications:telegram_disconnect',
         'notifications:telegram_link',
         'notifications:telegram_test',

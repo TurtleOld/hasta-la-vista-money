@@ -4,13 +4,16 @@ from django import forms
 from django.utils.translation import gettext_lazy as _
 from django_stubs_ext import StrOrPromise
 
+from hasta_la_vista_money.finance_account.models import Account
 from hasta_la_vista_money.notifications.models import (
     CASHFLOW_HORIZON_DAYS_MAX,
     CASHFLOW_HORIZON_DAYS_MIN,
     HOURS_IN_DAY_MAX,
     REMIND_DAYS_MAX,
     NotificationPreference,
+    TelegramConnection,
 )
+from hasta_la_vista_money.users.models import User
 
 WEEKDAY_CHOICES: Final[tuple[tuple[int, StrOrPromise], ...]] = (
     (0, _('Понедельник')),
@@ -184,3 +187,36 @@ class NotificationPreferencesForm(forms.ModelForm[NotificationPreference]):
             }
             for title, field_names in PREFERENCE_SECTIONS
         ]
+
+
+class TelegramDefaultAccountForm(forms.ModelForm[TelegramConnection]):
+    default_account = forms.ModelChoiceField(
+        queryset=Account.objects.none(),
+        required=False,
+        empty_label=_('Авто (последний использованный счёт)'),
+        label=_('Счёт по умолчанию для Telegram'),
+        help_text=_(
+            'Используется для быстрого ввода операций текстом, если счёт не '
+            'указан в сообщении.',
+        ),
+        widget=forms.Select(attrs={'class': 'select select-bordered w-full'}),
+    )
+
+    class Meta:
+        model = TelegramConnection
+        fields: ClassVar[list[str]] = ['default_account']
+
+    def __init__(
+        self,
+        *args: Any,
+        user: User,
+        **kwargs: Any,
+    ) -> None:
+        super().__init__(*args, **kwargs)
+        field = self.fields['default_account']
+        if isinstance(field, forms.ModelChoiceField):
+            field.queryset = (
+                Account.objects.by_user(user)
+                .available_for_regular_operations()
+                .order_by('name_account', 'pk')
+            )

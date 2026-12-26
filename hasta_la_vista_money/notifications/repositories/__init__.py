@@ -25,6 +25,9 @@ from hasta_la_vista_money.notifications.repositories.statement_issues_repository
 from hasta_la_vista_money.notifications.repositories.summary_repository import (
     NotificationSummaryRepository,
 )
+from hasta_la_vista_money.notifications.repositories.telegram_quick_entry_repository import (  # noqa: E501
+    TelegramQuickEntryRepository,
+)
 from hasta_la_vista_money.notifications.repositories.telegram_repository import (  # noqa: E501
     TelegramCallbackEventRepository,
     TelegramCommandRepository,
@@ -46,4 +49,5 @@ __all__ = [
     'TelegramCommandRepository',
     'TelegramConnectionRepository',
     'TelegramLinkTokenRepository',
+    'TelegramQuickEntryRepository',
 ]
