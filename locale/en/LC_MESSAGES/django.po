@@ -803,14 +803,14 @@ msgstr ""
 "\n"
 "If you did not request a password reset, simply ignore this message."
 
-#: hasta_la_vista_money/constants.py:263
+#: hasta_la_vista_money/constants.py:261
 #: hasta_la_vista_money/users/templates/users/password_reset_done.html:29
 msgid ""
-"Если аккаунт найден и для него настроен способ восстановления, мы отправили "
-"инструкцию."
+"Мы проверим данные, и если аккаунт существует, направим ссылку для сброса "
+"пароля."
 msgstr ""
-"If an account is found and has a recovery method configured, we have sent "
-"instructions."
+"We will check your details, and if an account exists, we will send a "
+"password reset link."
 
 #: hasta_la_vista_money/constants.py:256
 msgid "Слишком много попыток восстановления пароля. Попробуйте позже."
