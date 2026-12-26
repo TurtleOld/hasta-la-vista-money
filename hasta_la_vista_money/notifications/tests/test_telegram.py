@@ -1284,11 +1284,18 @@ class TelegramProfileAndCommandTest(TestCase):
     )
     def test_setup_telegram_webhook_command(self) -> None:
         out = StringIO()
-        with patch.object(
-            TelegramBotClient,
-            'set_webhook',
-            return_value=True,
-        ) as mock_set_webhook:
+        with (
+            patch.object(
+                TelegramBotClient,
+                'set_webhook',
+                return_value=True,
+            ) as mock_set_webhook,
+            patch.object(
+                TelegramBotClient,
+                'set_my_commands',
+                return_value=True,
+            ) as mock_set_my_commands,
+        ):
             call_command('setup_telegram_webhook', stdout=out)
         expected_url = (
             'https://money.example.com/notifications/telegram/webhook/'
@@ -1296,6 +1303,9 @@ class TelegramProfileAndCommandTest(TestCase):
         mock_set_webhook.assert_called_once_with(
             expected_url,
             secret_token='secret-123',
+        )
+        mock_set_my_commands.assert_called_once_with(
+            constants.TELEGRAM_BOT_COMMANDS,
         )
 
     @override_settings(

@@ -12735,3 +12735,90 @@ msgstr "Grace until %(grace_until)s"
 
 msgid "Долг:"
 msgstr "Debt:"
+
+msgid "Показать: Семья"
+msgstr "Show: Family"
+
+msgid "Показать: Мои"
+msgstr "Show: Mine"
+
+msgid "Команды бота"
+msgstr "Bot commands"
+
+msgid "балансы счетов и итоги по валютам"
+msgstr "account balances and currency totals"
+
+msgid "платежи на ближайшие 14 дней"
+msgstr "payments for the next 14 days"
+
+msgid "лимиты бюджета за текущий месяц"
+msgstr "budget limits for the current month"
+
+msgid "итоги текущего месяца"
+msgstr "current month summary"
+
+msgid "эта справка"
+msgstr "this help message"
+
+msgid "отключить уведомления в Telegram"
+msgstr "disable Telegram notifications"
+
+msgid "Балансы счетов"
+msgstr "Account balances"
+
+msgid "Активных счетов пока нет."
+msgstr "No active accounts yet."
+
+msgid "долг"
+msgstr "debt"
+
+msgid "Итого по валютам"
+msgstr "Totals by currency"
+
+msgid "Ближайшие платежи (14 дней)"
+msgstr "Upcoming payments (14 days)"
+
+msgid "Платежей на ближайшие 14 дней нет."
+msgstr "No payments in the next 14 days."
+
+msgid "Бюджет за текущий месяц"
+msgstr "Budget for the current month"
+
+msgid "Лимиты бюджета не заданы."
+msgstr "No budget limits configured."
+
+msgid "Итоги месяца"
+msgstr "Month summary"
+
+msgid "Чистый итог"
+msgstr "Net total"
+
+msgid "Чтобы использовать команды бота, подключите Telegram в разделе «Уведомления» в профиле."
+msgstr "To use bot commands, connect Telegram in the Notifications section of your profile."
+
+msgid "Семейная группа недоступна."
+msgstr "Family group is not available."
+
+msgid "грейс до"
+msgstr "grace until"
+
+msgid "Быстрый ввод"
+msgstr "Quick entry"
+
+msgid "например, «500 кофе» или «+50000 зарплата»"
+msgstr "e.g., \"500 coffee\" or \"+50000 salary\""
+
+msgid "Балансы счетов и итоги по валютам"
+msgstr "Account balances and currency totals"
+
+msgid "Платежи на ближайшие 14 дней"
+msgstr "Payments for the next 14 days"
+
+msgid "Лимиты бюджета за текущий месяц"
+msgstr "Budget limits for the current month"
+
+msgid "Итоги текущего месяца"
+msgstr "Current month summary"
+
+msgid "Справка по командам бота"
+msgstr "Bot commands help"

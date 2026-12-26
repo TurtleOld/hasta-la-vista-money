@@ -1,4 +1,4 @@
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
@@ -30,6 +30,16 @@ class TelegramBotClientProtocol(Protocol):
         show_alert: bool = False,
     ) -> None: ...
 
+    def edit_message_text(
+        self,
+        chat_id: int,
+        message_id: int,
+        text: str,
+        *,
+        reply_markup: dict[str, Any] | None = None,
+        parse_mode: str | None = 'HTML',
+    ) -> None: ...
+
     def edit_message_reply_markup(
         self,
         chat_id: int,
@@ -37,6 +47,11 @@ class TelegramBotClientProtocol(Protocol):
         *,
         reply_markup: dict[str, Any] | None = None,
     ) -> None: ...
+
+    def set_my_commands(
+        self,
+        commands: Sequence[Mapping[str, str]],
+    ) -> bool: ...
 
     def set_webhook(self, url: str, *, secret_token: str) -> bool: ...
 
@@ -70,6 +85,18 @@ class TelegramLinkServiceProtocol(Protocol):
     def deactivate_by_chat_id(self, chat_id: int) -> bool: ...
 
     def send_test_notification(self, user: 'User') -> 'DeliveryResult': ...
+
+
+class TelegramCommandServiceProtocol(Protocol):
+    def has_family_group(self, user: 'User') -> bool: ...
+
+    def render_command(
+        self,
+        user: 'User',
+        command: str,
+        *,
+        scope: str = 'my',
+    ) -> tuple[str, dict[str, Any] | None]: ...
 
 
 class TelegramWebhookServiceProtocol(Protocol):

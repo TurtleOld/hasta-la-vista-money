@@ -1,5 +1,6 @@
 import logging
 import re
+from collections.abc import Mapping, Sequence
 from typing import Any, Final
 
 import httpx
@@ -235,6 +236,26 @@ class TelegramBotClient:
             payload['text'] = text
         self._call('answerCallbackQuery', payload)
 
+    def edit_message_text(
+        self,
+        chat_id: int,
+        message_id: int,
+        text: str,
+        *,
+        reply_markup: dict[str, Any] | None = None,
+        parse_mode: str | None = 'HTML',
+    ) -> None:
+        payload: dict[str, Any] = {
+            'chat_id': chat_id,
+            'message_id': message_id,
+            'text': text,
+        }
+        if parse_mode:
+            payload['parse_mode'] = parse_mode
+        if reply_markup is not None:
+            payload['reply_markup'] = reply_markup
+        self._call('editMessageText', payload)
+
     def edit_message_reply_markup(
         self,
         chat_id: int,
@@ -252,6 +273,24 @@ class TelegramBotClient:
             ),
         }
         self._call('editMessageReplyMarkup', payload)
+
+    def set_my_commands(
+        self,
+        commands: Sequence[Mapping[str, str]],
+    ) -> bool:
+        self._call(
+            'setMyCommands',
+            {
+                'commands': [
+                    {
+                        'command': str(item['command']),
+                        'description': str(item['description']),
+                    }
+                    for item in commands
+                ],
+            },
+        )
+        return True
 
     def set_webhook(self, url: str, *, secret_token: str) -> bool:
         self._call(

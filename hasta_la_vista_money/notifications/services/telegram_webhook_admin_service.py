@@ -4,6 +4,7 @@ from urllib.parse import urljoin, urlsplit, urlunsplit
 from django.conf import settings
 from django.urls import reverse
 
+from hasta_la_vista_money import constants
 from hasta_la_vista_money.notifications.protocols import (
     TelegramBotClientProtocol,
 )
@@ -151,6 +152,7 @@ class TelegramWebhookAdminService:
             else build_default_webhook_url()
         )
         self.bot_client.set_webhook(webhook_url, secret_token=secret)
+        self.bot_client.set_my_commands(constants.TELEGRAM_BOT_COMMANDS)
         return sanitize_url_for_display(webhook_url)
 
     def delete_webhook(self) -> bool:
