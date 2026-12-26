@@ -39,6 +39,9 @@ from hasta_la_vista_money.notifications.services.channels import (
     EmailNotificationChannel,
     TelegramNotificationChannel,
 )
+from hasta_la_vista_money.notifications.services.channels.telegram_password_reset_channel import (  # noqa: E501
+    TelegramPasswordResetChannel,
+)
 from hasta_la_vista_money.notifications.services.rules import (
     BudgetLimitRule,
     CashflowGapRule,
@@ -72,6 +75,9 @@ from hasta_la_vista_money.notifications.services.telegram_webhook_admin_service 
 )
 from hasta_la_vista_money.notifications.services.telegram_webhook_service import (  # noqa: E501
     TelegramWebhookService,
+)
+from hasta_la_vista_money.users.protocols.services import (
+    PasswordResetChannelProtocol,
 )
 
 
@@ -261,6 +267,13 @@ class NotificationsContainer(containers.DeclarativeContainer):
             connection_repository=telegram_connection_repository,
             bot_client=telegram_bot_client,
         )
+    )
+    telegram_password_reset_channel: providers.Factory[
+        PasswordResetChannelProtocol
+    ] = providers.Factory(
+        TelegramPasswordResetChannel,
+        connection_repository=telegram_connection_repository,
+        bot_client=telegram_bot_client,
     )
     delivery_channels = providers.List(email_channel, telegram_channel)
     notification_dispatch_service: providers.Factory[

@@ -6,12 +6,14 @@ from typing import TYPE_CHECKING
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
+import structlog
 from axes.handlers.proxy import AxesProxyHandler
 from axes.models import AccessAttempt
 from django.contrib.auth import authenticate, get_user_model
 from django.contrib.auth.tokens import default_token_generator
 from django.core import mail
 from django.core.cache import cache
+from django.db import connection
 from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
 from django.utils.encoding import force_bytes
@@ -19,6 +21,16 @@ from django.utils.http import urlsafe_base64_encode
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from hasta_la_vista_money import constants
+from hasta_la_vista_money.notifications.models import TelegramConnection
+from hasta_la_vista_money.notifications.repositories.telegram_repository import (  # noqa: E501
+    TelegramConnectionRepository,
+)
+from hasta_la_vista_money.notifications.services.channels.telegram_password_reset_channel import (  # noqa: E501
+    TelegramPasswordResetChannel,
+)
+from hasta_la_vista_money.notifications.services.telegram_client import (
+    TelegramBotAPIError,
+)
 from hasta_la_vista_money.users.repositories.password_reset_repository import (
     PasswordResetRepository,
 )
@@ -62,14 +74,101 @@ class _RecordingScheduler:
 
 class _RecordingChannel:
     def __init__(self) -> None:
-        self.delivered: list[tuple[str, str]] = []
+        self.delivered: list[tuple[UserType, str]] = []
 
     def is_configured(self) -> bool:
         return True
 
-    def send_reset_link(self, *, email: str, reset_url: str) -> bool:
-        self.delivered.append((email, reset_url))
+    def send_reset_link(self, *, user: UserType, reset_url: str) -> bool:
+        self.delivered.append((user, reset_url))
         return True
+
+
+class _FakeBotClient:
+    def __init__(
+        self,
+        *,
+        configured: bool = True,
+        error: TelegramBotAPIError | None = None,
+    ) -> None:
+        self.configured = configured
+        self.error = error
+        self.sent: list[tuple[int, str, str | None]] = []
+        self.savepoint_depths_during_send: list[int] = []
+
+    def is_configured(self) -> bool:
+        return self.configured
+
+    def send_message(
+        self,
+        chat_id: int,
+        text: str,
+        *,
+        reply_markup: dict[str, object] | None = None,
+        parse_mode: str | None = 'HTML',
+    ) -> dict[str, object]:
+        del reply_markup
+        self.savepoint_depths_during_send.append(len(connection.savepoint_ids))
+        if self.error is not None:
+            raise self.error
+        self.sent.append((chat_id, text, parse_mode))
+        return {'ok': True, 'result': {'message_id': 1}}
+
+    def answer_callback_query(
+        self,
+        callback_query_id: str,
+        *,
+        text: str = '',
+        show_alert: bool = False,
+    ) -> None:
+        del callback_query_id, text, show_alert
+
+    def edit_message_text(
+        self,
+        chat_id: int,
+        message_id: int,
+        text: str,
+        *,
+        reply_markup: dict[str, object] | None = None,
+        parse_mode: str | None = 'HTML',
+    ) -> None:
+        del chat_id, message_id, text, reply_markup, parse_mode
+
+    def edit_message_reply_markup(
+        self,
+        chat_id: int,
+        message_id: int,
+        *,
+        reply_markup: dict[str, object] | None = None,
+    ) -> None:
+        del chat_id, message_id, reply_markup
+
+    def set_my_commands(self, commands: object) -> bool:
+        del commands
+        return True
+
+    def set_webhook(self, url: str, *, secret_token: str) -> bool:
+        del url, secret_token
+        return True
+
+    def get_webhook_info(self) -> dict[str, object]:
+        return {}
+
+    def delete_webhook(self) -> bool:
+        return True
+
+    def get_file(self, file_id: str) -> dict[str, object]:
+        del file_id
+        return {}
+
+    def download_file(
+        self,
+        file_path: str,
+        *,
+        max_bytes: int | None = None,
+    ) -> bytes:
+        del file_path, max_bytes
+        return b''
 
 
 class PasswordResetAvailabilityTest(TestCase):
@@ -178,11 +277,52 @@ class PasswordResetAvailabilityTest(TestCase):
                 self.assertTrue(EmailPasswordResetChannel().is_configured())
                 self.assertTrue(is_password_reset_available())
 
-    @override_settings(EMAIL_HOST='', TELEGRAM_BOT_TOKEN='telegram-token')
+    @override_settings(
+        EMAIL_HOST='',
+        TELEGRAM_BOT_TOKEN='telegram-token',
+        BASE_URL='https://money.example.com/',
+    )
     def test_reset_link_shown_with_telegram_channel(self) -> None:
         response = self.client.get(reverse('login'))
         self.assertEqual(response.status_code, constants.SUCCESS_CODE)
         self.assertContains(response, reverse('users:password_reset'))
+
+    @override_settings(
+        EMAIL_HOST='',
+        TELEGRAM_BOT_TOKEN='telegram-token',
+    )
+    def test_telegram_channel_disabled_without_valid_base_url(self) -> None:
+        channel = TelegramPasswordResetChannel(
+            connection_repository=TelegramConnectionRepository(),
+            bot_client=_FakeBotClient(configured=True),
+        )
+        invalid_urls = (
+            '',
+            '   ',
+            'money.example.com',
+            '/relative/path',
+            'ftp://money.example.com/',
+            'http://[invalid/',
+        )
+        for base_url in invalid_urls:
+            with (
+                self.subTest(base_url=base_url),
+                self.settings(BASE_URL=base_url),
+            ):
+                self.assertFalse(channel.is_configured())
+                self.assertFalse(is_password_reset_available())
+                response = self.client.get(reverse('login'))
+                self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+                self.assertNotContains(
+                    response,
+                    reverse('users:password_reset'),
+                )
+                self.assertEqual(
+                    self.client.get(
+                        reverse('users:password_reset'),
+                    ).status_code,
+                    404,
+                )
 
 
 @patch.object(PasswordResetScheduler, 'submit', _run_task_sync)
@@ -405,7 +545,7 @@ class PasswordResetServiceDeliveryTest(TestCase):
         )
         with patch.object(
             repository,
-            'find_active_by_email',
+            'find_active_by_identifier',
             return_value=(self.user,),
         ) as lookup:
             service.request_reset(self.user.email.upper())
@@ -415,8 +555,8 @@ class PasswordResetServiceDeliveryTest(TestCase):
             scheduler.tasks[0]()
             lookup.assert_called_once_with(self.user.email)
         self.assertEqual(len(channel.delivered), 1)
-        email, reset_url = channel.delivered[0]
-        self.assertEqual(email, self.user.email)
+        delivered_user, reset_url = channel.delivered[0]
+        self.assertEqual(delivered_user, self.user)
         self.assertTrue(
             reset_url.startswith(
                 'https://money.example.com/users/password-reset/confirm/',
@@ -436,6 +576,21 @@ class PasswordResetServiceDeliveryTest(TestCase):
         service.request_reset(self.user.email)
         self.assertEqual(len(scheduler.tasks), 1)
         scheduler.tasks[0]()
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_email_channel_returns_false_when_user_email_empty(self) -> None:
+        user_without_email: UserType = User.objects.create_user(
+            username='no-email-user',
+            email='',
+            password=OLD_PASSWORD,
+        )
+        sent = EmailPasswordResetChannel().send_reset_link(
+            user=user_without_email,
+            reset_url=(
+                'https://money.example.com/users/password-reset/confirm/MQ/tok/'
+            ),
+        )
+        self.assertFalse(sent)
         self.assertEqual(len(mail.outbox), 0)
 
     def test_duplicate_emails_all_usable_active_users_delivered(self) -> None:
@@ -467,7 +622,7 @@ class PasswordResetServiceDeliveryTest(TestCase):
         self.assertEqual(len(scheduler.tasks), 1)
         scheduler.tasks[0]()
         self.assertEqual(
-            [email for email, _ in channel.delivered],
+            [user.email for user, _ in channel.delivered],
             [self.user.email, second.email, third.email],
         )
         urls = {url for _, url in channel.delivered}
@@ -508,6 +663,41 @@ class PasswordResetServiceDeliveryTest(TestCase):
         self.user.refresh_from_db()
         self.assertTrue(self.user.check_password(OLD_PASSWORD))
         self.assertFalse(self.user.check_password(NEW_PASSWORD))
+
+    def test_channel_exception_does_not_block_other_channels_or_leak_url(
+        self,
+    ) -> None:
+        class _FailingChannel:
+            def is_configured(self) -> bool:
+                return True
+
+            def send_reset_link(
+                self,
+                *,
+                user: UserType,
+                reset_url: str,
+            ) -> bool:
+                del user
+                msg = f'boom sending {reset_url}'
+                raise RuntimeError(msg)
+
+        scheduler = _RecordingScheduler()
+        recording = _RecordingChannel()
+        service = PasswordResetService(
+            repository=PasswordResetRepository(),
+            channels=[_FailingChannel(), recording],
+            scheduler=scheduler,
+        )
+        with structlog.testing.capture_logs() as captured:
+            service.request_reset(self.user.email)
+            scheduler.tasks[0]()
+        self.assertEqual(len(recording.delivered), 1)
+        delivered_user, reset_url = recording.delivered[0]
+        self.assertEqual(delivered_user, self.user)
+        serialized = repr(captured)
+        self.assertIn('password_reset_channel_failed', serialized)
+        self.assertNotIn(reset_url, serialized)
+        self.assertNotIn('boom sending', serialized)
 
 
 class PasswordResetSchedulerQueueTest(TestCase):
@@ -755,3 +945,299 @@ class PasswordResetAxesIntegrationTest(TestCase):
         )
         self.assertEqual(login_response.status_code, 302)
         self.assertIn('_auth_user_id', self.client.session)
+
+
+@patch.object(PasswordResetScheduler, 'submit', _run_task_sync)
+@override_settings(
+    EMAIL_HOST='',
+    TELEGRAM_BOT_TOKEN='telegram-token',
+    BASE_URL='https://money.example.com/',
+    AXES_FAILURE_LIMIT=2,
+    AXES_COOLOFF_TIME=1,
+)
+class TelegramPasswordResetTest(TestCase):
+    def setUp(self) -> None:
+        cache.clear()
+        self.addCleanup(cache.clear)
+        self.user: UserType = User.objects.create_user(
+            username='tg-user',
+            email='',
+            password=OLD_PASSWORD,
+        )
+        self.connection = TelegramConnection.objects.create(
+            user=self.user,
+            chat_id=123456789,
+            telegram_username='tguser',
+            is_active=True,
+        )
+
+    def _channel(
+        self,
+        bot_client: _FakeBotClient,
+    ) -> TelegramPasswordResetChannel:
+        return TelegramPasswordResetChannel(
+            connection_repository=TelegramConnectionRepository(),
+            bot_client=bot_client,
+        )
+
+    def test_channel_is_configured_follows_bot_client(self) -> None:
+        self.assertFalse(
+            self._channel(_FakeBotClient(configured=False)).is_configured(),
+        )
+        self.assertTrue(
+            self._channel(_FakeBotClient(configured=True)).is_configured(),
+        )
+
+    def test_channel_sends_reset_link_to_personal_chat_outside_atomic(
+        self,
+    ) -> None:
+        bot_client = _FakeBotClient()
+        channel = self._channel(bot_client)
+        reset_url = (
+            'https://money.example.com/users/password-reset/confirm/MQ/tok/'
+        )
+        savepoint_depth_before = len(connection.savepoint_ids)
+        sent = channel.send_reset_link(user=self.user, reset_url=reset_url)
+        self.assertTrue(sent)
+        self.assertEqual(
+            bot_client.savepoint_depths_during_send,
+            [savepoint_depth_before],
+        )
+        self.assertEqual(len(bot_client.sent), 1)
+        chat_id, text, parse_mode = bot_client.sent[0]
+        self.assertEqual(chat_id, self.connection.chat_id)
+        self.assertIsNone(parse_mode)
+        self.assertIn(reset_url, text)
+        self.assertIn('проигнорируйте', text)
+
+    def test_channel_never_sends_to_group_or_inactive_chat(self) -> None:
+        group_user: UserType = User.objects.create_user(
+            username='group-user',
+            email='',
+            password=OLD_PASSWORD,
+        )
+        TelegramConnection.objects.create(
+            user=group_user,
+            chat_id=-1001234567890,
+            is_active=True,
+        )
+        inactive_user: UserType = User.objects.create_user(
+            username='inactive-tg-user',
+            email='',
+            password=OLD_PASSWORD,
+        )
+        TelegramConnection.objects.create(
+            user=inactive_user,
+            chat_id=987654321,
+            is_active=False,
+        )
+        bot_client = _FakeBotClient()
+        channel = self._channel(bot_client)
+        reset_url = (
+            'https://money.example.com/users/password-reset/confirm/MQ/tok/'
+        )
+        self.assertFalse(
+            channel.send_reset_link(user=group_user, reset_url=reset_url),
+        )
+        self.assertFalse(
+            channel.send_reset_link(user=inactive_user, reset_url=reset_url),
+        )
+        self.assertEqual(bot_client.sent, [])
+
+    def test_channel_deactivates_blocked_chat_and_does_not_log_url(
+        self,
+    ) -> None:
+        error = TelegramBotAPIError(
+            'Forbidden: bot was blocked by the user',
+            status_code=403,
+            is_permanent_blocked=True,
+        )
+        bot_client = _FakeBotClient(error=error)
+        channel = self._channel(bot_client)
+        secret_url = (
+            'https://money.example.com/users/password-reset/'
+            'confirm/MQ/super-secret-token/'
+        )
+        with self.assertLogs(
+            'hasta_la_vista_money.notifications.services.channels.'
+            'telegram_password_reset_channel',
+            level='WARNING',
+        ) as logs:
+            sent = channel.send_reset_link(
+                user=self.user,
+                reset_url=secret_url,
+            )
+        self.assertFalse(sent)
+        self.connection.refresh_from_db()
+        self.assertFalse(self.connection.is_active)
+        joined = '\n'.join(logs.output)
+        self.assertNotIn('super-secret-token', joined)
+        self.assertNotIn(secret_url, joined)
+
+    def test_channel_keeps_connection_active_on_transient_error(self) -> None:
+        error = TelegramBotAPIError(
+            'Internal Server Error',
+            status_code=500,
+            retryable=True,
+            is_permanent_blocked=False,
+        )
+        bot_client = _FakeBotClient(error=error)
+        channel = self._channel(bot_client)
+        reset_url = (
+            'https://money.example.com/users/password-reset/confirm/MQ/tok/'
+        )
+        with self.assertLogs(
+            'hasta_la_vista_money.notifications.services.channels.'
+            'telegram_password_reset_channel',
+            level='WARNING',
+        ):
+            sent = channel.send_reset_link(
+                user=self.user,
+                reset_url=reset_url,
+            )
+        self.assertFalse(sent)
+        self.connection.refresh_from_db()
+        self.assertTrue(self.connection.is_active)
+
+    def test_full_flow_by_username_without_email_host_or_email(self) -> None:
+        bot_client = _FakeBotClient()
+        with patch(
+            'hasta_la_vista_money.notifications.services.telegram_client.'
+            'TelegramBotClient.send_message',
+            bot_client.send_message,
+        ):
+            response = self.client.post(
+                reverse('users:password_reset'),
+                {'email': 'TG-USER'},
+            )
+        self.assertRedirects(response, reverse('users:password_reset_done'))
+        self.assertEqual(len(bot_client.sent), 1)
+        chat_id, text, _ = bot_client.sent[0]
+        self.assertEqual(chat_id, self.connection.chat_id)
+        links = RESET_LINK_PATTERN.findall(text)
+        self.assertEqual(len(links), 1)
+
+        confirm_path = urlsplit(links[0]).path
+        confirm_response = self.client.get(confirm_path)
+        self.assertEqual(confirm_response.status_code, 302)
+        set_password_response = self.client.post(
+            confirm_response['Location'],
+            {
+                'new_password1': NEW_PASSWORD,
+                'new_password2': NEW_PASSWORD,
+            },
+        )
+        self.assertRedirects(
+            set_password_response,
+            reverse('users:password_reset_complete'),
+        )
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password(NEW_PASSWORD))
+        login_response = self.client.post(
+            reverse('login'),
+            {'username': self.user.username, 'password': NEW_PASSWORD},
+        )
+        self.assertEqual(login_response.status_code, 302)
+        self.assertIn('_auth_user_id', self.client.session)
+
+    def test_neutral_response_identical_for_all_accounts(self) -> None:
+        no_tg_user: UserType = User.objects.create_user(
+            username='no-tg-user',
+            email='notg@example.com',
+            password=OLD_PASSWORD,
+        )
+        url = reverse('users:password_reset')
+        bot_client = _FakeBotClient()
+        with patch(
+            'hasta_la_vista_money.notifications.services.telegram_client.'
+            'TelegramBotClient.send_message',
+            bot_client.send_message,
+        ):
+            with_tg = self.client.post(
+                url,
+                {'email': self.user.username},
+                REMOTE_ADDR='203.0.113.41',
+            )
+            without_tg = self.client.post(
+                url,
+                {'email': no_tg_user.username},
+                REMOTE_ADDR='203.0.113.42',
+            )
+            unknown = self.client.post(
+                url,
+                {'email': 'missing-user'},
+                REMOTE_ADDR='203.0.113.43',
+            )
+        self.assertEqual(len(bot_client.sent), 1)
+        self.assertEqual(with_tg.status_code, 302)
+        self.assertEqual(without_tg.status_code, 302)
+        self.assertEqual(unknown.status_code, 302)
+        self.assertEqual(with_tg['Location'], without_tg['Location'])
+        self.assertEqual(with_tg['Location'], unknown['Location'])
+        done_page = self.client.get(with_tg['Location'])
+        self.assertContains(
+            done_page,
+            str(constants.PASSWORD_RESET_NEUTRAL_MESSAGE),
+        )
+
+    def test_delivery_by_email_uses_telegram_and_rate_limits_username(
+        self,
+    ) -> None:
+        self.user.email = 'tguser@example.com'
+        self.user.save(update_fields=['email'])
+        bot_client = _FakeBotClient()
+        with patch(
+            'hasta_la_vista_money.notifications.services.telegram_client.'
+            'TelegramBotClient.send_message',
+            bot_client.send_message,
+        ):
+            url = reverse('users:password_reset')
+            first = self.client.post(
+                url,
+                {'email': 'TGUSER@EXAMPLE.COM'},
+                REMOTE_ADDR='203.0.113.51',
+            )
+            second = self.client.post(
+                url,
+                {'email': 'tguser@example.com'},
+                REMOTE_ADDR='203.0.113.52',
+            )
+            third = self.client.post(
+                url,
+                {'email': 'tguser@example.com'},
+                REMOTE_ADDR='203.0.113.53',
+            )
+        self.assertEqual(first.status_code, 302)
+        self.assertEqual(second.status_code, 302)
+        self.assertEqual(third.status_code, 429)
+        self.assertEqual(len(bot_client.sent), 2)
+
+    def test_delivery_rate_limited_across_email_and_username(self) -> None:
+        self.user.email = 'tguser@example.com'
+        self.user.save(update_fields=['email'])
+        bot_client = _FakeBotClient()
+        with patch(
+            'hasta_la_vista_money.notifications.services.telegram_client.'
+            'TelegramBotClient.send_message',
+            bot_client.send_message,
+        ):
+            url = reverse('users:password_reset')
+            first = self.client.post(
+                url,
+                {'email': self.user.email},
+                REMOTE_ADDR='203.0.113.61',
+            )
+            second = self.client.post(
+                url,
+                {'email': self.user.username},
+                REMOTE_ADDR='203.0.113.62',
+            )
+            third = self.client.post(
+                url,
+                {'email': self.user.username.upper()},
+                REMOTE_ADDR='203.0.113.63',
+            )
+        self.assertEqual(first.status_code, 302)
+        self.assertEqual(second.status_code, 302)
+        self.assertEqual(third.status_code, 302)
+        self.assertEqual(len(bot_client.sent), 2)

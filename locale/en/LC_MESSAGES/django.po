@@ -781,13 +781,36 @@ msgstr ""
 "If you did not request a password reset, simply ignore this email."
 
 #: hasta_la_vista_money/constants.py:252
+#, python-format
+msgid ""
+"Здравствуйте!\n"
+"\n"
+"Вы запросили восстановление пароля в приложении Hasta La Vista, Money!\n"
+"Чтобы установить новый пароль, перейдите по ссылке:\n"
+"%(reset_url)s\n"
+"\n"
+"Ссылка одноразовая и действует %(timeout_hours)s ч.\n"
+"\n"
+"Если вы не запрашивали сброс пароля — просто проигнорируйте это сообщение."
+msgstr ""
+"Hello!\n"
+"\n"
+"You requested a password reset for your Hasta La Vista, Money! account.\n"
+"To set a new password, follow the link:\n"
+"%(reset_url)s\n"
+"\n"
+"This one-time link is valid for %(timeout_hours)s h.\n"
+"\n"
+"If you did not request a password reset, simply ignore this message."
+
+#: hasta_la_vista_money/constants.py:261
 #: hasta_la_vista_money/users/templates/users/password_reset_done.html:29
 msgid ""
-"Если аккаунт с таким email зарегистрирован, мы отправили инструкцию по "
-"восстановлению."
+"Мы проверим данные, и если аккаунт существует, направим ссылку для сброса "
+"пароля."
 msgstr ""
-"If an account with this email is registered, we have sent password recovery "
-"instructions."
+"We will check your details, and if an account exists, we will send a "
+"password reset link."
 
 #: hasta_la_vista_money/constants.py:256
 msgid "Слишком много попыток восстановления пароля. Попробуйте позже."
@@ -10838,11 +10861,22 @@ msgstr "Password"
 msgid "Пожалуйста, введите пароль."
 msgstr "Please enter password."
 
-#: hasta_la_vista_money/users/forms.py:74
 #: hasta_la_vista_money/users/forms.py:113
 #: hasta_la_vista_money/users/forms.py:257
 msgid "Пожалуйста, введите email."
 msgstr "Please enter email."
+
+#: hasta_la_vista_money/users/forms.py:66
+msgid "Email или имя пользователя"
+msgstr "Email or username"
+
+#: hasta_la_vista_money/users/forms.py:71
+msgid "name@example.com или логин"
+msgstr "name@example.com or username"
+
+#: hasta_la_vista_money/users/forms.py:75
+msgid "Пожалуйста, введите email или имя пользователя."
+msgstr "Please enter email or username."
 
 #: hasta_la_vista_money/users/forms.py:93
 #: hasta_la_vista_money/users/forms.py:132
@@ -11698,14 +11732,15 @@ msgstr "Request a new link"
 
 #: hasta_la_vista_money/users/templates/users/password_reset_done.html:6
 #: hasta_la_vista_money/users/templates/users/password_reset_done.html:24
-msgid "Письмо отправлено"
-msgstr "Email sent"
+msgid "Инструкция отправлена"
+msgstr "Instructions sent"
 
 #: hasta_la_vista_money/users/templates/users/password_reset_form.html:25
 msgid ""
-"Укажите email, на который мы отправим ссылку для установки нового пароля."
+"Укажите email или имя пользователя, чтобы получить ссылку для установки "
+"нового пароля."
 msgstr ""
-"Enter the email address to which we will send a link to set a new password."
+"Enter your email or username to receive a link to set a new password."
 
 #: hasta_la_vista_money/users/templates/users/password_reset_form.html:57
 msgid "Отправить ссылку"

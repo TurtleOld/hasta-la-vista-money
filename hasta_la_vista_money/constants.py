@@ -248,9 +248,19 @@ PASSWORD_RESET_EMAIL_BODY: Final = _(
     'Если вы не запрашивали восстановление пароля, '
     'просто проигнорируйте это письмо.',
 )
+PASSWORD_RESET_TELEGRAM_BODY: Final = _(
+    'Здравствуйте!\n\n'
+    'Вы запросили восстановление пароля в приложении '
+    'Hasta La Vista, Money!\n'
+    'Чтобы установить новый пароль, перейдите по ссылке:\n'
+    '%(reset_url)s\n\n'
+    'Ссылка одноразовая и действует %(timeout_hours)s ч.\n\n'
+    'Если вы не запрашивали сброс пароля — '
+    'просто проигнорируйте это сообщение.',
+)
 PASSWORD_RESET_NEUTRAL_MESSAGE: Final = _(
-    'Если аккаунт с таким email зарегистрирован, '
-    'мы отправили инструкцию по восстановлению.',
+    'Мы проверим данные, и если аккаунт существует, '
+    'направим ссылку для сброса пароля.',
 )
 PASSWORD_RESET_RATE_LIMIT_MESSAGE: Final = _(
     'Слишком много попыток восстановления пароля. Попробуйте позже.',
@@ -267,6 +277,8 @@ PASSWORD_RESET_URL_SCHEMES: Final = ('http', 'https')
 PASSWORD_RESET_DELIVERY_WORKERS: Final = 2
 PASSWORD_RESET_FAILURE_LIMIT: Final = 5
 PASSWORD_RESET_COOLOFF_HOURS: Final = 1
+PASSWORD_RESET_DEFAULT_TIMEOUT_SECONDS: Final = 259200
+SECONDS_PER_HOUR: Final = 3600
 
 SUCCESS_MESSAGE_CREATE_SELLER: Final = _(
     'Новый продавец успешно добавлен!',

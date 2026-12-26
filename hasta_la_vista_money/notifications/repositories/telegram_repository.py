@@ -37,6 +37,20 @@ class TelegramConnectionRepository:
             .first()
         )
 
+    def get_active_personal_by_user(
+        self,
+        user: 'User',
+    ) -> TelegramConnection | None:
+        return (
+            TelegramConnection.objects.select_related('default_account')
+            .filter(
+                user=user,
+                is_active=True,
+                chat_id__gt=0,
+            )
+            .first()
+        )
+
     def get_by_chat_id(self, chat_id: int) -> TelegramConnection | None:
         return (
             TelegramConnection.objects.select_related('user', 'default_account')
