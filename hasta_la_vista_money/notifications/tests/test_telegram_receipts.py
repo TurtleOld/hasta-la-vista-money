@@ -67,13 +67,28 @@ class TelegramBotClientFileTest(TestCase):
         mock_call.assert_called_once_with('getFile', {'file_id': 'f-1'})
 
     def test_download_file_rejects_path_traversal(self) -> None:
-        with self.settings(TELEGRAM_BOT_TOKEN='123:ABC'):
-            for bad_path in ('../secret', '/etc/passwd', 'photos\\a.jpg', ''):
+        bad_paths = (
+            '../secret.jpg',
+            '../secret',
+            '/etc/passwd',
+            'photos\\a.jpg',
+            '',
+        )
+        with (
+            self.settings(TELEGRAM_BOT_TOKEN='123:ABC'),
+            patch(
+                'hasta_la_vista_money.notifications.services.'
+                'telegram_client.httpx.Client',
+            ) as mock_client,
+        ):
+            for bad_path in bad_paths:
                 with (
                     self.subTest(bad_path=bad_path),
-                    self.assertRaises(TelegramBotAPIError),
+                    self.assertRaises(TelegramBotAPIError) as ctx,
                 ):
                     self.client_api.download_file(bad_path)
+                self.assertIn('Invalid Telegram file path', str(ctx.exception))
+        mock_client.assert_not_called()
 
     def test_download_file_rejects_oversized_content_length(self) -> None:
         response = MagicMock()
@@ -432,6 +447,21 @@ class TelegramReceiptFlowTest(TestCase):
 
         log = ReceiptProcessingLog.objects.get(user=self.user)
         self.assertEqual(log.account, self.sber)
+
+    def test_process_incoming_photo_rejects_oversized_declared_size(
+        self,
+    ) -> None:
+        self.receipt_service.process_incoming_photo(
+            chat_id=1001,
+            file_id='f-huge',
+            declared_size=constants.MAX_RECEIPT_IMAGE_SIZE + 1,
+        )
+
+        self.bot_client.get_file.assert_not_called()
+        self.bot_client.download_file.assert_not_called()
+        self.bot_client.send_message.assert_called_once()
+        sent_text = self.bot_client.send_message.call_args.args[1]
+        self.assertIn(str(constants.MAX_RECEIPT_IMAGE_SIZE_MB), sent_text)
 
     def test_process_incoming_photo_rejects_invalid_image(self) -> None:
         self.bot_client.get_file.return_value = {
@@ -853,15 +883,64 @@ class TelegramReceiptFlowTest(TestCase):
                 receipt=receipt,
                 account=other_account,
             )
-        with self.assertRaises(ValidationError):
+        with self.assertRaises(ValidationError) as ctx:
             updater.change_account(
                 user=self.user,
                 receipt=receipt,
                 account=self.usd_account,
             )
-        with self.assertRaises(ValidationError):
+        self.assertIn('другой валюте', str(ctx.exception))
+        receipt.refresh_from_db()
+        self.assertEqual(receipt.account_id, self.tbank.pk)
+        with self.assertRaises(ValidationError) as ctx:
             updater.change_account(
                 user=self.user,
                 receipt=receipt,
                 account=self.deposit,
             )
+        self.assertIn('депозитный', str(ctx.exception))
+
+    def test_handle_set_account_rejects_foreign_receipt_or_account(
+        self,
+    ) -> None:
+        own_receipt = self._create_receipt(total=Decimal('200.00'))
+        other_account = Account.objects.create(
+            user=self.other_user,
+            name_account='Чужой банк',
+            balance=Decimal('1000.00'),
+            currency='RUB',
+            type_account=constants.ACCOUNT_TYPE_DEBIT_CARD,
+        )
+        other_receipt = self._create_receipt(
+            user=self.other_user,
+            account=other_account,
+            total=Decimal('200.00'),
+            fiscal_key='fk-other-1',
+        )
+
+        with patch.object(
+            self.receipt_service.receipt_updater_service,
+            'change_account',
+        ) as mock_change:
+            foreign_receipt_resp = self.receipt_service.handle_set_account(
+                self.user,
+                other_receipt.pk,
+                self.tbank.pk,
+            )
+            foreign_account_resp = self.receipt_service.handle_set_account(
+                self.user,
+                own_receipt.pk,
+                other_account.pk,
+            )
+
+        mock_change.assert_not_called()
+        self.assertEqual(
+            foreign_receipt_resp.callback_answer,
+            'Чек не найден.',
+        )
+        self.assertEqual(
+            foreign_account_resp.callback_answer,
+            'Счёт не найден.',
+        )
+        self.assertFalse(foreign_receipt_resp.edit_message)
+        self.assertFalse(foreign_account_resp.edit_message)
