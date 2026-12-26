@@ -51,21 +51,21 @@ class QuickEntryResponse:
 
 def format_hint_text() -> str:
     return (
-        f'<b>{escape(str(_("Не удалось распознать операцию")))}</b>\n'
-        f'{escape(str(_("Примеры:")))}\n'
+        f'<b>{escape(_("Не удалось распознать операцию"))}</b>\n'
+        f'{escape(_("Примеры:"))}\n'
         f'• <code>кофе 350</code>\n'
         f'• <code>350 кофе</code>\n'
         f'• <code>1 500,50 такси</code>\n'
         f'• <code>2400 продукты сбер</code>\n'
         f'• <code>+85000 зарплата</code>\n'
-        f'{escape(str(_("Без знака или «-» — расход, с «+» — доход.")))}'
+        f'{escape(_("Без знака или «-» — расход, с «+» — доход."))}'
     )
 
 
 def _type_label(type_value: str) -> str:
     if type_value == TransactionType.INCOME:
-        return str(_('Доход'))
-    return str(_('Расход'))
+        return _('Доход')
+    return _('Расход')
 
 
 def _tx_summary_text(tx: Transaction, account: Account) -> str:
@@ -74,15 +74,15 @@ def _tx_summary_text(tx: Transaction, account: Account) -> str:
             f'<b>{escape(_type_label(tx.type))}</b>: '
             f'{escape(format_money(tx.amount, account.currency))}'
         ),
-        f'• {escape(str(_("Категория")))}: {escape(tx.category.name)}',
-        f'• {escape(str(_("Счёт")))}: {escape(account.name_account)}',
+        f'• {escape(_("Категория"))}: {escape(tx.category.name)}',
+        f'• {escape(_("Счёт"))}: {escape(account.name_account)}',
     ]
     if tx.description:
         lines.append(
-            f'• {escape(str(_("Описание")))}: {escape(tx.description)}',
+            f'• {escape(_("Описание"))}: {escape(tx.description)}',
         )
     lines.append(
-        f'• {escape(str(_("Остаток")))}: '
+        f'• {escape(_("Остаток"))}: '
         f'{escape(format_money(account.balance, account.currency))}',
     )
     return '\n'.join(lines)
@@ -93,13 +93,13 @@ def _tx_actions_markup(tx_id: int) -> dict[str, Any]:
         'inline_keyboard': [
             [
                 {
-                    'text': str(_('Сменить категорию')),
+                    'text': _('Сменить категорию'),
                     'callback_data': (
                         f'{constants.TELEGRAM_CALLBACK_PREFIX_TX_CAT}{tx_id}'
                     ),
                 },
                 {
-                    'text': str(_('Сменить счёт')),
+                    'text': _('Сменить счёт'),
                     'callback_data': (
                         f'{constants.TELEGRAM_CALLBACK_PREFIX_TX_ACC}{tx_id}'
                     ),
@@ -107,7 +107,7 @@ def _tx_actions_markup(tx_id: int) -> dict[str, Any]:
             ],
             [
                 {
-                    'text': str(_('Отменить')),
+                    'text': _('Отменить'),
                     'callback_data': (
                         f'{constants.TELEGRAM_CALLBACK_PREFIX_TX_DEL}{tx_id}'
                     ),
@@ -248,7 +248,7 @@ class TelegramQuickEntryService:
         except (ValidationError, PermissionDenied, ValueError) as exc:
             return QuickEntryResponse(
                 text=escape(str(exc)),
-                callback_answer=str(_('Не удалось записать операцию.')),
+                callback_answer=_('Не удалось записать операцию.'),
                 edit_message=edit_message,
             )
         refreshed = self.quick_entry_repository.get_account_for_user(
@@ -258,7 +258,7 @@ class TelegramQuickEntryService:
         return QuickEntryResponse(
             text=_tx_summary_text(tx, refreshed or account),
             reply_markup=_tx_actions_markup(tx.pk),
-            callback_answer=str(_('Операция записана.')),
+            callback_answer=_('Операция записана.'),
             edit_message=edit_message,
         )
 
@@ -280,11 +280,9 @@ class TelegramQuickEntryService:
         if not top_categories:
             return QuickEntryResponse(
                 text=escape(
-                    str(
-                        _(
-                            'Не найдено категорий нужного типа. '
-                            'Создайте категорию в приложении.',
-                        ),
+                    _(
+                        'Не найдено категорий нужного типа. '
+                        'Создайте категорию в приложении.',
                     ),
                 ),
             )
@@ -320,7 +318,7 @@ class TelegramQuickEntryService:
         rows.append(
             [
                 {
-                    'text': str(_('Отмена')),
+                    'text': _('Отмена'),
                     'callback_data': (
                         f'{constants.TELEGRAM_CALLBACK_PREFIX_TX_DCANCEL}'
                         f'{draft_token}'
@@ -333,7 +331,7 @@ class TelegramQuickEntryService:
             f'{escape(format_money(amount, account.currency))} '
             f'({escape(account.name_account)})\n'
             f'• {escape(description)}\n\n'
-            f'{escape(str(_("Выберите категорию:")))}'
+            f'{escape(_("Выберите категорию:"))}'
         )
         return QuickEntryResponse(
             text=prompt,
@@ -354,7 +352,7 @@ class TelegramQuickEntryService:
         if not accounts:
             return QuickEntryResponse(
                 text=escape(
-                    str(_('Нет активных не-депозитных счетов для операции.')),
+                    _('Нет активных не-депозитных счетов для операции.'),
                 ),
             )
 
@@ -367,9 +365,7 @@ class TelegramQuickEntryService:
         )
         if account is None:
             return QuickEntryResponse(
-                text=escape(
-                    str(_('Нет подходящего счёта для этой операции.')),
-                ),
+                text=escape(_('Нет подходящего счёта для этой операции.')),
             )
 
         if (
@@ -404,26 +400,28 @@ class TelegramQuickEntryService:
             description=description,
         )
 
-    def handle_draft_category(
+    def _claim_draft(
         self,
         user: User,
         chat_id: int,
         draft_token: str,
-        category_id: int,
-    ) -> QuickEntryResponse:
+        *,
+        missing_text: str,
+        missing_answer: str,
+    ) -> tuple[str, dict[str, Any]] | QuickEntryResponse:
         key = _draft_cache_key(draft_token)
         lock_key = f'{key}:lock'
         draft = cache.get(key)
         if not isinstance(draft, dict):
             return QuickEntryResponse(
-                text=escape(str(_('Черновик устарел или уже обработан.'))),
-                callback_answer=str(_('Черновик устарел.')),
+                text=escape(missing_text),
+                callback_answer=missing_answer,
                 edit_message=True,
             )
         if draft.get('user_id') != user.pk or draft.get('chat_id') != chat_id:
             return QuickEntryResponse(
-                text=escape(str(_('Действие недоступно.'))),
-                callback_answer=str(_('Действие недоступно.')),
+                text=escape(_('Действие недоступно.')),
+                callback_answer=_('Действие недоступно.'),
             )
         if not cache.add(
             lock_key,
@@ -431,10 +429,29 @@ class TelegramQuickEntryService:
             timeout=constants.TELEGRAM_DRAFT_TTL_SECONDS,
         ):
             return QuickEntryResponse(
-                text=escape(str(_('Черновик уже обработан.'))),
-                callback_answer=str(_('Черновик уже обработан.')),
+                text=escape(_('Черновик уже обработан.')),
+                callback_answer=_('Черновик уже обработан.'),
                 edit_message=True,
             )
+        return key, draft
+
+    def handle_draft_category(
+        self,
+        user: User,
+        chat_id: int,
+        draft_token: str,
+        category_id: int,
+    ) -> QuickEntryResponse:
+        claimed = self._claim_draft(
+            user,
+            chat_id,
+            draft_token,
+            missing_text=_('Черновик устарел или уже обработан.'),
+            missing_answer=_('Черновик устарел.'),
+        )
+        if isinstance(claimed, QuickEntryResponse):
+            return claimed
+        key, draft = claimed
         account = self.quick_entry_repository.get_account_for_user(
             user,
             int(draft['account_id']),
@@ -448,8 +465,8 @@ class TelegramQuickEntryService:
         if account is None or category is None:
             cache.delete(key)
             return QuickEntryResponse(
-                text=escape(str(_('Счёт или категория недоступны.'))),
-                callback_answer=str(_('Счёт или категория недоступны.')),
+                text=escape(_('Счёт или категория недоступны.')),
+                callback_answer=_('Счёт или категория недоступны.'),
                 edit_message=True,
             )
         cache.delete(key)
@@ -469,34 +486,20 @@ class TelegramQuickEntryService:
         chat_id: int,
         draft_token: str,
     ) -> QuickEntryResponse:
-        key = _draft_cache_key(draft_token)
-        lock_key = f'{key}:lock'
-        draft = cache.get(key)
-        if not isinstance(draft, dict):
-            return QuickEntryResponse(
-                text=escape(str(_('Операция отменена.'))),
-                callback_answer=str(_('Черновик уже удалён.')),
-                edit_message=True,
-            )
-        if draft.get('user_id') != user.pk or draft.get('chat_id') != chat_id:
-            return QuickEntryResponse(
-                text=escape(str(_('Действие недоступно.'))),
-                callback_answer=str(_('Действие недоступно.')),
-            )
-        if not cache.add(
-            lock_key,
-            1,
-            timeout=constants.TELEGRAM_DRAFT_TTL_SECONDS,
-        ):
-            return QuickEntryResponse(
-                text=escape(str(_('Черновик уже обработан.'))),
-                callback_answer=str(_('Черновик уже обработан.')),
-                edit_message=True,
-            )
+        claimed = self._claim_draft(
+            user,
+            chat_id,
+            draft_token,
+            missing_text=_('Операция отменена.'),
+            missing_answer=_('Черновик уже удалён.'),
+        )
+        if isinstance(claimed, QuickEntryResponse):
+            return claimed
+        key, _draft = claimed
         cache.delete(key)
         return QuickEntryResponse(
-            text=escape(str(_('Операция отменена.'))),
-            callback_answer=str(_('Операция отменена.')),
+            text=escape(_('Операция отменена.')),
+            callback_answer=_('Операция отменена.'),
             edit_message=True,
         )
 
@@ -510,9 +513,9 @@ class TelegramQuickEntryService:
             transaction_id=transaction_id,
         )
         if tx is None:
-            return None, str(_('Операция не найдена.'))
+            return None, _('Операция не найдена.')
         if not _is_editable_tx(tx):
-            return None, str(_('Операция старше 24 часов и недоступна.'))
+            return None, _('Операция старше 24 часов и недоступна.')
         return tx, ''
 
     def handle_show_summary(
@@ -561,7 +564,7 @@ class TelegramQuickEntryService:
         rows.append(
             [
                 {
-                    'text': str(_('Назад')),
+                    'text': _('Назад'),
                     'callback_data': (
                         f'{constants.TELEGRAM_CALLBACK_PREFIX_TX_BACK}{tx.pk}'
                     ),
@@ -569,7 +572,7 @@ class TelegramQuickEntryService:
             ],
         )
         return QuickEntryResponse(
-            text=escape(str(_('Выберите новую категорию:'))),
+            text=escape(_('Выберите новую категорию:')),
             reply_markup={'inline_keyboard': rows},
             edit_message=True,
         )
@@ -589,7 +592,7 @@ class TelegramQuickEntryService:
             type_value=tx.type,
         )
         if category is None:
-            msg = str(_('Категория не найдена.'))
+            msg = _('Категория не найдена.')
             return QuickEntryResponse(text=escape(msg), callback_answer=msg)
         try:
             updated = self.transaction_service.update_transaction(
@@ -616,7 +619,7 @@ class TelegramQuickEntryService:
         return QuickEntryResponse(
             text=_tx_summary_text(updated, refreshed_account or tx.account),
             reply_markup=_tx_actions_markup(updated.pk),
-            callback_answer=str(_('Категория обновлена.')),
+            callback_answer=_('Категория обновлена.'),
             edit_message=True,
         )
 
@@ -657,7 +660,7 @@ class TelegramQuickEntryService:
         rows.append(
             [
                 {
-                    'text': str(_('Назад')),
+                    'text': _('Назад'),
                     'callback_data': (
                         f'{constants.TELEGRAM_CALLBACK_PREFIX_TX_BACK}{tx.pk}'
                     ),
@@ -665,7 +668,7 @@ class TelegramQuickEntryService:
             ],
         )
         return QuickEntryResponse(
-            text=escape(str(_('Выберите новый счёт:'))),
+            text=escape(_('Выберите новый счёт:')),
             reply_markup={'inline_keyboard': rows},
             edit_message=True,
         )
@@ -684,10 +687,10 @@ class TelegramQuickEntryService:
             account_id,
         )
         if account is None:
-            msg = str(_('Счёт не найден.'))
+            msg = _('Счёт не найден.')
             return QuickEntryResponse(text=escape(msg), callback_answer=msg)
         if account.currency != tx.account.currency:
-            msg = str(_('Нельзя перенести операцию на счёт в другой валюте.'))
+            msg = _('Нельзя перенести операцию на счёт в другой валюте.')
             return QuickEntryResponse(text=escape(msg), callback_answer=msg)
         try:
             updated = self.transaction_service.update_transaction(
@@ -714,7 +717,7 @@ class TelegramQuickEntryService:
         return QuickEntryResponse(
             text=_tx_summary_text(updated, refreshed_account or account),
             reply_markup=_tx_actions_markup(updated.pk),
-            callback_answer=str(_('Счёт обновлён.')),
+            callback_answer=_('Счёт обновлён.'),
             edit_message=True,
         )
 
@@ -737,7 +740,7 @@ class TelegramQuickEntryService:
                 callback_answer=str(exc),
             )
         return QuickEntryResponse(
-            text=escape(str(_('Операция отменена.'))),
-            callback_answer=str(_('Операция отменена.')),
+            text=escape(_('Операция отменена.')),
+            callback_answer=_('Операция отменена.'),
             edit_message=True,
         )

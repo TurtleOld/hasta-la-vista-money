@@ -37,7 +37,10 @@ def _build_amount(
         amount = Decimal(normalized).quantize(Decimal('0.01'))
     except InvalidOperation:
         return None
-    if amount < constants.TELEGRAM_MIN_TRANSACTION_AMOUNT:
+    if (
+        amount < constants.TELEGRAM_MIN_TRANSACTION_AMOUNT
+        or amount > constants.TELEGRAM_MAX_TRANSACTION_AMOUNT
+    ):
         return None
     type_value = (
         TransactionType.INCOME if sign == '+' else TransactionType.EXPENSE
@@ -50,20 +53,17 @@ def parse_quick_entry_text(raw_text: str) -> ParsedAmountText | None:
     if not text:
         return None
 
-    start_match = _START_AMOUNT_RE.match(text)
-    if start_match is not None:
-        sign, int_part, frac_part, remainder = start_match.groups()
-        built = _build_amount(sign, int_part, frac_part)
-        if built is not None and remainder.strip():
-            return ParsedAmountText(
-                amount=built[0],
-                type_value=built[1],
-                text=remainder.strip(),
-            )
-
-    end_match = _END_AMOUNT_RE.match(text)
-    if end_match is not None:
-        remainder, sign, int_part, frac_part = end_match.groups()
+    for pattern, end_amount in (
+        (_START_AMOUNT_RE, False),
+        (_END_AMOUNT_RE, True),
+    ):
+        match = pattern.match(text)
+        if match is None:
+            continue
+        if end_amount:
+            remainder, sign, int_part, frac_part = match.groups()
+        else:
+            sign, int_part, frac_part, remainder = match.groups()
         built = _build_amount(sign, int_part, frac_part)
         if built is not None and remainder.strip():
             return ParsedAmountText(

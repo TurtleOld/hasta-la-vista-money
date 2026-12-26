@@ -511,3 +511,160 @@ class TelegramQuickEntryIntegrationTest(TestCase):
         self._send_callback(cat_data, callback_id='cb-draft-1')
         self._send_callback(cat_data, callback_id='cb-draft-2')
         self.assertEqual(Transaction.objects.filter(user=self.user).count(), 1)
+
+    def test_rejects_amount_exceeding_max_digits(self) -> None:
+        self.assertIsNone(parse_quick_entry_text('99999999999999999999 кофе'))
+        self._send_message('99999999999999999999 кофе')
+        self.assertEqual(Transaction.objects.filter(user=self.user).count(), 0)
+        args, _kwargs = self.bot_client.send_message.call_args
+        self.assertIn('Не удалось распознать', args[1])
+
+    def test_draft_cancel_ownership_and_subsequent_dcat(self) -> None:
+        self._send_message('непонятная покупка 420')
+        _args, kwargs = self.bot_client.send_message.call_args
+        keyboard = kwargs['reply_markup']['inline_keyboard']
+        cat_data = keyboard[0][0]['callback_data']
+        cancel_data = keyboard[-1][0]['callback_data']
+        self.assertTrue(
+            cancel_data.startswith(
+                constants.TELEGRAM_CALLBACK_PREFIX_TX_DCANCEL,
+            ),
+        )
+
+        self._send_callback(
+            cancel_data,
+            callback_id='cb-cancel-other',
+            chat_id=self.other_chat_id,
+        )
+        token = cancel_data.removeprefix(
+            constants.TELEGRAM_CALLBACK_PREFIX_TX_DCANCEL,
+        )
+        self.assertIsNotNone(
+            cache.get(f'{constants.TELEGRAM_DRAFT_CACHE_PREFIX}{token}'),
+        )
+
+        self._send_callback(cancel_data, callback_id='cb-cancel-owner')
+        self.assertIsNone(
+            cache.get(f'{constants.TELEGRAM_DRAFT_CACHE_PREFIX}{token}'),
+        )
+
+        self._send_callback(cat_data, callback_id='cb-dcat-after-cancel')
+        self.assertEqual(Transaction.objects.filter(user=self.user).count(), 0)
+
+    def test_interactive_pickers_cat_acc_back(self) -> None:
+        Account.objects.create(
+            user=self.user,
+            name_account='USD Card',
+            balance=Decimal('500.00'),
+            currency='USD',
+            type_account=constants.ACCOUNT_TYPE_DEBIT_CARD,
+        )
+        Account.objects.create(
+            user=self.user,
+            name_account='Кредитка',
+            balance=Decimal('10000.00'),
+            limit_credit=Decimal('10000.00'),
+            currency='RUB',
+            type_account=constants.ACCOUNT_TYPE_CREDIT_CARD,
+        )
+        self._send_message('+5000 зарплата наличные')
+        tx = Transaction.objects.get(user=self.user)
+
+        self._send_callback(
+            f'{constants.TELEGRAM_CALLBACK_PREFIX_TX_CAT}{tx.pk}',
+            callback_id='cb-show-cat',
+        )
+        _args, kwargs = self.bot_client.edit_message_text.call_args
+        cat_labels = [
+            row[0]['text'] for row in kwargs['reply_markup']['inline_keyboard']
+        ]
+        self.assertIn(f'✓ {self.cat_salary.name}', cat_labels)
+
+        self._send_callback(
+            f'{constants.TELEGRAM_CALLBACK_PREFIX_TX_ACC}{tx.pk}',
+            callback_id='cb-show-acc',
+        )
+        _args, kwargs = self.bot_client.edit_message_text.call_args
+        acc_labels = [
+            row[0]['text'] for row in kwargs['reply_markup']['inline_keyboard']
+        ]
+        self.assertIn(f'✓ {self.cash.name_account} (RUB)', acc_labels)
+        self.assertFalse(any('USD Card' in label for label in acc_labels))
+        self.assertFalse(any('Кредитка' in label for label in acc_labels))
+
+        self._send_callback(
+            f'{constants.TELEGRAM_CALLBACK_PREFIX_TX_BACK}{tx.pk}',
+            callback_id='cb-back',
+        )
+        _args, kwargs = self.bot_client.edit_message_text.call_args
+        back_data = [
+            btn['callback_data']
+            for row in kwargs['reply_markup']['inline_keyboard']
+            for btn in row
+        ]
+        self.assertIn(
+            f'{constants.TELEGRAM_CALLBACK_PREFIX_TX_CAT}{tx.pk}',
+            back_data,
+        )
+        self.assertIn(
+            f'{constants.TELEGRAM_CALLBACK_PREFIX_TX_ACC}{tx.pk}',
+            back_data,
+        )
+
+    def test_unlinked_and_inactive_chat_id_prompt_to_connect(self) -> None:
+        self._send_message('кофе 350', chat_id=999888)
+        self.assertEqual(Transaction.objects.filter(user=self.user).count(), 0)
+        args, _kwargs = self.bot_client.send_message.call_args
+        self.assertIn('подключите Telegram', args[1])
+
+        self.connection.is_active = False
+        self.connection.save(update_fields=['is_active'])
+        self._send_message('кофе 350')
+        self.assertEqual(Transaction.objects.filter(user=self.user).count(), 0)
+        args, _kwargs = self.bot_client.send_message.call_args
+        self.assertIn('подключите Telegram', args[1])
+
+    def test_ambiguous_account_prefix_returns_none(self) -> None:
+        sber_main = Account.objects.create(
+            user=self.user,
+            name_account='Сбербанк основной',
+            balance=Decimal('1000.00'),
+            currency='RUB',
+            type_account=constants.ACCOUNT_TYPE_DEBIT_CARD,
+        )
+        sber_reserve = Account.objects.create(
+            user=self.user,
+            name_account='Сбербанк резерв',
+            balance=Decimal('2000.00'),
+            currency='RUB',
+            type_account=constants.ACCOUNT_TYPE_DEBIT_CARD,
+        )
+        matched, desc = match_account_in_text(
+            'продукты сбер',
+            [sber_main, sber_reserve],
+        )
+        self.assertIsNone(matched)
+        self.assertEqual(desc, 'продукты сбер')
+
+    def test_trigram_similarity_without_sufficient_lead_creates_draft(
+        self,
+    ) -> None:
+        Category.objects.create(
+            user=self.user,
+            name='Кафетерий',
+            type=TransactionType.EXPENSE,
+        )
+        Category.objects.create(
+            user=self.user,
+            name='Кафетерии',
+            type=TransactionType.EXPENSE,
+        )
+        self._send_message('кафетери 500')
+        self.assertEqual(Transaction.objects.filter(user=self.user).count(), 0)
+        _args, kwargs = self.bot_client.send_message.call_args
+        first_cb = kwargs['reply_markup']['inline_keyboard'][0][0][
+            'callback_data'
+        ]
+        self.assertTrue(
+            first_cb.startswith(constants.TELEGRAM_CALLBACK_PREFIX_TX_DCAT),
+        )
