@@ -1,5 +1,21 @@
 # История изменений
 
+## [2.31.0](https://github.com/TurtleOld/hasta-la-vista-money/compare/v2.30.1...v2.31.0) (2026-12-26)
+
+
+### ✨ Новые возможности
+
+* **notifications:** add read-only telegram bot commands ([#1376](https://github.com/TurtleOld/hasta-la-vista-money/issues/1376)) ([9cad299](https://github.com/TurtleOld/hasta-la-vista-money/commit/9cad299e01c0cc4c03e909b4a62be836b758ed3e))
+* **notifications:** add Telegram quick text entry and inline actions ([#1378](https://github.com/TurtleOld/hasta-la-vista-money/issues/1378)) ([6e4fd60](https://github.com/TurtleOld/hasta-la-vista-money/commit/6e4fd607b55319d279a5ee5b07b5f3cd7aebd0c3))
+* **notifications:** add Telegram receipt QR photo upload ([#1379](https://github.com/TurtleOld/hasta-la-vista-money/issues/1379)) ([fe76d27](https://github.com/TurtleOld/hasta-la-vista-money/commit/fe76d27a8e701f151f59f05003504f064106550a))
+* **notifications:** add TELEGRAM_PROXY_URL support for Telegram API ([#1380](https://github.com/TurtleOld/hasta-la-vista-money/issues/1380)) ([342fb60](https://github.com/TurtleOld/hasta-la-vista-money/commit/342fb60705f138315148326a5f91800efe5c3c6d))
+* **users:** add Telegram password reset delivery channel ([#1381](https://github.com/TurtleOld/hasta-la-vista-money/issues/1381)) ([3ef2782](https://github.com/TurtleOld/hasta-la-vista-money/commit/3ef278271f96cd1b1225655fb3ee064fdf183786))
+
+
+### 📚 Документация
+
+* **adr:** add ADR-0020 for Playwright online bank sync and update CONTEXT.md ([#1373](https://github.com/TurtleOld/hasta-la-vista-money/issues/1373)) ([66e4101](https://github.com/TurtleOld/hasta-la-vista-money/commit/66e4101c3b9671f76cfd6f390e394f39dd3773e2))
+
 ## [2.30.1](https://github.com/TurtleOld/hasta-la-vista-money/compare/v2.30.0...v2.30.1) (2026-12-26)
 
 
