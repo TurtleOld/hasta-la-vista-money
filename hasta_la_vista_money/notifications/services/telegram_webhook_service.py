@@ -17,6 +17,9 @@ from hasta_la_vista_money.notifications.services.telegram_quick_entry_service im
     QuickEntryResponse,
     format_hint_text,
 )
+from hasta_la_vista_money.notifications.services.telegram_receipt_service import (  # noqa: E501
+    receipt_size_limit_message,
+)
 
 if TYPE_CHECKING:
     from hasta_la_vista_money.notifications.protocols import (
@@ -296,16 +299,7 @@ class TelegramWebhookService:
             declared_size is not None
             and declared_size > constants.MAX_RECEIPT_IMAGE_SIZE
         ):
-            self._safe_send(
-                chat_id,
-                str(
-                    _(
-                        'Файл слишком большой. Максимальный размер — '
-                        '%(limit)s МБ.',
-                    )
-                    % {'limit': constants.MAX_RECEIPT_IMAGE_SIZE_MB},
-                ),
-            )
+            self._safe_send(chat_id, receipt_size_limit_message())
             return
         current_app.send_task(
             constants.TELEGRAM_PROCESS_RECEIPT_PHOTO_TASK_NAME,
@@ -780,16 +774,14 @@ class TelegramWebhookService:
             )
         return None
 
-    def _handle_receipt_callback(
+    def _deliver_callback_response(
         self,
         *,
         callback_query_id: str,
         chat_id: int,
         message: Mapping[str, Any],
-        user: 'User',
-        data: str,
+        result: QuickEntryResponse | None,
     ) -> None:
-        result = self._dispatch_receipt_callback(user=user, data=data)
         if result is None:
             self._safe_answer(
                 callback_query_id,
@@ -806,6 +798,23 @@ class TelegramWebhookService:
             )
         self._safe_answer(callback_query_id, result.callback_answer)
 
+    def _handle_receipt_callback(
+        self,
+        *,
+        callback_query_id: str,
+        chat_id: int,
+        message: Mapping[str, Any],
+        user: 'User',
+        data: str,
+    ) -> None:
+        result = self._dispatch_receipt_callback(user=user, data=data)
+        self._deliver_callback_response(
+            callback_query_id=callback_query_id,
+            chat_id=chat_id,
+            message=message,
+            result=result,
+        )
+
     def _handle_tx_callback(
         self,
         *,
@@ -821,18 +830,9 @@ class TelegramWebhookService:
             user=user,
             data=data,
         )
-        if result is None:
-            self._safe_answer(
-                callback_query_id,
-                str(_('Некорректное действие.')),
-            )
-            return
-        message_id = _extract_int(message.get('message_id'))
-        if result.edit_message and message_id is not None and result.text:
-            self._safe_edit_text(
-                chat_id,
-                message_id,
-                result.text,
-                reply_markup=result.reply_markup,
-            )
-        self._safe_answer(callback_query_id, result.callback_answer)
+        self._deliver_callback_response(
+            callback_query_id=callback_query_id,
+            chat_id=chat_id,
+            message=message,
+            result=result,
+        )

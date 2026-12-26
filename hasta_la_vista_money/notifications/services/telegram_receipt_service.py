@@ -134,7 +134,7 @@ def _duplicate_message(existing: Receipt | None) -> str:
     return text
 
 
-def _size_limit_message() -> str:
+def receipt_size_limit_message() -> str:
     return escape(
         _(
             'Файл слишком большой. Максимальный размер — %(limit)s МБ.',
@@ -217,7 +217,7 @@ class TelegramReceiptService:
             declared_size is not None
             and declared_size > constants.MAX_RECEIPT_IMAGE_SIZE
         ):
-            self._safe_send(chat_id, _size_limit_message())
+            self._safe_send(chat_id, receipt_size_limit_message())
             return
 
         user = connection.user
@@ -306,7 +306,7 @@ class TelegramReceiptService:
             and not isinstance(raw_size, bool)
             and raw_size > constants.MAX_RECEIPT_IMAGE_SIZE
         ):
-            self._safe_send(chat_id, _size_limit_message())
+            self._safe_send(chat_id, receipt_size_limit_message())
             return None
 
         file_path = str(file_info.get('file_path') or '').strip()
@@ -323,7 +323,7 @@ class TelegramReceiptService:
                 max_bytes=constants.MAX_RECEIPT_IMAGE_SIZE,
             )
         except TelegramFileTooLargeError:
-            self._safe_send(chat_id, _size_limit_message())
+            self._safe_send(chat_id, receipt_size_limit_message())
             return None
         except TelegramBotAPIError:
             logger.warning(
@@ -472,6 +472,9 @@ class TelegramReceiptService:
                 receipt=receipt,
                 account=account,
             )
+        except Receipt.DoesNotExist:
+            msg = _('Чек не найден.')
+            return QuickEntryResponse(text=escape(msg), callback_answer=msg)
         except (ValidationError, PermissionDenied, ValueError) as exc:
             return QuickEntryResponse(
                 text=escape(str(exc)),

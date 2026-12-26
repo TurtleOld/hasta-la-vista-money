@@ -232,6 +232,10 @@ class ReceiptUpdaterService:
             raise PermissionDenied(_('Чек не найден.'))
         if account.user_id != user.pk:
             raise PermissionDenied(_('Счёт не найден.'))
+        if account.type_account == constants.ACCOUNT_TYPE_DEPOSIT:
+            raise ValidationError(
+                _('Нельзя перенести чек на депозитный счёт.'),
+            )
         if account.currency != receipt.account.currency:
             raise ValidationError(
                 _('Нельзя перенести чек на счёт в другой валюте.'),

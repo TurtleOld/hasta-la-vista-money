@@ -4,6 +4,7 @@ from typing import Any
 from unittest.mock import MagicMock, patch
 
 import httpx
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.files.base import ContentFile
 from django.test import TestCase
 from django.urls import reverse
@@ -35,6 +36,9 @@ from hasta_la_vista_money.receipts.models import (
 )
 from hasta_la_vista_money.receipts.services.receipt_processing_service import (
     compute_image_hash,
+)
+from hasta_la_vista_money.receipts.tasks import (
+    _schedule_telegram_receipt_notification,
 )
 from hasta_la_vista_money.system.models import AuditLog
 from hasta_la_vista_money.users.models import User
@@ -498,7 +502,8 @@ class TelegramReceiptFlowTest(TestCase):
         self.assertEqual(args[0], 1001)
         self.assertIn('Пятёрочка', args[1])
         self.assertIn('Сбербанк', args[1])
-        self.assertIn('1', args[1])
+        self.assertIn('Позиций: 1', args[1])
+        self.assertIn('1 250.50', args[1])
         self.assertIn(reverse('receipts:view', args=[receipt.pk]), args[1])
         markup = kwargs['reply_markup']
         self.assertEqual(
@@ -652,3 +657,211 @@ class TelegramReceiptFlowTest(TestCase):
         self.assertEqual(receipt.account_id, self.sber.pk)
         self.assertEqual(other_account.balance, Decimal('1000.00'))
         self.bot_client.edit_message_text.assert_not_called()
+
+    def test_callback_back_shows_summary(self) -> None:
+        receipt = self._create_receipt(total=Decimal('750.00'))
+        update: dict[str, Any] = {
+            'callback_query': {
+                'id': 'cb-back',
+                'from': {'id': 1001},
+                'data': (
+                    f'{constants.TELEGRAM_CALLBACK_PREFIX_RECEIPT_BACK}'
+                    f'{receipt.pk}'
+                ),
+                'message': {
+                    'message_id': 91,
+                    'chat': {'id': 1001, 'type': 'private'},
+                },
+            },
+        }
+
+        self.webhook_service.handle_update(update)
+
+        self.bot_client.edit_message_text.assert_called_once()
+        args, kwargs = self.bot_client.edit_message_text.call_args
+        self.assertEqual(args[0], 1001)
+        self.assertEqual(args[1], 91)
+        self.assertIn('Пятёрочка', args[2])
+        self.assertIn('Позиций: 1', args[2])
+        markup = kwargs['reply_markup']
+        self.assertEqual(
+            markup['inline_keyboard'][0][0]['callback_data'],
+            f'{constants.TELEGRAM_CALLBACK_PREFIX_RECEIPT_ACC}{receipt.pk}',
+        )
+
+    def test_webhook_unlinked_or_inactive_chat_photo_prompts_connect(
+        self,
+    ) -> None:
+        TelegramConnection.objects.create(
+            user=User.objects.create_user(
+                username='tg-inactive-user',
+                password='password',
+            ),
+            chat_id=3003,
+            is_active=False,
+        )
+        for chat_id in (9999, 3003):
+            with self.subTest(chat_id=chat_id):
+                self.bot_client.reset_mock()
+                update: dict[str, Any] = {
+                    'message': {
+                        'chat': {'id': chat_id, 'type': 'private'},
+                        'from': {'id': chat_id},
+                        'photo': [{'file_id': 'f-x', 'file_size': 100}],
+                    },
+                }
+                with patch(
+                    'hasta_la_vista_money.notifications.services.'
+                    'telegram_webhook_service.current_app.send_task',
+                ) as mock_send:
+                    self.webhook_service.handle_update(update)
+                mock_send.assert_not_called()
+                self.bot_client.send_message.assert_called_once()
+                sent_text = self.bot_client.send_message.call_args.args[1]
+                self.assertIn('подключите Telegram', sent_text)
+
+    def test_resolve_account_for_photo_fallback_chain(self) -> None:
+        self.connection.default_account = None
+        self.connection.save(update_fields=['default_account'])
+
+        with patch.object(
+            self.receipt_service.quick_entry_repository,
+            'get_last_used_account_id',
+            return_value=self.tbank.pk,
+        ):
+            resolved = self.receipt_service.resolve_account_for_photo(
+                self.user,
+                self.connection,
+                '',
+            )
+        self.assertEqual(resolved, self.tbank)
+
+        with patch.object(
+            self.receipt_service.quick_entry_repository,
+            'get_last_used_account_id',
+            return_value=None,
+        ):
+            resolved = self.receipt_service.resolve_account_for_photo(
+                self.user,
+                self.connection,
+                '',
+            )
+        self.assertIn(resolved, (self.sber, self.tbank, self.usd_account))
+
+        empty_user = User.objects.create_user(
+            username='tg-no-accounts-user',
+            password='password',
+        )
+        empty_conn = TelegramConnection.objects.create(
+            user=empty_user,
+            chat_id=4004,
+            is_active=True,
+        )
+        self.assertIsNone(
+            self.receipt_service.resolve_account_for_photo(
+                empty_user,
+                empty_conn,
+                '',
+            ),
+        )
+
+    def test_container_resolves_telegram_receipt_and_webhook_services(
+        self,
+    ) -> None:
+        container = ApplicationContainer()
+        self.assertIsInstance(
+            container.notifications.telegram_receipt_service(),
+            TelegramReceiptService,
+        )
+        self.assertIsInstance(
+            container.notifications.telegram_webhook_service(),
+            TelegramWebhookService,
+        )
+
+    def test_schedule_telegram_receipt_notification_on_commit(self) -> None:
+        log_with_chat = ReceiptProcessingLog.objects.create(
+            user=self.user,
+            account=self.sber,
+            status=ReceiptProcessingStatus.COMPLETED,
+            telegram_chat_id=1001,
+        )
+        log_without_chat = ReceiptProcessingLog.objects.create(
+            user=self.user,
+            account=self.sber,
+            status=ReceiptProcessingStatus.COMPLETED,
+            telegram_chat_id=None,
+        )
+
+        with (
+            patch(
+                'hasta_la_vista_money.receipts.tasks.current_app.send_task',
+            ) as mock_send,
+            self.captureOnCommitCallbacks(execute=True),
+        ):
+            _schedule_telegram_receipt_notification(log_with_chat)
+            _schedule_telegram_receipt_notification(log_without_chat)
+
+        mock_send.assert_called_once_with(
+            constants.TELEGRAM_NOTIFY_RECEIPT_RESULT_TASK_NAME,
+            args=[log_with_chat.pk],
+        )
+
+    def test_change_account_unit_cases(self) -> None:
+        updater = self.container.receipts.receipt_updater_service()
+        receipt = self._create_receipt(total=Decimal('300.00'))
+
+        with patch.object(
+            updater.statement_row_links,
+            'release_receipt_rows',
+        ) as mock_release:
+            same = updater.change_account(
+                user=self.user,
+                receipt=receipt,
+                account=self.sber,
+            )
+            self.assertEqual(same.account_id, self.sber.pk)
+            mock_release.assert_not_called()
+
+        with patch.object(
+            updater.statement_row_links,
+            'release_receipt_rows',
+        ) as mock_release:
+            changed = updater.change_account(
+                user=self.user,
+                receipt=receipt,
+                account=self.tbank,
+            )
+            self.assertEqual(changed.account_id, self.tbank.pk)
+            mock_release.assert_called_once_with(receipt.pk, self.user.pk)
+
+        other_account = Account.objects.create(
+            user=self.other_user,
+            name_account='Другой',
+            balance=Decimal('1000.00'),
+            currency='RUB',
+            type_account=constants.ACCOUNT_TYPE_DEBIT_CARD,
+        )
+        with self.assertRaises(PermissionDenied):
+            updater.change_account(
+                user=self.other_user,
+                receipt=receipt,
+                account=other_account,
+            )
+        with self.assertRaises(PermissionDenied):
+            updater.change_account(
+                user=self.user,
+                receipt=receipt,
+                account=other_account,
+            )
+        with self.assertRaises(ValidationError):
+            updater.change_account(
+                user=self.user,
+                receipt=receipt,
+                account=self.usd_account,
+            )
+        with self.assertRaises(ValidationError):
+            updater.change_account(
+                user=self.user,
+                receipt=receipt,
+                account=self.deposit,
+            )

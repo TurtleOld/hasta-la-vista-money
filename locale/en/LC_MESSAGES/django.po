@@ -12963,5 +12963,8 @@ msgstr "Choose a new account for the receipt:"
 msgid "Нельзя перенести чек на счёт в другой валюте."
 msgstr "Cannot move the receipt to an account in another currency."
 
+msgid "Нельзя перенести чек на депозитный счёт."
+msgstr "Cannot move the receipt to a deposit account."
+
 msgid "Счёт чека обновлён."
 msgstr "Receipt account updated."
