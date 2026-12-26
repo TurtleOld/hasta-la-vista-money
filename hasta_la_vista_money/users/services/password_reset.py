@@ -36,6 +36,7 @@ if TYPE_CHECKING:
     from hasta_la_vista_money.users.models import User
     from hasta_la_vista_money.users.protocols.services import (
         PasswordResetChannelProtocol,
+        PasswordResetRateLimiterProtocol,
         PasswordResetTaskSchedulerProtocol,
     )
     from hasta_la_vista_money.users.repositories.password_reset_repository import (  # noqa: E501
@@ -54,7 +55,8 @@ def _email_host() -> str:
     return str(getattr(settings, 'EMAIL_HOST', '') or '').strip()
 
 
-def _valid_base_url() -> str | None:
+def valid_base_url() -> str | None:
+    """Return BASE_URL when it is a valid http(s) URL, else None."""
     base_url = str(getattr(settings, 'BASE_URL', '') or '').strip()
     if not base_url:
         return None
@@ -72,15 +74,17 @@ def _valid_base_url() -> str | None:
 
 
 def _email_channel_configured() -> bool:
-    return bool(_email_host() and _valid_base_url())
+    return bool(_email_host() and valid_base_url())
 
 
 def is_password_reset_available() -> bool:
     """Return whether any password reset delivery channel is configured."""
+    if valid_base_url() is None:
+        return False
     telegram_bot_token = str(
         getattr(settings, 'TELEGRAM_BOT_TOKEN', '') or '',
     ).strip()
-    return _email_channel_configured() or bool(telegram_bot_token)
+    return bool(_email_host()) or bool(telegram_bot_token)
 
 
 def normalize_email(email: str) -> str:
@@ -94,7 +98,7 @@ def build_password_reset_url(*, uidb64: str, token: str) -> str:
         'users:password_reset_confirm',
         kwargs={'uidb64': uidb64, 'token': token},
     )
-    base_url = _valid_base_url()
+    base_url = valid_base_url()
     if base_url is None:
         return path
     return urljoin(f'{base_url.rstrip("/")}/', path.lstrip('/'))
@@ -136,7 +140,9 @@ class EmailPasswordResetChannel:
     def is_configured(self) -> bool:
         return _email_channel_configured()
 
-    def send_reset_link(self, *, email: str, reset_url: str) -> bool:
+    def send_reset_link(self, *, user: User, reset_url: str) -> bool:
+        if not user.email:
+            return False
         subject = str(constants.PASSWORD_RESET_EMAIL_SUBJECT)
         body = str(constants.PASSWORD_RESET_EMAIL_BODY) % {
             'reset_url': reset_url,
@@ -150,7 +156,7 @@ class EmailPasswordResetChannel:
             subject,
             body,
             from_email,
-            [email],
+            [user.email],
             fail_silently=True,
         )
         return bool(sent)
@@ -164,19 +170,21 @@ class PasswordResetService:
         repository: PasswordResetRepository,
         channels: Sequence[PasswordResetChannelProtocol],
         scheduler: PasswordResetTaskSchedulerProtocol,
+        rate_limiter: PasswordResetRateLimiterProtocol | None = None,
     ) -> None:
         self._repository = repository
         self._channels = tuple(channels)
         self._scheduler = scheduler
+        self._rate_limiter = rate_limiter
 
     def is_available(self) -> bool:
         return is_password_reset_available()
 
-    def request_reset(self, email: str) -> None:
+    def request_reset(self, identifier: str) -> None:
         self._scheduler.submit(
             partial(
                 self._deliver_reset_request,
-                email=normalize_email(email),
+                identifier=normalize_email(identifier),
                 language=translation.get_language(),
             ),
         )
@@ -184,10 +192,10 @@ class PasswordResetService:
     def _deliver_reset_request(
         self,
         *,
-        email: str,
+        identifier: str,
         language: str | None,
     ) -> None:
-        if not email:
+        if not identifier:
             return
         with translation.override(language):
             channels = [
@@ -195,8 +203,13 @@ class PasswordResetService:
             ]
             if not channels:
                 return
-            for user in self._repository.find_active_by_email(email):
+            for user in self._repository.find_active_by_identifier(identifier):
                 if not user.has_usable_password():
+                    continue
+                if (
+                    self._rate_limiter is not None
+                    and not self._rate_limiter.consume_delivery(user.pk)
+                ):
                     continue
                 uidb64 = urlsafe_base64_encode(force_bytes(user.pk))
                 token = default_token_generator.make_token(user)
@@ -205,10 +218,17 @@ class PasswordResetService:
                     token=token,
                 )
                 for channel in channels:
-                    channel.send_reset_link(
-                        email=user.email,
-                        reset_url=reset_url,
-                    )
+                    try:
+                        channel.send_reset_link(
+                            user=user,
+                            reset_url=reset_url,
+                        )
+                    except Exception as exc:
+                        logger.warning(
+                            'password_reset_channel_failed',
+                            channel=type(channel).__name__,
+                            error_type=type(exc).__name__,
+                        )
 
     def apply_new_password(
         self,
@@ -233,12 +253,12 @@ class PasswordResetService:
 class PasswordResetRateLimiter:
     """Cache-backed rate limiter for password reset endpoints."""
 
-    def consume_request(self, request: HttpRequest, email: str) -> bool:
+    def consume_request(self, request: HttpRequest, identifier: str) -> bool:
         keys = self._cache_keys(
             'request',
             {
                 'ip': get_client_ip(request),
-                'email': normalize_email(email),
+                'email': normalize_email(identifier),
             },
         )
         return self._consume(keys)
@@ -250,6 +270,13 @@ class PasswordResetRateLimiter:
                 'ip': get_client_ip(request),
                 'uid': uidb64,
             },
+        )
+        return self._consume(keys)
+
+    def consume_delivery(self, user_id: int) -> bool:
+        keys = self._cache_keys(
+            'delivery',
+            {'user': str(user_id)},
         )
         return self._consume(keys)
 

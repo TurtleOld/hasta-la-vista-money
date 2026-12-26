@@ -19,6 +19,7 @@ from hasta_la_vista_money.users.protocols.services import (
     BankStatementRetentionServiceProtocol,
     DashboardWidgetServiceProtocol,
     MerchantCategorizationServiceProtocol,
+    PasswordResetChannelProtocol,
     PasswordResetRateLimiterProtocol,
     PasswordResetServiceProtocol,
     StatementBalanceVerificationServiceProtocol,
@@ -99,6 +100,10 @@ class UsersContainer(containers.DeclarativeContainer):
     recurring: providers.DependenciesContainer = (
         providers.DependenciesContainer()
     )
+
+    telegram_password_reset_channel: providers.Dependency[
+        PasswordResetChannelProtocol
+    ] = providers.Dependency()
 
     statistics_repository = providers.Singleton(StatisticsRepository)
 
@@ -217,14 +222,18 @@ class UsersContainer(containers.DeclarativeContainer):
         EmailPasswordResetChannel,
     )
     password_reset_scheduler = providers.Singleton(PasswordResetScheduler)
+    password_reset_rate_limiter: providers.Factory[
+        PasswordResetRateLimiterProtocol
+    ] = providers.Factory(PasswordResetRateLimiter)
     password_reset_service: providers.Factory[PasswordResetServiceProtocol] = (
         providers.Factory(
             PasswordResetService,
             repository=password_reset_repository,
-            channels=providers.List(email_password_reset_channel),
+            channels=providers.List(
+                email_password_reset_channel,
+                telegram_password_reset_channel,
+            ),
             scheduler=password_reset_scheduler,
+            rate_limiter=password_reset_rate_limiter,
         )
     )
-    password_reset_rate_limiter: providers.Factory[
-        PasswordResetRateLimiterProtocol
-    ] = providers.Factory(PasswordResetRateLimiter)

@@ -116,6 +116,9 @@ class ApplicationContainer(containers.DeclarativeContainer):
         UsersContainer,
         balance_history_service=finance_account.balance_history_service,
         recurring=recurring,
+        telegram_password_reset_channel=(
+            notifications.telegram_password_reset_channel
+        ),
     )
 
     notifications.users.override(users)

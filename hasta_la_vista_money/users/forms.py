@@ -59,19 +59,20 @@ class UserLoginForm(AuthenticationForm):
 
 
 class PasswordResetRequestForm(forms.Form):
-    """Form for requesting a password reset link by email."""
+    """Form for requesting a password reset link by email or username."""
 
-    email = forms.EmailField(
-        label=_('Email'),
-        widget=forms.EmailInput(
+    email = forms.CharField(
+        max_length=constants.TWO_HUNDRED_FIFTY,
+        label=_('Email или имя пользователя'),
+        widget=forms.TextInput(
             attrs={
                 'class': FORM_CONTROL_CLASS,
-                'autocomplete': 'email',
-                'placeholder': 'name@example.com',
+                'autocomplete': 'username',
+                'placeholder': _('name@example.com или логин'),
             },
         ),
         error_messages={
-            'required': _('Пожалуйста, введите email.'),
+            'required': _('Пожалуйста, введите email или имя пользователя.'),
         },
     )
 
