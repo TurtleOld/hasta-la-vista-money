@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     )
     from hasta_la_vista_money.notifications.protocols.telegram import (
         TelegramBotClientProtocol,
+        TelegramCommandServiceProtocol,
         TelegramLinkServiceProtocol,
     )
     from hasta_la_vista_money.notifications.repositories.telegram_repository import (  # noqa: E501
@@ -47,6 +48,24 @@ def _private_self_chat_id(chat: Any, sender: Any) -> int | None:
     return chat_id
 
 
+_SCOPE_CALLBACK_PARTS = 2
+
+
+def _parse_scope_callback(data: str) -> tuple[str, str] | None:
+    if not data.startswith(constants.TELEGRAM_CALLBACK_PREFIX_SCOPE):
+        return None
+    raw = data[len(constants.TELEGRAM_CALLBACK_PREFIX_SCOPE) :]
+    parts = raw.split(':', maxsplit=1)
+    if len(parts) != _SCOPE_CALLBACK_PARTS:
+        return None
+    command, scope = parts[0].strip().lower(), parts[1].strip().lower()
+    if command not in constants.TELEGRAM_SCOPE_COMMANDS:
+        return None
+    if scope not in ('my', 'family'):
+        return None
+    return command, scope
+
+
 def _parse_callback_action(data: str) -> tuple[str, int] | None:
     if data.startswith(constants.TELEGRAM_CALLBACK_PREFIX_READ):
         action = 'read'
@@ -71,12 +90,14 @@ class TelegramWebhookService:
         link_service: 'TelegramLinkServiceProtocol',
         notification_service: 'NotificationServiceProtocol',
         bot_client: 'TelegramBotClientProtocol',
+        command_service: 'TelegramCommandServiceProtocol | None' = None,
     ) -> None:
         self.connection_repository = connection_repository
         self.callback_event_repository = callback_event_repository
         self.link_service = link_service
         self.notification_service = notification_service
         self.bot_client = bot_client
+        self.command_service = command_service
 
     def handle_update(self, payload: Mapping[str, Any]) -> None:
         callback_query = payload.get('callback_query')
@@ -87,11 +108,42 @@ class TelegramWebhookService:
         if isinstance(message, Mapping):
             self._handle_message(message)
 
-    def _safe_send(self, chat_id: int, text: str) -> None:
+    def _safe_send(
+        self,
+        chat_id: int,
+        text: str,
+        *,
+        reply_markup: dict[str, Any] | None = None,
+    ) -> None:
         try:
-            self.bot_client.send_message(chat_id, text)
+            self.bot_client.send_message(
+                chat_id,
+                text,
+                reply_markup=reply_markup,
+            )
         except TelegramBotAPIError:
             logger.warning('telegram_webhook_send_failed', chat_id=chat_id)
+
+    def _safe_edit_text(
+        self,
+        chat_id: int,
+        message_id: int,
+        text: str,
+        *,
+        reply_markup: dict[str, Any] | None = None,
+    ) -> None:
+        try:
+            self.bot_client.edit_message_text(
+                chat_id,
+                message_id,
+                text,
+                reply_markup=reply_markup,
+            )
+        except TelegramBotAPIError:
+            logger.warning(
+                'telegram_webhook_edit_text_failed',
+                chat_id=chat_id,
+            )
 
     def _safe_answer(self, callback_query_id: str, text: str) -> None:
         try:
@@ -136,6 +188,36 @@ class TelegramWebhookService:
             self._handle_start(chat_id, arg, username)
         elif command == '/stop':
             self._handle_stop(chat_id)
+        elif command in constants.TELEGRAM_READONLY_COMMANDS:
+            self._handle_readonly_command(chat_id, command, arg)
+
+    def _handle_readonly_command(
+        self,
+        chat_id: int,
+        command: str,
+        arg: str,
+    ) -> None:
+        connection = self.connection_repository.get_by_chat_id(chat_id)
+        if connection is None or not connection.is_active:
+            self._safe_send(
+                chat_id,
+                str(
+                    _(
+                        'Чтобы использовать команды бота, подключите Telegram '
+                        'в разделе «Уведомления» в профиле.',
+                    ),
+                ),
+            )
+            return
+        if self.command_service is None:
+            return
+        scope = arg.lower().strip() if arg.strip() else 'my'
+        text, reply_markup = self.command_service.render_command(
+            connection.user,
+            command,
+            scope=scope,
+        )
+        self._safe_send(chat_id, text, reply_markup=reply_markup)
 
     def _handle_start(
         self,
@@ -262,18 +344,47 @@ class TelegramWebhookService:
                 str(_('Действие недоступно.')),
             )
             return
+        scope_parsed = _parse_scope_callback(data)
         parsed = _parse_callback_action(data)
+        if scope_parsed is not None:
+            self._handle_scope_callback(
+                callback_query_id=callback_query_id,
+                chat_id=chat_id,
+                message=message,
+                user=connection.user,
+                command=scope_parsed[0],
+                scope=scope_parsed[1],
+            )
+            return
         if parsed is None:
             self._safe_answer(
                 callback_query_id,
                 str(_('Некорректное действие.')),
             )
             return
-        action, notification_id = parsed
+        self._process_notification_callback(
+            callback_query_id=callback_query_id,
+            chat_id=chat_id,
+            message=message,
+            user=connection.user,
+            action=parsed[0],
+            notification_id=parsed[1],
+        )
+
+    def _process_notification_callback(
+        self,
+        *,
+        callback_query_id: str,
+        chat_id: int,
+        message: Mapping[str, Any],
+        user: Any,
+        action: str,
+        notification_id: int,
+    ) -> None:
         _already_processed, answer_text = self._apply_callback_action(
             callback_query_id=callback_query_id,
             chat_id=chat_id,
-            user=connection.user,
+            user=user,
             action=action,
             notification_id=notification_id,
         )
@@ -287,3 +398,42 @@ class TelegramWebhookService:
         message_id = _extract_int(message.get('message_id'))
         if message_id is not None:
             self._safe_clear_markup(chat_id, message_id)
+
+    def _handle_scope_callback(
+        self,
+        *,
+        callback_query_id: str,
+        chat_id: int,
+        message: Mapping[str, Any],
+        user: Any,
+        command: str,
+        scope: str,
+    ) -> None:
+        if self.command_service is None:
+            self._safe_answer(
+                callback_query_id,
+                str(_('Действие недоступно.')),
+            )
+            return
+        if scope == 'family' and not self.command_service.has_family_group(
+            user,
+        ):
+            self._safe_answer(
+                callback_query_id,
+                str(_('Семейная группа недоступна.')),
+            )
+            return
+        text, reply_markup = self.command_service.render_command(
+            user,
+            command,
+            scope=scope,
+        )
+        message_id = _extract_int(message.get('message_id'))
+        if message_id is not None:
+            self._safe_edit_text(
+                chat_id,
+                message_id,
+                text,
+                reply_markup=reply_markup,
+            )
+        self._safe_answer(callback_query_id, '')

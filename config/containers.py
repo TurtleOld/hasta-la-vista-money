@@ -104,6 +104,7 @@ class ApplicationContainer(containers.DeclarativeContainer):
 
     notifications = providers.Container(
         NotificationsContainer,
+        budget=budget,
         core=core,
         recurring=recurring,
         users=providers.DependenciesContainer(),

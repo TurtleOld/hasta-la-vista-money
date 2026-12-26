@@ -837,6 +837,24 @@ TELEGRAM_LINK_TOKEN_TTL_MINUTES: Final = 10
 TELEGRAM_MAX_MESSAGE_LENGTH: Final = 4096
 TELEGRAM_CALLBACK_PREFIX_READ: Final = 'notif:read:'
 TELEGRAM_CALLBACK_PREFIX_SNOOZE: Final = 'notif:snooze1d:'
+TELEGRAM_CALLBACK_PREFIX_SCOPE: Final = 'cmd:scope:'
+TELEGRAM_UPCOMING_HORIZON_DAYS: Final = 14
+TELEGRAM_SCOPE_COMMANDS: Final[tuple[str, ...]] = (
+    'balance',
+    'upcoming',
+    'budget',
+    'month',
+)
+TELEGRAM_READONLY_COMMANDS: Final[tuple[str, ...]] = tuple(
+    f'/{cmd}' for cmd in (*TELEGRAM_SCOPE_COMMANDS, 'help')
+)
+TELEGRAM_BOT_COMMANDS: Final[tuple[dict[str, str], ...]] = (
+    {'command': 'balance', 'description': 'Балансы счетов и итоги по валютам'},
+    {'command': 'upcoming', 'description': 'Платежи на ближайшие 14 дней'},
+    {'command': 'budget', 'description': 'Лимиты бюджета за текущий месяц'},
+    {'command': 'month', 'description': 'Итоги текущего месяца'},
+    {'command': 'help', 'description': 'Справка по командам бота'},
+)
 TELEGRAM_WEBHOOK_AUTH_HEADER: Final = 'X-Telegram-Bot-Api-Secret-Token'
 TELEGRAM_USERNAME_MAX_LENGTH: Final = 64
 BUDGET_BURN_RATE_START_DAY: Final = 5

@@ -6,6 +6,7 @@ from hasta_la_vista_money.notifications.protocols import (
     NotificationEvaluationServiceProtocol,
     NotificationServiceProtocol,
     TelegramBotClientProtocol,
+    TelegramCommandServiceProtocol,
     TelegramLinkServiceProtocol,
     TelegramWebhookAdminServiceProtocol,
     TelegramWebhookServiceProtocol,
@@ -21,6 +22,7 @@ from hasta_la_vista_money.notifications.repositories import (
     SpendingRuleRepository,
     StatementIssueRuleRepository,
     TelegramCallbackEventRepository,
+    TelegramCommandRepository,
     TelegramConnectionRepository,
     TelegramLinkTokenRepository,
 )
@@ -49,6 +51,9 @@ from hasta_la_vista_money.notifications.services.rules import (
 from hasta_la_vista_money.notifications.services.telegram_client import (
     TelegramBotClient,
 )
+from hasta_la_vista_money.notifications.services.telegram_command_service import (  # noqa: E501
+    TelegramCommandService,
+)
 from hasta_la_vista_money.notifications.services.telegram_link_service import (
     TelegramLinkService,
 )
@@ -61,6 +66,7 @@ from hasta_la_vista_money.notifications.services.telegram_webhook_service import
 
 
 class NotificationsContainer(containers.DeclarativeContainer):
+    budget = providers.DependenciesContainer()
     core = providers.DependenciesContainer()
     recurring = providers.DependenciesContainer()
     users = providers.DependenciesContainer()
@@ -164,6 +170,9 @@ class NotificationsContainer(containers.DeclarativeContainer):
     telegram_callback_event_repository = providers.Singleton(
         TelegramCallbackEventRepository,
     )
+    telegram_command_repository = providers.Singleton(
+        TelegramCommandRepository,
+    )
     telegram_connection_repository = providers.Singleton(
         TelegramConnectionRepository,
     )
@@ -182,6 +191,15 @@ class NotificationsContainer(containers.DeclarativeContainer):
             bot_client=telegram_bot_client,
         )
     )
+    telegram_command_service: providers.Factory[
+        TelegramCommandServiceProtocol
+    ] = providers.Factory(
+        TelegramCommandService,
+        command_repository=telegram_command_repository,
+        account_service=core.account_service,
+        budget_service=budget.budget_service,
+        recurring_service=recurring.recurring_operation_service,
+    )
     telegram_webhook_service: providers.Factory[
         TelegramWebhookServiceProtocol
     ] = providers.Factory(
@@ -191,6 +209,7 @@ class NotificationsContainer(containers.DeclarativeContainer):
         link_service=telegram_link_service,
         notification_service=notification_service,
         bot_client=telegram_bot_client,
+        command_service=telegram_command_service,
     )
     telegram_webhook_admin_service: providers.Factory[
         TelegramWebhookAdminServiceProtocol

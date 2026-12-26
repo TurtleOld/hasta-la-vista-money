@@ -1,17 +1,22 @@
-from datetime import datetime
-from typing import TYPE_CHECKING
+from datetime import date, datetime
 
 from django.db import IntegrityError, transaction
+from django.db.models import QuerySet
 
 from hasta_la_vista_money import constants
+from hasta_la_vista_money.budget.models import Budget
+from hasta_la_vista_money.finance_account.models import Account
 from hasta_la_vista_money.notifications.models import (
     TelegramCallbackEvent,
     TelegramConnection,
     TelegramLinkToken,
 )
-
-if TYPE_CHECKING:
-    from hasta_la_vista_money.users.models import User
+from hasta_la_vista_money.transactions.models import (
+    Category,
+    TransactionType,
+)
+from hasta_la_vista_money.users.models import FamilyGroupMembership, User
+from hasta_la_vista_money.users.services.groups import readable_users
 
 
 class TelegramConnectionRepository:
@@ -177,3 +182,47 @@ class TelegramCallbackEventRepository:
                 return created
         except IntegrityError:
             return False
+
+
+class TelegramCommandRepository:
+    def get_family_users(self, user: 'User') -> list[User]:
+        return readable_users(user, 'family')
+
+    def has_family_group(self, user: 'User') -> bool:
+        return FamilyGroupMembership.objects.filter(user=user).exists()
+
+    def get_active_accounts(self, users: list[User]) -> QuerySet[Account]:
+        return (
+            Account.objects.filter(user__in=users, archived_at__isnull=True)
+            .select_related('user')
+            .order_by('type_account', 'currency', 'name_account', 'pk')
+        )
+
+    def get_expense_categories(self, users: list[User]) -> list[Category]:
+        return list(
+            Category.objects.filter(
+                user__in=users,
+                type=TransactionType.EXPENSE,
+            ).order_by('name', 'pk'),
+        )
+
+    def get_budget_currencies(
+        self,
+        users: list[User],
+        *,
+        period: date,
+    ) -> list[str]:
+        return list(
+            Budget.objects.filter(user__in=users, period=period)
+            .values_list('currency', flat=True)
+            .distinct()
+            .order_by('currency'),
+        )
+
+    def get_active_currencies(self, users: list[User]) -> list[str]:
+        return list(
+            Account.objects.filter(user__in=users, archived_at__isnull=True)
+            .values_list('currency', flat=True)
+            .distinct()
+            .order_by('currency'),
+        )
