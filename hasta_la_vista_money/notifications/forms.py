@@ -180,13 +180,24 @@ class NotificationPreferencesForm(forms.ModelForm[NotificationPreference]):
 
     @property
     def sections(self) -> list[dict[str, Any]]:
-        return [
-            {
-                'title': str(title),
-                'fields': [self[name] for name in field_names],
+        result: list[dict[str, Any]] = []
+        for title, field_names in PREFERENCE_SECTIONS:
+            fields = [self[name] for name in field_names]
+            input_types = {
+                getattr(field.field.widget, 'input_type', None)
+                for field in fields
             }
-            for title, field_names in PREFERENCE_SECTIONS
-        ]
+            has_mixed_controls = (
+                'checkbox' in input_types and len(input_types) > 1
+            )
+            result.append(
+                {
+                    'title': str(title),
+                    'fields': fields,
+                    'has_mixed_controls': has_mixed_controls,
+                },
+            )
+        return result
 
 
 class TelegramDefaultAccountForm(forms.ModelForm[TelegramConnection]):

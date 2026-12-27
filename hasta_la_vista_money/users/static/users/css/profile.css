@@ -249,6 +249,14 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
+.profile-form-field-full {
+  grid-column: 1 / -1;
+}
+
+.profile-form-field-full + .form-group ~ .profile-form-field-full {
+  margin-top: 0.5rem;
+}
+
 .profile-app .form-group label {
   color: var(--profile-muted) !important;
   font-weight: 800 !important;

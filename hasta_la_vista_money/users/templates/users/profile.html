@@ -375,7 +375,7 @@
                                             <h3 class="profile-section-title">{{ section.title }}</h3>
                                             <div class="profile-form-grid">
                                                 {% for field in section.fields %}
-                                                    <div class="form-group{% if field.errors %} has-error{% endif %}">
+                                                    <div class="form-group{% if section.has_mixed_controls and field.field.widget.input_type == 'checkbox' %} profile-form-field-full{% endif %}{% if field.errors %} has-error{% endif %}">
                                                         {% include 'forms/_field.html' with field=field %}
                                                         {% for error in field.errors %}
                                                             <p class="profile-field-error">{{ error }}</p>
