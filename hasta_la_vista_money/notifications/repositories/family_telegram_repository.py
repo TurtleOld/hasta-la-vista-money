@@ -1,8 +1,9 @@
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from django.contrib.auth.models import Group
 from django.db import IntegrityError, transaction
+from django.utils import timezone
 
 from hasta_la_vista_money import constants
 from hasta_la_vista_money.notifications.models import (
@@ -272,6 +273,27 @@ class FamilyTelegramAlertLogRepository:
             pk=log_id,
             status=NotificationDeliveryLog.Status.PENDING,
         ).delete()
+
+    def fail_stale_pending(
+        self,
+        *,
+        now: datetime | None = None,
+        lease_minutes: int | None = None,
+    ) -> int:
+        current = now if now is not None else timezone.now()
+        minutes = (
+            lease_minutes
+            if lease_minutes is not None
+            else constants.NOTIFICATION_DELIVERY_PENDING_LEASE_MINUTES
+        )
+        cutoff = current - timedelta(minutes=minutes)
+        return FamilyTelegramAlertLog.objects.filter(
+            status=NotificationDeliveryLog.Status.PENDING,
+            created_at__lt=cutoff,
+        ).update(
+            status=NotificationDeliveryLog.Status.FAILED,
+            error_message=constants.NOTIFICATION_STALE_PENDING_ERROR,
+        )
 
     def list_active_family_notifications(
         self,

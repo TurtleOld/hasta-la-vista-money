@@ -465,6 +465,7 @@ def cleanup_stale_receipt_processing_logs() -> dict[str, int]:
             error_message=str(TIMEOUT_RECOVERY_MESSAGE),
             task_id=log.task_id,
         ):
+            _schedule_telegram_receipt_notification(log)
             recovered += 1
     logger.info(
         'receipt_processing_log_cleanup',

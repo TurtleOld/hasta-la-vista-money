@@ -351,15 +351,24 @@ class TelegramCommandService:
         credit_cards: list[Account] = []
         deposits: list[Account] = []
         totals: dict[str, Decimal] = defaultdict(lambda: Decimal(0))
+        credit_debt_totals: dict[str, Decimal] = defaultdict(lambda: Decimal(0))
+        credit_available_totals: dict[str, Decimal] = defaultdict(
+            lambda: Decimal(0),
+        )
 
         for account in accounts:
-            totals[account.currency] += account.balance
             if account.type_account in constants.CREDIT_ACCOUNT_TYPES:
                 credit_cards.append(account)
+                credit_debt_totals[account.currency] += _credit_card_debt(
+                    account,
+                )
+                credit_available_totals[account.currency] += account.balance
             elif account.type_account == constants.ACCOUNT_TYPE_DEPOSIT:
                 deposits.append(account)
+                totals[account.currency] += account.balance
             else:
                 debits.append(account)
+                totals[account.currency] += account.balance
 
         grace_due_by_account: dict[int, date] = {}
         if credit_cards:
@@ -383,14 +392,39 @@ class TelegramCommandService:
         )
         _append_account_section(lines, str(_('Вклады')), deposits)
 
-        footer = [
-            '',
-            f'<b>{escape(str(_("Итого по валютам")))}</b>',
-            *(
-                f'• {escape(format_money(totals[currency], currency))}'
-                for currency in sorted(totals)
-            ),
-        ]
+        footer: list[str] = []
+        if totals:
+            footer.extend(
+                [
+                    '',
+                    f'<b>{escape(str(_("Итого по валютам")))}</b>',
+                    *(
+                        f'• {escape(format_money(totals[currency], currency))}'
+                        for currency in sorted(totals)
+                    ),
+                ],
+            )
+        if credit_cards:
+            credit_currencies = sorted(
+                set(credit_debt_totals) | set(credit_available_totals),
+            )
+            debt_label = escape(str(_('долг')))
+            avail_label = escape(str(_('доступно')))
+            footer.extend(
+                [
+                    '',
+                    f'<b>{escape(str(_("Кредитные карты")))}</b>',
+                    *(
+                        (
+                            f'• {debt_label}: '
+                            f'{escape(format_money(credit_debt_totals[currency], currency))}, '  # noqa: E501
+                            f'{avail_label}: '
+                            f'{escape(format_money(credit_available_totals[currency], currency))}'  # noqa: E501
+                        )
+                        for currency in credit_currencies
+                    ),
+                ],
+            )
         return _join_html_lines(lines, footer=footer)
 
     def _render_upcoming(

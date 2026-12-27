@@ -638,6 +638,9 @@ class TelegramQuickEntryService:
                     type_value=tx.type,
                 ),
             )
+        except Transaction.DoesNotExist:
+            msg = _('Операция не найдена.')
+            return QuickEntryResponse(text=escape(msg), callback_answer=msg)
         except (ValidationError, PermissionDenied, ValueError) as exc:
             return QuickEntryResponse(
                 text=escape(str(exc)),
@@ -742,6 +745,9 @@ class TelegramQuickEntryService:
                     type_value=tx.type,
                 ),
             )
+        except Transaction.DoesNotExist:
+            msg = _('Операция не найдена.')
+            return QuickEntryResponse(text=escape(msg), callback_answer=msg)
         except (ValidationError, PermissionDenied, ValueError) as exc:
             return QuickEntryResponse(
                 text=escape(str(exc)),
@@ -776,6 +782,9 @@ class TelegramQuickEntryService:
                 user=user,
                 transaction_obj=tx,
             )
+        except Transaction.DoesNotExist:
+            msg = _('Операция не найдена.')
+            return QuickEntryResponse(text=escape(msg), callback_answer=msg)
         except (ValidationError, PermissionDenied, ValueError) as exc:
             return QuickEntryResponse(
                 text=escape(str(exc)),

@@ -207,7 +207,7 @@ class FamilyTelegramChatService:
                 _(
                     'Семейный чат успешно привязан к группе «%(group)s».',
                 )
-                % {'group': token.group.name},
+                % {'group': escape(token.group.name)},
             )
 
     def consume_link_token(
@@ -226,9 +226,11 @@ class FamilyTelegramChatService:
             )
         clean_token = raw_token.strip()
         if not clean_token:
-            return None, str(
-                _(
-                    'Укажите токен привязки: /connect_family <токен>.',
+            return None, escape(
+                str(
+                    _(
+                        'Укажите токен привязки: /connect_family <токен>.',
+                    ),
                 ),
             )
         sender_conn = self.connection_repository.get_by_chat_id(
@@ -417,6 +419,15 @@ class FamilyTelegramChatService:
             return False, format_delivery_error(exc), exc.retryable
         return True, '', False
 
+    @staticmethod
+    def _alert_dedup_key(notification: Notification) -> str:
+        suffix = f':occ:{notification.occurrence_version}'
+        max_len = 255
+        raw_key = f'{notification.dedup_key}{suffix}'
+        if len(raw_key) <= max_len:
+            return raw_key
+        return f'{notification.dedup_key[: max_len - len(suffix)]}{suffix}'
+
     def _dispatch_chat_alert(
         self,
         family_chat: FamilyTelegramChat,
@@ -424,7 +435,7 @@ class FamilyTelegramChatService:
     ) -> tuple[bool, bool]:
         log = self.alert_log_repository.claim(
             family_chat,
-            dedup_key=notification.dedup_key,
+            dedup_key=self._alert_dedup_key(notification),
             kind=notification.kind,
         )
         if log is None:
@@ -452,6 +463,7 @@ class FamilyTelegramChatService:
     def dispatch_family_alerts(self) -> int:
         if not self.bot_client.is_configured():
             return 0
+        self.alert_log_repository.fail_stale_pending()
         sent_count = 0
         for family_chat in self.chat_repository.get_active_for_alerts():
             members = self.chat_repository.get_family_members(
@@ -473,9 +485,10 @@ class FamilyTelegramChatService:
                     member_ids,
                 ):
                     continue
-                if notification.dedup_key in seen_keys:
+                dedup_key = self._alert_dedup_key(notification)
+                if dedup_key in seen_keys:
                     continue
-                seen_keys.add(notification.dedup_key)
+                seen_keys.add(dedup_key)
                 sent, deactivated = self._dispatch_chat_alert(
                     family_chat,
                     notification,

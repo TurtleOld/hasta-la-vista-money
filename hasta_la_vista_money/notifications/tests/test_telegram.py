@@ -31,6 +31,7 @@ from hasta_la_vista_money.notifications.services.telegram_client import (
     TelegramBotAPIError,
     TelegramBotClient,
     TelegramTokenRedactionFilter,
+    _proxy_url,
 )
 from hasta_la_vista_money.notifications.services.telegram_link_service import (
     TelegramLinkService,
@@ -1419,3 +1420,42 @@ class TelegramProfileAndCommandTest(TestCase):
     def test_setup_telegram_webhook_rejects_missing_config(self) -> None:
         with self.assertRaises(CommandError):
             call_command('setup_telegram_webhook')
+
+    @override_settings(
+        TELEGRAM_PROXY_URL='http://secret-user:secret-pass@proxy:99999',
+    )
+    def test_proxy_url_rejects_invalid_port_without_leaking_url(self) -> None:
+        with self.assertRaises(TelegramBotAPIError) as ctx:
+            _proxy_url()
+        self.assertEqual(str(ctx.exception), 'Invalid Telegram proxy URL')
+        self.assertNotIn('secret-pass', str(ctx.exception))
+
+    @override_settings(TELEGRAM_PROXY_URL='http://:8080')
+    def test_proxy_url_rejects_missing_hostname(self) -> None:
+        with self.assertRaises(TelegramBotAPIError) as ctx:
+            _proxy_url()
+        self.assertEqual(str(ctx.exception), 'Invalid Telegram proxy URL')
+
+    def test_webhook_safe_send_deactivates_personal_connection_on_403(
+        self,
+    ) -> None:
+        conn = TelegramConnection.objects.create(
+            user=self.user,
+            chat_id=987654321,
+            telegram_username='blockeduser',
+            is_active=True,
+            connected_at=timezone.now(),
+        )
+        bot = MagicMock()
+        bot.send_message.side_effect = TelegramBotAPIError(
+            'Forbidden',
+            status_code=403,
+            is_permanent_blocked=True,
+        )
+        container = ApplicationContainer()
+        service = container.notifications.telegram_webhook_service(
+            bot_client=bot,
+        )
+        service._safe_send(conn.chat_id, 'hi')
+        conn.refresh_from_db()
+        self.assertFalse(conn.is_active)

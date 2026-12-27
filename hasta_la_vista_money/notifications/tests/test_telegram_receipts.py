@@ -1,4 +1,5 @@
 import io
+from datetime import timedelta
 from decimal import Decimal
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -6,7 +7,7 @@ from unittest.mock import MagicMock, patch
 import httpx
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.files.base import ContentFile
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 from PIL import Image
@@ -22,6 +23,8 @@ from hasta_la_vista_money.notifications.services.telegram_client import (
 )
 from hasta_la_vista_money.notifications.services.telegram_receipt_service import (  # noqa: E501
     TelegramReceiptService,
+    _receipt_card_text,
+    _validate_receipt_image,
 )
 from hasta_la_vista_money.notifications.services.telegram_webhook_service import (  # noqa: E501
     TelegramWebhookService,
@@ -39,6 +42,7 @@ from hasta_la_vista_money.receipts.services.receipt_processing_service import (
 )
 from hasta_la_vista_money.receipts.tasks import (
     _schedule_telegram_receipt_notification,
+    cleanup_stale_receipt_processing_logs,
 )
 from hasta_la_vista_money.system.models import AuditLog
 from hasta_la_vista_money.users.models import User
@@ -944,3 +948,75 @@ class TelegramReceiptFlowTest(TestCase):
         )
         self.assertFalse(foreign_receipt_resp.edit_message)
         self.assertFalse(foreign_account_resp.edit_message)
+
+    def test_notify_processing_result_skips_unlinked_or_rebound_chat(
+        self,
+    ) -> None:
+        chat_id = 1001
+        receipt = self._create_receipt(total=Decimal('120.00'))
+        log = ReceiptProcessingLog.objects.create(
+            user=self.user,
+            account=self.sber,
+            status=ReceiptProcessingStatus.COMPLETED,
+            receipt=receipt,
+            telegram_chat_id=chat_id,
+        )
+        TelegramConnection.objects.filter(user=self.user).update(
+            is_active=False,
+        )
+        self.receipt_service.notify_processing_result(log.pk)
+        self.bot_client.send_message.assert_not_called()
+
+        TelegramConnection.objects.filter(user=self.user).update(
+            is_active=True,
+            chat_id=chat_id + 1,
+        )
+        self.receipt_service.notify_processing_result(log.pk)
+        self.bot_client.send_message.assert_not_called()
+
+    @override_settings(BASE_URL='javascript:alert(1)')
+    def test_receipt_card_omits_anchor_for_invalid_base_url(self) -> None:
+        receipt = self._create_receipt(total=Decimal('120.00'))
+        text = _receipt_card_text(receipt, item_count=1)
+        self.assertNotIn('<a href=', text)
+
+    def test_validate_receipt_image_handles_decompression_bomb(self) -> None:
+        with patch(
+            'hasta_la_vista_money.notifications.services.'
+            'telegram_receipt_service.Image.open',
+            side_effect=Image.DecompressionBombError('too big'),
+        ):
+            self.assertIsNone(_validate_receipt_image(b'fake'))
+
+    def test_safe_send_deactivates_personal_connection_on_permanent_block(
+        self,
+    ) -> None:
+        self.bot_client.send_message.side_effect = TelegramBotAPIError(
+            'Forbidden: bot was blocked by the user',
+            status_code=403,
+            is_permanent_blocked=True,
+        )
+        self.receipt_service._safe_send(1001, 'hi')
+        conn = TelegramConnection.objects.get(user=self.user)
+        self.assertFalse(conn.is_active)
+
+    def test_cleanup_stale_receipt_processing_logs_schedules_telegram_notify(
+        self,
+    ) -> None:
+        stale_log = ReceiptProcessingLog.objects.create(
+            user=self.user,
+            account=self.sber,
+            status=ReceiptProcessingStatus.PROCESSING,
+            processing_started_at=timezone.now() - timedelta(hours=2),
+            telegram_chat_id=1001,
+        )
+        with (
+            patch(
+                'hasta_la_vista_money.receipts.tasks.'
+                '_schedule_telegram_receipt_notification',
+            ) as mock_schedule,
+        ):
+            result = cleanup_stale_receipt_processing_logs()
+        self.assertEqual(result['recovered'], 1)
+        mock_schedule.assert_called_once()
+        self.assertEqual(mock_schedule.call_args.args[0].pk, stale_log.pk)
