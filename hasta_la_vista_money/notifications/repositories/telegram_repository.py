@@ -221,7 +221,10 @@ class TelegramCommandRepository:
             Category.objects.filter(
                 user__in=users,
                 type=TransactionType.EXPENSE,
-            ).order_by('name', 'pk'),
+                parent_category__isnull=True,
+            )
+            .select_related('user')
+            .order_by('name', 'pk'),
         )
 
     def get_budget_currencies(

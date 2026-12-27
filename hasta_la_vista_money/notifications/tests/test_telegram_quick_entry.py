@@ -1,6 +1,6 @@
 from datetime import timedelta
 from decimal import Decimal
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from django.core.cache import cache
 from django.test import TestCase
@@ -668,3 +668,36 @@ class TelegramQuickEntryIntegrationTest(TestCase):
         self.assertTrue(
             first_cb.startswith(constants.TELEGRAM_CALLBACK_PREFIX_TX_DCAT),
         )
+
+    def test_tx_handlers_handle_does_not_exist(self) -> None:
+        cat = self.cat_coffee
+        tx = Transaction.objects.create(
+            user=self.user,
+            account=self.sber,
+            category=cat,
+            type=TransactionType.EXPENSE,
+            amount=Decimal('100.00'),
+            date=timezone.now(),
+        )
+        service = self.webhook_service.quick_entry_service
+        if service is None:
+            self.fail('quick_entry_service must be configured')
+        with patch.object(
+            service.transaction_service,
+            'update_transaction',
+            side_effect=Transaction.DoesNotExist,
+        ):
+            cat_resp = service.handle_set_category(self.user, tx.pk, cat.pk)
+            acc_resp = service.handle_set_account(
+                self.user,
+                tx.pk,
+                self.sber.pk,
+            )
+        with patch.object(
+            service.transaction_service,
+            'delete_transaction',
+            side_effect=Transaction.DoesNotExist,
+        ):
+            del_resp = service.handle_delete_transaction(self.user, tx.pk)
+        for resp in (cat_resp, acc_resp, del_resp):
+            self.assertEqual(resp.callback_answer, 'Операция не найдена.')

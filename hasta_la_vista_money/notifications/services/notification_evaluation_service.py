@@ -12,6 +12,7 @@ from django.utils.translation import gettext as _
 from hasta_la_vista_money import constants
 from hasta_la_vista_money.core.timezones import local_date
 from hasta_la_vista_money.notifications.models import (
+    FamilyTelegramChat,
     Notification,
     NotificationPreference,
 )
@@ -37,6 +38,29 @@ class NotificationEvaluationService:
         self.notification_service = notification_service
         self.rules = tuple(rules)
 
+    @staticmethod
+    def _has_active_family_alert_chat(user: User) -> bool:
+        return FamilyTelegramChat.objects.filter(
+            group__family_memberships__user=user,
+            is_active=True,
+            send_family_alerts=True,
+        ).exists()
+
+    def _should_include_family(
+        self,
+        user: User,
+        rule: 'ObligationRuleProtocol',
+        preference: NotificationPreference,
+    ) -> bool:
+        if not rule.family_enabled:
+            return False
+        if preference.include_family_critical:
+            return True
+        return (
+            rule.kind in constants.TELEGRAM_FAMILY_ALERT_KINDS
+            and self._has_active_family_alert_chat(user)
+        )
+
     def evaluate_user(
         self,
         user: User,
@@ -52,10 +76,15 @@ class NotificationEvaluationService:
             current = now if now is not None else timezone.now()
             today = local_date(user, current)
             preference = self.notification_service.get_preferences(user)
+            include_family = self._should_include_family(
+                user,
+                rule,
+                preference,
+            )
             if getattr(preference, rule.preference_flag):
                 family_users = (
                     readable_users(user, constants.FAMILY_SCOPE)
-                    if preference.include_family_critical
+                    if include_family
                     else [user]
                 )
                 other_family_users = [
@@ -69,6 +98,7 @@ class NotificationEvaluationService:
                     current=current,
                     family_users=family_users,
                     other_family_users=other_family_users,
+                    include_family=include_family,
                 )
             with self._kind_lock(user.pk, rule.kind):
                 current = now if now is not None else timezone.now()
@@ -78,9 +108,14 @@ class NotificationEvaluationService:
                     now=current,
                 )
                 preference = self.notification_service.get_preferences(user)
+                include_family = self._should_include_family(
+                    user,
+                    rule,
+                    preference,
+                )
                 family_users = (
                     readable_users(user, constants.FAMILY_SCOPE)
-                    if preference.include_family_critical
+                    if include_family
                     else [user]
                 )
                 other_family_users = [
@@ -94,6 +129,7 @@ class NotificationEvaluationService:
                     current=current,
                     family_users=family_users,
                     other_family_users=other_family_users,
+                    include_family=include_family,
                 )
         return produced
 
@@ -107,6 +143,7 @@ class NotificationEvaluationService:
         current: datetime,
         family_users: list[User],
         other_family_users: list[User],
+        include_family: bool,
     ) -> None:
         prepare = getattr(rule, 'prepare', None)
         if prepare is None:
@@ -118,7 +155,7 @@ class NotificationEvaluationService:
             now=current,
             is_family=False,
         )
-        if not (rule.family_enabled and preference.include_family_critical):
+        if not include_family:
             return
         if rule.aggregates_owners:
             if len(family_users) > 1:
@@ -163,6 +200,7 @@ class NotificationEvaluationService:
         current: datetime,
         family_users: list[User],
         other_family_users: list[User],
+        include_family: bool,
     ) -> int:
         if not getattr(preference, rule.preference_flag):
             self.notification_service.resolve_missing(
@@ -192,7 +230,7 @@ class NotificationEvaluationService:
             )
             active_keys.add(candidate.dedup_key)
             produced += 1
-        if rule.family_enabled and preference.include_family_critical:
+        if include_family:
             produced += self._evaluate_family(
                 user=user,
                 rule=rule,

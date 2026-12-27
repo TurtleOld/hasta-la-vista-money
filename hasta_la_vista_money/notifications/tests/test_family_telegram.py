@@ -18,6 +18,8 @@ from hasta_la_vista_money.notifications.models import (
     FamilyTelegramChat,
     FamilyTelegramLinkToken,
     Notification,
+    NotificationDeliveryLog,
+    NotificationPreference,
     TelegramConnection,
 )
 from hasta_la_vista_money.notifications.services.telegram_client import (
@@ -853,8 +855,202 @@ class FamilyTelegramAlertsAndMigrationTest(FamilyTelegramBaseTestCase):
         self.assertFalse(
             FamilyTelegramAlertLog.objects.filter(
                 family_chat=self.family_chat,
-                dedup_key='family:cashflow_gap:retryable',
+                dedup_key='family:cashflow_gap:retryable:occ:1',
             ).exists(),
         )
         self.assertEqual(self.family_service.dispatch_family_alerts(), 1)
         self.assertEqual(len(self.bot.sent), 1)
+
+    def test_connect_family_escapes_group_name_and_missing_token_hint(
+        self,
+    ) -> None:
+        html_group = Group.objects.create(name='Иван & <Мария>')
+        FamilyGroupMembership.objects.create(
+            group=html_group,
+            user=self.owner,
+            role=FamilyGroupMembership.Role.OWNER,
+        )
+        raw_token, _token_obj, _deep_link = (
+            self.family_service.create_link_token(
+                self.owner,
+                html_group,
+            )
+        )
+        _chat, missing_reply = self.family_service.consume_link_token(
+            '',
+            chat_id=-1005554443332,
+            chat_title='HTML Group',
+            from_telegram_id=OWNER_TG_ID,
+        )
+        self.assertIn('&lt;токен&gt;', missing_reply)
+        self.assertNotIn('<токен>', missing_reply)
+
+        linked, reply = self.family_service.consume_link_token(
+            raw_token,
+            chat_id=-1005554443332,
+            chat_title='HTML Group',
+            from_telegram_id=OWNER_TG_ID,
+        )
+        self.assertIsNotNone(linked)
+        self.assertIn('Иван &amp; &lt;Мария&gt;', reply)
+        self.assertNotIn('Иван & <Мария>', reply)
+
+    def test_alert_dedup_includes_occurrence_version_and_fails_stale_pending(
+        self,
+    ) -> None:
+        notif = self._create_notification(
+            self.owner,
+            kind=Notification.Kind.CASHFLOW_GAP,
+            dedup_key='family:cashflow_gap:occ-test',
+            is_family=True,
+            is_critical=True,
+            member_ids=[self.owner.pk, self.viewer.pk],
+        )
+        self.assertEqual(self.family_service.dispatch_family_alerts(), 1)
+        self.assertEqual(self.family_service.dispatch_family_alerts(), 0)
+
+        notif.occurrence_version = 2
+        notif.save(update_fields=['occurrence_version'])
+        self.assertEqual(self.family_service.dispatch_family_alerts(), 1)
+        self.assertTrue(
+            FamilyTelegramAlertLog.objects.filter(
+                family_chat=self.family_chat,
+                dedup_key='family:cashflow_gap:occ-test:occ:1',
+            ).exists(),
+        )
+        self.assertTrue(
+            FamilyTelegramAlertLog.objects.filter(
+                family_chat=self.family_chat,
+                dedup_key='family:cashflow_gap:occ-test:occ:2',
+            ).exists(),
+        )
+
+        stale = FamilyTelegramAlertLog.objects.create(
+            family_chat=self.family_chat,
+            dedup_key='family:cashflow_gap:stale:occ:1',
+            kind=Notification.Kind.CASHFLOW_GAP,
+            status=NotificationDeliveryLog.Status.PENDING,
+        )
+        stale_time = timezone.now() - timedelta(
+            minutes=constants.NOTIFICATION_DELIVERY_PENDING_LEASE_MINUTES + 5,
+        )
+        FamilyTelegramAlertLog.objects.filter(pk=stale.pk).update(
+            created_at=stale_time,
+        )
+        self.family_service.dispatch_family_alerts()
+        stale.refresh_from_db()
+        self.assertEqual(stale.status, NotificationDeliveryLog.Status.FAILED)
+        self.assertEqual(
+            stale.error_message,
+            constants.NOTIFICATION_STALE_PENDING_ERROR,
+        )
+
+    def test_evaluation_generates_family_alert_when_send_family_alerts_enabled(
+        self,
+    ) -> None:
+        NotificationPreference.objects.update_or_create(
+            user=self.owner,
+            defaults={
+                'include_family_critical': False,
+                'notify_budget': True,
+            },
+        )
+        NotificationPreference.objects.update_or_create(
+            user=self.viewer,
+            defaults={
+                'include_family_critical': False,
+                'notify_budget': True,
+            },
+        )
+        acc = Account.objects.create(
+            user=self.owner,
+            name_account='Owner RUB',
+            balance=Decimal('10000.00'),
+            currency='RUB',
+            type_account=constants.ACCOUNT_TYPE_DEBIT,
+        )
+        cat = Category.objects.create(
+            user=self.owner,
+            name='Family Food',
+            type=TransactionType.EXPENSE,
+        )
+        current_month = timezone.localdate().replace(day=1)
+        Budget.objects.create(
+            user=self.owner,
+            category=cat,
+            period=current_month,
+            currency='RUB',
+            amount_limit=Decimal('1000.00'),
+            alert_threshold=80,
+        )
+        Transaction.objects.create(
+            user=self.owner,
+            account=acc,
+            category=cat,
+            type=TransactionType.EXPENSE,
+            amount=Decimal('1200.00'),
+            date=timezone.now(),
+        )
+        container = ApplicationContainer()
+        evaluator = container.notifications.notification_evaluation_service()
+        evaluator.evaluate_user(
+            self.owner,
+            kinds=[Notification.Kind.BUDGET_LIMIT],
+        )
+        self.assertTrue(
+            Notification.objects.filter(
+                user=self.owner,
+                kind=Notification.Kind.BUDGET_LIMIT,
+                payload__is_family=True,
+                payload__is_critical=True,
+            ).exists(),
+        )
+
+    @override_settings(TELEGRAM_BOT_USERNAME='MyFinanceBot')
+    def test_group_command_ignores_other_bot_username(self) -> None:
+        self.webhook.handle_update(
+            {
+                'message': {
+                    'chat': {
+                        'id': self.family_chat.chat_id,
+                        'type': 'supergroup',
+                        'title': 'Семья',
+                    },
+                    'from': {'id': OWNER_TG_ID},
+                    'text': '/balance@OtherBot',
+                },
+            },
+        )
+        self.assertEqual(len(self.bot.sent), 0)
+
+        self.webhook.handle_update(
+            {
+                'message': {
+                    'chat': {
+                        'id': self.family_chat.chat_id,
+                        'type': 'supergroup',
+                        'title': 'Семья',
+                    },
+                    'from': {'id': OWNER_TG_ID},
+                    'text': '/balance@myfinancebot',
+                },
+            },
+        )
+        self.assertEqual(len(self.bot.sent), 1)
+
+    def test_safe_send_retries_on_migrate_to_chat_id(self) -> None:
+        self.bot.send_side_effects.append(
+            TelegramBotAPIError(
+                'Group migrated',
+                status_code=400,
+                migrate_to_chat_id=NEW_GROUP_CHAT_ID,
+            ),
+        )
+        self.webhook._safe_send(
+            self.family_chat.chat_id,
+            'hello',
+        )
+        self.family_chat.refresh_from_db()
+        self.assertEqual(self.family_chat.chat_id, NEW_GROUP_CHAT_ID)
+        self.assertEqual(len(self.bot.sent), 1)
+        self.assertEqual(self.bot.sent[0]['chat_id'], NEW_GROUP_CHAT_ID)

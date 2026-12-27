@@ -8096,6 +8096,10 @@ msgstr ""
 msgid "долг"
 msgstr "debt"
 
+#: hasta_la_vista_money/notifications/services/telegram_command_service.py:415
+msgid "доступно"
+msgstr "available"
+
 #: hasta_la_vista_money/notifications/services/telegram_command_service.py:106
 msgid "грейс до"
 msgstr "grace until"

@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING, Any
 
 import structlog
 from celery import current_app
+from django.conf import settings
 from django.db import transaction
 from django.utils.translation import gettext as _
 
@@ -157,6 +158,26 @@ def _is_receipt_callback(data: str) -> bool:
     return data.startswith(constants.TELEGRAM_CALLBACK_PREFIX_RECEIPT)
 
 
+def _parse_group_command(text: str) -> tuple[str, str] | None:
+    if not text.startswith('/'):
+        return None
+    parts = text.split(maxsplit=1)
+    raw_command = parts[0]
+    arg = parts[1].strip() if len(parts) > 1 else ''
+    if '@' not in raw_command:
+        return raw_command.lower(), arg
+    command_part, target_bot = raw_command.split('@', maxsplit=1)
+    bot_username = (
+        str(getattr(settings, 'TELEGRAM_BOT_USERNAME', '') or '')
+        .strip()
+        .lstrip('@')
+        .lower()
+    )
+    if not bot_username or target_bot.strip().lower() != bot_username:
+        return None
+    return command_part.lower(), arg
+
+
 def _extract_receipt_media(
     message: Mapping[str, Any],
 ) -> tuple[str, int | None] | None:
@@ -210,12 +231,16 @@ class TelegramWebhookService:
         if isinstance(message, Mapping):
             self._handle_message(message)
 
-    def _handle_group_api_error(
+    def _handle_api_error(
         self,
         chat_id: int,
         exc: TelegramBotAPIError,
     ) -> None:
-        if chat_id >= 0 or self.family_chat_service is None:
+        if chat_id > 0:
+            if exc.is_permanent_blocked:
+                self.connection_repository.deactivate_by_chat_id(chat_id)
+            return
+        if self.family_chat_service is None:
             return
         if exc.migrate_to_chat_id is not None:
             self.family_chat_service.handle_chat_migration(
@@ -239,7 +264,33 @@ class TelegramWebhookService:
                 reply_markup=reply_markup,
             )
         except TelegramBotAPIError as exc:
-            self._handle_group_api_error(chat_id, exc)
+            if (
+                chat_id < 0
+                and exc.migrate_to_chat_id is not None
+                and self.family_chat_service is not None
+            ):
+                migrated = self.family_chat_service.handle_chat_migration(
+                    chat_id,
+                    exc.migrate_to_chat_id,
+                )
+                if migrated:
+                    try:
+                        self.bot_client.send_message(
+                            exc.migrate_to_chat_id,
+                            text,
+                            reply_markup=reply_markup,
+                        )
+                    except TelegramBotAPIError as retry_exc:
+                        if retry_exc.is_permanent_blocked:
+                            self.family_chat_service.deactivate_by_chat_id(
+                                exc.migrate_to_chat_id,
+                            )
+                        logger.warning(
+                            'telegram_webhook_send_failed',
+                            chat_id=exc.migrate_to_chat_id,
+                        )
+                    return
+            self._handle_api_error(chat_id, exc)
             logger.warning('telegram_webhook_send_failed', chat_id=chat_id)
 
     def _safe_edit_text(
@@ -258,7 +309,7 @@ class TelegramWebhookService:
                 reply_markup=reply_markup,
             )
         except TelegramBotAPIError as exc:
-            self._handle_group_api_error(chat_id, exc)
+            self._handle_api_error(chat_id, exc)
             logger.warning(
                 'telegram_webhook_edit_text_failed',
                 chat_id=chat_id,
@@ -406,12 +457,10 @@ class TelegramWebhookService:
     ) -> None:
         if self.family_chat_service is None or from_id is None:
             return
-        text = str(message.get('text') or '').strip()
-        if not text.startswith('/'):
+        parsed = _parse_group_command(str(message.get('text') or '').strip())
+        if parsed is None:
             return
-        parts = text.split(maxsplit=1)
-        command = parts[0].split('@', maxsplit=1)[0].lower()
-        arg = parts[1].strip() if len(parts) > 1 else ''
+        command, arg = parsed
         if command == constants.TELEGRAM_CONNECT_FAMILY_COMMAND or (
             command == '/start' and arg
         ):

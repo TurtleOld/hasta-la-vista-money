@@ -2,6 +2,7 @@ import io
 import uuid
 from html import escape
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit
 
 import structlog
 from celery import current_app
@@ -59,8 +60,16 @@ logger = structlog.get_logger(__name__)
 
 
 def _absolute_url(path: str) -> str:
-    base = str(getattr(settings, 'BASE_URL', '') or '').rstrip('/')
-    return f'{base}{path}' if base else path
+    base = str(getattr(settings, 'BASE_URL', '') or '').strip().rstrip('/')
+    if not base:
+        return ''
+    try:
+        parsed = urlsplit(base)
+    except ValueError:
+        return ''
+    if parsed.scheme.lower() not in {'http', 'https'} or not parsed.netloc:
+        return ''
+    return f'{base}{path}'
 
 
 def _receipt_url(receipt_id: int) -> str:
@@ -76,7 +85,12 @@ def _validate_receipt_image(data: bytes) -> str | None:
         with Image.open(io.BytesIO(data)) as img:
             img_format = (img.format or '').upper()
             img.verify()
-    except (UnidentifiedImageError, OSError, ValueError):
+    except (
+        UnidentifiedImageError,
+        Image.DecompressionBombError,
+        OSError,
+        ValueError,
+    ):
         return None
     if img_format not in constants.TELEGRAM_RECEIPT_ALLOWED_FORMATS:
         return None
@@ -117,11 +131,12 @@ def _receipt_card_text(
         ),
         f'• {escape(_("Счёт"))}: {escape(account.name_account)}',
         f'• {escape(_("Позиций"))}: {item_count}',
-        (
-            f'<a href="{escape(_receipt_url(receipt.pk))}">'
-            f'{escape(_("Открыть чек"))}</a>'
-        ),
     ]
+    url = _receipt_url(receipt.pk)
+    if url:
+        lines.append(
+            f'<a href="{escape(url)}">{escape(_("Открыть чек"))}</a>',
+        )
     return '\n'.join(lines)
 
 
@@ -129,8 +144,9 @@ def _duplicate_message(existing: Receipt | None) -> str:
     text = escape(_('Этот чек уже был добавлен ранее.'))
     if existing is not None:
         url = _receipt_url(existing.pk)
-        label = escape(_('Открыть существующий чек'))
-        return f'{text}\n<a href="{escape(url)}">{label}</a>'
+        if url:
+            label = escape(_('Открыть существующий чек'))
+            return f'{text}\n<a href="{escape(url)}">{label}</a>'
     return text
 
 
@@ -174,7 +190,9 @@ class TelegramReceiptService:
                 text,
                 reply_markup=reply_markup,
             )
-        except TelegramBotAPIError:
+        except TelegramBotAPIError as exc:
+            if chat_id > 0 and exc.is_permanent_blocked:
+                self.connection_repository.deactivate_by_chat_id(chat_id)
             logger.warning('telegram_receipt_send_failed', chat_id=chat_id)
 
     def resolve_account_for_photo(
@@ -342,6 +360,11 @@ class TelegramReceiptService:
         )
         if log is None or log.telegram_chat_id is None:
             return
+        connection = self.connection_repository.get_active_personal_by_user(
+            log.user,
+        )
+        if connection is None or connection.chat_id != log.telegram_chat_id:
+            return
         chat_id = log.telegram_chat_id
         if (
             log.status == ReceiptProcessingStatus.COMPLETED
@@ -367,13 +390,17 @@ class TelegramReceiptService:
             return
         if log.status == ReceiptProcessingStatus.FAILED:
             reason = log.error_message or str(_('Неизвестная ошибка.'))
-            text = (
-                f'<b>{escape(_("Не удалось обработать чек"))}</b>\n'
-                f'{escape(reason)}\n'
-                f'<a href="{escape(_upload_url())}">'
-                f'{escape(_("Загрузить вручную"))}</a>'
-            )
-            self._safe_send(chat_id, text)
+            lines = [
+                f'<b>{escape(_("Не удалось обработать чек"))}</b>',
+                escape(reason),
+            ]
+            upload_url = _upload_url()
+            if upload_url:
+                lines.append(
+                    f'<a href="{escape(upload_url)}">'
+                    f'{escape(_("Загрузить вручную"))}</a>',
+                )
+            self._safe_send(chat_id, '\n'.join(lines))
 
     def handle_show_summary(
         self,

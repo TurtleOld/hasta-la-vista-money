@@ -118,7 +118,10 @@ def _proxy_url() -> str | None:
         )
         raise TelegramBotAPIError(msg)
     try:
-        scheme = urlsplit(raw).scheme.lower()
+        parsed = urlsplit(raw)
+        scheme = parsed.scheme.lower()
+        hostname = parsed.hostname
+        _ = parsed.port
     except ValueError:
         msg = 'Invalid Telegram proxy URL'
         raise TelegramBotAPIError(msg) from None
@@ -128,6 +131,9 @@ def _proxy_url() -> str | None:
             'Allowed: http, https, socks5, socks5h'
         )
         raise TelegramBotAPIError(msg)
+    if not hostname:
+        msg = 'Invalid Telegram proxy URL'
+        raise TelegramBotAPIError(msg) from None
     return raw
 
 

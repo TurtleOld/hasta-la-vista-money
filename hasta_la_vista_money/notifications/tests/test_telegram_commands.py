@@ -425,6 +425,55 @@ class TelegramCommandsTestCase(TestCase):
         self.assertIn('60 000.00 RUB', text)
         self.assertIn('грейс до', text)
         self.assertIn(expected_due.strftime('%d.%m.%Y'), text)
+        footer_part = text.split('Итого по валютам', maxsplit=1)[1]
+        self.assertIn('200 000.00 RUB', footer_part)
+        self.assertNotIn('240 000.00 RUB', footer_part)
+        self.assertIn(
+            'долг: 60 000.00 RUB, доступно: 40 000.00 RUB',
+            footer_part,
+        )
+
+    def test_budget_includes_subcategory_expense_in_root_limit(self) -> None:
+        acc = Account.objects.create(
+            user=self.user,
+            name_account='Main RUB',
+            balance=Decimal('5000.00'),
+            currency='RUB',
+            type_account=constants.ACCOUNT_TYPE_DEBIT,
+        )
+        root_cat = Category.objects.create(
+            user=self.user,
+            name='Еда',
+            type=TransactionType.EXPENSE,
+        )
+        child_cat = Category.objects.create(
+            user=self.user,
+            name='Кофе',
+            type=TransactionType.EXPENSE,
+            parent_category=root_cat,
+        )
+        current_month = timezone.localdate().replace(day=1)
+        Budget.objects.create(
+            user=self.user,
+            category=root_cat,
+            period=current_month,
+            currency='RUB',
+            amount_limit=Decimal('1000.00'),
+            alert_threshold=80,
+        )
+        Transaction.objects.create(
+            user=self.user,
+            account=acc,
+            category=child_cat,
+            type=TransactionType.EXPENSE,
+            amount=Decimal('450.00'),
+            date=timezone.now(),
+        )
+        self._send_command('/budget')
+        self.bot_client.send_message.assert_called_once()
+        text = self.bot_client.send_message.call_args.args[1]
+        self.assertIn('Еда', text)
+        self.assertIn('450.00 RUB / 1 000.00 RUB (45%)', text)
 
     def test_balance_truncates_long_message_and_keeps_footer(self) -> None:
         for i in range(150):
