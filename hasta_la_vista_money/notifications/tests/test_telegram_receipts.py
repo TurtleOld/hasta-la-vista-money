@@ -1020,3 +1020,85 @@ class TelegramReceiptFlowTest(TestCase):
         self.assertEqual(result['recovered'], 1)
         mock_schedule.assert_called_once()
         self.assertEqual(mock_schedule.call_args.args[0].pk, stale_log.pk)
+
+    def test_handle_set_account_remembers_last_receipt_account(self) -> None:
+        receipt = self._create_receipt(
+            account=self.sber,
+            total=Decimal('400.00'),
+        )
+        self.receipt_service.handle_set_account(
+            self.user,
+            receipt.pk,
+            self.tbank.pk,
+        )
+        self.connection.refresh_from_db()
+        self.assertEqual(self.connection.last_receipt_account_id, self.tbank.pk)
+
+        resolved = self.receipt_service.resolve_account_for_photo(
+            self.user,
+            self.connection,
+            '',
+        )
+        self.assertEqual(resolved, self.tbank)
+
+    def test_caption_match_remembers_last_receipt_account(self) -> None:
+        resolved_first = self.receipt_service.resolve_account_for_photo(
+            self.user,
+            self.connection,
+            'тинькофф',
+        )
+        self.assertEqual(resolved_first, self.tbank)
+        self.connection.refresh_from_db()
+        self.assertEqual(self.connection.last_receipt_account_id, self.tbank.pk)
+
+        resolved_next = self.receipt_service.resolve_account_for_photo(
+            self.user,
+            self.connection,
+            '',
+        )
+        self.assertEqual(resolved_next, self.tbank)
+
+    def test_resolve_account_falls_back_when_last_receipt_account_archived(
+        self,
+    ) -> None:
+        self.connection.last_receipt_account = self.tbank
+        self.connection.default_account = self.sber
+        self.connection.save(
+            update_fields=['last_receipt_account', 'default_account'],
+        )
+        Account.objects.filter(pk=self.tbank.pk).update(
+            archived_at=timezone.now(),
+        )
+
+        resolved = self.receipt_service.resolve_account_for_photo(
+            self.user,
+            self.connection,
+            '',
+        )
+        self.assertEqual(resolved, self.sber)
+
+        self.connection.default_account = None
+        self.connection.save(update_fields=['default_account'])
+        with patch.object(
+            self.receipt_service.quick_entry_repository,
+            'get_last_used_account_id',
+            return_value=self.usd_account.pk,
+        ):
+            resolved = self.receipt_service.resolve_account_for_photo(
+                self.user,
+                self.connection,
+                '',
+            )
+        self.assertEqual(resolved, self.usd_account)
+
+        with patch.object(
+            self.receipt_service.quick_entry_repository,
+            'get_last_used_account_id',
+            return_value=None,
+        ):
+            resolved = self.receipt_service.resolve_account_for_photo(
+                self.user,
+                self.connection,
+                '',
+            )
+        self.assertIn(resolved, (self.sber, self.usd_account))
