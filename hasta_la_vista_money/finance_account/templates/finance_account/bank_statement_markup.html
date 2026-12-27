@@ -69,7 +69,7 @@
                     <div class="markup-row">
                         <input type="hidden" name="row" value="{{ row.pk }}">
                         <span class="markup-row-check">
-                            {% if row.kind != 'own_c2c' %}<input type="checkbox" name="rows" value="{{ row.pk }}" class="bulk-row" aria-label="{% translate 'Выбрать строку' %}">{% endif %}
+                            {% if row.kind != 'own_c2c' %}<input type="checkbox" name="rows" value="{{ row.pk }}" class="bulk-row" aria-label="{% translate 'Выбрать строку' %}"{% if item.prechecked %} checked{% endif %}>{% endif %}
                         </span>
                         <div class="finances-icon {% if row.transaction_type == 'income' %}finances-positive{% else %}finances-negative{% endif %}">
                             {% if row.transaction_type == 'income' %}
