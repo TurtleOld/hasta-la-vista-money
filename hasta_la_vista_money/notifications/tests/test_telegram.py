@@ -1342,9 +1342,25 @@ class TelegramProfileAndCommandTest(TestCase):
         TELEGRAM_BOT_USERNAME='hlvm_test_bot',
     )
     def test_profile_generate_link_and_disconnect_and_test(self) -> None:
-        resp_link = self.client.post(reverse('notifications:telegram_link'))
-        self.assertEqual(resp_link.status_code, 200)
-        self.assertContains(resp_link, 'https://t.me/hlvm_test_bot?start=')
+        resp_link = self.client.post(
+            reverse('notifications:telegram_link'),
+        )
+        self.assertEqual(resp_link.status_code, 302)
+        resp_link_page = self.client.get(resp_link['Location'])
+        self.assertEqual(resp_link_page.status_code, 200)
+        self.assertContains(
+            resp_link_page,
+            'https://t.me/hlvm_test_bot?start=',
+        )
+        resp_link_reload = self.client.get(
+            self.profile_url,
+            {'tab': 'notifications'},
+        )
+        self.assertEqual(resp_link_reload.status_code, 200)
+        self.assertNotContains(
+            resp_link_reload,
+            'https://t.me/hlvm_test_bot?start=',
+        )
         self.assertTrue(
             TelegramLinkToken.objects.filter(user=self.user).exists(),
         )
