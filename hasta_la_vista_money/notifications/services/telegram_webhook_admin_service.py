@@ -68,6 +68,9 @@ def sanitize_url_for_display(url: str) -> str:
 
 
 def build_default_webhook_url() -> str:
+    override_url = _setting_value('TELEGRAM_WEBHOOK_URL')
+    if override_url:
+        return validate_https_url(override_url)
     base_url = _setting_value('BASE_URL')
     if not base_url:
         msg = 'BASE_URL is not configured.'
@@ -93,9 +96,12 @@ class TelegramWebhookAdminService:
         token_configured = bool(_setting_value('TELEGRAM_BOT_TOKEN'))
         secret_configured = bool(_setting_value('TELEGRAM_WEBHOOK_SECRET'))
         base_url_configured = bool(_setting_value('BASE_URL'))
+        webhook_url_override_configured = bool(
+            _setting_value('TELEGRAM_WEBHOOK_URL'),
+        )
 
         default_webhook_url = ''
-        if base_url_configured:
+        if webhook_url_override_configured or base_url_configured:
             try:
                 default_webhook_url = sanitize_url_for_display(
                     build_default_webhook_url(),
