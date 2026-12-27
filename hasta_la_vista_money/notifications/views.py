@@ -18,6 +18,7 @@ from django.utils.translation import gettext_lazy as _
 from django.views import View
 from django.views.generic import TemplateView
 
+from hasta_la_vista_money import constants
 from hasta_la_vista_money.notifications.forms import (
     NotificationPreferencesForm,
     TelegramDefaultAccountForm,
@@ -302,16 +303,12 @@ class TelegramLinkGenerateView(LoginRequiredMixin, View):
             )
             return _profile_notifications_redirect(user)
         raw_token, token_obj, deep_link = link_service.create_link_token(user)
-        context = profile_page_context(
-            request,
-            tab='notifications',
-            telegram_link_data={
-                'token': raw_token,
-                'deep_link': deep_link,
-                'expires_at': token_obj.expires_at,
-            },
-        )
-        return render(request, 'users/profile.html', context)
+        request.session[constants.SESSION_KEY_TELEGRAM_LINK] = {
+            'token': raw_token,
+            'deep_link': deep_link,
+            'expires_at': token_obj.expires_at.isoformat(),
+        }
+        return _profile_notifications_redirect(user)
 
 
 class TelegramDisconnectView(LoginRequiredMixin, View):
@@ -385,18 +382,14 @@ class FamilyTelegramLinkGenerateView(LoginRequiredMixin, View):
             user,
             group,
         )
-        context = profile_page_context(
-            request,
-            tab='notifications',
-            family_telegram_link_data={
-                'group_id': group.pk,
-                'group_name': group.name,
-                'token': raw_token,
-                'deep_link': deep_link,
-                'expires_at': token_obj.expires_at,
-            },
-        )
-        return render(request, 'users/profile.html', context)
+        request.session[constants.SESSION_KEY_FAMILY_TELEGRAM_LINK] = {
+            'group_id': group.pk,
+            'group_name': group.name,
+            'token': raw_token,
+            'deep_link': deep_link,
+            'expires_at': token_obj.expires_at.isoformat(),
+        }
+        return _profile_notifications_redirect(user)
 
 
 class FamilyTelegramToggleAlertsView(LoginRequiredMixin, View):
@@ -461,7 +454,8 @@ class SuperuserTelegramWebhookBaseView(
 
 
 class TelegramWebhookStatusView(SuperuserTelegramWebhookBaseView):
-    def post(self, request: HttpRequest) -> HttpResponse:
+    def post(self, request: HttpRequest) -> HttpResponseRedirect:
+        user = cast('User', request.user)
         service = _telegram_webhook_admin_service(request)
         status_data = service.get_status(include_live=True)
         if status_data['live_error']:
@@ -479,12 +473,10 @@ class TelegramWebhookStatusView(SuperuserTelegramWebhookBaseView):
                 request,
                 _('Статус Telegram webhook обновлён.'),
             )
-        context = profile_page_context(
-            request,
-            tab='notifications',
-            telegram_webhook_status=status_data,
+        request.session[constants.SESSION_KEY_TELEGRAM_WEBHOOK_INFO] = (
+            status_data
         )
-        return render(request, 'users/profile.html', context)
+        return _profile_notifications_redirect(user)
 
 
 class TelegramWebhookRegisterView(SuperuserTelegramWebhookBaseView):

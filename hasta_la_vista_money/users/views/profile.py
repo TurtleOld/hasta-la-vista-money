@@ -1,6 +1,7 @@
 import json
 from csv import writer
 from dataclasses import replace
+from datetime import datetime
 from functools import partial
 from io import StringIO
 from typing import TYPE_CHECKING, Any, Final, cast
@@ -102,6 +103,15 @@ def _statistics_filter(
     )
 
 
+def _deserialize_link_data(raw: Any) -> dict[str, Any] | None:
+    if not isinstance(raw, dict):
+        return None
+    expires_at = raw.get('expires_at')
+    if isinstance(expires_at, str):
+        return {**raw, 'expires_at': datetime.fromisoformat(expires_at)}
+    return raw
+
+
 def profile_page_context(
     request: HttpRequest,
     *,
@@ -155,7 +165,23 @@ def profile_page_context(
             instance=telegram_connection,
             user=user,
         )
+    if telegram_link_data is None:
+        telegram_link_data = _deserialize_link_data(
+            request.session.pop(constants.SESSION_KEY_TELEGRAM_LINK, None),
+        )
+    if family_telegram_link_data is None:
+        family_telegram_link_data = _deserialize_link_data(
+            request.session.pop(
+                constants.SESSION_KEY_FAMILY_TELEGRAM_LINK,
+                None,
+            ),
+        )
     webhook_status: dict[str, Any] | None = telegram_webhook_status
+    if webhook_status is None and user.is_superuser:
+        webhook_status = request.session.pop(
+            constants.SESSION_KEY_TELEGRAM_WEBHOOK_INFO,
+            None,
+        )
     if webhook_status is None and user.is_superuser:
         webhook_admin_service = (
             container.notifications.telegram_webhook_admin_service()

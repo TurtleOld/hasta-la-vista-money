@@ -523,6 +523,9 @@ MONTH_NAMES: Final = {
 SESSION_COOKIE_AGE: Final = 60 * 60 * 24 * 30
 ANALYTICS_CURRENCY_SESSION_KEY: Final = 'analytics_currency'
 ANALYTICS_CURRENCY_PARAM: Final = 'currency'
+SESSION_KEY_TELEGRAM_LINK: Final = 'telegram_link_data'
+SESSION_KEY_FAMILY_TELEGRAM_LINK: Final = 'family_telegram_link_data'
+SESSION_KEY_TELEGRAM_WEBHOOK_INFO: Final = 'telegram_webhook_status'
 
 SUCCESS_WEBHOOKS: Final = 'Webhook processed successfully'
 

@@ -382,8 +382,16 @@ class FamilyTelegramBindingAndViewsTest(FamilyTelegramBaseTestCase):
             return_value=True,
         ):
             resp_link = self.client.post(link_url)
-        self.assertEqual(resp_link.status_code, 200)
-        self.assertContains(resp_link, '/connect_family ')
+        self.assertEqual(resp_link.status_code, 302)
+        resp_link_page = self.client.get(resp_link['Location'])
+        self.assertEqual(resp_link_page.status_code, 200)
+        self.assertContains(resp_link_page, '/connect_family ')
+        resp_link_reload = self.client.get(
+            f'{reverse("users:profile", args=[self.owner.pk])}'
+            '?tab=notifications',
+        )
+        self.assertEqual(resp_link_reload.status_code, 200)
+        self.assertNotContains(resp_link_reload, '/connect_family ')
 
         resp_alerts = self.client.post(
             alerts_url,

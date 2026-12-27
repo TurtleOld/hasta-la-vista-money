@@ -254,7 +254,7 @@
   font-weight: 800 !important;
 }
 
-.profile-app .form-group input,
+.profile-app .form-group input:not([type="checkbox"]):not([type="radio"]),
 .profile-app .form-group select,
 .profile-app .form-group textarea {
   background: var(--profile-surface) !important;
@@ -262,11 +262,23 @@
   color: var(--profile-text) !important;
 }
 
-.profile-app .form-group input:focus,
+.profile-app .form-group input:not([type="checkbox"]):not([type="radio"]):focus,
 .profile-app .form-group select:focus,
 .profile-app .form-group textarea:focus {
   border-color: var(--profile-accent) !important;
   box-shadow: 0 0 0 3px color-mix(in oklab, var(--profile-accent) 24%, transparent) !important;
+}
+
+.profile-app .form-group input[type="checkbox"]:not(:checked),
+.profile-app .form-group input[type="radio"]:not(:checked) {
+  background-color: var(--profile-surface);
+  border-color: var(--profile-border);
+}
+
+.profile-app .form-group input[type="checkbox"]:checked,
+.profile-app .form-group input[type="radio"]:checked {
+  background-color: var(--profile-accent);
+  border-color: var(--profile-accent);
 }
 
 .profile-field-error {
