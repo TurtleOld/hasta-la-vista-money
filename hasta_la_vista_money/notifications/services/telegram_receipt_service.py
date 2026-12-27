@@ -207,8 +207,15 @@ class TelegramReceiptService:
         if caption.strip():
             matched, _rest = match_account_in_text(caption, accounts)
             if matched is not None:
+                self.connection_repository.set_last_receipt_account(
+                    user,
+                    matched.pk,
+                )
                 return matched
         by_id = {account.pk: account for account in accounts}
+        last_receipt_id = connection.last_receipt_account_id
+        if last_receipt_id is not None and last_receipt_id in by_id:
+            return by_id[last_receipt_id]
         default_id = connection.default_account_id
         if default_id is not None and default_id in by_id:
             return by_id[default_id]
@@ -507,6 +514,7 @@ class TelegramReceiptService:
                 text=escape(str(exc)),
                 callback_answer=str(exc),
             )
+        self.connection_repository.set_last_receipt_account(user, account.pk)
         refreshed = self.receipt_repository.get_receipt_for_user(
             user,
             receipt.pk,
