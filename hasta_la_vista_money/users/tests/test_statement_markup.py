@@ -720,6 +720,315 @@ class StatementMarkupTest(StatementMarkupFixture):
             },
         )
 
+    def test_overlapping_statement_closes_tx_transfer_and_receipt_rows(
+        self,
+    ) -> None:
+        """All 4 overlap rows from an earlier statement close as duplicates."""
+        tz = timezone.get_current_timezone()
+        day_18 = datetime(2026, 12, 18, 12, tzinfo=tz)
+        day_19 = datetime(2026, 12, 19, 12, tzinfo=tz)
+        category = self._category('Транспорт')
+        ozon = Account.objects.create(
+            user=self.user,
+            name_account='Ozon',
+            balance=Decimal('0.00'),
+            currency='RUB',
+        )
+        seller_1 = Seller.objects.create(
+            user=self.user,
+            name_seller='SIDYAKOVA',
+        )
+        seller_2 = Seller.objects.create(user=self.user, name_seller='GRASS')
+        earlier = BankStatementUpload.objects.create(
+            user=self.user,
+            account=self.account,
+            pdf_file='rosdorbank-23.pdf',
+            file_hash='file-23',
+        )
+        BankStatementUpload.objects.filter(pk=self.upload.pk).update(
+            file_hash='file-24',
+        )
+        self.upload.refresh_from_db()
+
+        movement = Transaction.objects.create(
+            user=self.user,
+            account=self.account,
+            category=category,
+            type='expense',
+            amount=Decimal('73.00'),
+            date=day_18,
+            source_file_hash='file-23',
+        )
+        transfer = TransferMoneyLog.objects.create(
+            user=self.user,
+            from_account=self.account,
+            to_account=ozon,
+            amount=Decimal('2034.00'),
+            exchange_date=day_18,
+        )
+        receipt_1 = Receipt.objects.create(
+            user=self.user,
+            account=self.account,
+            seller=seller_1,
+            operation_type=constants.RECEIPT_OPERATION_PURCHASE,
+            total_sum=Decimal('2407.60'),
+            receipt_date=day_18,
+        )
+        receipt_2 = Receipt.objects.create(
+            user=self.user,
+            account=self.account,
+            seller=seller_2,
+            operation_type=constants.RECEIPT_OPERATION_PURCHASE,
+            total_sum=Decimal('3994.00'),
+            receipt_date=day_19,
+        )
+        BankStatementRow.objects.create(
+            upload=earlier,
+            transaction=movement,
+            transaction_type='expense',
+            transaction_date=day_18,
+            amount=Decimal('73.00'),
+            source_row_position=0,
+            kind='card',
+            decision=BankStatementRow.Decision.NEW,
+        )
+        BankStatementRow.objects.create(
+            upload=earlier,
+            transfer=transfer,
+            transaction_type='expense',
+            transaction_date=day_18,
+            amount=Decimal('2034.00'),
+            source_row_position=1,
+            kind='own_c2c',
+            decision=BankStatementRow.Decision.TRANSFERRED,
+        )
+        BankStatementRow.objects.create(
+            upload=earlier,
+            receipt=receipt_1,
+            transaction_type='expense',
+            transaction_date=day_18,
+            amount=Decimal('2407.60'),
+            source_row_position=2,
+            kind='card',
+            decision=BankStatementRow.Decision.ALREADY_RECORDED,
+        )
+        BankStatementRow.objects.create(
+            upload=earlier,
+            receipt=receipt_2,
+            transaction_type='expense',
+            transaction_date=day_19,
+            amount=Decimal('3994.00'),
+            source_row_position=3,
+            kind='c2b',
+            decision=BankStatementRow.Decision.ALREADY_RECORDED,
+        )
+
+        row_tx = BankStatementRow.objects.create(
+            upload=self.upload,
+            transaction_type='expense',
+            transaction_date=day_18,
+            amount=Decimal('73.00'),
+            source_row_position=0,
+            kind='card',
+            decision=BankStatementRow.Decision.AWAITING_MARKUP,
+        )
+        row_transfer = BankStatementRow.objects.create(
+            upload=self.upload,
+            transaction_type='expense',
+            transaction_date=day_18,
+            amount=Decimal('2034.00'),
+            source_row_position=1,
+            kind='own_c2c',
+            decision=BankStatementRow.Decision.AWAITING_MARKUP,
+        )
+        row_receipt_1 = BankStatementRow.objects.create(
+            upload=self.upload,
+            transaction_type='expense',
+            transaction_date=day_18,
+            amount=Decimal('2407.60'),
+            source_row_position=2,
+            kind='card',
+            decision=BankStatementRow.Decision.AWAITING_MARKUP,
+        )
+        row_receipt_2 = BankStatementRow.objects.create(
+            upload=self.upload,
+            transaction_type='expense',
+            transaction_date=day_19,
+            amount=Decimal('3994.00'),
+            source_row_position=3,
+            kind='c2b',
+            decision=BankStatementRow.Decision.AWAITING_MARKUP,
+        )
+
+        duplicates = self.service.probable_duplicates(self.upload)
+        overlap = (row_tx, row_transfer, row_receipt_1, row_receipt_2)
+        self.assertEqual(set(duplicates), {row.pk for row in overlap})
+        for row in overlap:
+            self.assertTrue(duplicates[row.pk].claimed)
+
+        decided, failed = self.service.decide_many(
+            self.upload.pk,
+            self.user.pk,
+            {row.pk: ('linked', None) for row in overlap},
+        )
+
+        self.assertEqual((decided, failed), (4, 0))
+        self.account.refresh_from_db()
+        self.assertEqual(self.account.balance, Decimal('1000.00'))
+        self.assertEqual(Transaction.objects.count(), 1)
+        self.assertEqual(TransferMoneyLog.objects.count(), 1)
+        self.assertEqual(Receipt.objects.count(), 2)
+        for row in overlap:
+            row.refresh_from_db()
+            self.assertEqual(
+                row.decision,
+                BankStatementRow.Decision.ALREADY_RECORDED,
+            )
+            self.assertIsNone(row.transaction_id)
+            self.assertIsNone(row.transfer_id)
+            self.assertIsNone(row.receipt_id)
+
+    def test_deleted_transfer_and_receipt_from_earlier_statement_not_flagged(
+        self,
+    ) -> None:
+        tz = timezone.get_current_timezone()
+        day = datetime(2026, 12, 18, 12, tzinfo=tz)
+        ozon = Account.objects.create(
+            user=self.user,
+            name_account='Ozon',
+            balance=Decimal('0.00'),
+            currency='RUB',
+        )
+        seller = Seller.objects.create(user=self.user, name_seller='SIDYAKOVA')
+        earlier = BankStatementUpload.objects.create(
+            user=self.user,
+            account=self.account,
+            pdf_file='rosdorbank-23.pdf',
+            file_hash='file-23',
+        )
+        transfer = TransferMoneyLog.objects.create(
+            user=self.user,
+            from_account=self.account,
+            to_account=ozon,
+            amount=Decimal('2034.00'),
+            exchange_date=day,
+        )
+        receipt = Receipt.objects.create(
+            user=self.user,
+            account=self.account,
+            seller=seller,
+            operation_type=constants.RECEIPT_OPERATION_PURCHASE,
+            total_sum=Decimal('2407.60'),
+            receipt_date=day,
+        )
+        BankStatementRow.objects.create(
+            upload=earlier,
+            transfer=transfer,
+            transaction_type='expense',
+            transaction_date=day,
+            amount=Decimal('2034.00'),
+            source_row_position=0,
+            decision=BankStatementRow.Decision.TRANSFERRED,
+        )
+        BankStatementRow.objects.create(
+            upload=earlier,
+            receipt=receipt,
+            transaction_type='expense',
+            transaction_date=day,
+            amount=Decimal('2407.60'),
+            source_row_position=1,
+            decision=BankStatementRow.Decision.ALREADY_RECORDED,
+        )
+        transfer.delete()
+        receipt.delete()
+
+        row_transfer = BankStatementRow.objects.create(
+            upload=self.upload,
+            transaction_type='expense',
+            transaction_date=day,
+            amount=Decimal('2034.00'),
+            source_row_position=0,
+            decision=BankStatementRow.Decision.AWAITING_MARKUP,
+        )
+        row_receipt = BankStatementRow.objects.create(
+            upload=self.upload,
+            transaction_type='expense',
+            transaction_date=day,
+            amount=Decimal('2407.60'),
+            source_row_position=1,
+            decision=BankStatementRow.Decision.AWAITING_MARKUP,
+        )
+
+        duplicates = self.service.probable_duplicates(self.upload)
+        self.assertNotIn(row_transfer.pk, duplicates)
+        self.assertNotIn(row_receipt.pk, duplicates)
+
+    def test_own_statement_transfer_and_receipt_not_flagged_for_same_file(
+        self,
+    ) -> None:
+        tz = timezone.get_current_timezone()
+        day = datetime(2026, 12, 18, 12, tzinfo=tz)
+        ozon = Account.objects.create(
+            user=self.user,
+            name_account='Ozon',
+            balance=Decimal('0.00'),
+            currency='RUB',
+        )
+        seller = Seller.objects.create(user=self.user, name_seller='SIDYAKOVA')
+        transfer = TransferMoneyLog.objects.create(
+            user=self.user,
+            from_account=self.account,
+            to_account=ozon,
+            amount=Decimal('2034.00'),
+            exchange_date=day,
+        )
+        receipt = Receipt.objects.create(
+            user=self.user,
+            account=self.account,
+            seller=seller,
+            operation_type=constants.RECEIPT_OPERATION_PURCHASE,
+            total_sum=Decimal('2407.60'),
+            receipt_date=day,
+        )
+        BankStatementRow.objects.create(
+            upload=self.upload,
+            transfer=transfer,
+            transaction_type='expense',
+            transaction_date=day,
+            amount=Decimal('2034.00'),
+            source_row_position=0,
+            decision=BankStatementRow.Decision.TRANSFERRED,
+        )
+        BankStatementRow.objects.create(
+            upload=self.upload,
+            receipt=receipt,
+            transaction_type='expense',
+            transaction_date=day,
+            amount=Decimal('2407.60'),
+            source_row_position=1,
+            decision=BankStatementRow.Decision.ALREADY_RECORDED,
+        )
+        row_transfer = BankStatementRow.objects.create(
+            upload=self.upload,
+            transaction_type='expense',
+            transaction_date=day,
+            amount=Decimal('2034.00'),
+            source_row_position=2,
+            decision=BankStatementRow.Decision.AWAITING_MARKUP,
+        )
+        row_receipt = BankStatementRow.objects.create(
+            upload=self.upload,
+            transaction_type='expense',
+            transaction_date=day,
+            amount=Decimal('2407.60'),
+            source_row_position=3,
+            decision=BankStatementRow.Decision.AWAITING_MARKUP,
+        )
+
+        duplicates = self.service.probable_duplicates(self.upload)
+        self.assertNotIn(row_transfer.pk, duplicates)
+        self.assertNotIn(row_receipt.pk, duplicates)
+
 
 OWN_NUMBER = '40817810000000000001'
 
