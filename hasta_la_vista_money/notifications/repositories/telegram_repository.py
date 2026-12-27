@@ -21,14 +21,20 @@ from hasta_la_vista_money.users.models import FamilyGroupMembership, User
 class TelegramConnectionRepository:
     def get_by_user(self, user: 'User') -> TelegramConnection | None:
         return (
-            TelegramConnection.objects.select_related('default_account')
+            TelegramConnection.objects.select_related(
+                'default_account',
+                'last_receipt_account',
+            )
             .filter(user=user)
             .first()
         )
 
     def get_active_by_user(self, user: 'User') -> TelegramConnection | None:
         return (
-            TelegramConnection.objects.select_related('default_account')
+            TelegramConnection.objects.select_related(
+                'default_account',
+                'last_receipt_account',
+            )
             .filter(
                 user=user,
                 is_active=True,
@@ -42,7 +48,10 @@ class TelegramConnectionRepository:
         user: 'User',
     ) -> TelegramConnection | None:
         return (
-            TelegramConnection.objects.select_related('default_account')
+            TelegramConnection.objects.select_related(
+                'default_account',
+                'last_receipt_account',
+            )
             .filter(
                 user=user,
                 is_active=True,
@@ -53,7 +62,11 @@ class TelegramConnectionRepository:
 
     def get_by_chat_id(self, chat_id: int) -> TelegramConnection | None:
         return (
-            TelegramConnection.objects.select_related('user', 'default_account')
+            TelegramConnection.objects.select_related(
+                'user',
+                'default_account',
+                'last_receipt_account',
+            )
             .filter(chat_id=chat_id)
             .first()
         )
@@ -110,6 +123,13 @@ class TelegramConnectionRepository:
             is_active=True,
         ).update(is_active=False)
         return updated > 0
+
+    def set_last_receipt_account(self, user: 'User', account_id: int) -> None:
+        TelegramConnection.objects.filter(
+            user=user,
+            is_active=True,
+            chat_id__gt=0,
+        ).update(last_receipt_account_id=account_id)
 
     def stop_by_chat_id(self, chat_id: int) -> 'User | None':
         connection = (

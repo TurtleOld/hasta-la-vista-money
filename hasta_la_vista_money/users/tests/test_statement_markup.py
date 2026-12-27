@@ -3854,6 +3854,60 @@ class MarkupSuggestionViewTest(StatementMarkupFixture):
         )
         self.assertContains(response, 'Похоже на PYATEROCHKA M')
 
+    def test_page_prechecks_only_unrecorded_rows_with_matched_category(
+        self,
+    ) -> None:
+        groceries = self._category('Продукты')
+        self._merchant_rule('PYATEROCHKA', groceries)
+        matched = self._merchant_row(1, amount='101.00')
+        unmatched = self._merchant_row(2, key='UNKNOWN SHOP', amount='102.00')
+        duplicate = self._merchant_row(3, amount='103.00')
+        if duplicate.transaction_date is None:
+            self.fail('duplicate row has no transaction_date')
+        Transaction.objects.create(
+            user=self.user,
+            account=self.account,
+            category=groceries,
+            type='expense',
+            amount=Decimal('103.00'),
+            date=duplicate.transaction_date,
+        )
+        posted = self._merchant_row(4, amount='104.00')
+        posted.decision = BankStatementRow.Decision.NEW
+        posted.save(update_fields=['decision'])
+        own_transfer = self._merchant_row(
+            5,
+            key='PYATEROCHKA',
+            kind='own_c2c',
+            amount='105.00',
+        )
+
+        response = self._page()
+
+        self.assertContains(
+            response,
+            f'name="rows" value="{matched.pk}" class="bulk-row" '
+            'aria-label="Выбрать строку" checked>',
+        )
+        self.assertContains(
+            response,
+            f'name="rows" value="{unmatched.pk}" class="bulk-row" '
+            'aria-label="Выбрать строку">',
+        )
+        self.assertContains(
+            response,
+            f'name="rows" value="{duplicate.pk}" class="bulk-row" '
+            'aria-label="Выбрать строку">',
+        )
+        self.assertNotContains(
+            response,
+            f'value="{posted.pk}" class="bulk-row"',
+        )
+        self.assertNotContains(
+            response,
+            f'value="{own_transfer.pk}" class="bulk-row"',
+        )
+
     def test_page_offers_the_memory_policy_of_a_merchant_row(self) -> None:
         plain = self._merchant_row(1, amount='101.00')
         universal = self._merchant_row(2, key='OZON', amount='102.00')

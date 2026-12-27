@@ -391,11 +391,19 @@ class TelegramWebhookAdminViewsTest(TestCase):
             },
         ):
             response = self.client.post(self.status_url)
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'https://example.com')
-        self.assertNotContains(response, '?s=1')
-        self.assertNotContains(response, 'timeout')
-        self.assertContains(response, '7')
+        self.assertEqual(response.status_code, 302)
+        status_page = self.client.get(response['Location'])
+        self.assertEqual(status_page.status_code, 200)
+        self.assertContains(status_page, 'https://example.com')
+        self.assertNotContains(status_page, '?s=1')
+        self.assertNotContains(status_page, 'timeout')
+        self.assertContains(status_page, '7')
+        reload_page = self.client.get(
+            f'{reverse("users:profile", args=[self.superuser.pk])}'
+            '?tab=notifications',
+        )
+        self.assertEqual(reload_page.status_code, 200)
+        self.assertNotContains(reload_page, 'Ожидающих обновлений: 7')
 
         with patch.object(
             TelegramBotClient,

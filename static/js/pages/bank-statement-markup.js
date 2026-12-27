@@ -1,16 +1,39 @@
 import { applyCandidateChoice } from '../statement-markup-candidates.mjs';
 
+function syncSelectAll() {
+  const selectAll = document.getElementById('select-all-rows');
+  if (!selectAll) {
+    return;
+  }
+  const boxes = Array.from(document.querySelectorAll('.bulk-row'));
+  if (boxes.length === 0) {
+    selectAll.checked = false;
+    selectAll.indeterminate = false;
+    return;
+  }
+  const checkedCount = boxes.filter(function (box) {
+    return box.checked;
+  }).length;
+  selectAll.checked = checkedCount === boxes.length;
+  selectAll.indeterminate = checkedCount > 0 && checkedCount < boxes.length;
+}
+
 function onSelectAll(event) {
   const checked = event.target.checked;
   document.querySelectorAll('.bulk-row').forEach(function (box) {
     box.checked = checked;
   });
+  event.target.indeterminate = false;
 }
 
 /* «Отложить», «Уже учтена» and a reason of exclusion are three answers to
    one row, so the last one the owner gives clears the other two. */
 function onRowMarkChange(event) {
   const control = event.target;
+  if (control.classList && control.classList.contains('bulk-row')) {
+    syncSelectAll();
+    return;
+  }
   const match = /^(already|defer|exclude)-(\d+)$/.exec(control.name || '');
   if (!match) {
     return;
@@ -56,6 +79,7 @@ function onCandidateClick(event) {
 const selectAll = document.getElementById('select-all-rows');
 if (selectAll) {
   selectAll.addEventListener('change', onSelectAll);
+  syncSelectAll();
 }
 
 const markupForm = document.getElementById('markup-form');

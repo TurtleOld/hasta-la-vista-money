@@ -596,28 +596,41 @@ class BankStatementMarkupView(
             duplicates,
             remembered=remembered,
         )
-        context['rows'] = [
-            {
-                'row': row,
-                'can_transfer': row.kind in TRANSFER_ROW_KINDS,
-                'transfer_account': (
-                    by_number.get(row.counterparty_account)
-                    if row.kind == RosDorBankRowKind.OWN_C2C
-                    else None
-                ),
-                'categories': categories.get(row.transaction_type or '', []),
-                'suggestion': suggestions.get(row.pk),
-                'duplicate': duplicate_labels.get(row.pk),
-                'kind_label': ROW_KIND_LABELS.get(row.kind, ''),
-                'planned': planned.get(row.pk),
-                'refund_default': row.kind == RosDorBankRowKind.CANCEL
-                and not any(
-                    c.name == REFUND_CATEGORY_NAME
-                    for c in categories.get(row.transaction_type or '', [])
-                ),
-            }
-            for row in page
-        ]
+        context['rows'] = []
+        for row in page:
+            row_categories = categories.get(row.transaction_type or '', [])
+            suggestion = suggestions.get(row.pk)
+            duplicate = duplicate_labels.get(row.pk)
+            has_matched_category = (
+                suggestion is not None
+                and suggestion.category_id is not None
+                and any(c.pk == suggestion.category_id for c in row_categories)
+            )
+            context['rows'].append(
+                {
+                    'row': row,
+                    'can_transfer': row.kind in TRANSFER_ROW_KINDS,
+                    'transfer_account': (
+                        by_number.get(row.counterparty_account)
+                        if row.kind == RosDorBankRowKind.OWN_C2C
+                        else None
+                    ),
+                    'categories': row_categories,
+                    'suggestion': suggestion,
+                    'duplicate': duplicate,
+                    'prechecked': (
+                        row.kind != RosDorBankRowKind.OWN_C2C
+                        and not duplicate
+                        and has_matched_category
+                    ),
+                    'kind_label': ROW_KIND_LABELS.get(row.kind, ''),
+                    'planned': planned.get(row.pk),
+                    'refund_default': row.kind == RosDorBankRowKind.CANCEL
+                    and not any(
+                        c.name == REFUND_CATEGORY_NAME for c in row_categories
+                    ),
+                },
+            )
         return context
 
 
