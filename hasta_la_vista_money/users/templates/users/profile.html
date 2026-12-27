@@ -186,7 +186,10 @@
                             <section class="profile-section-card">
                                 <div class="profile-notifications-head">
                                     <h2 class="profile-section-title">{% translate 'Уведомления' %}</h2>
-                                    <p class="profile-help-text profile-timezone-badge">{% blocktranslate %}Расписание уведомлений использует ваш часовой пояс: {{ timezone_name }}.{% endblocktranslate %}</p>
+                                    <p class="profile-help-text profile-timezone-note">
+                                        <span>{% translate 'Расписание уведомлений использует часовой пояс:' %}</span>
+                                        <span class="profile-timezone-badge">{{ timezone_name }}</span>
+                                    </p>
                                 </div>
                                 {% if not email_configured %}
                                     <div class="notifications-hint">

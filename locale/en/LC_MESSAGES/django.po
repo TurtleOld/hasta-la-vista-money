@@ -12618,10 +12618,9 @@ msgstr "Enable site tour"
 msgid "Отключить тур по сайту"
 msgstr "Disable site tour"
 
-#: hasta_la_vista_money/users/templates/users/profile.html:187
-#, python-format
-msgid "Расписание уведомлений использует ваш часовой пояс: %(timezone_name)s."
-msgstr "The notification schedule uses your time zone: %(timezone_name)s."
+#: hasta_la_vista_money/users/templates/users/profile.html:190
+msgid "Расписание уведомлений использует часовой пояс:"
+msgstr "The notification schedule uses time zone:"
 
 #: hasta_la_vista_money/users/templates/users/profile.html:191
 msgid "Почтовый сервер не настроен — Email-уведомления сейчас не отправляются."

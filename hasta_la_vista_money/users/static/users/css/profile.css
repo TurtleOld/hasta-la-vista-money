@@ -458,16 +458,25 @@
   margin: 0;
 }
 
+.profile-timezone-note {
+  align-items: center;
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin: 0;
+}
+
 .profile-timezone-badge {
   background: color-mix(in oklab, var(--profile-surface-2) 68%, var(--profile-surface));
   border: 1px solid var(--profile-border);
   border-radius: 999px;
-  color: var(--profile-muted);
+  color: var(--profile-text);
   display: inline-flex;
-  font-size: 0.78rem;
+  font-size: 0.75rem;
   font-weight: 600;
-  margin: 0;
-  padding: 0.28rem 0.75rem;
+  line-height: 1.2;
+  padding: 0.2rem 0.6rem;
+  white-space: nowrap;
 }
 
 .profile-telegram-card {
