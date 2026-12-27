@@ -460,6 +460,7 @@ class TelegramWebhookService:
         callback_query_id: str,
         chat_id: int,
         from_id: int | None,
+        sender: Any,
         message: Mapping[str, Any],
         data: str,
     ) -> None:
@@ -498,6 +499,7 @@ class TelegramWebhookService:
                 message=message,
                 user=connection.user,
                 data=data,
+                author_label=_author_display_name(sender, connection.user),
             )
         else:
             self._safe_answer(
@@ -713,6 +715,7 @@ class TelegramWebhookService:
                 callback_query_id=callback_query_id,
                 chat_id=group_ctx[0],
                 from_id=group_ctx[2],
+                sender=callback_query.get('from'),
                 message=message,
                 data=data,
             )
@@ -906,6 +909,7 @@ class TelegramWebhookService:
         chat_id: int,
         user: 'User',
         data: str,
+        author_label: str | None = None,
     ) -> QuickEntryResponse | None:
         service = self.quick_entry_service
         if service is None:
@@ -924,6 +928,19 @@ class TelegramWebhookService:
                 data=data,
             )
         result: QuickEntryResponse | None = None
+        if data.startswith(constants.TELEGRAM_CALLBACK_PREFIX_TX_BACK):
+            tx_id = positive_int(
+                data[len(constants.TELEGRAM_CALLBACK_PREFIX_TX_BACK) :],
+            )
+            return (
+                service.handle_show_summary(
+                    user,
+                    tx_id,
+                    author_label=author_label,
+                )
+                if tx_id is not None
+                else None
+            )
         single_handlers = (
             (
                 constants.TELEGRAM_CALLBACK_PREFIX_TX_CAT,
@@ -932,10 +949,6 @@ class TelegramWebhookService:
             (
                 constants.TELEGRAM_CALLBACK_PREFIX_TX_ACC,
                 service.handle_show_accounts,
-            ),
-            (
-                constants.TELEGRAM_CALLBACK_PREFIX_TX_BACK,
-                service.handle_show_summary,
             ),
         )
         for prefix, handler in single_handlers:
@@ -956,7 +969,12 @@ class TelegramWebhookService:
             if data.startswith(prefix):
                 pair = _parse_tx_pair(data[len(prefix) :])
                 return (
-                    pair_handler(user, pair[0], pair[1])
+                    pair_handler(
+                        user,
+                        pair[0],
+                        pair[1],
+                        author_label=author_label,
+                    )
                     if pair is not None
                     else None
                 )
@@ -1066,12 +1084,14 @@ class TelegramWebhookService:
         message: Mapping[str, Any],
         user: 'User',
         data: str,
+        author_label: str | None = None,
     ) -> None:
         result = self._dispatch_tx_callback(
             callback_query_id=callback_query_id,
             chat_id=chat_id,
             user=user,
             data=data,
+            author_label=author_label,
         )
         self._deliver_callback_response(
             callback_query_id=callback_query_id,

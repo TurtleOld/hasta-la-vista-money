@@ -83,7 +83,7 @@ def _notification_belongs_to_group(
         for item in raw_members
         if isinstance(item, int) and not isinstance(item, bool)
     }
-    return bool(target_ids) and target_ids.issubset(member_ids)
+    return bool(target_ids) and target_ids == member_ids
 
 
 class FamilyTelegramChatService:
@@ -131,7 +131,7 @@ class FamilyTelegramChatService:
         else:
             Group.objects.select_for_update().filter(pk=group_id).first()
 
-    def _require_owner(self, user: 'User', group: Group) -> None:
+    def require_owner(self, user: 'User', group: Group) -> None:
         if not self.chat_repository.is_owner(group.pk, user):
             raise PermissionDenied(
                 _('Только владелец группы может управлять семейным чатом.'),
@@ -142,7 +142,7 @@ class FamilyTelegramChatService:
         user: 'User',
         group: Group,
     ) -> tuple[str, FamilyTelegramLinkToken, str]:
-        self._require_owner(user, group)
+        self.require_owner(user, group)
         raw_token = secrets.token_urlsafe(constants.TELEGRAM_LINK_TOKEN_BYTES)
         token_hash = _hash_token(raw_token)
         now = timezone.now()
@@ -266,7 +266,7 @@ class FamilyTelegramChatService:
         )
 
     def disconnect(self, user: 'User', group: Group) -> bool:
-        self._require_owner(user, group)
+        self.require_owner(user, group)
         with transaction.atomic():
             self._lock_group(group.pk)
             removed = self.chat_repository.disconnect_group(group)
@@ -320,7 +320,7 @@ class FamilyTelegramChatService:
         *,
         enabled: bool,
     ) -> FamilyTelegramChat | None:
-        self._require_owner(user, group)
+        self.require_owner(user, group)
         with transaction.atomic():
             self._lock_group(group.pk)
             return self.chat_repository.set_send_family_alerts(
@@ -383,7 +383,7 @@ class FamilyTelegramChatService:
         self,
         family_chat: FamilyTelegramChat,
         text: str,
-    ) -> tuple[bool, str]:
+    ) -> tuple[bool, str, bool]:
         chat_id = family_chat.chat_id
         try:
             self.bot_client.send_message(chat_id, text)
@@ -405,13 +405,49 @@ class FamilyTelegramChatService:
                             self.deactivate_by_chat_id(
                                 exc.migrate_to_chat_id,
                             )
-                        return False, format_delivery_error(retry_exc)
-                    return True, ''
-                return False, format_delivery_error(exc)
+                        return (
+                            False,
+                            format_delivery_error(retry_exc),
+                            retry_exc.retryable,
+                        )
+                    return True, '', False
+                return False, format_delivery_error(exc), exc.retryable
             if exc.is_permanent_blocked:
                 self.deactivate_by_chat_id(chat_id)
-            return False, format_delivery_error(exc)
-        return True, ''
+            return False, format_delivery_error(exc), exc.retryable
+        return True, '', False
+
+    def _dispatch_chat_alert(
+        self,
+        family_chat: FamilyTelegramChat,
+        notification: Notification,
+    ) -> tuple[bool, bool]:
+        log = self.alert_log_repository.claim(
+            family_chat,
+            dedup_key=notification.dedup_key,
+            kind=notification.kind,
+        )
+        if log is None:
+            return False, False
+        text = _format_family_alert_html(family_chat.group.name, notification)
+        ok, err, retryable = self._send_alert_with_migration_retry(
+            family_chat,
+            text,
+        )
+        if ok:
+            self.alert_log_repository.mark_sent(
+                log.pk,
+                sent_at=timezone.now(),
+            )
+            return True, False
+        if retryable:
+            self.alert_log_repository.release(log.pk)
+            return False, False
+        self.alert_log_repository.mark_failed(log.pk, error_message=err)
+        deactivated = not self.chat_repository.get_active_by_chat_id(
+            family_chat.chat_id,
+        )
+        return False, deactivated
 
     def dispatch_family_alerts(self) -> int:
         if not self.bot_client.is_configured():
@@ -440,34 +476,12 @@ class FamilyTelegramChatService:
                 if notification.dedup_key in seen_keys:
                     continue
                 seen_keys.add(notification.dedup_key)
-                log = self.alert_log_repository.claim(
+                sent, deactivated = self._dispatch_chat_alert(
                     family_chat,
-                    dedup_key=notification.dedup_key,
-                    kind=notification.kind,
-                )
-                if log is None:
-                    continue
-                text = _format_family_alert_html(
-                    family_chat.group.name,
                     notification,
                 )
-                ok, err = self._send_alert_with_migration_retry(
-                    family_chat,
-                    text,
-                )
-                if ok:
-                    self.alert_log_repository.mark_sent(
-                        log.pk,
-                        sent_at=timezone.now(),
-                    )
+                if sent:
                     sent_count += 1
-                else:
-                    self.alert_log_repository.mark_failed(
-                        log.pk,
-                        error_message=err,
-                    )
-                    if not self.chat_repository.get_active_by_chat_id(
-                        family_chat.chat_id,
-                    ):
-                        break
+                elif deactivated:
+                    break
         return sent_count

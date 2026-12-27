@@ -550,12 +550,14 @@ class TelegramQuickEntryService:
         self,
         user: User,
         transaction_id: int,
+        *,
+        author_label: str | None = None,
     ) -> QuickEntryResponse:
         tx, err = self._get_editable_tx(user, transaction_id)
         if tx is None:
             return QuickEntryResponse(text=escape(err), callback_answer=err)
         return QuickEntryResponse(
-            text=_tx_summary_text(tx, tx.account),
+            text=_tx_summary_text(tx, tx.account, author_label=author_label),
             reply_markup=_tx_actions_markup(tx.pk),
             edit_message=True,
         )
@@ -610,6 +612,8 @@ class TelegramQuickEntryService:
         user: User,
         transaction_id: int,
         category_id: int,
+        *,
+        author_label: str | None = None,
     ) -> QuickEntryResponse:
         tx, err = self._get_editable_tx(user, transaction_id)
         if tx is None:
@@ -645,7 +649,11 @@ class TelegramQuickEntryService:
             updated.account_id,
         )
         return QuickEntryResponse(
-            text=_tx_summary_text(updated, refreshed_account or tx.account),
+            text=_tx_summary_text(
+                updated,
+                refreshed_account or tx.account,
+                author_label=author_label,
+            ),
             reply_markup=_tx_actions_markup(updated.pk),
             callback_answer=_('Категория обновлена.'),
             edit_message=True,
@@ -706,6 +714,8 @@ class TelegramQuickEntryService:
         user: User,
         transaction_id: int,
         account_id: int,
+        *,
+        author_label: str | None = None,
     ) -> QuickEntryResponse:
         tx, err = self._get_editable_tx(user, transaction_id)
         if tx is None:
@@ -743,7 +753,11 @@ class TelegramQuickEntryService:
             account.pk,
         )
         return QuickEntryResponse(
-            text=_tx_summary_text(updated, refreshed_account or account),
+            text=_tx_summary_text(
+                updated,
+                refreshed_account or account,
+                author_label=author_label,
+            ),
             reply_markup=_tx_actions_markup(updated.pk),
             callback_answer=_('Счёт обновлён.'),
             edit_message=True,

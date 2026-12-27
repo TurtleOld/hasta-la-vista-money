@@ -146,6 +146,8 @@ class TelegramQuickEntryServiceProtocol(Protocol):
         self,
         user: 'User',
         transaction_id: int,
+        *,
+        author_label: str | None = None,
     ) -> 'QuickEntryResponse': ...
 
     def handle_show_categories(
@@ -159,6 +161,8 @@ class TelegramQuickEntryServiceProtocol(Protocol):
         user: 'User',
         transaction_id: int,
         category_id: int,
+        *,
+        author_label: str | None = None,
     ) -> 'QuickEntryResponse': ...
 
     def handle_show_accounts(
@@ -172,6 +176,8 @@ class TelegramQuickEntryServiceProtocol(Protocol):
         user: 'User',
         transaction_id: int,
         account_id: int,
+        *,
+        author_label: str | None = None,
     ) -> 'QuickEntryResponse': ...
 
     def handle_delete_transaction(
@@ -243,6 +249,8 @@ class FamilyTelegramChatServiceProtocol(Protocol):
         self,
         group_ids: Sequence[int],
     ) -> dict[int, 'FamilyTelegramChat']: ...
+
+    def require_owner(self, user: 'User', group: 'Group') -> None: ...
 
     def create_link_token(
         self,

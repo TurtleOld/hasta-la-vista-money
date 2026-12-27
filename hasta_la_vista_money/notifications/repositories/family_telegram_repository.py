@@ -267,6 +267,12 @@ class FamilyTelegramAlertLogRepository:
             ],
         )
 
+    def release(self, log_id: int) -> None:
+        FamilyTelegramAlertLog.objects.filter(
+            pk=log_id,
+            status=NotificationDeliveryLog.Status.PENDING,
+        ).delete()
+
     def list_active_family_notifications(
         self,
         members: Sequence[User],

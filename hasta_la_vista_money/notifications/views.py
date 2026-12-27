@@ -374,6 +374,7 @@ class FamilyTelegramLinkGenerateView(LoginRequiredMixin, View):
         user = cast('User', request.user)
         group = get_object_or_404(Group, pk=group_pk)
         family_service = _family_telegram_chat_service(request)
+        family_service.require_owner(user, group)
         if not family_service.is_configured():
             messages.error(
                 request,
