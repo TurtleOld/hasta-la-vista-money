@@ -395,6 +395,10 @@
   margin-top: 1.25rem;
 }
 
+.profile-button-inline {
+  margin-top: 0;
+}
+
 .profile-button-secondary {
   background: var(--profile-surface);
   color: var(--profile-text);
