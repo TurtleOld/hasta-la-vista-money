@@ -1,5 +1,19 @@
 # История изменений
 
+## [2.31.1](https://github.com/TurtleOld/hasta-la-vista-money/compare/v2.31.0...v2.31.1) (2026-12-27)
+
+
+### 🐛 Исправления
+
+* **finance_account:** pre-check statement markup rows with matched category ([#1390](https://github.com/TurtleOld/hasta-la-vista-money/issues/1390)) ([f400f4f](https://github.com/TurtleOld/hasta-la-vista-money/commit/f400f4f23f4646c9bfd133882095765efcdfab5a))
+* **notifications:** add optional TELEGRAM_WEBHOOK_URL setting ([b3df81c](https://github.com/TurtleOld/hasta-la-vista-money/commit/b3df81c2c4ab88d8deb39cd1e020970a6b0ad196))
+* **notifications:** remember last receipt account in Telegram ([#1389](https://github.com/TurtleOld/hasta-la-vista-money/issues/1389)) ([fdac468](https://github.com/TurtleOld/hasta-la-vista-money/commit/fdac468a1309fb0e7f8a4f9d5a109d93828de318))
+* **notifications:** use PRG redirect for Telegram link and webhook status views ([#1388](https://github.com/TurtleOld/hasta-la-vista-money/issues/1388)) ([59c329f](https://github.com/TurtleOld/hasta-la-vista-money/commit/59c329f93461de27e0efcceb4d0210fb184ab5ea))
+* **users:** align Telegram admin webhook buttons in profile ([#1384](https://github.com/TurtleOld/hasta-la-vista-money/issues/1384)) ([af91c00](https://github.com/TurtleOld/hasta-la-vista-money/commit/af91c0069fe5b90fada1ac75aede17de3e513ec8))
+* **users:** deduplicate overlapping statement rows linked to receipts and transfers ([#1391](https://github.com/TurtleOld/hasta-la-vista-money/issues/1391)) ([fca974d](https://github.com/TurtleOld/hasta-la-vista-money/commit/fca974ddf1eb7521bf3e668f774edf1ed65cdf5f))
+* **users:** polish notifications settings layout and controls in profile ([#1392](https://github.com/TurtleOld/hasta-la-vista-money/issues/1392)) ([f79fd51](https://github.com/TurtleOld/hasta-la-vista-money/commit/f79fd51a532e8d47a33bdd9b2df3d755f9d899ec))
+* **users:** restore checked state styling for checkboxes in profile ([#1387](https://github.com/TurtleOld/hasta-la-vista-money/issues/1387)) ([576c292](https://github.com/TurtleOld/hasta-la-vista-money/commit/576c2928dbba534260663a00c4a1540b52daaba5))
+
 ## [2.31.0](https://github.com/TurtleOld/hasta-la-vista-money/compare/v2.30.1...v2.31.0) (2026-12-27)
 
 
