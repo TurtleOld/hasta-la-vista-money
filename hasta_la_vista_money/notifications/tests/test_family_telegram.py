@@ -1,0 +1,860 @@
+from datetime import timedelta
+from decimal import Decimal
+from typing import Any
+from unittest.mock import patch
+
+from django.contrib.auth.models import Group
+from django.core.cache import cache
+from django.test import TestCase, override_settings
+from django.urls import reverse
+from django.utils import timezone
+
+from config.containers import ApplicationContainer
+from hasta_la_vista_money import constants
+from hasta_la_vista_money.budget.models import Budget
+from hasta_la_vista_money.finance_account.models import Account
+from hasta_la_vista_money.notifications.models import (
+    FamilyTelegramAlertLog,
+    FamilyTelegramChat,
+    FamilyTelegramLinkToken,
+    Notification,
+    TelegramConnection,
+)
+from hasta_la_vista_money.notifications.services.telegram_client import (
+    TelegramBotAPIError,
+)
+from hasta_la_vista_money.notifications.services.telegram_webhook_service import (  # noqa: E501
+    TelegramWebhookService,
+)
+from hasta_la_vista_money.transactions.models import (
+    Category,
+    Transaction,
+    TransactionType,
+)
+from hasta_la_vista_money.users.models import FamilyGroupMembership, User
+
+GROUP_CHAT_ID = -1001234567890
+NEW_GROUP_CHAT_ID = -1009876543210
+OWNER_TG_ID = 111001
+VIEWER_TG_ID = 222002
+OUTSIDER_TG_ID = 333003
+
+
+class _FakeBotClient:
+    def __init__(self) -> None:
+        self.configured = True
+        self.sent: list[dict[str, Any]] = []
+        self.edited: list[dict[str, Any]] = []
+        self.answers: list[dict[str, Any]] = []
+        self.send_side_effects: list[Exception | dict[str, Any]] = []
+
+    def is_configured(self) -> bool:
+        return self.configured
+
+    def send_message(
+        self,
+        chat_id: int,
+        text: str,
+        *,
+        reply_markup: dict[str, Any] | None = None,
+        parse_mode: str | None = 'HTML',
+    ) -> dict[str, Any]:
+        if self.send_side_effects:
+            effect = self.send_side_effects.pop(0)
+            if isinstance(effect, Exception):
+                raise effect
+            return effect
+        item = {
+            'chat_id': chat_id,
+            'text': text,
+            'reply_markup': reply_markup,
+            'parse_mode': parse_mode,
+        }
+        self.sent.append(item)
+        return {'message_id': len(self.sent)}
+
+    def answer_callback_query(
+        self,
+        callback_query_id: str,
+        *,
+        text: str = '',
+        show_alert: bool = False,
+    ) -> None:
+        self.answers.append(
+            {
+                'callback_query_id': callback_query_id,
+                'text': text,
+                'show_alert': show_alert,
+            },
+        )
+
+    def edit_message_text(
+        self,
+        chat_id: int,
+        message_id: int,
+        text: str,
+        *,
+        reply_markup: dict[str, Any] | None = None,
+        parse_mode: str | None = 'HTML',
+    ) -> None:
+        self.edited.append(
+            {
+                'chat_id': chat_id,
+                'message_id': message_id,
+                'text': text,
+                'reply_markup': reply_markup,
+                'parse_mode': parse_mode,
+            },
+        )
+
+    def edit_message_reply_markup(
+        self,
+        chat_id: int,
+        message_id: int,
+        *,
+        reply_markup: dict[str, Any] | None = None,
+    ) -> None:
+        del chat_id, message_id, reply_markup
+
+    def set_my_commands(self, commands: Any) -> bool:
+        del commands
+        return True
+
+    def set_webhook(self, url: str, *, secret_token: str) -> bool:
+        del url, secret_token
+        return True
+
+    def get_webhook_info(self) -> dict[str, Any]:
+        return {}
+
+    def delete_webhook(self) -> bool:
+        return True
+
+    def get_file(self, file_id: str) -> dict[str, Any]:
+        del file_id
+        return {}
+
+    def download_file(
+        self,
+        file_path: str,
+        *,
+        max_bytes: int | None = None,
+    ) -> bytes:
+        del file_path, max_bytes
+        return b''
+
+
+@override_settings(
+    TELEGRAM_BOT_TOKEN='test-bot-token',
+    TELEGRAM_BOT_USERNAME='hlvm_test_bot',
+)
+class FamilyTelegramBaseTestCase(TestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        cache.clear()
+        self.container = ApplicationContainer()
+        self.bot = _FakeBotClient()
+        self.owner = User.objects.create_user(
+            username='owner_tg',
+            email='owner@example.com',
+            first_name='Александр',
+        )
+        self.viewer = User.objects.create_user(
+            username='viewer_tg',
+            email='viewer@example.com',
+            first_name='Мария',
+        )
+        self.outsider = User.objects.create_user(
+            username='outsider_tg',
+            email='outsider@example.com',
+            first_name='Иван',
+        )
+        self.group = Group.objects.create(name='Семья')
+        self.owner.groups.add(self.group)
+        self.viewer.groups.add(self.group)
+        FamilyGroupMembership.objects.create(
+            group=self.group,
+            user=self.owner,
+            role=FamilyGroupMembership.Role.OWNER,
+        )
+        FamilyGroupMembership.objects.create(
+            group=self.group,
+            user=self.viewer,
+            role=FamilyGroupMembership.Role.VIEWER,
+        )
+        self.owner_conn = TelegramConnection.objects.create(
+            user=self.owner,
+            chat_id=OWNER_TG_ID,
+            telegram_username='owner_tg',
+            is_active=True,
+            connected_at=timezone.now(),
+        )
+        self.viewer_conn = TelegramConnection.objects.create(
+            user=self.viewer,
+            chat_id=VIEWER_TG_ID,
+            telegram_username='viewer_tg',
+            is_active=True,
+            connected_at=timezone.now(),
+        )
+        self.outsider_conn = TelegramConnection.objects.create(
+            user=self.outsider,
+            chat_id=OUTSIDER_TG_ID,
+            telegram_username='outsider_tg',
+            is_active=True,
+            connected_at=timezone.now(),
+        )
+        self.family_service = (
+            self.container.notifications.family_telegram_chat_service()
+        )
+        self.family_service.bot_client = self.bot
+        self.webhook = TelegramWebhookService(
+            connection_repository=self.container.notifications.telegram_connection_repository(),
+            callback_event_repository=self.container.notifications.telegram_callback_event_repository(),
+            link_service=self.container.notifications.telegram_link_service(),
+            notification_service=self.container.notifications.notification_service(),
+            bot_client=self.bot,
+            command_service=self.container.notifications.telegram_command_service(),
+            quick_entry_service=self.container.notifications.telegram_quick_entry_service(),
+            receipt_service=self.container.notifications.telegram_receipt_service(),
+            family_chat_service=self.family_service,
+        )
+
+    def _group_message(
+        self,
+        text: str,
+        *,
+        chat_id: int = GROUP_CHAT_ID,
+        chat_type: str = 'supergroup',
+        chat_title: str = 'Семейный чат',
+        from_id: int = OWNER_TG_ID,
+        first_name: str = 'Александр',
+    ) -> dict[str, Any]:
+        return {
+            'message': {
+                'chat': {
+                    'id': chat_id,
+                    'type': chat_type,
+                    'title': chat_title,
+                },
+                'from': {
+                    'id': from_id,
+                    'first_name': first_name,
+                },
+                'text': text,
+            },
+        }
+
+    def _group_callback(
+        self,
+        data: str,
+        *,
+        callback_id: str = 'cb-1',
+        chat_id: int = GROUP_CHAT_ID,
+        from_id: int = OWNER_TG_ID,
+        first_name: str = 'Александр',
+        message_id: int = 10,
+    ) -> dict[str, Any]:
+        return {
+            'callback_query': {
+                'id': callback_id,
+                'from': {'id': from_id, 'first_name': first_name},
+                'data': data,
+                'message': {
+                    'message_id': message_id,
+                    'chat': {
+                        'id': chat_id,
+                        'type': 'supergroup',
+                        'title': 'Семейный чат',
+                    },
+                },
+            },
+        }
+
+    def _connect_family_chat(
+        self,
+        *,
+        send_family_alerts: bool = False,
+    ) -> FamilyTelegramChat:
+        return FamilyTelegramChat.objects.create(
+            group=self.group,
+            chat_id=GROUP_CHAT_ID,
+            chat_title='Семейный чат',
+            connected_by=self.owner,
+            send_family_alerts=send_family_alerts,
+            is_active=True,
+        )
+
+
+class FamilyTelegramBindingAndViewsTest(FamilyTelegramBaseTestCase):
+    def test_owner_can_generate_link_and_connect_group(self) -> None:
+        raw_token, token_obj, deep_link = self.family_service.create_link_token(
+            self.owner,
+            self.group,
+        )
+        self.assertIn(f'startgroup={raw_token}', deep_link)
+        self.assertIsNone(token_obj.used_at)
+
+        self.webhook.handle_update(
+            self._group_message(
+                f'/connect_family {raw_token}',
+                from_id=OWNER_TG_ID,
+            ),
+        )
+        family_chat = FamilyTelegramChat.objects.get(group=self.group)
+        self.assertEqual(family_chat.chat_id, GROUP_CHAT_ID)
+        self.assertEqual(family_chat.chat_title, 'Семейный чат')
+        self.assertEqual(family_chat.connected_by_id, self.owner.pk)
+        self.assertTrue(family_chat.is_active)
+
+        token_obj.refresh_from_db()
+        self.assertIsNotNone(token_obj.used_at)
+
+        reused, _msg = self.family_service.consume_link_token(
+            raw_token,
+            chat_id=GROUP_CHAT_ID,
+            chat_title='Семейный чат',
+            from_telegram_id=OWNER_TG_ID,
+        )
+        self.assertIsNone(reused)
+
+    def test_connect_rejects_expired_token_non_owner_and_private_chat(
+        self,
+    ) -> None:
+        raw_token, token_obj, _ = self.family_service.create_link_token(
+            self.owner,
+            self.group,
+        )
+        private_res, _ = self.family_service.consume_link_token(
+            raw_token,
+            chat_id=OWNER_TG_ID,
+            chat_title='',
+            from_telegram_id=OWNER_TG_ID,
+        )
+        self.assertIsNone(private_res)
+
+        viewer_res, _ = self.family_service.consume_link_token(
+            raw_token,
+            chat_id=GROUP_CHAT_ID,
+            chat_title='Семья',
+            from_telegram_id=VIEWER_TG_ID,
+        )
+        self.assertIsNone(viewer_res)
+
+        FamilyTelegramLinkToken.objects.filter(pk=token_obj.pk).update(
+            expires_at=timezone.now() - timedelta(minutes=1),
+        )
+        expired_res, _ = self.family_service.consume_link_token(
+            raw_token,
+            chat_id=GROUP_CHAT_ID,
+            chat_title='Семья',
+            from_telegram_id=OWNER_TG_ID,
+        )
+        self.assertIsNone(expired_res)
+
+    def test_views_allow_owner_and_forbid_viewer_and_outsider(self) -> None:
+        link_url = reverse(
+            'notifications:telegram_family_link',
+            args=[self.group.pk],
+        )
+        alerts_url = reverse(
+            'notifications:telegram_family_alerts',
+            args=[self.group.pk],
+        )
+        disconnect_url = reverse(
+            'notifications:telegram_family_disconnect',
+            args=[self.group.pk],
+        )
+
+        for non_owner in (self.viewer, self.outsider):
+            self.client.force_login(non_owner)
+            self.assertEqual(self.client.post(link_url).status_code, 403)
+            self.assertEqual(self.client.post(alerts_url).status_code, 403)
+            self.assertEqual(self.client.post(disconnect_url).status_code, 403)
+
+        self._connect_family_chat(send_family_alerts=False)
+        self.client.force_login(self.owner)
+
+        with patch(
+            'hasta_la_vista_money.notifications.services.telegram_client.'
+            'TelegramBotClient.is_configured',
+            return_value=True,
+        ):
+            resp_link = self.client.post(link_url)
+        self.assertEqual(resp_link.status_code, 200)
+        self.assertContains(resp_link, '/connect_family ')
+
+        resp_alerts = self.client.post(
+            alerts_url,
+            {'send_family_alerts': '1'},
+        )
+        self.assertEqual(resp_alerts.status_code, 302)
+        self.assertTrue(
+            FamilyTelegramChat.objects.get(
+                group=self.group,
+            ).send_family_alerts,
+        )
+
+        resp_disc = self.client.post(disconnect_url)
+        self.assertEqual(resp_disc.status_code, 302)
+        self.assertFalse(
+            FamilyTelegramChat.objects.filter(group=self.group).exists(),
+        )
+
+    def test_disconnect_command_only_for_owner(self) -> None:
+        self._connect_family_chat()
+        self.webhook.handle_update(
+            self._group_message(
+                '/disconnect_family',
+                from_id=VIEWER_TG_ID,
+            ),
+        )
+        self.assertTrue(
+            FamilyTelegramChat.objects.filter(group=self.group).exists(),
+        )
+        self.webhook.handle_update(
+            self._group_message(
+                '/disconnect_family',
+                from_id=OWNER_TG_ID,
+            ),
+        )
+        self.assertFalse(
+            FamilyTelegramChat.objects.filter(group=self.group).exists(),
+        )
+
+    def test_link_generate_returns_403_for_non_owner_when_unconfigured(
+        self,
+    ) -> None:
+        link_url = reverse(
+            'notifications:telegram_family_link',
+            args=[self.group.pk],
+        )
+        self.client.force_login(self.viewer)
+        with patch(
+            'hasta_la_vista_money.notifications.services.telegram_client.'
+            'TelegramBotClient.is_configured',
+            return_value=False,
+        ):
+            resp = self.client.post(link_url)
+        self.assertEqual(resp.status_code, 403)
+
+
+class FamilyTelegramCommandsAndAuthTest(FamilyTelegramBaseTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.family_chat = self._connect_family_chat()
+        self.owner_account = Account.objects.create(
+            user=self.owner,
+            name_account='Сбер Александр',
+            balance=Decimal('10000.00'),
+            currency='RUB',
+            type_account=constants.ACCOUNT_TYPE_DEBIT_CARD,
+        )
+        self.viewer_account = Account.objects.create(
+            user=self.viewer,
+            name_account='Тинькофф Мария',
+            balance=Decimal('5000.00'),
+            currency='RUB',
+            type_account=constants.ACCOUNT_TYPE_DEBIT_CARD,
+        )
+        self.owner_cat = Category.objects.create(
+            user=self.owner,
+            name='Продукты',
+            type=TransactionType.EXPENSE,
+        )
+        self.viewer_cat = Category.objects.create(
+            user=self.viewer,
+            name='Кофе',
+            type=TransactionType.EXPENSE,
+        )
+
+    def test_plain_text_ignored_in_group_chat(self) -> None:
+        self.webhook.handle_update(
+            self._group_message('привет, как дела?', from_id=OWNER_TG_ID),
+        )
+        self.webhook.handle_update(
+            self._group_message('кофе 350', from_id=OWNER_TG_ID),
+        )
+        self.assertEqual(self.bot.sent, [])
+        self.assertEqual(Transaction.objects.count(), 0)
+
+    def test_add_uses_author_account_and_protects_callbacks(self) -> None:
+        self.webhook.handle_update(
+            self._group_message(
+                '/add продукты 2400',
+                from_id=OWNER_TG_ID,
+                first_name='Александр',
+            ),
+        )
+        tx = Transaction.objects.get()
+        self.assertEqual(tx.user_id, self.owner.pk)
+        self.assertEqual(tx.account_id, self.owner_account.pk)
+        self.assertIn('Александр', self.bot.sent[-1]['text'])
+
+        # Another member tries to delete owner's transaction
+        self.webhook.handle_update(
+            self._group_callback(
+                f'{constants.TELEGRAM_CALLBACK_PREFIX_TX_DEL}{tx.pk}',
+                callback_id='cb-viewer-del',
+                from_id=VIEWER_TG_ID,
+            ),
+        )
+        self.assertTrue(Transaction.objects.filter(pk=tx.pk).exists())
+        self.assertIn('не найдена', self.bot.answers[-1]['text'].lower())
+
+        # Owner deletes their own transaction
+        self.webhook.handle_update(
+            self._group_callback(
+                f'{constants.TELEGRAM_CALLBACK_PREFIX_TX_DEL}{tx.pk}',
+                callback_id='cb-owner-del',
+                from_id=OWNER_TG_ID,
+            ),
+        )
+        self.assertFalse(Transaction.objects.filter(pk=tx.pk).exists())
+
+    def test_removed_member_immediately_loses_access(self) -> None:
+        FamilyGroupMembership.objects.filter(
+            group=self.group,
+            user=self.viewer,
+        ).delete()
+        self.webhook.handle_update(
+            self._group_message('/balance', from_id=VIEWER_TG_ID),
+        )
+        self.assertIn('нет доступа', self.bot.sent[-1]['text'].lower())
+
+        self.webhook.handle_update(
+            self._group_message('/add кофе 300', from_id=VIEWER_TG_ID),
+        )
+        self.assertEqual(Transaction.objects.count(), 0)
+
+    def test_readonly_commands_use_group_scope_without_toggle_markup(
+        self,
+    ) -> None:
+        Budget.objects.create(
+            user=self.owner,
+            period=timezone.localdate().replace(day=1),
+            currency='RUB',
+            amount_limit=Decimal('20000.00'),
+        )
+        for cmd in ('/balance', '/upcoming', '/budget', '/month', '/help'):
+            self.webhook.handle_update(
+                self._group_message(cmd, from_id=OWNER_TG_ID),
+            )
+            self.assertIsNone(self.bot.sent[-1]['reply_markup'])
+        self.assertIn('Сбер Александр', self.bot.sent[0]['text'])
+        self.assertIn('Тинькофф Мария', self.bot.sent[0]['text'])
+
+    def test_personal_notification_callback_rejected_in_group(self) -> None:
+        self.webhook.handle_update(
+            self._group_callback(
+                f'{constants.TELEGRAM_CALLBACK_PREFIX_READ}1',
+                callback_id='cb-notif-group',
+                from_id=OWNER_TG_ID,
+            ),
+        )
+        self.assertIn('недоступно', self.bot.answers[-1]['text'].lower())
+
+    def test_group_tx_edit_callbacks_preserve_author_label(self) -> None:
+        alt_account = Account.objects.create(
+            user=self.owner,
+            name_account='Наличные',
+            balance=Decimal('3000.00'),
+            currency='RUB',
+            type_account=constants.ACCOUNT_TYPE_CASH,
+        )
+        alt_cat = Category.objects.create(
+            user=self.owner,
+            name='Кафе',
+            type=TransactionType.EXPENSE,
+        )
+        self.webhook.handle_update(
+            self._group_message(
+                '/add продукты 500',
+                from_id=OWNER_TG_ID,
+                first_name='Александр',
+            ),
+        )
+        tx = Transaction.objects.get()
+
+        self.webhook.handle_update(
+            self._group_callback(
+                f'{constants.TELEGRAM_CALLBACK_PREFIX_TX_SETCAT}'
+                f'{tx.pk}:{alt_cat.pk}',
+                callback_id='cb-setcat',
+                from_id=OWNER_TG_ID,
+                first_name='Александр',
+            ),
+        )
+        self.assertIn(
+            '✅ <b>Александр</b> записал:',
+            self.bot.edited[-1]['text'],
+        )
+
+        self.webhook.handle_update(
+            self._group_callback(
+                f'{constants.TELEGRAM_CALLBACK_PREFIX_TX_SETACC}'
+                f'{tx.pk}:{alt_account.pk}',
+                callback_id='cb-setacc',
+                from_id=OWNER_TG_ID,
+                first_name='Александр',
+            ),
+        )
+        self.assertIn(
+            '✅ <b>Александр</b> записал:',
+            self.bot.edited[-1]['text'],
+        )
+
+        self.webhook.handle_update(
+            self._group_callback(
+                f'{constants.TELEGRAM_CALLBACK_PREFIX_TX_BACK}{tx.pk}',
+                callback_id='cb-back',
+                from_id=OWNER_TG_ID,
+                first_name='Александр',
+            ),
+        )
+        self.assertIn(
+            '✅ <b>Александр</b> записал:',
+            self.bot.edited[-1]['text'],
+        )
+
+
+class FamilyTelegramAlertsAndMigrationTest(FamilyTelegramBaseTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.family_chat = self._connect_family_chat(send_family_alerts=True)
+
+    def _create_notification(
+        self,
+        user: User,
+        *,
+        kind: str,
+        dedup_key: str,
+        is_family: bool,
+        is_critical: bool,
+        member_ids: list[int] | None = None,
+    ) -> Notification:
+        payload: dict[str, Any] = {
+            'is_family': is_family,
+            'is_critical': is_critical,
+        }
+        if member_ids is not None:
+            payload['family_member_ids'] = member_ids
+        return Notification.objects.create(
+            user=user,
+            kind=kind,
+            severity=(
+                Notification.Severity.DANGER
+                if is_critical
+                else Notification.Severity.WARNING
+            ),
+            status=Notification.Status.ACTIVE,
+            dedup_key=dedup_key,
+            title=f'Title {kind}',
+            message=f'Message {kind}',
+            payload=payload,
+        )
+
+    def test_family_alerts_deduplicated_and_personal_never_sent(self) -> None:
+        members = [self.owner.pk, self.viewer.pk]
+        # Same family alert created for BOTH members -> must be sent ONCE
+        self._create_notification(
+            self.owner,
+            kind=Notification.Kind.BUDGET_LIMIT,
+            dedup_key='family:budget_limit:overall:RUB:2026-12',
+            is_family=True,
+            is_critical=True,
+            member_ids=members,
+        )
+        self._create_notification(
+            self.viewer,
+            kind=Notification.Kind.BUDGET_LIMIT,
+            dedup_key='family:budget_limit:overall:RUB:2026-12',
+            is_family=True,
+            is_critical=True,
+            member_ids=members,
+        )
+        self._create_notification(
+            self.owner,
+            kind=Notification.Kind.CASHFLOW_GAP,
+            dedup_key='family:cashflow_gap:RUB',
+            is_family=True,
+            is_critical=True,
+            member_ids=members,
+        )
+        # Personal / forbidden notifications -> NEVER sent
+        self._create_notification(
+            self.owner,
+            kind=Notification.Kind.LOW_BALANCE,
+            dedup_key='low_balance:1',
+            is_family=False,
+            is_critical=True,
+        )
+        self._create_notification(
+            self.owner,
+            kind=Notification.Kind.RECEIPT_ERROR,
+            dedup_key='receipt_error:1',
+            is_family=False,
+            is_critical=True,
+        )
+        self._create_notification(
+            self.owner,
+            kind=Notification.Kind.STATEMENT_ISSUE,
+            dedup_key='statement_issue:1',
+            is_family=False,
+            is_critical=True,
+        )
+        # Alert from a DIFFERENT group -> NEVER sent
+        self._create_notification(
+            self.owner,
+            kind=Notification.Kind.BUDGET_LIMIT,
+            dedup_key='family:budget_limit:other-group',
+            is_family=True,
+            is_critical=True,
+            member_ids=[self.owner.pk, self.outsider.pk],
+        )
+
+        sent = self.family_service.dispatch_family_alerts()
+        self.assertEqual(sent, 2)
+        self.assertEqual(len(self.bot.sent), 2)
+        self.assertEqual(
+            FamilyTelegramAlertLog.objects.filter(
+                family_chat=self.family_chat,
+            ).count(),
+            2,
+        )
+        # Second run sends nothing
+        self.assertEqual(self.family_service.dispatch_family_alerts(), 0)
+
+    def test_chat_migration_via_webhook_and_api_retry(self) -> None:
+        self.webhook.handle_update(
+            {
+                'message': {
+                    'chat': {'id': GROUP_CHAT_ID, 'type': 'group'},
+                    'migrate_to_chat_id': NEW_GROUP_CHAT_ID,
+                },
+            },
+        )
+        self.family_chat.refresh_from_db()
+        self.assertEqual(self.family_chat.chat_id, NEW_GROUP_CHAT_ID)
+
+        migrated_back = -1005556667778
+        self._create_notification(
+            self.owner,
+            kind=Notification.Kind.CASHFLOW_GAP,
+            dedup_key='family:cashflow_gap:USD',
+            is_family=True,
+            is_critical=True,
+            member_ids=[self.owner.pk, self.viewer.pk],
+        )
+        self.bot.send_side_effects.append(
+            TelegramBotAPIError(
+                'group chat was upgraded to a supergroup chat',
+                status_code=400,
+                migrate_to_chat_id=migrated_back,
+            ),
+        )
+        sent = self.family_service.dispatch_family_alerts()
+        self.assertEqual(sent, 1)
+        self.family_chat.refresh_from_db()
+        self.assertEqual(self.family_chat.chat_id, migrated_back)
+
+    def test_forbidden_error_deactivates_family_chat(self) -> None:
+        self._create_notification(
+            self.owner,
+            kind=Notification.Kind.CASHFLOW_GAP,
+            dedup_key='family:cashflow_gap:EUR',
+            is_family=True,
+            is_critical=True,
+            member_ids=[self.owner.pk, self.viewer.pk],
+        )
+        self.bot.send_side_effects.append(
+            TelegramBotAPIError(
+                'Forbidden: bot was kicked from the group chat',
+                status_code=403,
+                is_permanent_blocked=True,
+            ),
+        )
+        sent = self.family_service.dispatch_family_alerts()
+        self.assertEqual(sent, 0)
+        self.family_chat.refresh_from_db()
+        self.assertFalse(self.family_chat.is_active)
+
+    def test_password_reset_channel_never_sends_to_group_chat(self) -> None:
+        self.owner_conn.chat_id = GROUP_CHAT_ID
+        self.owner_conn.save(update_fields=['chat_id'])
+        channel = self.container.notifications.telegram_password_reset_channel()
+        channel._bot_client = self.bot
+        with override_settings(BASE_URL='https://example.com'):
+            ok = channel.send_reset_link(
+                user=self.owner,
+                reset_url='https://example.com/reset/abc',
+            )
+        self.assertFalse(ok)
+        self.assertEqual(self.bot.sent, [])
+
+    def test_overlapping_groups_do_not_leak_subset_alert(self) -> None:
+        larger_group = Group.objects.create(name='Большая семья')
+        for member, role in (
+            (self.owner, FamilyGroupMembership.Role.OWNER),
+            (self.viewer, FamilyGroupMembership.Role.VIEWER),
+            (self.outsider, FamilyGroupMembership.Role.VIEWER),
+        ):
+            member.groups.add(larger_group)
+            FamilyGroupMembership.objects.create(
+                group=larger_group,
+                user=member,
+                role=role,
+            )
+        larger_chat = FamilyTelegramChat.objects.create(
+            group=larger_group,
+            chat_id=-1007778889990,
+            chat_title='Большая семья',
+            connected_by=self.owner,
+            send_family_alerts=True,
+            is_active=True,
+        )
+        self._create_notification(
+            self.owner,
+            kind=Notification.Kind.BUDGET_LIMIT,
+            dedup_key='family:budget_limit:subset-only',
+            is_family=True,
+            is_critical=True,
+            member_ids=[self.owner.pk, self.viewer.pk],
+        )
+
+        sent = self.family_service.dispatch_family_alerts()
+        self.assertEqual(sent, 1)
+        self.assertEqual(len(self.bot.sent), 1)
+        self.assertEqual(self.bot.sent[0]['chat_id'], self.family_chat.chat_id)
+        self.assertFalse(
+            FamilyTelegramAlertLog.objects.filter(
+                family_chat=larger_chat,
+            ).exists(),
+        )
+
+    def test_retryable_error_releases_alert_log_for_next_dispatch(
+        self,
+    ) -> None:
+        self._create_notification(
+            self.owner,
+            kind=Notification.Kind.CASHFLOW_GAP,
+            dedup_key='family:cashflow_gap:retryable',
+            is_family=True,
+            is_critical=True,
+            member_ids=[self.owner.pk, self.viewer.pk],
+        )
+        self.bot.send_side_effects.append(
+            TelegramBotAPIError(
+                'Too Many Requests',
+                status_code=429,
+                retryable=True,
+            ),
+        )
+        self.assertEqual(self.family_service.dispatch_family_alerts(), 0)
+        self.assertFalse(
+            FamilyTelegramAlertLog.objects.filter(
+                family_chat=self.family_chat,
+                dedup_key='family:cashflow_gap:retryable',
+            ).exists(),
+        )
+        self.assertEqual(self.family_service.dispatch_family_alerts(), 1)
+        self.assertEqual(len(self.bot.sent), 1)

@@ -56,6 +56,7 @@ class TelegramBotAPIError(Exception):
         retryable: bool = False,
         is_permanent_blocked: bool = False,
         is_uncertain: bool = False,
+        migrate_to_chat_id: int | None = None,
     ) -> None:
         super().__init__(description)
         self.description = description
@@ -64,6 +65,7 @@ class TelegramBotAPIError(Exception):
         self.retryable = retryable
         self.is_permanent_blocked = is_permanent_blocked
         self.is_uncertain = is_uncertain
+        self.migrate_to_chat_id = migrate_to_chat_id
 
 
 class TelegramFileTooLargeError(TelegramBotAPIError):
@@ -237,6 +239,20 @@ class TelegramBotClient:
             data.get('parameters') if isinstance(data, dict) else None
         )
         parameters = raw_parameters if isinstance(raw_parameters, dict) else {}
+        self._raise_for_api_error(
+            status_code=response.status_code,
+            description=description,
+            parameters=parameters,
+        )
+        raise AssertionError('unreachable')
+
+    @staticmethod
+    def _raise_for_api_error(
+        *,
+        status_code: int,
+        description: str,
+        parameters: dict[str, Any],
+    ) -> None:
         raw_retry_after = parameters.get('retry_after')
         retry_after = (
             raw_retry_after
@@ -244,29 +260,43 @@ class TelegramBotClient:
             and not isinstance(raw_retry_after, bool)
             else None
         )
+        raw_migrate_to = parameters.get('migrate_to_chat_id')
+        migrate_to_chat_id = (
+            raw_migrate_to
+            if isinstance(raw_migrate_to, int)
+            and not isinstance(raw_migrate_to, bool)
+            and raw_migrate_to < 0
+            else None
+        )
 
-        if response.status_code == _HTTP_TOO_MANY_REQUESTS:
+        if migrate_to_chat_id is not None:
             raise TelegramBotAPIError(
                 description,
-                status_code=response.status_code,
+                status_code=status_code,
+                migrate_to_chat_id=migrate_to_chat_id,
+            )
+        if status_code == _HTTP_TOO_MANY_REQUESTS:
+            raise TelegramBotAPIError(
+                description,
+                status_code=status_code,
                 retry_after=retry_after,
                 retryable=True,
             )
-        if _is_permanent_block(response.status_code, description):
+        if _is_permanent_block(status_code, description):
             raise TelegramBotAPIError(
                 description,
-                status_code=response.status_code,
+                status_code=status_code,
                 is_permanent_blocked=True,
             )
-        if response.status_code >= _HTTP_SERVER_ERROR_MIN:
+        if status_code >= _HTTP_SERVER_ERROR_MIN:
             raise TelegramBotAPIError(
                 description,
-                status_code=response.status_code,
+                status_code=status_code,
                 retryable=True,
             )
         raise TelegramBotAPIError(
             description,
-            status_code=response.status_code,
+            status_code=status_code,
         )
 
     def send_message(

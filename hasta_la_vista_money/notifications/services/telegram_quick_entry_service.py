@@ -68,15 +68,30 @@ def _type_label(type_value: str) -> str:
     return _('Расход')
 
 
-def _tx_summary_text(tx: Transaction, account: Account) -> str:
-    lines = [
-        (
-            f'<b>{escape(_type_label(tx.type))}</b>: '
-            f'{escape(format_money(tx.amount, account.currency))}'
-        ),
-        f'• {escape(_("Категория"))}: {escape(tx.category.name)}',
-        f'• {escape(_("Счёт"))}: {escape(account.name_account)}',
-    ]
+def _tx_summary_text(
+    tx: Transaction,
+    account: Account,
+    *,
+    author_label: str | None = None,
+) -> str:
+    header = (
+        f'<b>{escape(_type_label(tx.type))}</b>: '
+        f'{escape(format_money(tx.amount, account.currency))}'
+    )
+    lines: list[str] = []
+    if author_label:
+        lines.append(
+            f'✅ <b>{escape(author_label)}</b> '
+            f'{escape(_("записал:"))} {header}',
+        )
+    else:
+        lines.append(header)
+    lines.extend(
+        [
+            f'• {escape(_("Категория"))}: {escape(tx.category.name)}',
+            f'• {escape(_("Счёт"))}: {escape(account.name_account)}',
+        ],
+    )
     if tx.description:
         lines.append(
             f'• {escape(_("Описание"))}: {escape(tx.description)}',
@@ -231,6 +246,7 @@ class TelegramQuickEntryService:
         type_value: str,
         description: str,
         edit_message: bool = False,
+        author_label: str | None = None,
     ) -> QuickEntryResponse:
         safe_desc = description[: constants.TELEGRAM_DESCRIPTION_MAX_LENGTH]
         try:
@@ -256,7 +272,11 @@ class TelegramQuickEntryService:
             account.pk,
         )
         return QuickEntryResponse(
-            text=_tx_summary_text(tx, refreshed or account),
+            text=_tx_summary_text(
+                tx,
+                refreshed or account,
+                author_label=author_label,
+            ),
             reply_markup=_tx_actions_markup(tx.pk),
             callback_answer=_('Операция записана.'),
             edit_message=edit_message,
@@ -266,11 +286,12 @@ class TelegramQuickEntryService:
         self,
         *,
         user: User,
-        connection: TelegramConnection,
+        chat_id: int | None,
         account: Account,
         amount: Decimal,
         type_value: str,
         description: str,
+        author_label: str | None = None,
     ) -> QuickEntryResponse:
         top_categories = self.quick_entry_repository.get_frequent_categories(
             user,
@@ -292,13 +313,14 @@ class TelegramQuickEntryService:
             _draft_cache_key(draft_token),
             {
                 'user_id': user.pk,
-                'chat_id': connection.chat_id,
+                'chat_id': chat_id,
                 'account_id': account.pk,
                 'type_value': type_value,
                 'amount': str(amount),
                 'description': description[
                     : constants.TELEGRAM_DESCRIPTION_MAX_LENGTH
                 ],
+                'author_label': author_label or '',
             },
             timeout=constants.TELEGRAM_DRAFT_TTL_SECONDS,
         )
@@ -343,6 +365,9 @@ class TelegramQuickEntryService:
         user: User,
         connection: TelegramConnection,
         text: str,
+        *,
+        chat_id: int | None = None,
+        author_label: str | None = None,
     ) -> QuickEntryResponse:
         parsed = parse_quick_entry_text(text)
         if parsed is None:
@@ -389,15 +414,17 @@ class TelegramQuickEntryService:
                 amount=parsed.amount,
                 type_value=parsed.type_value,
                 description=description,
+                author_label=author_label,
             )
 
         return self._send_draft_response(
             user=user,
-            connection=connection,
+            chat_id=chat_id if chat_id is not None else connection.chat_id,
             account=account,
             amount=parsed.amount,
             type_value=parsed.type_value,
             description=description,
+            author_label=author_label,
         )
 
     def _claim_draft(
@@ -478,6 +505,7 @@ class TelegramQuickEntryService:
             type_value=type_value,
             description=str(draft.get('description') or ''),
             edit_message=True,
+            author_label=str(draft.get('author_label') or '') or None,
         )
 
     def handle_draft_cancel(
@@ -522,12 +550,14 @@ class TelegramQuickEntryService:
         self,
         user: User,
         transaction_id: int,
+        *,
+        author_label: str | None = None,
     ) -> QuickEntryResponse:
         tx, err = self._get_editable_tx(user, transaction_id)
         if tx is None:
             return QuickEntryResponse(text=escape(err), callback_answer=err)
         return QuickEntryResponse(
-            text=_tx_summary_text(tx, tx.account),
+            text=_tx_summary_text(tx, tx.account, author_label=author_label),
             reply_markup=_tx_actions_markup(tx.pk),
             edit_message=True,
         )
@@ -582,6 +612,8 @@ class TelegramQuickEntryService:
         user: User,
         transaction_id: int,
         category_id: int,
+        *,
+        author_label: str | None = None,
     ) -> QuickEntryResponse:
         tx, err = self._get_editable_tx(user, transaction_id)
         if tx is None:
@@ -617,7 +649,11 @@ class TelegramQuickEntryService:
             updated.account_id,
         )
         return QuickEntryResponse(
-            text=_tx_summary_text(updated, refreshed_account or tx.account),
+            text=_tx_summary_text(
+                updated,
+                refreshed_account or tx.account,
+                author_label=author_label,
+            ),
             reply_markup=_tx_actions_markup(updated.pk),
             callback_answer=_('Категория обновлена.'),
             edit_message=True,
@@ -678,6 +714,8 @@ class TelegramQuickEntryService:
         user: User,
         transaction_id: int,
         account_id: int,
+        *,
+        author_label: str | None = None,
     ) -> QuickEntryResponse:
         tx, err = self._get_editable_tx(user, transaction_id)
         if tx is None:
@@ -715,7 +753,11 @@ class TelegramQuickEntryService:
             account.pk,
         )
         return QuickEntryResponse(
-            text=_tx_summary_text(updated, refreshed_account or account),
+            text=_tx_summary_text(
+                updated,
+                refreshed_account or account,
+                author_label=author_label,
+            ),
             reply_markup=_tx_actions_markup(updated.pk),
             callback_answer=_('Счёт обновлён.'),
             edit_message=True,

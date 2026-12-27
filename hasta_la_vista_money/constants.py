@@ -922,6 +922,18 @@ TELEGRAM_PROCESS_RECEIPT_PHOTO_TASK_NAME: Final = (
 TELEGRAM_NOTIFY_RECEIPT_RESULT_TASK_NAME: Final = (
     'notifications.notify_telegram_receipt_result'
 )
+
+TELEGRAM_FAMILY_CHAT_TYPES: Final[frozenset[str]] = frozenset(
+    {'group', 'supergroup'},
+)
+TELEGRAM_FAMILY_CHAT_TITLE_MAX_LENGTH: Final = 255
+TELEGRAM_FAMILY_LINK_TOKEN_TTL_MINUTES: Final = 10
+TELEGRAM_CONNECT_FAMILY_COMMAND: Final = '/connect_family'
+TELEGRAM_DISCONNECT_FAMILY_COMMAND: Final = '/disconnect_family'
+TELEGRAM_FAMILY_ALERT_KINDS: Final[frozenset[str]] = frozenset(
+    {'budget_limit', 'cashflow_gap'},
+)
+
 BUDGET_BURN_RATE_START_DAY: Final = 5
 BUDGET_BURN_RATE_MIN_USED_PERCENT: Final = 50
 BUDGET_BURN_RATE_LEAD_PERCENT: Final = 25

@@ -1,6 +1,7 @@
 from datetime import datetime
 from typing import ClassVar
 
+from django.contrib.auth.models import Group
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.utils import timezone
@@ -557,3 +558,145 @@ class TelegramCallbackEvent(models.Model):
 
     def __str__(self) -> str:
         return f'TelegramCallbackEvent({self.callback_query_id}, {self.action})'
+
+
+class FamilyTelegramChat(models.Model):
+    group = models.OneToOneField(
+        Group,
+        on_delete=models.CASCADE,
+        related_name='telegram_chat',
+        verbose_name=_('Семейная группа'),
+    )
+    chat_id = models.BigIntegerField(
+        unique=True,
+        verbose_name=_('ID группового чата Telegram'),
+    )
+    chat_title = models.CharField(
+        max_length=constants.TELEGRAM_FAMILY_CHAT_TITLE_MAX_LENGTH,
+        blank=True,
+        default='',
+        verbose_name=_('Название чата'),
+    )
+    connected_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='connected_family_telegram_chats',
+        verbose_name=_('Подключил'),
+    )
+    send_family_alerts = models.BooleanField(
+        default=False,
+        verbose_name=_('Слать критичные семейные уведомления'),
+    )
+    is_active = models.BooleanField(
+        default=True,
+        verbose_name=_('Активно'),
+    )
+    connected_at = models.DateTimeField(
+        auto_now_add=True,
+        verbose_name=_('Дата подключения'),
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = _('Семейный чат Telegram')
+        verbose_name_plural = _('Семейные чаты Telegram')
+
+    def __str__(self) -> str:
+        return (
+            f'FamilyTelegramChat(group={self.group_id}, '
+            f'chat_id={self.chat_id}, active={self.is_active})'
+        )
+
+
+class FamilyTelegramLinkToken(models.Model):
+    group = models.ForeignKey(
+        Group,
+        on_delete=models.CASCADE,
+        related_name='telegram_link_tokens',
+        verbose_name=_('Семейная группа'),
+    )
+    created_by = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name='family_telegram_link_tokens',
+        verbose_name=_('Создал'),
+    )
+    token_hash = models.CharField(
+        max_length=64,
+        unique=True,
+        verbose_name=_('Хеш токена'),
+    )
+    expires_at = models.DateTimeField(verbose_name=_('Истекает'))
+    used_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name=_('Использован'),
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = _('Токен привязки семейного чата Telegram')
+        verbose_name_plural = _('Токены привязки семейного чата Telegram')
+        indexes: ClassVar[list[models.Index]] = [
+            models.Index(
+                fields=['group', 'expires_at'],
+                name='tg_fam_tok_grp_exp_idx',
+            ),
+        ]
+
+    def __str__(self) -> str:
+        used = self.used_at is not None
+        return f'FamilyTelegramLinkToken(group={self.group_id}, used={used})'
+
+
+class FamilyTelegramAlertLog(models.Model):
+    family_chat = models.ForeignKey(
+        FamilyTelegramChat,
+        on_delete=models.CASCADE,
+        related_name='alert_logs',
+        verbose_name=_('Семейный чат'),
+    )
+    dedup_key = models.CharField(
+        max_length=255,
+        verbose_name=_('Ключ дедупликации'),
+    )
+    kind = models.CharField(
+        max_length=32,
+        choices=Notification.Kind.choices,
+        verbose_name=_('Категория'),
+    )
+    status = models.CharField(
+        max_length=16,
+        choices=NotificationDeliveryLog.Status.choices,
+        default=NotificationDeliveryLog.Status.PENDING,
+        verbose_name=_('Статус'),
+    )
+    error_message = models.TextField(
+        blank=True,
+        default='',
+        verbose_name=_('Ошибка'),
+    )
+    sent_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name=_('Отправлено'),
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = _('Лог семейного алерта Telegram')
+        verbose_name_plural = _('Логи семейных алертов Telegram')
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(
+                fields=['family_chat', 'dedup_key'],
+                name='uniq_tg_family_alert_dedup',
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return (
+            f'FamilyTelegramAlertLog(chat={self.family_chat_id}, '
+            f'key={self.dedup_key}, status={self.status})'
+        )

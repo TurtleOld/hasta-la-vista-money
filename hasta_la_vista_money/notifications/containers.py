@@ -1,6 +1,7 @@
 from dependency_injector import containers, providers
 
 from hasta_la_vista_money.notifications.protocols import (
+    FamilyTelegramChatServiceProtocol,
     NotificationChannelProtocol,
     NotificationDispatchServiceProtocol,
     NotificationEvaluationServiceProtocol,
@@ -14,6 +15,9 @@ from hasta_la_vista_money.notifications.protocols import (
     TelegramWebhookServiceProtocol,
 )
 from hasta_la_vista_money.notifications.repositories import (
+    FamilyTelegramAlertLogRepository,
+    FamilyTelegramChatRepository,
+    FamilyTelegramLinkTokenRepository,
     LowBalanceRuleRepository,
     NotificationDeliveryLogRepository,
     NotificationPreferenceRepository,
@@ -41,6 +45,9 @@ from hasta_la_vista_money.notifications.services.channels import (
 )
 from hasta_la_vista_money.notifications.services.channels.telegram_password_reset_channel import (  # noqa: E501
     TelegramPasswordResetChannel,
+)
+from hasta_la_vista_money.notifications.services.family_telegram_service import (  # noqa: E501
+    FamilyTelegramChatService,
 )
 from hasta_la_vista_money.notifications.services.rules import (
     BudgetLimitRule,
@@ -203,8 +210,27 @@ class NotificationsContainer(containers.DeclarativeContainer):
     telegram_receipt_repository = providers.Singleton(
         TelegramReceiptRepository,
     )
+    family_telegram_chat_repository = providers.Singleton(
+        FamilyTelegramChatRepository,
+    )
+    family_telegram_link_token_repository = providers.Singleton(
+        FamilyTelegramLinkTokenRepository,
+    )
+    family_telegram_alert_log_repository = providers.Singleton(
+        FamilyTelegramAlertLogRepository,
+    )
     telegram_bot_client: providers.Factory[TelegramBotClientProtocol] = (
         providers.Factory(TelegramBotClient)
+    )
+    family_telegram_chat_service: providers.Factory[
+        FamilyTelegramChatServiceProtocol
+    ] = providers.Factory(
+        FamilyTelegramChatService,
+        chat_repository=family_telegram_chat_repository,
+        token_repository=family_telegram_link_token_repository,
+        alert_log_repository=family_telegram_alert_log_repository,
+        connection_repository=telegram_connection_repository,
+        bot_client=telegram_bot_client,
     )
     telegram_link_service: providers.Factory[TelegramLinkServiceProtocol] = (
         providers.Factory(
@@ -254,6 +280,7 @@ class NotificationsContainer(containers.DeclarativeContainer):
         command_service=telegram_command_service,
         quick_entry_service=telegram_quick_entry_service,
         receipt_service=telegram_receipt_service,
+        family_chat_service=family_telegram_chat_service,
     )
     telegram_webhook_admin_service: providers.Factory[
         TelegramWebhookAdminServiceProtocol
@@ -288,4 +315,5 @@ class NotificationsContainer(containers.DeclarativeContainer):
         obligations_repository=obligations_repository,
         account_service=core.account_service,
         channels=delivery_channels,
+        family_chat_service=family_telegram_chat_service,
     )
