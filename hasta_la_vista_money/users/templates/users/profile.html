@@ -442,7 +442,7 @@
                                         <p class="profile-field-error mt-3">{% translate 'Не удалось получить статус Telegram webhook.' %}</p>
                                     {% endif %}
 
-                                    <div class="flex flex-wrap gap-2 mt-3">
+                                    <div class="flex flex-wrap items-center gap-2 mt-3">
                                         <form method="post" action="{% url 'notifications:telegram_webhook_status' %}">
                                             {% csrf_token %}
                                             <button type="submit" class="profile-button profile-button-secondary">
@@ -451,7 +451,7 @@
                                         </form>
                                         <form method="post" action="{% url 'notifications:telegram_webhook_register' %}">
                                             {% csrf_token %}
-                                            <button type="submit" class="profile-button profile-button-primary">
+                                            <button type="submit" class="profile-button profile-button-primary profile-button-inline">
                                                 <span>{% translate 'Зарегистрировать webhook' %}</span>
                                             </button>
                                         </form>
