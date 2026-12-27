@@ -436,6 +436,20 @@ class StatementMarkupService:
         taken_transactions, taken_transfers, taken_receipts = _taken_movements(
             account_id,
         )
+        own_transfers = set(
+            BankStatementRow.objects.filter(
+                transfer__isnull=False,
+                upload_id=upload.pk,
+            ).values_list('transfer_id', flat=True),
+        )
+        own_receipts = set(
+            BankStatementRow.objects.filter(
+                receipt__isnull=False,
+                upload_id=upload.pk,
+            ).values_list('receipt_id', flat=True),
+        )
+        other_transfers = taken_transfers - own_transfers
+        other_receipts = taken_receipts - own_receipts
         claimed = list(
             Transaction.objects.without_adjustments()
             .filter(
@@ -463,6 +477,17 @@ class StatementMarkupService:
             _transaction_movement(movement, claimed=True)
             for movement in claimed
         )
+        transfers = list(
+            TransferMoneyLog.objects.filter(
+                Q(from_account_id=account_id) | Q(to_account_id=account_id),
+                user_id=upload.user_id,
+                exchange_date__date__range=(start, end),
+            )
+            .exclude(pk__in=own_transfers)
+            .select_related('from_account', 'to_account')
+            .order_by('exchange_date', 'pk'),
+        )
+        transfers.sort(key=lambda transfer: transfer.pk in other_transfers)
         movements.extend(
             (
                 _transfer_key(transfer, account_id),
@@ -483,17 +508,23 @@ class StatementMarkupService:
                     .strip(' →'),
                     kind=RecordedMovement.TRANSFER,
                     movement_id=transfer.pk,
+                    claimed=transfer.pk in other_transfers,
                 ),
             )
-            for transfer in TransferMoneyLog.objects.filter(
-                Q(from_account_id=account_id) | Q(to_account_id=account_id),
-                user_id=upload.user_id,
-                exchange_date__date__range=(start, end),
-            )
-            .exclude(pk__in=taken_transfers)
-            .select_related('from_account', 'to_account')
-            .order_by('exchange_date', 'pk')
+            for transfer in transfers
         )
+        receipts = list(
+            Receipt.objects.filter(
+                account_id=account_id,
+                user_id=upload.user_id,
+                operation_type__in=[value for value, _label in OPERATION_TYPES],
+                receipt_date__date__range=(start, end),
+            )
+            .exclude(pk__in=own_receipts)
+            .select_related('seller')
+            .order_by('receipt_date', 'pk'),
+        )
+        receipts.sort(key=lambda receipt: receipt.pk in other_receipts)
         movements.extend(
             (
                 _receipt_key(receipt),
@@ -505,17 +536,10 @@ class StatementMarkupService:
                     .strip(' :'),
                     kind=RecordedMovement.RECEIPT,
                     movement_id=receipt.pk,
+                    claimed=receipt.pk in other_receipts,
                 ),
             )
-            for receipt in Receipt.objects.filter(
-                account_id=account_id,
-                user_id=upload.user_id,
-                operation_type__in=[value for value, _label in OPERATION_TYPES],
-                receipt_date__date__range=(start, end),
-            )
-            .exclude(pk__in=taken_receipts)
-            .select_related('seller')
-            .order_by('receipt_date', 'pk')
+            for receipt in receipts
         )
         duplicates: dict[int, ProbableDuplicate] = {}
         for row, day in rows:
@@ -1171,7 +1195,7 @@ class StatementMarkupService:
         if link is None:
             return
         if link.claimed or link.kind == RecordedMovement.RECEIPT:
-            if link.kind == RecordedMovement.RECEIPT:
+            if not link.claimed and link.kind == RecordedMovement.RECEIPT:
                 row.receipt_id = link.movement_id
             return
         row.decision = BankStatementRow.Decision.LINKED
