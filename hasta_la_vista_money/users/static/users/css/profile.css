@@ -257,7 +257,7 @@
 .profile-app .form-group input:not([type="checkbox"]):not([type="radio"]),
 .profile-app .form-group select,
 .profile-app .form-group textarea {
-  background: var(--profile-surface) !important;
+  background-color: var(--profile-surface) !important;
   border-color: var(--profile-border) !important;
   color: var(--profile-text) !important;
 }
@@ -414,6 +414,101 @@
 .profile-button-secondary {
   background: var(--profile-surface);
   color: var(--profile-text);
+}
+
+.profile-button-danger {
+  background: var(--profile-surface);
+  border-color: color-mix(in oklab, var(--profile-negative) 32%, var(--profile-border));
+  color: var(--profile-negative);
+}
+
+.profile-button-danger:hover {
+  background: color-mix(in oklab, var(--profile-negative) 8%, var(--profile-surface));
+  border-color: color-mix(in oklab, var(--profile-negative) 50%, var(--profile-border));
+}
+
+[data-bs-theme='dark'] .profile-button-danger {
+  border-color: color-mix(in oklab, #f87171 38%, var(--profile-border));
+  color: #f87171;
+}
+
+[data-bs-theme='dark'] .profile-button-danger:hover {
+  background: color-mix(in oklab, #f87171 12%, var(--profile-surface));
+  border-color: color-mix(in oklab, #f87171 58%, var(--profile-border));
+}
+
+.profile-notifications-head {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  justify-content: space-between;
+  margin-bottom: 0.9rem;
+}
+
+.profile-notifications-head .profile-section-title {
+  margin: 0;
+}
+
+.profile-timezone-badge {
+  background: color-mix(in oklab, var(--profile-surface-2) 68%, var(--profile-surface));
+  border: 1px solid var(--profile-border);
+  border-radius: 999px;
+  color: var(--profile-muted);
+  display: inline-flex;
+  font-size: 0.78rem;
+  font-weight: 600;
+  margin: 0;
+  padding: 0.28rem 0.75rem;
+}
+
+.profile-telegram-card {
+  background: color-mix(in oklab, var(--profile-surface-2) 46%, var(--profile-surface));
+  border: 1px solid var(--profile-border);
+  border-radius: 1rem;
+  margin-top: 0.85rem;
+  padding: 1rem;
+}
+
+.profile-telegram-card-head {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  justify-content: space-between;
+}
+
+.profile-telegram-status {
+  margin-top: 0;
+}
+
+.profile-telegram-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.profile-telegram-account {
+  border-top: 1px solid var(--profile-border);
+  margin-top: 0.9rem;
+  padding-top: 0.9rem;
+}
+
+.profile-telegram-account-row {
+  align-items: flex-end;
+  display: flex;
+  gap: 0.75rem;
+}
+
+.profile-telegram-account-field {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.profile-telegram-account-submit {
+  flex: 0 0 auto;
+  margin-top: 0;
+  white-space: nowrap;
 }
 
 .profile-section-action {
@@ -588,6 +683,11 @@
 
   .profile-tab-button {
     justify-content: flex-start;
+  }
+
+  .profile-telegram-account-row {
+    align-items: stretch;
+    flex-direction: column;
   }
 }
 
