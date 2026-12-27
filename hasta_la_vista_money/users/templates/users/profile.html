@@ -3,6 +3,7 @@
 {% load static %}
 {% load comma %}
 {% load word_hash %}
+{% load widget_tweaks %}
 
 {% block title %}{% translate 'Личный кабинет пользователя ' %}
     {{ user.username }}{% endblock %}
@@ -183,8 +184,13 @@
 
                         <div class="profile-tab-content{% if profile_tab == 'notifications' %} active{% endif %}" id="notifications" role="tabpanel" aria-labelledby="notifications-tab">
                             <section class="profile-section-card">
-                                <h2 class="profile-section-title">{% translate 'Уведомления' %}</h2>
-                                <p class="profile-help-text">{% blocktranslate %}Расписание уведомлений использует ваш часовой пояс: {{ timezone_name }}.{% endblocktranslate %}</p>
+                                <div class="profile-notifications-head">
+                                    <h2 class="profile-section-title">{% translate 'Уведомления' %}</h2>
+                                    <p class="profile-help-text profile-timezone-note">
+                                        <span>{% translate 'Расписание уведомлений использует часовой пояс:' %}</span>
+                                        <span class="profile-timezone-badge">{{ timezone_name }}</span>
+                                    </p>
+                                </div>
                                 {% if not email_configured %}
                                     <div class="notifications-hint">
                                         {% include 'partials/_icon.html' with icon='information-circle' %}
@@ -197,46 +203,58 @@
                                         <span>{% translate 'Telegram-бот не настроен на сервере.' %}</span>
                                     </div>
                                 {% elif telegram_connection and telegram_connection.is_active and telegram_connection.chat_id %}
-                                    <div class="notifications-hint">
-                                        {% include 'partials/_icon.html' with icon='check-circle' %}
-                                        <span>
-                                            {% if telegram_connection.telegram_username %}
-                                                {% blocktranslate with username=telegram_connection.telegram_username %}Telegram подключён: @{{ username }}.{% endblocktranslate %}
-                                            {% else %}
-                                                {% translate 'Telegram подключён.' %}
-                                            {% endif %}
-                                        </span>
-                                    </div>
-                                    <div class="flex flex-wrap gap-2 mt-3">
-                                        <form method="post" action="{% url 'notifications:telegram_test' %}">
-                                            {% csrf_token %}
-                                            <button type="submit" class="profile-button profile-button-secondary">
-                                                <span>{% translate 'Отправить тестовое уведомление' %}</span>
-                                            </button>
-                                        </form>
-                                        <form method="post" action="{% url 'notifications:telegram_disconnect' %}">
-                                            {% csrf_token %}
-                                            <button type="submit" class="profile-button profile-button-danger">
-                                                <span>{% translate 'Отвязать Telegram' %}</span>
-                                            </button>
-                                        </form>
-                                    </div>
-                                    {% if telegram_default_account_form %}
-                                        <form method="post" action="{% url 'notifications:telegram_default_account' %}" class="mt-4">
-                                            {% csrf_token %}
-                                            <div class="profile-form-grid">
+                                    <div class="profile-telegram-card">
+                                        <div class="profile-telegram-card-head">
+                                            <div class="notifications-hint notifications-hint-success profile-telegram-status">
+                                                {% include 'partials/_icon.html' with icon='check-circle' %}
+                                                <span>
+                                                    {% if telegram_connection.telegram_username %}
+                                                        {% blocktranslate with username=telegram_connection.telegram_username %}Telegram подключён: @{{ username }}.{% endblocktranslate %}
+                                                    {% else %}
+                                                        {% translate 'Telegram подключён.' %}
+                                                    {% endif %}
+                                                </span>
+                                            </div>
+                                            <div class="profile-telegram-actions">
+                                                <form method="post" action="{% url 'notifications:telegram_test' %}">
+                                                    {% csrf_token %}
+                                                    <button type="submit" class="profile-button profile-button-secondary">
+                                                        <span>{% translate 'Отправить тестовое уведомление' %}</span>
+                                                    </button>
+                                                </form>
+                                                <form method="post" action="{% url 'notifications:telegram_disconnect' %}">
+                                                    {% csrf_token %}
+                                                    <button type="submit" class="profile-button profile-button-danger">
+                                                        <span>{% translate 'Отвязать Telegram' %}</span>
+                                                    </button>
+                                                </form>
+                                            </div>
+                                        </div>
+                                        {% if telegram_default_account_form %}
+                                            <form method="post" action="{% url 'notifications:telegram_default_account' %}" class="profile-telegram-account">
+                                                {% csrf_token %}
                                                 <div class="form-group{% if telegram_default_account_form.default_account.errors %} has-error{% endif %}">
-                                                    {% include 'forms/_field.html' with field=telegram_default_account_form.default_account %}
+                                                    <label for="{{ telegram_default_account_form.default_account.id_for_label }}" class="accounts-plain-label block text-sm font-medium text-gray-700 dark:text-gray-200 mb-1.5">
+                                                        {{ telegram_default_account_form.default_account.label }}
+                                                    </label>
+                                                    <div class="profile-telegram-account-row">
+                                                        <div class="profile-telegram-account-field">
+                                                            {% render_field telegram_default_account_form.default_account class+="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 shadow-sm transition-colors duration-200 placeholder:text-gray-400 focus:border-green-500 focus:outline-none focus:ring-2 focus:ring-green-500/30 disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-500 dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:placeholder:text-gray-400 dark:focus:border-green-400 dark:focus:ring-green-400/30 dark:disabled:bg-gray-800" %}
+                                                        </div>
+                                                        <button type="submit" class="profile-button profile-button-secondary profile-telegram-account-submit">
+                                                            <span>{% translate 'Сохранить счёт по умолчанию' %}</span>
+                                                        </button>
+                                                    </div>
+                                                    {% if telegram_default_account_form.default_account.help_text %}
+                                                        <p class="profile-help-text">{{ telegram_default_account_form.default_account.help_text }}</p>
+                                                    {% endif %}
                                                     {% for error in telegram_default_account_form.default_account.errors %}
                                                         <p class="profile-field-error">{{ error }}</p>
                                                     {% endfor %}
                                                 </div>
-                                            </div>
-                                            <button type="submit" class="profile-button profile-button-secondary mt-2">
-                                                <span>{% translate 'Сохранить счёт по умолчанию' %}</span>
-                                            </button>
-                                        </form>
-                                    {% endif %}
+                                            </form>
+                                        {% endif %}
+                                    </div>
                                 {% else %}
                                     <div class="notifications-hint notifications-hint-muted">
                                         {% include 'partials/_icon.html' with icon='information-circle' %}
@@ -263,7 +281,7 @@
                                         </form>
                                     {% endif %}
                                     {% if telegram_link_data %}
-                                        <div class="notifications-hint mt-3">
+                                        <div class="notifications-hint notifications-hint-multiline mt-3">
                                             {% include 'partials/_icon.html' with icon='information-circle' %}
                                             <div>
                                                 {% if telegram_link_data.deep_link %}
@@ -333,7 +351,7 @@
                                                         {% endif %}
                                                     </div>
                                                     {% if family_telegram_link_data and family_telegram_link_data.group_id == entry.group_id %}
-                                                        <div class="notifications-hint mt-2">
+                                                        <div class="notifications-hint notifications-hint-multiline mt-2">
                                                             {% include 'partials/_icon.html' with icon='information-circle' %}
                                                             <div>
                                                                 {% if family_telegram_link_data.deep_link %}
@@ -360,7 +378,7 @@
                                             <h3 class="profile-section-title">{{ section.title }}</h3>
                                             <div class="profile-form-grid">
                                                 {% for field in section.fields %}
-                                                    <div class="form-group{% if field.errors %} has-error{% endif %}">
+                                                    <div class="form-group{% if section.has_mixed_controls and field.field.widget.input_type == 'checkbox' %} profile-form-field-full{% endif %}{% if field.errors %} has-error{% endif %}">
                                                         {% include 'forms/_field.html' with field=field %}
                                                         {% for error in field.errors %}
                                                             <p class="profile-field-error">{{ error }}</p>
@@ -415,7 +433,7 @@
                                     </ul>
 
                                     {% if telegram_webhook_status.live_status %}
-                                        <div class="notifications-hint mt-3">
+                                        <div class="notifications-hint notifications-hint-multiline mt-3">
                                             {% include 'partials/_icon.html' with icon='information-circle' %}
                                             <div>
                                                 <p>
