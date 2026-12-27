@@ -70,6 +70,7 @@ TELEGRAM_TIMEOUT_SECONDS = config(
     cast=float,
 )
 TELEGRAM_PROXY_URL = config('TELEGRAM_PROXY_URL', default='').strip()
+TELEGRAM_WEBHOOK_URL = config('TELEGRAM_WEBHOOK_URL', default='').strip()
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 
 allowed_hosts = str(config('ALLOWED_HOSTS', default=''))

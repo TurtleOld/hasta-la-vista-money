@@ -14,6 +14,7 @@ from hasta_la_vista_money.notifications.services.telegram_client import (
 from hasta_la_vista_money.notifications.services.telegram_webhook_admin_service import (  # noqa: E501
     TelegramWebhookAdminService,
     TelegramWebhookConfigError,
+    build_default_webhook_url,
     sanitize_url_for_display,
     validate_https_url,
 )
@@ -188,6 +189,71 @@ class TelegramWebhookAdminServiceTest(TestCase):
         insecure_url = 'http://insecure.example.org/'
         with self.assertRaises(TelegramWebhookConfigError):
             service.register_webhook(explicit_url=insecure_url)
+
+    @override_settings(
+        TELEGRAM_BOT_TOKEN=_BOT_TOKEN,
+        TELEGRAM_WEBHOOK_SECRET=_WEBHOOK_SECRET,
+        BASE_URL='',
+        TELEGRAM_WEBHOOK_URL=(
+            'https://tg.example.com:8443/notifications/telegram/webhook/'
+        ),
+    )
+    def test_webhook_url_override_with_custom_port(self) -> None:
+        expected = 'https://tg.example.com:8443/notifications/telegram/webhook/'
+        self.assertEqual(build_default_webhook_url(), expected)
+
+        bot_client = MagicMock()
+        service = self._service(bot_client)
+        status_data = service.get_status(include_live=False)
+        self.assertEqual(
+            status_data['default_webhook_url'],
+            'https://tg.example.com:8443',
+        )
+
+        result = service.register_webhook()
+        self.assertEqual(result, 'https://tg.example.com:8443')
+        bot_client.set_webhook.assert_called_once_with(
+            expected,
+            secret_token=_WEBHOOK_SECRET,
+        )
+
+    def test_invalid_webhook_url_override_raises_config_error(self) -> None:
+        invalid_urls = (
+            'http://tg.example.com:8443/notifications/telegram/webhook/',
+            'https://user:pass@tg.example.com:8443/hook/',
+            'https://tg.example.com:8443/web hook/',
+        )
+        for url in invalid_urls:
+            with (
+                self.subTest(url=url),
+                override_settings(
+                    TELEGRAM_BOT_TOKEN=_BOT_TOKEN,
+                    TELEGRAM_WEBHOOK_SECRET=_WEBHOOK_SECRET,
+                    BASE_URL='',
+                    TELEGRAM_WEBHOOK_URL=url,
+                ),
+            ):
+                service = self._service()
+                self.assertEqual(
+                    service.get_status(include_live=False)[
+                        'default_webhook_url'
+                    ],
+                    '',
+                )
+                with self.assertRaises(TelegramWebhookConfigError):
+                    build_default_webhook_url()
+
+    @override_settings(
+        TELEGRAM_BOT_TOKEN=_BOT_TOKEN,
+        TELEGRAM_WEBHOOK_SECRET=_WEBHOOK_SECRET,
+        BASE_URL=_BASE_URL,
+        TELEGRAM_WEBHOOK_URL='',
+    )
+    def test_empty_webhook_url_override_falls_back_to_base_url(self) -> None:
+        self.assertEqual(
+            build_default_webhook_url(),
+            'https://example.com/notifications/telegram/webhook/',
+        )
 
 
 class SetupTelegramWebhookCommandTest(TestCase):
