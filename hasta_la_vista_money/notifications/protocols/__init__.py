@@ -12,6 +12,7 @@ from hasta_la_vista_money.notifications.protocols.services import (
     NotificationServiceProtocol,
 )
 from hasta_la_vista_money.notifications.protocols.telegram import (
+    FamilyTelegramChatServiceProtocol,
     TelegramBotClientProtocol,
     TelegramCommandServiceProtocol,
     TelegramLinkServiceProtocol,
@@ -22,6 +23,7 @@ from hasta_la_vista_money.notifications.protocols.telegram import (
 )
 
 __all__ = [
+    'FamilyTelegramChatServiceProtocol',
     'NotificationChannelProtocol',
     'NotificationDispatchServiceProtocol',
     'NotificationEvaluationServiceProtocol',

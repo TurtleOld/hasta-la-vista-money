@@ -26,6 +26,7 @@ if TYPE_CHECKING:
         NotificationServiceProtocol,
     )
     from hasta_la_vista_money.notifications.protocols.telegram import (
+        FamilyTelegramChatServiceProtocol,
         TelegramBotClientProtocol,
         TelegramCommandServiceProtocol,
         TelegramLinkServiceProtocol,
@@ -60,6 +61,35 @@ def _private_self_chat_id(chat: Any, sender: Any) -> int | None:
     if from_id is None or from_id != chat_id:
         return None
     return chat_id
+
+
+def _group_chat_context(
+    chat: Any,
+    sender: Any,
+) -> tuple[int, str, int | None] | None:
+    if not isinstance(chat, Mapping):
+        return None
+    chat_type = chat.get('type')
+    if chat_type not in constants.TELEGRAM_FAMILY_CHAT_TYPES:
+        return None
+    chat_id = _extract_int(chat.get('id'))
+    if chat_id is None or chat_id >= 0:
+        return None
+    chat_title = str(chat.get('title') or '').strip()
+    from_id = (
+        _extract_int(sender.get('id')) if isinstance(sender, Mapping) else None
+    )
+    return chat_id, chat_title, from_id
+
+
+def _author_display_name(sender: Any, user: 'User') -> str:
+    if isinstance(sender, Mapping):
+        first_name = str(sender.get('first_name') or '').strip()
+        if first_name:
+            return first_name
+    if user.first_name:
+        return user.first_name
+    return user.username
 
 
 _SCOPE_CALLBACK_PARTS = 2
@@ -159,6 +189,7 @@ class TelegramWebhookService:
         command_service: 'TelegramCommandServiceProtocol | None' = None,
         quick_entry_service: 'TelegramQuickEntryServiceProtocol | None' = None,
         receipt_service: 'TelegramReceiptServiceProtocol | None' = None,
+        family_chat_service: 'FamilyTelegramChatServiceProtocol | None' = None,
     ) -> None:
         self.connection_repository = connection_repository
         self.callback_event_repository = callback_event_repository
@@ -168,6 +199,7 @@ class TelegramWebhookService:
         self.command_service = command_service
         self.quick_entry_service = quick_entry_service
         self.receipt_service = receipt_service
+        self.family_chat_service = family_chat_service
 
     def handle_update(self, payload: Mapping[str, Any]) -> None:
         callback_query = payload.get('callback_query')
@@ -177,6 +209,21 @@ class TelegramWebhookService:
         message = payload.get('message')
         if isinstance(message, Mapping):
             self._handle_message(message)
+
+    def _handle_group_api_error(
+        self,
+        chat_id: int,
+        exc: TelegramBotAPIError,
+    ) -> None:
+        if chat_id >= 0 or self.family_chat_service is None:
+            return
+        if exc.migrate_to_chat_id is not None:
+            self.family_chat_service.handle_chat_migration(
+                chat_id,
+                exc.migrate_to_chat_id,
+            )
+        elif exc.is_permanent_blocked:
+            self.family_chat_service.deactivate_by_chat_id(chat_id)
 
     def _safe_send(
         self,
@@ -191,7 +238,8 @@ class TelegramWebhookService:
                 text,
                 reply_markup=reply_markup,
             )
-        except TelegramBotAPIError:
+        except TelegramBotAPIError as exc:
+            self._handle_group_api_error(chat_id, exc)
             logger.warning('telegram_webhook_send_failed', chat_id=chat_id)
 
     def _safe_edit_text(
@@ -209,7 +257,8 @@ class TelegramWebhookService:
                 text,
                 reply_markup=reply_markup,
             )
-        except TelegramBotAPIError:
+        except TelegramBotAPIError as exc:
+            self._handle_group_api_error(chat_id, exc)
             logger.warning(
                 'telegram_webhook_edit_text_failed',
                 chat_id=chat_id,
@@ -237,9 +286,55 @@ class TelegramWebhookService:
                 chat_id=chat_id,
             )
 
+    def _try_handle_migration(self, message: Mapping[str, Any]) -> bool:
+        migrate_to = _extract_int(message.get('migrate_to_chat_id'))
+        if migrate_to is None:
+            return False
+        chat = message.get('chat')
+        if isinstance(chat, Mapping) and self.family_chat_service is not None:
+            old_chat_id = _extract_int(chat.get('id'))
+            if old_chat_id is not None and old_chat_id < 0 and migrate_to < 0:
+                self.family_chat_service.handle_chat_migration(
+                    old_chat_id,
+                    migrate_to,
+                )
+        return True
+
+    def _dispatch_private_command(
+        self,
+        chat_id: int,
+        text: str,
+        username: str,
+    ) -> None:
+        parts = text.split(maxsplit=1)
+        command = parts[0].split('@', maxsplit=1)[0].lower()
+        arg = parts[1].strip() if len(parts) > 1 else ''
+        if command == '/start':
+            self._handle_start(chat_id, arg, username)
+        elif command == '/stop':
+            self._handle_stop(chat_id)
+        elif command == constants.TELEGRAM_ADD_COMMAND:
+            self._handle_quick_entry(chat_id, arg)
+        elif command in constants.TELEGRAM_READONLY_COMMANDS:
+            self._handle_readonly_command(chat_id, command, arg)
+        elif not command.startswith('/'):
+            self._handle_quick_entry(chat_id, text)
+
     def _handle_message(self, message: Mapping[str, Any]) -> None:
+        if self._try_handle_migration(message):
+            return
         chat = message.get('chat')
         sender = message.get('from')
+        group_ctx = _group_chat_context(chat, sender)
+        if group_ctx is not None:
+            self._handle_group_message(
+                chat_id=group_ctx[0],
+                chat_title=group_ctx[1],
+                from_id=group_ctx[2],
+                sender=sender,
+                message=message,
+            )
+            return
         chat_id = _private_self_chat_id(chat, sender)
         if chat_id is None or not isinstance(chat, Mapping):
             return
@@ -259,21 +354,156 @@ class TelegramWebhookService:
         username = str(chat.get('username') or '')
         if not username and isinstance(sender, Mapping):
             username = str(sender.get('username') or '')
+        self._dispatch_private_command(chat_id, text, username)
 
+    def _handle_group_member_command(
+        self,
+        *,
+        chat_id: int,
+        group_id: int,
+        command: str,
+        arg: str,
+        connection: Any,
+        sender: Any,
+    ) -> None:
+        if command == constants.TELEGRAM_ADD_COMMAND:
+            if self.quick_entry_service is None:
+                return
+            clean = arg.strip()
+            if not clean:
+                self._safe_send(chat_id, format_hint_text())
+                return
+            result = self.quick_entry_service.handle_text_entry(
+                connection.user,
+                connection,
+                clean,
+                chat_id=chat_id,
+                author_label=_author_display_name(sender, connection.user),
+            )
+            self._safe_send(
+                chat_id,
+                result.text,
+                reply_markup=result.reply_markup,
+            )
+            return
+        if self.command_service is not None:
+            rendered, _markup = self.command_service.render_command(
+                connection.user,
+                command,
+                scope='family',
+                group_id=group_id,
+            )
+            self._safe_send(chat_id, rendered)
+
+    def _handle_group_message(
+        self,
+        *,
+        chat_id: int,
+        chat_title: str,
+        from_id: int | None,
+        sender: Any,
+        message: Mapping[str, Any],
+    ) -> None:
+        if self.family_chat_service is None or from_id is None:
+            return
+        text = str(message.get('text') or '').strip()
+        if not text.startswith('/'):
+            return
         parts = text.split(maxsplit=1)
         command = parts[0].split('@', maxsplit=1)[0].lower()
         arg = parts[1].strip() if len(parts) > 1 else ''
+        if command == constants.TELEGRAM_CONNECT_FAMILY_COMMAND or (
+            command == '/start' and arg
+        ):
+            _family_chat, reply = self.family_chat_service.consume_link_token(
+                arg,
+                chat_id=chat_id,
+                chat_title=chat_title,
+                from_telegram_id=from_id,
+            )
+            self._safe_send(chat_id, reply)
+            return
+        family_chat = self.family_chat_service.get_active_by_chat_id(chat_id)
+        if family_chat is None:
+            return
+        if command == constants.TELEGRAM_DISCONNECT_FAMILY_COMMAND:
+            _removed, reply = self.family_chat_service.disconnect_from_chat(
+                chat_id,
+                from_telegram_id=from_id,
+            )
+            self._safe_send(chat_id, reply)
+            return
+        if (
+            command != constants.TELEGRAM_ADD_COMMAND
+            and command not in constants.TELEGRAM_READONLY_COMMANDS
+        ):
+            return
+        connection, auth_error = self.family_chat_service.authorize_member(
+            family_chat,
+            from_telegram_id=from_id,
+        )
+        if connection is None:
+            self._safe_send(chat_id, auth_error)
+        else:
+            self._handle_group_member_command(
+                chat_id=chat_id,
+                group_id=family_chat.group_id,
+                command=command,
+                arg=arg,
+                connection=connection,
+                sender=sender,
+            )
 
-        if command == '/start':
-            self._handle_start(chat_id, arg, username)
-        elif command == '/stop':
-            self._handle_stop(chat_id)
-        elif command == constants.TELEGRAM_ADD_COMMAND:
-            self._handle_quick_entry(chat_id, arg)
-        elif command in constants.TELEGRAM_READONLY_COMMANDS:
-            self._handle_readonly_command(chat_id, command, arg)
-        elif not command.startswith('/'):
-            self._handle_quick_entry(chat_id, text)
+    def _handle_group_callback_query(
+        self,
+        *,
+        callback_query_id: str,
+        chat_id: int,
+        from_id: int | None,
+        message: Mapping[str, Any],
+        data: str,
+    ) -> None:
+        if self.family_chat_service is None or from_id is None:
+            self._safe_answer(
+                callback_query_id,
+                str(_('Действие недоступно.')),
+            )
+            return
+        family_chat = self.family_chat_service.get_active_by_chat_id(chat_id)
+        if family_chat is None:
+            self._safe_answer(
+                callback_query_id,
+                str(_('Действие недоступно.')),
+            )
+            return
+        connection, auth_error = self.family_chat_service.authorize_member(
+            family_chat,
+            from_telegram_id=from_id,
+        )
+        if connection is None:
+            self._safe_answer(callback_query_id, auth_error)
+            return
+        if _is_receipt_callback(data):
+            self._handle_receipt_callback(
+                callback_query_id=callback_query_id,
+                chat_id=chat_id,
+                message=message,
+                user=connection.user,
+                data=data,
+            )
+        elif _is_tx_callback(data):
+            self._handle_tx_callback(
+                callback_query_id=callback_query_id,
+                chat_id=chat_id,
+                message=message,
+                user=connection.user,
+                data=data,
+            )
+        else:
+            self._safe_answer(
+                callback_query_id,
+                str(_('Действие недоступно.')),
+            )
 
     def _handle_receipt_photo(
         self,
@@ -472,6 +702,19 @@ class TelegramWebhookService:
             self._safe_answer(
                 callback_query_id,
                 str(_('Не удалось выполнить действие.')),
+            )
+            return
+        group_ctx = _group_chat_context(
+            message.get('chat'),
+            callback_query.get('from'),
+        )
+        if group_ctx is not None:
+            self._handle_group_callback_query(
+                callback_query_id=callback_query_id,
+                chat_id=group_ctx[0],
+                from_id=group_ctx[2],
+                message=message,
+                data=data,
             )
             return
         chat_id = _private_self_chat_id(

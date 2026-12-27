@@ -41,6 +41,7 @@ from hasta_la_vista_money.users.services.groups import readable_users
 if TYPE_CHECKING:
     from core.protocols.services import AccountServiceProtocol
     from hasta_la_vista_money.notifications.protocols import (
+        FamilyTelegramChatServiceProtocol,
         NotificationChannelProtocol,
     )
     from hasta_la_vista_money.notifications.repositories import (
@@ -160,6 +161,7 @@ class NotificationDispatchService:
         obligations_repository: 'ObligationsRepository',
         account_service: 'AccountServiceProtocol',
         channels: Sequence['NotificationChannelProtocol'],
+        family_chat_service: 'FamilyTelegramChatServiceProtocol | None' = None,
     ) -> None:
         self.notification_repository = notification_repository
         self.preference_repository = preference_repository
@@ -169,6 +171,7 @@ class NotificationDispatchService:
         self.obligations_repository = obligations_repository
         self.account_service = account_service
         self.channels = tuple(channels)
+        self.family_chat_service = family_chat_service
 
     def dispatch_pending(
         self,
@@ -215,6 +218,13 @@ class NotificationDispatchService:
                         'notification_dispatch_user_failed',
                         user_id=user.pk,
                     )
+        if self.family_chat_service is not None:
+            try:
+                stats['instant_sent'] += (
+                    self.family_chat_service.dispatch_family_alerts()
+                )
+            except Exception:
+                logger.exception('family_telegram_alert_dispatch_failed')
         return stats
 
     def dispatch_for_user(

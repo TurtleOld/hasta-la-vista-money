@@ -2,7 +2,11 @@ from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
+    from django.contrib.auth.models import Group
+
     from hasta_la_vista_money.notifications.models import (
+        FamilyTelegramChat,
+        FamilyTelegramLinkToken,
         TelegramConnection,
         TelegramLinkToken,
     )
@@ -108,6 +112,7 @@ class TelegramCommandServiceProtocol(Protocol):
         command: str,
         *,
         scope: str = 'my',
+        group_id: int | None = None,
     ) -> tuple[str, dict[str, Any] | None]: ...
 
 
@@ -117,6 +122,9 @@ class TelegramQuickEntryServiceProtocol(Protocol):
         user: 'User',
         connection: 'TelegramConnection',
         text: str,
+        *,
+        chat_id: int | None = None,
+        author_label: str | None = None,
     ) -> 'QuickEntryResponse': ...
 
     def handle_draft_category(
@@ -219,3 +227,68 @@ class TelegramWebhookAdminServiceProtocol(Protocol):
     def register_webhook(self, explicit_url: str | None = None) -> str: ...
 
     def delete_webhook(self) -> bool: ...
+
+
+class FamilyTelegramChatServiceProtocol(Protocol):
+    def is_configured(self) -> bool: ...
+
+    def get_by_chat_id(self, chat_id: int) -> 'FamilyTelegramChat | None': ...
+
+    def get_active_by_chat_id(
+        self,
+        chat_id: int,
+    ) -> 'FamilyTelegramChat | None': ...
+
+    def get_chats_for_groups(
+        self,
+        group_ids: Sequence[int],
+    ) -> dict[int, 'FamilyTelegramChat']: ...
+
+    def create_link_token(
+        self,
+        user: 'User',
+        group: 'Group',
+    ) -> tuple[str, 'FamilyTelegramLinkToken', str]: ...
+
+    def consume_link_token(
+        self,
+        raw_token: str,
+        *,
+        chat_id: int,
+        chat_title: str,
+        from_telegram_id: int,
+    ) -> tuple['FamilyTelegramChat | None', str]: ...
+
+    def disconnect(self, user: 'User', group: 'Group') -> bool: ...
+
+    def disconnect_from_chat(
+        self,
+        chat_id: int,
+        *,
+        from_telegram_id: int,
+    ) -> tuple[bool, str]: ...
+
+    def set_send_family_alerts(
+        self,
+        user: 'User',
+        group: 'Group',
+        *,
+        enabled: bool,
+    ) -> 'FamilyTelegramChat | None': ...
+
+    def authorize_member(
+        self,
+        family_chat: 'FamilyTelegramChat',
+        *,
+        from_telegram_id: int,
+    ) -> tuple['TelegramConnection | None', str]: ...
+
+    def handle_chat_migration(
+        self,
+        old_chat_id: int,
+        new_chat_id: int,
+    ) -> bool: ...
+
+    def deactivate_by_chat_id(self, chat_id: int) -> bool: ...
+
+    def dispatch_family_alerts(self) -> int: ...

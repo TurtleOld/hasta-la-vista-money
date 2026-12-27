@@ -1,6 +1,11 @@
 from hasta_la_vista_money.notifications.repositories.delivery_log_repository import (  # noqa: E501
     NotificationDeliveryLogRepository,
 )
+from hasta_la_vista_money.notifications.repositories.family_telegram_repository import (  # noqa: E501
+    FamilyTelegramAlertLogRepository,
+    FamilyTelegramChatRepository,
+    FamilyTelegramLinkTokenRepository,
+)
 from hasta_la_vista_money.notifications.repositories.low_balance_repository import (  # noqa: E501
     LowBalanceRuleRepository,
 )
@@ -39,6 +44,9 @@ from hasta_la_vista_money.notifications.repositories.telegram_repository import 
 )
 
 __all__ = [
+    'FamilyTelegramAlertLogRepository',
+    'FamilyTelegramChatRepository',
+    'FamilyTelegramLinkTokenRepository',
     'LowBalanceRuleRepository',
     'NotificationDeliveryLogRepository',
     'NotificationPreferenceRepository',

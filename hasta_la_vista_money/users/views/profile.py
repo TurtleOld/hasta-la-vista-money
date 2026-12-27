@@ -110,6 +110,7 @@ def profile_page_context(
     telegram_link_data: dict[str, Any] | None = None,
     telegram_webhook_status: dict[str, Any] | None = None,
     telegram_default_account_form: TelegramDefaultAccountForm | None = None,
+    family_telegram_link_data: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     user = cast('User', request.user)
     container = cast('RequestWithContainer', request).container
@@ -119,6 +120,24 @@ def profile_page_context(
         get_analytics_currency(request, [user]).currency,
     )
     family_groups = get_family_groups(user, request)
+    owned_family_group_ids = [
+        group['id']
+        for group in family_groups
+        if group['role'] == FamilyGroupMembership.Role.OWNER
+    ]
+    family_chat_service = container.notifications.family_telegram_chat_service()
+    family_chats_by_group = family_chat_service.get_chats_for_groups(
+        owned_family_group_ids,
+    )
+    family_telegram_entries = [
+        {
+            'group_id': group['id'],
+            'group_name': group['name'],
+            'chat': family_chats_by_group.get(group['id']),
+        }
+        for group in family_groups
+        if group['role'] == FamilyGroupMembership.Role.OWNER
+    ]
     notification_service = container.notifications.notification_service()
     preferences = notification_service.get_preferences(user)
     telegram_link_service = container.notifications.telegram_link_service()
@@ -167,6 +186,8 @@ def profile_page_context(
         'telegram_connection': telegram_connection,
         'telegram_default_account_form': default_account_form,
         'telegram_link_data': telegram_link_data,
+        'family_telegram_entries': family_telegram_entries,
+        'family_telegram_link_data': family_telegram_link_data,
         'telegram_webhook_status': webhook_status,
         'timezone_name': user.timezone_name,
     }

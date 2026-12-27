@@ -279,6 +279,80 @@
                                         </div>
                                     {% endif %}
                                 {% endif %}
+                                {% if telegram_configured and family_telegram_entries %}
+                                    <section class="profile-section profile-section-divider" hx-history="false">
+                                        <h3 class="profile-section-title">{% translate 'Семейный групповой чат Telegram' %}</h3>
+                                        <p class="profile-help-text">{% translate 'Подключите бота в общий семейный чат для команд /add, /balance, /upcoming, /budget и /month от имени участников.' %}</p>
+                                        <div class="space-y-3 mt-3">
+                                            {% for entry in family_telegram_entries %}
+                                                <div class="notifications-hint notifications-hint-muted flex-col items-start gap-2">
+                                                    <div class="flex flex-wrap items-center gap-2">
+                                                        {% include 'partials/_icon.html' with icon='users' %}
+                                                        <strong>{{ entry.group_name }}</strong>
+                                                        {% if entry.chat and entry.chat.is_active %}
+                                                            <span>
+                                                                {% blocktranslate with title=entry.chat.chat_title|default:entry.chat.chat_id %}Семейный чат подключён: {{ title }}{% endblocktranslate %}
+                                                            </span>
+                                                        {% elif entry.chat %}
+                                                            <span>{% translate 'Подключение приостановлено. Подключите чат заново.' %}</span>
+                                                        {% else %}
+                                                            <span>{% translate 'Чат не подключён.' %}</span>
+                                                        {% endif %}
+                                                    </div>
+                                                    <div class="flex flex-wrap gap-2">
+                                                        {% if entry.chat and entry.chat.is_active %}
+                                                            <form method="post" action="{% url 'notifications:telegram_family_alerts' entry.group_id %}">
+                                                                {% csrf_token %}
+                                                                <input type="hidden" name="send_family_alerts" value="{% if entry.chat.send_family_alerts %}0{% else %}1{% endif %}">
+                                                                <button type="submit" class="profile-button profile-button-secondary">
+                                                                    {% if entry.chat.send_family_alerts %}
+                                                                        <span>{% translate 'Выключить семейные алерты' %}</span>
+                                                                    {% else %}
+                                                                        <span>{% translate 'Слать критичные семейные уведомления' %}</span>
+                                                                    {% endif %}
+                                                                </button>
+                                                            </form>
+                                                        {% endif %}
+                                                        <form method="post" action="{% url 'notifications:telegram_family_link' entry.group_id %}">
+                                                            {% csrf_token %}
+                                                            <button type="submit" class="profile-button profile-button-secondary">
+                                                                {% if entry.chat and entry.chat.is_active %}
+                                                                    <span>{% translate 'Перепривязать чат' %}</span>
+                                                                {% else %}
+                                                                    <span>{% translate 'Подключить семейный чат' %}</span>
+                                                                {% endif %}
+                                                            </button>
+                                                        </form>
+                                                        {% if entry.chat %}
+                                                            <form method="post" action="{% url 'notifications:telegram_family_disconnect' entry.group_id %}">
+                                                                {% csrf_token %}
+                                                                <button type="submit" class="profile-button profile-button-danger">
+                                                                    <span>{% translate 'Отвязать чат' %}</span>
+                                                                </button>
+                                                            </form>
+                                                        {% endif %}
+                                                    </div>
+                                                    {% if family_telegram_link_data and family_telegram_link_data.group_id == entry.group_id %}
+                                                        <div class="notifications-hint mt-2">
+                                                            {% include 'partials/_icon.html' with icon='information-circle' %}
+                                                            <div>
+                                                                {% if family_telegram_link_data.deep_link %}
+                                                                    <p>
+                                                                        <a href="{{ family_telegram_link_data.deep_link }}" target="_blank" rel="noopener noreferrer" class="underline font-medium">
+                                                                            {% translate 'Добавить бота в семейный чат' %}
+                                                                        </a>
+                                                                    </p>
+                                                                {% endif %}
+                                                                <p>{% blocktranslate with command=family_telegram_link_data.token %}Или добавьте бота в группу и отправьте: <code>/connect_family {{ command }}</code>{% endblocktranslate %}</p>
+                                                                <p>{% blocktranslate with expires=family_telegram_link_data.expires_at|date:"H:i" %}Токен действует до {{ expires }}.{% endblocktranslate %}</p>
+                                                            </div>
+                                                        </div>
+                                                    {% endif %}
+                                                </div>
+                                            {% endfor %}
+                                        </div>
+                                    </section>
+                                {% endif %}
                                 <form method="post" action="{% url 'notifications:preferences' %}">
                                     {% csrf_token %}
                                     {% for section in notification_preferences_form.sections %}

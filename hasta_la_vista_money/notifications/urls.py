@@ -2,6 +2,9 @@ from django.urls import path
 
 from hasta_la_vista_money.notifications.apis import TelegramWebhookView
 from hasta_la_vista_money.notifications.views import (
+    FamilyTelegramDisconnectView,
+    FamilyTelegramLinkGenerateView,
+    FamilyTelegramToggleAlertsView,
     NotificationCenterView,
     NotificationDismissView,
     NotificationDropdownView,
@@ -72,6 +75,21 @@ urlpatterns = [
         'telegram/default-account/',
         TelegramDefaultAccountView.as_view(),
         name='telegram_default_account',
+    ),
+    path(
+        'telegram/family/<int:group_pk>/link/',
+        FamilyTelegramLinkGenerateView.as_view(),
+        name='telegram_family_link',
+    ),
+    path(
+        'telegram/family/<int:group_pk>/alerts/',
+        FamilyTelegramToggleAlertsView.as_view(),
+        name='telegram_family_alerts',
+    ),
+    path(
+        'telegram/family/<int:group_pk>/disconnect/',
+        FamilyTelegramDisconnectView.as_view(),
+        name='telegram_family_disconnect',
     ),
     path(
         'telegram/webhook/status/',

@@ -3,6 +3,7 @@ from typing import TYPE_CHECKING, Any, Final, cast
 
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
+from django.contrib.auth.models import Group
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.http import (
     Http404,
@@ -11,7 +12,7 @@ from django.http import (
     HttpResponseBadRequest,
     HttpResponseRedirect,
 )
-from django.shortcuts import redirect, render
+from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
 from django.views import View
@@ -26,6 +27,7 @@ from hasta_la_vista_money.notifications.models import (
     NotificationDeliveryLog,
 )
 from hasta_la_vista_money.notifications.protocols import (
+    FamilyTelegramChatServiceProtocol,
     NotificationServiceProtocol,
     TelegramLinkServiceProtocol,
     TelegramWebhookAdminServiceProtocol,
@@ -63,6 +65,16 @@ def _telegram_link_service(request: HttpRequest) -> TelegramLinkServiceProtocol:
     return cast(
         'TelegramLinkServiceProtocol',
         request_with_container.container.notifications.telegram_link_service(),
+    )
+
+
+def _family_telegram_chat_service(
+    request: HttpRequest,
+) -> FamilyTelegramChatServiceProtocol:
+    request_with_container = cast('RequestWithContainer', request)
+    return cast(
+        'FamilyTelegramChatServiceProtocol',
+        request_with_container.container.notifications.family_telegram_chat_service(),
     )
 
 
@@ -355,6 +367,79 @@ class TelegramDefaultAccountView(LoginRequiredMixin, View):
             telegram_default_account_form=form,
         )
         return render(request, 'users/profile.html', context)
+
+
+class FamilyTelegramLinkGenerateView(LoginRequiredMixin, View):
+    def post(self, request: HttpRequest, group_pk: int) -> HttpResponse:
+        user = cast('User', request.user)
+        group = get_object_or_404(Group, pk=group_pk)
+        family_service = _family_telegram_chat_service(request)
+        if not family_service.is_configured():
+            messages.error(
+                request,
+                _('Telegram-бот не настроен на сервере.'),
+            )
+            return _profile_notifications_redirect(user)
+        raw_token, token_obj, deep_link = family_service.create_link_token(
+            user,
+            group,
+        )
+        context = profile_page_context(
+            request,
+            tab='notifications',
+            family_telegram_link_data={
+                'group_id': group.pk,
+                'group_name': group.name,
+                'token': raw_token,
+                'deep_link': deep_link,
+                'expires_at': token_obj.expires_at,
+            },
+        )
+        return render(request, 'users/profile.html', context)
+
+
+class FamilyTelegramToggleAlertsView(LoginRequiredMixin, View):
+    def post(
+        self,
+        request: HttpRequest,
+        group_pk: int,
+    ) -> HttpResponseRedirect:
+        user = cast('User', request.user)
+        group = get_object_or_404(Group, pk=group_pk)
+        family_service = _family_telegram_chat_service(request)
+        enabled = request.POST.get('send_family_alerts') == '1'
+        updated = family_service.set_send_family_alerts(
+            user,
+            group,
+            enabled=enabled,
+        )
+        if updated is None:
+            messages.error(request, _('Семейный чат не подключён.'))
+        elif enabled:
+            messages.success(
+                request,
+                _('Критичные семейные уведомления для чата включены.'),
+            )
+        else:
+            messages.success(
+                request,
+                _('Критичные семейные уведомления для чата выключены.'),
+            )
+        return _profile_notifications_redirect(user)
+
+
+class FamilyTelegramDisconnectView(LoginRequiredMixin, View):
+    def post(
+        self,
+        request: HttpRequest,
+        group_pk: int,
+    ) -> HttpResponseRedirect:
+        user = cast('User', request.user)
+        group = get_object_or_404(Group, pk=group_pk)
+        family_service = _family_telegram_chat_service(request)
+        family_service.disconnect(user, group)
+        messages.success(request, _('Семейный чат Telegram отвязан.'))
+        return _profile_notifications_redirect(user)
 
 
 logger = logging.getLogger(__name__)

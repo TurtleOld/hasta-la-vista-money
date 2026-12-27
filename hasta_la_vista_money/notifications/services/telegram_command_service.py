@@ -240,17 +240,53 @@ class TelegramCommandService:
                 return 'family', family_users, True
         return 'my', [user], has_family
 
+    def _render_scoped(
+        self,
+        user: 'User',
+        clean_cmd: str,
+        users: list['User'],
+        resolved_scope: str,
+        markup: dict[str, Any] | None,
+    ) -> tuple[str, dict[str, Any] | None]:
+        renderers = {
+            'balance': lambda: self._render_balance(users, resolved_scope),
+            'upcoming': lambda: self._render_upcoming(users, resolved_scope),
+            'budget': lambda: self._render_budget(user, users, resolved_scope),
+            'month': lambda: self._render_month(user, users, resolved_scope),
+        }
+        renderer = renderers.get(clean_cmd)
+        if renderer is None:
+            return self._render_help(), None
+        return renderer(), markup
+
     def render_command(
         self,
         user: 'User',
         command: str,
         *,
         scope: str = 'my',
+        group_id: int | None = None,
     ) -> tuple[str, dict[str, Any] | None]:
         clean_cmd = command.lstrip('/').lower()
         if clean_cmd == 'help':
             return self._render_help(), None
 
+        if group_id is not None:
+            group_users = readable_users(user, str(group_id))
+            if not group_users:
+                return (
+                    escape(
+                        str(_('У вас нет доступа к этой семейной группе.')),
+                    ),
+                    None,
+                )
+            return self._render_scoped(
+                user,
+                clean_cmd,
+                group_users,
+                'family',
+                None,
+            )
         resolved_scope, users, has_family = self._resolve_scope_users(
             user,
             scope,
@@ -260,15 +296,13 @@ class TelegramCommandService:
             if has_family and clean_cmd in constants.TELEGRAM_SCOPE_COMMANDS
             else None
         )
-        if clean_cmd == 'balance':
-            return self._render_balance(users, resolved_scope), markup
-        if clean_cmd == 'upcoming':
-            return self._render_upcoming(users, resolved_scope), markup
-        if clean_cmd == 'budget':
-            return self._render_budget(user, users, resolved_scope), markup
-        if clean_cmd == 'month':
-            return self._render_month(user, users, resolved_scope), markup
-        return self._render_help(), None
+        return self._render_scoped(
+            user,
+            clean_cmd,
+            users,
+            resolved_scope,
+            markup,
+        )
 
     def _render_help(self) -> str:
         lines = [f'<b>{escape(str(_("Команды бота")))}</b>', '']
