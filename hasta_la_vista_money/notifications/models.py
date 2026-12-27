@@ -485,6 +485,14 @@ class TelegramConnection(models.Model):
         related_name='telegram_default_connections',
         verbose_name=_('Счёт по умолчанию для Telegram'),
     )
+    last_receipt_account = models.ForeignKey(
+        Account,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='telegram_receipt_connections',
+        verbose_name=_('Последний счёт для чеков в Telegram'),
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
