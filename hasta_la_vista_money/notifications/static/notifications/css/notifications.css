@@ -457,7 +457,13 @@
   font-size: 0.82rem;
   gap: 0.55rem;
   margin-top: 0.8rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
   padding: 0.7rem 0.85rem;
+}
+
+.notifications-hint > * {
+  min-width: 0;
 }
 
 .notifications-hint > svg {
