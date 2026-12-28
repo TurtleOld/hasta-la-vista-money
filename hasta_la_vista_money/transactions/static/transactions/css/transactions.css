@@ -135,6 +135,10 @@
   gap: 0.5rem;
 }
 
+.finances-actions {
+  flex-wrap: wrap;
+}
+
 .finances-row-actions-inline button {
   background: transparent;
   border: 0;
@@ -1097,6 +1101,19 @@ span.flatpickr-weekday {
     flex-direction: column;
   }
 
+  .finances-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+
+  .finances-actions .finances-button {
+    justify-content: center;
+    min-width: 0;
+    text-align: center;
+    width: 100%;
+  }
+
   .finances-search {
     min-width: 0;
   }
@@ -1227,6 +1244,10 @@ span.flatpickr-weekday {
 
 @media (max-width: 520px) {
   .finances-toolbar-filters {
+    grid-template-columns: 1fr;
+  }
+
+  .finances-actions {
     grid-template-columns: 1fr;
   }
 
