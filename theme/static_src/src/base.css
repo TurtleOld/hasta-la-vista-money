@@ -188,6 +188,12 @@
     overflow: visible;
   }
 
+  @media (max-width: 639px) {
+    .logo {
+      min-width: 0;
+    }
+  }
+
   table th,
   th {
     font-family: var(--font-family-heading) !important;

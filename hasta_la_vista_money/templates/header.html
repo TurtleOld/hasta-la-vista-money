@@ -13,9 +13,10 @@
                 </label>
 
                 <!-- Logo Section -->
-                <div id="account-list" class="flex items-center shrink-0">
+                <div id="account-list" class="flex items-center min-w-0 lg:shrink-0">
                     <a class="flex items-center gap-2" href="{% url 'finance_account:list' %}">
-                        <span class="logo font-bold text-xl">Hasta La Vista, Money!</span>
+                        <span class="sm:hidden"><span class="logo font-bold text-xl">HLVM</span></span>
+                        <span class="hidden sm:inline"><span class="logo font-bold text-xl">Hasta La Vista, Money!</span></span>
                     </a>
                 </div>
 
