@@ -1,5 +1,12 @@
 # История изменений
 
+## [2.31.2](https://github.com/TurtleOld/hasta-la-vista-money/compare/v2.31.1...v2.31.2) (2026-12-29)
+
+
+### 🐛 Исправления
+
+* **ui:** restore mobile menu on statistics and fix mobile layout ([#1395](https://github.com/TurtleOld/hasta-la-vista-money/issues/1395)) ([43cc4a0](https://github.com/TurtleOld/hasta-la-vista-money/commit/43cc4a0f8835f5f72ddf75a8b5f48821a9d348c2))
+
 ## [2.31.1](https://github.com/TurtleOld/hasta-la-vista-money/compare/v2.31.0...v2.31.1) (2026-12-27)
 
 
