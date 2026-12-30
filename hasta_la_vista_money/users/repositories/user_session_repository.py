@@ -190,6 +190,13 @@ class UserSessionRepository:
             revoked_at__gte=since,
         ).order_by('-revoked_at', '-id')
 
+    def exists_by_sid_for_user(
+        self,
+        user_id: int,
+        sid: UUID,
+    ) -> bool:
+        return UserSession.objects.filter(user_id=user_id, sid=sid).exists()
+
     def lock_by_sid_for_user(
         self,
         user_id: int,

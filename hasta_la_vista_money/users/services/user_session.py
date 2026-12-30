@@ -835,6 +835,9 @@ class UserSessionService:
             threshold=now - throttle,
         )
 
+    def has_session_by_sid(self, user: User, sid: UUID) -> bool:
+        return self.repository.exists_by_sid_for_user(user.pk, sid)
+
     def revoke_session_by_sid(
         self,
         user: User,

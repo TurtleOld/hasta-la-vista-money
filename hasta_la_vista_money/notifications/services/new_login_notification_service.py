@@ -13,6 +13,7 @@ from django.utils import timezone, translation
 from django.utils.translation import gettext as _
 
 from config import celery_app
+from hasta_la_vista_money import constants
 from hasta_la_vista_money.core.timezones import user_timezone
 from hasta_la_vista_money.notifications.models import Notification
 from hasta_la_vista_money.users.services.password_reset import valid_base_url
@@ -201,10 +202,23 @@ class NewLoginNotificationService:
                         sessions_url,
                     ],
                 )
+            reply_markup = {
+                'inline_keyboard': [
+                    [
+                        {
+                            'text': str(_('Завершить эту сессию')),
+                            'callback_data': (
+                                f'{constants.TELEGRAM_CALLBACK_PREFIX_SESSION_REVOKE}'
+                                f'{session.sid.hex}'
+                            ),
+                        },
+                    ],
+                ],
+            }
             self._personal_channel.send_message(
                 user=user,
                 text='\n'.join(lines),
-                reply_markup=None,
+                reply_markup=reply_markup,
             )
         except Exception:
             logger.exception(
@@ -234,6 +248,9 @@ class NewLoginNotificationService:
                 str(_('IP: %(ip)s')) % {'ip': ip_address},
                 str(_('Время: %(time)s')) % {'time': moment},
             ]
+            sessions_url = _sessions_url()
+            if sessions_url is not None:
+                lines.extend(['', sessions_url])
             self._family_chat_service.send_new_login_alerts(
                 user,
                 text='\n'.join(lines),
