@@ -95,3 +95,9 @@ class NewLoginNotificationServiceProtocol(Protocol):
         user: 'User',
         session: 'UserSession',
     ) -> 'Notification': ...
+
+    def deliver_telegram_alerts(
+        self,
+        user: 'User',
+        session: 'UserSession',
+    ) -> None: ...

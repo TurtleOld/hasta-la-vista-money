@@ -1,4 +1,4 @@
-"""Immediate in-app and Telegram alerts for new-device logins."""
+"""In-app and Telegram alerts for new-device logins."""
 
 from __future__ import annotations
 
@@ -9,9 +9,10 @@ from urllib.parse import urljoin
 import structlog
 from django.db import transaction
 from django.urls import reverse
-from django.utils import timezone
+from django.utils import timezone, translation
 from django.utils.translation import gettext as _
 
+from config import celery_app
 from hasta_la_vista_money.core.timezones import user_timezone
 from hasta_la_vista_money.notifications.models import Notification
 from hasta_la_vista_money.users.services.password_reset import valid_base_url
@@ -63,8 +64,50 @@ def _member_display(user: User) -> str:
     return user.username
 
 
+def _schedule_telegram_alert(
+    user_id: int,
+    session_sid: str,
+    language: str | None,
+) -> None:
+    try:
+        from hasta_la_vista_money.notifications.tasks import (  # noqa: PLC0415
+            send_new_login_telegram_alert_task,
+        )
+
+        task_kwargs = {
+            'user_id': user_id,
+            'session_sid': session_sid,
+            'language': language,
+        }
+        if celery_app.conf.task_always_eager:
+            send_new_login_telegram_alert_task.apply_async(
+                kwargs=task_kwargs,
+                retry=False,
+            )
+            return
+        with celery_app.connection_for_write(
+            connect_timeout=1,
+            transport_options={
+                'socket_connect_timeout': 1,
+                'socket_timeout': 1,
+                'max_retries': 0,
+            },
+        ) as connection:
+            send_new_login_telegram_alert_task.apply_async(
+                kwargs=task_kwargs,
+                retry=False,
+                connection=connection,
+            )
+    except Exception:
+        logger.exception(
+            'new_login_telegram_task_schedule_failed',
+            user_id=user_id,
+            sid=session_sid,
+        )
+
+
 class NewLoginNotificationService:
-    """Creates in-app alerts and sends immediate Telegram notifications."""
+    """Creates in-app alerts and sends Telegram notifications."""
 
     def __init__(
         self,
@@ -109,61 +152,55 @@ class NewLoginNotificationService:
             action_label=str(_('Активные сессии')),
             payload={'session_sid': str(session.sid)},
         )
+        user_id = user.pk
+        session_sid = str(session.sid)
+        language = translation.get_language()
         transaction.on_commit(
-            lambda: self._send_personal(
-                user=user,
-                session=session,
-                device=device,
-                channel=channel,
-                ip_address=ip_address,
-                moment=moment,
-            ),
-        )
-        transaction.on_commit(
-            lambda: self._send_family(
-                user=user,
-                session=session,
-                device=device,
-                channel=channel,
-                ip_address=ip_address,
-                moment=moment,
-            ),
+            lambda: _schedule_telegram_alert(user_id, session_sid, language),
         )
         return notification
+
+    def deliver_telegram_alerts(
+        self,
+        user: User,
+        session: UserSession,
+    ) -> None:
+        self._send_personal(user=user, session=session)
+        self._send_family(user=user, session=session)
 
     def _send_personal(
         self,
         *,
         user: User,
         session: UserSession,
-        device: str,
-        channel: str,
-        ip_address: str,
-        moment: str,
     ) -> None:
-        lines = [
-            str(_('Новый вход в аккаунт')),
-            '',
-            str(_('Устройство: %(device)s')) % {'device': device},
-            str(_('Канал: %(channel)s')) % {'channel': channel},
-            str(_('IP: %(ip)s')) % {'ip': ip_address},
-            str(_('Время: %(time)s')) % {'time': moment},
-        ]
-        sessions_url = _sessions_url()
-        if sessions_url is not None:
-            lines.extend(
-                [
-                    '',
-                    str(
-                        _(
-                            'Если это были не вы, завершите сессию в разделе '
-                            '«Активные сессии»:',
-                        ),
-                    ),
-                    sessions_url,
-                ],
-            )
         try:
+            device = _device_label(session)
+            channel = _channel_label(session)
+            ip_address = _ip_label(session)
+            moment = _format_time(user, session.created_at)
+            lines = [
+                str(_('Новый вход в аккаунт')),
+                '',
+                str(_('Устройство: %(device)s')) % {'device': device},
+                str(_('Канал: %(channel)s')) % {'channel': channel},
+                str(_('IP: %(ip)s')) % {'ip': ip_address},
+                str(_('Время: %(time)s')) % {'time': moment},
+            ]
+            sessions_url = _sessions_url()
+            if sessions_url is not None:
+                lines.extend(
+                    [
+                        '',
+                        str(
+                            _(
+                                'Если это были не вы, завершите сессию в '
+                                'разделе «Активные сессии»:',
+                            ),
+                        ),
+                        sessions_url,
+                    ],
+                )
             self._personal_channel.send_message(
                 user=user,
                 text='\n'.join(lines),
@@ -181,22 +218,22 @@ class NewLoginNotificationService:
         *,
         user: User,
         session: UserSession,
-        device: str,
-        channel: str,
-        ip_address: str,
-        moment: str,
     ) -> None:
-        lines = [
-            str(_('Новый вход в аккаунт участника семьи')),
-            '',
-            str(_('Член семьи: %(member)s'))
-            % {'member': _member_display(user)},
-            str(_('Устройство: %(device)s')) % {'device': device},
-            str(_('Канал: %(channel)s')) % {'channel': channel},
-            str(_('IP: %(ip)s')) % {'ip': ip_address},
-            str(_('Время: %(time)s')) % {'time': moment},
-        ]
         try:
+            device = _device_label(session)
+            channel = _channel_label(session)
+            ip_address = _ip_label(session)
+            moment = _format_time(user, session.created_at)
+            lines = [
+                str(_('Новый вход в аккаунт участника семьи')),
+                '',
+                str(_('Член семьи: %(member)s'))
+                % {'member': _member_display(user)},
+                str(_('Устройство: %(device)s')) % {'device': device},
+                str(_('Канал: %(channel)s')) % {'channel': channel},
+                str(_('IP: %(ip)s')) % {'ip': ip_address},
+                str(_('Время: %(time)s')) % {'time': moment},
+            ]
             self._family_chat_service.send_new_login_alerts(
                 user,
                 text='\n'.join(lines),

@@ -1,11 +1,13 @@
 from typing import Any
+from uuid import UUID
 
 import structlog
 from celery import shared_task
+from django.utils import translation
 
 from config.containers import ApplicationContainer
 from hasta_la_vista_money import constants
-from hasta_la_vista_money.users.models import User
+from hasta_la_vista_money.users.models import User, UserSession
 
 logger = structlog.get_logger(__name__)
 
@@ -98,3 +100,41 @@ def _notify_telegram_receipt_result(processing_log_id: int) -> None:
 notify_telegram_receipt_result = shared_task(
     name=constants.TELEGRAM_NOTIFY_RECEIPT_RESULT_TASK_NAME,
 )(_notify_telegram_receipt_result)
+
+
+def _send_new_login_telegram_alert(
+    user_id: int,
+    session_sid: str,
+    language: str | None = None,
+) -> None:
+    user = User.objects.filter(pk=user_id, is_active=True).first()
+    if user is None:
+        return
+    try:
+        parsed_sid = UUID(session_sid)
+    except (AttributeError, TypeError, ValueError):
+        logger.warning(
+            'new_login_telegram_invalid_session_sid',
+            user_id=user_id,
+        )
+        return
+    session = UserSession.objects.filter(
+        user=user,
+        sid=parsed_sid,
+    ).first()
+    if session is None:
+        return
+    service: Any = (
+        ApplicationContainer().notifications.new_login_notification_service()
+    )
+    if language:
+        with translation.override(language):
+            service.deliver_telegram_alerts(user, session)
+    else:
+        service.deliver_telegram_alerts(user, session)
+
+
+send_new_login_telegram_alert_task = shared_task(
+    name=constants.NOTIFICATION_NEW_LOGIN_TELEGRAM_TASK_NAME,
+    ignore_result=True,
+)(_send_new_login_telegram_alert)

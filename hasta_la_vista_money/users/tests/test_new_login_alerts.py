@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib
 import threading
+import time
 from datetime import timedelta
 from typing import Any, Final
 from unittest.mock import patch
@@ -19,15 +20,19 @@ from django.test import (
     override_settings,
 )
 from django.urls import reverse
-from django.utils import timezone
+from django.utils import timezone, translation
 from structlog.testing import capture_logs
 
 from config.containers import ApplicationContainer
+from hasta_la_vista_money.notifications import tasks as notification_tasks
 from hasta_la_vista_money.notifications.models import (
     FamilyTelegramChat,
     Notification,
     NotificationPreference,
     TelegramConnection,
+)
+from hasta_la_vista_money.notifications.services.channels.telegram_new_login_channel import (  # noqa: E501
+    TelegramNewLoginChannel,
 )
 from hasta_la_vista_money.notifications.services.telegram_client import (
     TelegramBotAPIError,
@@ -52,6 +57,13 @@ FAMILY_CHAT_ID: Final = -1001234567890
 FIRST_LOGIN_MIGRATION_MODULE: Final = (
     'hasta_la_vista_money.users.migrations.0044_user_first_login_at'
 )
+
+
+def _execute_new_login_task(**options: Any) -> None:
+    task_kwargs: dict[str, Any] = options.get('kwargs') or {}
+    notification_tasks.send_new_login_telegram_alert_task.run(
+        **task_kwargs,
+    )
 
 
 class _FakeBot:
@@ -114,6 +126,13 @@ class NewLoginAlertsBaseTestCase(TestCase):
         )
         self.patcher.start()
         self.addCleanup(self.patcher.stop)
+        self.task_apply_async_patcher = patch.object(
+            notification_tasks.send_new_login_telegram_alert_task,
+            'apply_async',
+            side_effect=_execute_new_login_task,
+        )
+        self.task_apply_async_patcher.start()
+        self.addCleanup(self.task_apply_async_patcher.stop)
 
     def _seed_session(
         self,
@@ -622,6 +641,218 @@ class NewLoginDeliveryTest(NewLoginAlertsBaseTestCase):
             ).exists(),
         )
 
+    @override_settings(CELERY_TASK_ALWAYS_EAGER=True)
+    def test_task_published_without_broker_connection_when_eager(self) -> None:
+        self._seed_session()
+        with (
+            patch.object(
+                notification_tasks.send_new_login_telegram_alert_task,
+                'apply_async',
+            ) as apply_async,
+            patch('config.celery.app.connection_for_write') as connection,
+        ):
+            response = self._login(
+                user_agent=FIREFOX_LINUX_UA,
+                remote_addr='203.0.113.20',
+            )
+
+        self.assertEqual(response.status_code, 302)
+        connection.assert_not_called()
+        apply_async.assert_called_once()
+        options = apply_async.call_args.kwargs
+        self.assertFalse(options['retry'])
+        self.assertNotIn('connection', options)
+
+    @override_settings(
+        CELERY_TASK_ALWAYS_EAGER=False,
+        CELERY_BROKER_URL='redis://127.0.0.1:1/0',
+        CELERY_RESULT_BACKEND='redis://127.0.0.1:1/0',
+    )
+    def test_login_survives_unreachable_broker_within_timeout(self) -> None:
+        self._seed_session()
+        self.task_apply_async_patcher.stop()
+        try:
+            start = time.monotonic()
+            with capture_logs() as cap_logs:
+                response = self._login(
+                    user_agent=FIREFOX_LINUX_UA,
+                    remote_addr='203.0.113.20',
+                )
+            elapsed = time.monotonic() - start
+        finally:
+            self.task_apply_async_patcher.start()
+
+        self.assertEqual(response.status_code, 302)
+        self.assertLess(elapsed, 1.5)
+        self.assertEqual(self.bot.sent, [])
+        self.assertTrue(
+            Notification.objects.filter(
+                user=self.user,
+                kind=Notification.Kind.NEW_LOGIN,
+            ).exists(),
+        )
+        self.assertTrue(
+            any(
+                entry.get('event') == 'new_login_telegram_task_schedule_failed'
+                for entry in cap_logs
+            ),
+        )
+
+    def test_new_login_task_ignores_result(self) -> None:
+        self.assertTrue(
+            notification_tasks.send_new_login_telegram_alert_task.ignore_result,
+        )
+
+    def test_login_defers_telegram_to_celery_task(self) -> None:
+        self._seed_session()
+        with patch.object(
+            notification_tasks.send_new_login_telegram_alert_task,
+            'apply_async',
+        ) as apply_async:
+            response = self._login(
+                user_agent=FIREFOX_LINUX_UA,
+                remote_addr='203.0.113.20',
+            )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(self.bot.sent, [])
+        apply_async.assert_called_once()
+        options = apply_async.call_args.kwargs
+        self.assertFalse(options['retry'])
+        kwargs = options['kwargs']
+        self.assertEqual(kwargs['user_id'], self.user.pk)
+        session = UserSession.objects.get(
+            user=self.user,
+            browser='Firefox',
+        )
+        self.assertEqual(kwargs['session_sid'], str(session.sid))
+        self.assertIn('language', kwargs)
+
+    def test_task_uses_request_language_for_telegram_alert(self) -> None:
+        self._seed_session()
+        client = Client(HTTP_ACCEPT_LANGUAGE='en')
+        with patch.object(
+            notification_tasks.send_new_login_telegram_alert_task,
+            'apply_async',
+        ) as apply_async:
+            response = self._login(
+                client=client,
+                user_agent=FIREFOX_LINUX_UA,
+                remote_addr='203.0.113.20',
+            )
+
+        self.assertEqual(response.status_code, 302)
+        options = apply_async.call_args.kwargs
+        self.assertFalse(options['retry'])
+        task_kwargs = options['kwargs']
+        self.assertEqual(task_kwargs['language'], 'en')
+        self.assertEqual(self.bot.sent, [])
+
+        with translation.override('ru'):
+            notification_tasks.send_new_login_telegram_alert_task.run(
+                **task_kwargs,
+            )
+
+        self.assertEqual(len(self.bot.sent), 1)
+        text = self.bot.sent[0]['text']
+        self.assertIn('New account sign-in', text)
+        self.assertIn('Device: Firefox · Linux', text)
+        self.assertNotIn('Новый вход в аккаунт', text)
+
+    def test_task_delivers_personal_and_family_alerts(self) -> None:
+        self._add_family_group(send_new_login_alerts=True)
+        self._seed_session()
+        with patch.object(
+            notification_tasks.send_new_login_telegram_alert_task,
+            'apply_async',
+        ) as apply_async:
+            response = self._login(
+                user_agent=FIREFOX_LINUX_UA,
+                remote_addr='203.0.113.20',
+            )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(self.bot.sent, [])
+        apply_async.assert_called_once()
+        task_kwargs = apply_async.call_args.kwargs['kwargs']
+        notification_tasks.send_new_login_telegram_alert_task.run(
+            **task_kwargs,
+        )
+        self.assertEqual(
+            {item['chat_id'] for item in self.bot.sent},
+            {PERSONAL_CHAT_ID, FAMILY_CHAT_ID},
+        )
+
+    def test_task_personal_failure_does_not_block_family_delivery(
+        self,
+    ) -> None:
+        self._add_family_group(send_new_login_alerts=True)
+        self._seed_session()
+        with patch.object(
+            notification_tasks.send_new_login_telegram_alert_task,
+            'apply_async',
+        ) as apply_async:
+            self._login(
+                user_agent=FIREFOX_LINUX_UA,
+                remote_addr='203.0.113.20',
+            )
+
+        task_kwargs = apply_async.call_args.kwargs['kwargs']
+        with (
+            patch.object(
+                TelegramNewLoginChannel,
+                'send_message',
+                side_effect=RuntimeError('personal failure'),
+            ),
+            capture_logs() as cap_logs,
+        ):
+            notification_tasks.send_new_login_telegram_alert_task.run(
+                **task_kwargs,
+            )
+
+        self.assertEqual(
+            [item['chat_id'] for item in self.bot.sent],
+            [FAMILY_CHAT_ID],
+        )
+        self.assertTrue(
+            any(
+                entry.get('event') == 'new_login_telegram_failed'
+                for entry in cap_logs
+            ),
+        )
+
+    def test_task_schedule_failure_logged_and_does_not_break_login(
+        self,
+    ) -> None:
+        self._seed_session()
+        with (
+            patch.object(
+                notification_tasks.send_new_login_telegram_alert_task,
+                'apply_async',
+                side_effect=RuntimeError('broker unavailable'),
+            ),
+            capture_logs() as cap_logs,
+        ):
+            response = self._login(
+                user_agent=FIREFOX_LINUX_UA,
+                remote_addr='203.0.113.20',
+            )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(self.bot.sent, [])
+        self.assertTrue(
+            Notification.objects.filter(
+                user=self.user,
+                kind=Notification.Kind.NEW_LOGIN,
+            ).exists(),
+        )
+        self.assertTrue(
+            any(
+                entry.get('event') == 'new_login_telegram_task_schedule_failed'
+                for entry in cap_logs
+            ),
+        )
+
 
 class FamilyNewLoginToggleTest(NewLoginAlertsBaseTestCase):
     def test_toggle_sets_send_new_login_alerts(self) -> None:
@@ -742,6 +973,13 @@ class NewLoginTransactionBaseTest(TransactionTestCase):
         )
         self.patcher.start()
         self.addCleanup(self.patcher.stop)
+        self.task_apply_async_patcher = patch.object(
+            notification_tasks.send_new_login_telegram_alert_task,
+            'apply_async',
+            side_effect=_execute_new_login_task,
+        )
+        self.task_apply_async_patcher.start()
+        self.addCleanup(self.task_apply_async_patcher.stop)
 
     def _seed_known_session(self) -> UserSession:
         now = timezone.now()
@@ -797,10 +1035,44 @@ class NewLoginTransactionBoundaryTest(NewLoginTransactionBaseTest):
         self.assertEqual(len(self.bot.sent), 1)
         self.assertFalse(self.bot.sent[0]['in_atomic'])
 
+    def test_task_enqueued_after_outer_commit_outside_atomic(
+        self,
+    ) -> None:
+        self._seed_known_session()
+        enqueued: list[tuple[dict[str, Any], bool]] = []
+
+        def fake_apply_async(**options: Any) -> None:
+            enqueued.append(
+                (options['kwargs'], connection.in_atomic_block),
+            )
+
+        with patch.object(
+            notification_tasks.send_new_login_telegram_alert_task,
+            'apply_async',
+            side_effect=fake_apply_async,
+        ):
+            with transaction.atomic():
+                response = self._raw_login()
+                self.assertEqual(response.status_code, 302)
+                self.assertEqual(enqueued, [])
+                self.assertTrue(connection.in_atomic_block)
+
+            self.assertEqual(len(enqueued), 1)
+            kwargs, in_atomic = enqueued[0]
+            self.assertEqual(kwargs['user_id'], self.user.pk)
+            self.assertIsInstance(kwargs['session_sid'], str)
+            self.assertFalse(in_atomic)
+
+        self.assertEqual(self.bot.sent, [])
+
     def test_rollback_skips_telegram_and_notification(self) -> None:
         self._seed_known_session()
 
         with (
+            patch.object(
+                notification_tasks.send_new_login_telegram_alert_task,
+                'apply_async',
+            ) as apply_async,
             self.assertRaisesRegex(RuntimeError, 'rollback'),
             transaction.atomic(),
         ):
@@ -808,6 +1080,7 @@ class NewLoginTransactionBoundaryTest(NewLoginTransactionBaseTest):
             self.assertEqual(response.status_code, 302)
             raise RuntimeError('rollback')
 
+        apply_async.assert_not_called()
         self.assertEqual(self.bot.sent, [])
         self.assertFalse(
             Notification.objects.filter(

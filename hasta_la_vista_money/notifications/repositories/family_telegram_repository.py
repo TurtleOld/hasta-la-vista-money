@@ -121,15 +121,27 @@ class FamilyTelegramChatRepository:
             existing_for_chat.group_id != group.pk
         ):
             return None
+        existing_for_group = (
+            FamilyTelegramChat.objects.select_for_update(of=('self',))
+            .order_by('pk')
+            .filter(group=group)
+            .first()
+        )
+        defaults: dict[str, object] = {
+            'chat_id': chat_id,
+            'chat_title': clean_title,
+            'connected_by': connected_by,
+            'is_active': True,
+        }
+        if (
+            existing_for_group is not None
+            and existing_for_group.chat_id != chat_id
+        ):
+            defaults['send_new_login_alerts'] = False
         try:
             family_chat, _ = FamilyTelegramChat.objects.update_or_create(
                 group=group,
-                defaults={
-                    'chat_id': chat_id,
-                    'chat_title': clean_title,
-                    'connected_by': connected_by,
-                    'is_active': True,
-                },
+                defaults=defaults,
             )
         except IntegrityError:
             return None

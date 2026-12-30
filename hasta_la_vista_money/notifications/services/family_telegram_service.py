@@ -529,18 +529,20 @@ class FamilyTelegramChatService:
                     sent_at=timezone.now(),
                 )
                 sent_count += 1
-            elif retryable:
-                self.alert_log_repository.release(log.pk)
             else:
                 logger.warning(
                     'new_login_family_telegram_delivery_failed',
                     chat_id=family_chat.chat_id,
                     retryable=retryable,
+                    error=err,
                 )
-                self.alert_log_repository.mark_failed(
-                    log.pk,
-                    error_message=err,
-                )
+                if retryable:
+                    self.alert_log_repository.release(log.pk)
+                else:
+                    self.alert_log_repository.mark_failed(
+                        log.pk,
+                        error_message=err,
+                    )
         return sent_count
 
     def dispatch_family_alerts(self) -> int:

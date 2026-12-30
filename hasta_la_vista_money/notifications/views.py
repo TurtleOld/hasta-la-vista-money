@@ -20,6 +20,7 @@ from django.views.generic import TemplateView
 
 from hasta_la_vista_money import constants
 from hasta_la_vista_money.notifications.forms import (
+    FamilyTelegramAlertsToggleForm,
     NotificationPreferencesForm,
     TelegramDefaultAccountForm,
 )
@@ -401,15 +402,22 @@ class FamilyTelegramToggleAlertsView(LoginRequiredMixin, View):
         user = cast('User', request.user)
         group = get_object_or_404(Group, pk=group_pk)
         family_service = _family_telegram_chat_service(request)
-        handled = False
+        family_service.require_owner(user, group)
+        form = FamilyTelegramAlertsToggleForm(request.POST)
+        if not form.is_valid():
+            messages.error(
+                request,
+                _('Не удалось изменить настройки семейного чата.'),
+            )
+            return _profile_notifications_redirect(user)
+        cleaned_data = form.cleaned_data
         if 'send_family_alerts' in request.POST:
-            enabled = request.POST.get('send_family_alerts') == '1'
+            enabled = cleaned_data['send_family_alerts'] == '1'
             updated = family_service.set_send_family_alerts(
                 user,
                 group,
                 enabled=enabled,
             )
-            handled = True
             if updated is None:
                 messages.error(request, _('Семейный чат не подключён.'))
             elif enabled:
@@ -427,13 +435,12 @@ class FamilyTelegramToggleAlertsView(LoginRequiredMixin, View):
                     ),
                 )
         if 'send_new_login_alerts' in request.POST:
-            new_login_enabled = request.POST.get('send_new_login_alerts') == '1'
+            new_login_enabled = cleaned_data['send_new_login_alerts'] == '1'
             updated = family_service.set_send_new_login_alerts(
                 user,
                 group,
                 enabled=new_login_enabled,
             )
-            handled = True
             if updated is None:
                 messages.error(request, _('Семейный чат не подключён.'))
             elif new_login_enabled:
@@ -452,14 +459,6 @@ class FamilyTelegramToggleAlertsView(LoginRequiredMixin, View):
                         'выключены.',
                     ),
                 )
-        if not handled:
-            updated = family_service.set_send_family_alerts(
-                user,
-                group,
-                enabled=False,
-            )
-            if updated is None:
-                messages.error(request, _('Семейный чат не подключён.'))
         return _profile_notifications_redirect(user)
 
 
