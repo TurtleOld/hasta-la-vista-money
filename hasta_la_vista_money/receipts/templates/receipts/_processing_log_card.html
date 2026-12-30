@@ -6,7 +6,9 @@
             <div class="pending-card-body">
                 {% if processing_log.status == 'processing' %}
                     <h3 class="pending-card-title">{% translate 'Чек обрабатывается…' %}</h3>
-                    {% if processing_log.error_code %}
+                    {% if processing_log.error_code == 'fns_receipt_not_ready' %}
+                        <p class="pending-card-text">{% translate 'Чек ещё не поступил в ФНС — повторим проверку автоматически' %}</p>
+                    {% elif processing_log.error_code %}
                         <p class="pending-card-text">{% translate 'Временная ошибка на стороне ФНС — повторим попытку автоматически.' %}</p>
                     {% else %}
                         <p class="pending-card-text">{% translate 'После завершения чек появится в списке.' %}</p>

@@ -709,6 +709,10 @@ class ReceiptProcessingErrorCode(models.TextChoices):
     QR_NOT_FOUND = 'qr_not_found', _('QR-код не найден')
     QR_INVALID = 'qr_invalid', _('QR-код не похож на чек ФНС')
     FNS_UNAVAILABLE = 'fns_unavailable', _('ФНС недоступна')
+    FNS_RECEIPT_NOT_READY = (
+        'fns_receipt_not_ready',
+        _('Чек ещё не поступил в ФНС'),
+    )
     FNS_RATE_LIMITED = 'fns_rate_limited', _('ФНС ограничила частоту')
     FNS_AUTH_FAILED = 'fns_auth_failed', _('Ошибка авторизации в ФНС')
     FNS_BAD_RESPONSE = 'fns_bad_response', _('Неожиданный ответ ФНС')

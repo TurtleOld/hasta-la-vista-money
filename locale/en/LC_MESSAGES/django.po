@@ -9112,6 +9112,10 @@ msgid "ФНС недоступна"
 msgstr "Federal Tax Service unavailable"
 
 #: hasta_la_vista_money/receipts/models.py:712
+msgid "Чек ещё не поступил в ФНС"
+msgstr "The receipt has not reached the Federal Tax Service yet"
+
+#: hasta_la_vista_money/receipts/models.py:715
 msgid "ФНС ограничила частоту"
 msgstr "Federal Tax Service rate limit reached"
 
@@ -9192,7 +9196,15 @@ msgstr ""
 "The Federal Tax Service is temporarily unavailable. Try processing the "
 "receipt again later."
 
-#: hasta_la_vista_money/receipts/services/processing_errors.py:84
+#: hasta_la_vista_money/receipts/services/processing_errors.py:88
+msgid ""
+"Чек ещё не поступил в ФНС: касса или ОФД не успели передать данные. "
+"Попробуйте позже."
+msgstr ""
+"The receipt has not reached the Federal Tax Service yet: the cash register "
+"or fiscal data operator has not sent the data yet. Try again later."
+
+#: hasta_la_vista_money/receipts/services/processing_errors.py:92
 msgid ""
 "Сервис ФНС временно ограничил частоту запросов. Попробуйте обработать чек "
 "через несколько минут."
@@ -9275,20 +9287,26 @@ msgid "Чек обрабатывается…"
 msgstr "Processing receipt…"
 
 #: hasta_la_vista_money/receipts/templates/receipts/_processing_log_card.html:10
+msgid "Чек ещё не поступил в ФНС — повторим проверку автоматически"
+msgstr ""
+"The receipt has not reached the Federal Tax Service yet — we will retry the "
+"check automatically"
+
+#: hasta_la_vista_money/receipts/templates/receipts/_processing_log_card.html:12
 msgid "Временная ошибка на стороне ФНС — повторим попытку автоматически."
 msgstr ""
 "The Federal Tax Service returned a temporary error. We will retry "
 "automatically."
 
-#: hasta_la_vista_money/receipts/templates/receipts/_processing_log_card.html:12
+#: hasta_la_vista_money/receipts/templates/receipts/_processing_log_card.html:14
 msgid "После завершения чек появится в списке."
 msgstr "The receipt will appear in the list once processing is complete."
 
-#: hasta_la_vista_money/receipts/templates/receipts/_processing_log_card.html:15
+#: hasta_la_vista_money/receipts/templates/receipts/_processing_log_card.html:17
 msgid "Не удалось провести чек"
 msgstr "Could not post the receipt"
 
-#: hasta_la_vista_money/receipts/templates/receipts/_processing_log_card.html:20
+#: hasta_la_vista_money/receipts/templates/receipts/_processing_log_card.html:22
 #, python-format
 msgid ""
 "Если ошибка повторяется, <a href=\"%(issues_url)s\" target=\"_blank\" "
@@ -9297,11 +9315,11 @@ msgstr ""
 "If the error persists, <a href=\"%(issues_url)s\" target=\"_blank\" "
 "rel=\"noopener\">open an issue</a>."
 
-#: hasta_la_vista_money/receipts/templates/receipts/_processing_log_card.html:25
+#: hasta_la_vista_money/receipts/templates/receipts/_processing_log_card.html:27
 msgid "Новая операция не создана."
 msgstr "No new transaction was created."
 
-#: hasta_la_vista_money/receipts/templates/receipts/_processing_log_card.html:36
+#: hasta_la_vista_money/receipts/templates/receipts/_processing_log_card.html:38
 #: hasta_la_vista_money/system/templates/system/offline.html:92
 msgid "Повторить"
 msgstr "Retry"
