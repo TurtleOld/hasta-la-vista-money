@@ -284,6 +284,14 @@ class FamilyTelegramChatServiceProtocol(Protocol):
         enabled: bool,
     ) -> 'FamilyTelegramChat | None': ...
 
+    def set_send_new_login_alerts(
+        self,
+        user: 'User',
+        group: 'Group',
+        *,
+        enabled: bool,
+    ) -> 'FamilyTelegramChat | None': ...
+
     def authorize_member(
         self,
         family_chat: 'FamilyTelegramChat',
@@ -298,5 +306,13 @@ class FamilyTelegramChatServiceProtocol(Protocol):
     ) -> bool: ...
 
     def deactivate_by_chat_id(self, chat_id: int) -> bool: ...
+
+    def send_new_login_alerts(
+        self,
+        user: 'User',
+        *,
+        text: str,
+        dedup_key: str,
+    ) -> int: ...
 
     def dispatch_family_alerts(self) -> int: ...

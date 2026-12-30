@@ -12,6 +12,9 @@ from hasta_la_vista_money.finance_account.services.balance_service import (
 from hasta_la_vista_money.finance_account.services.protocols import (
     BalanceHistoryServiceProtocol,
 )
+from hasta_la_vista_money.notifications.protocols import (
+    NewLoginNotificationServiceProtocol,
+)
 from hasta_la_vista_money.users.protocols.services import (
     AccountingControlServiceProtocol,
     BankStatementImportServiceProtocol,
@@ -110,6 +113,9 @@ class UsersContainer(containers.DeclarativeContainer):
 
     telegram_password_reset_channel: providers.Dependency[
         PasswordResetChannelProtocol
+    ] = providers.Dependency()
+    new_login_notification_service: providers.Dependency[
+        NewLoginNotificationServiceProtocol
     ] = providers.Dependency()
 
     statistics_repository = providers.Singleton(StatisticsRepository)
@@ -229,6 +235,7 @@ class UsersContainer(containers.DeclarativeContainer):
         providers.Factory(
             UserSessionService,
             repository=user_session_repository,
+            new_login_notification_service=new_login_notification_service,
         )
     )
 

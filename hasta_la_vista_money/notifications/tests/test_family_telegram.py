@@ -8,6 +8,7 @@ from django.core.cache import cache
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
+from structlog.testing import capture_logs
 
 from config.containers import ApplicationContainer
 from hasta_la_vista_money import constants
@@ -276,6 +277,7 @@ class FamilyTelegramBaseTestCase(TestCase):
         self,
         *,
         send_family_alerts: bool = False,
+        send_new_login_alerts: bool = False,
     ) -> FamilyTelegramChat:
         return FamilyTelegramChat.objects.create(
             group=self.group,
@@ -283,6 +285,7 @@ class FamilyTelegramBaseTestCase(TestCase):
             chat_title='Семейный чат',
             connected_by=self.owner,
             send_family_alerts=send_family_alerts,
+            send_new_login_alerts=send_new_login_alerts,
             is_active=True,
         )
 
@@ -409,6 +412,52 @@ class FamilyTelegramBindingAndViewsTest(FamilyTelegramBaseTestCase):
         self.assertFalse(
             FamilyTelegramChat.objects.filter(group=self.group).exists(),
         )
+
+    def test_rebind_to_new_chat_resets_send_new_login_alerts(self) -> None:
+        family_chat = self._connect_family_chat(
+            send_family_alerts=True,
+            send_new_login_alerts=True,
+        )
+        raw_token, _token_obj, _deep_link = (
+            self.family_service.create_link_token(self.owner, self.group)
+        )
+
+        linked, _reply = self.family_service.consume_link_token(
+            raw_token,
+            chat_id=NEW_GROUP_CHAT_ID,
+            chat_title='Новый семейный чат',
+            from_telegram_id=OWNER_TG_ID,
+        )
+
+        self.assertIsNotNone(linked)
+        family_chat.refresh_from_db()
+        self.assertEqual(family_chat.chat_id, NEW_GROUP_CHAT_ID)
+        self.assertFalse(family_chat.send_new_login_alerts)
+        self.assertTrue(family_chat.send_family_alerts)
+
+    def test_toggle_alerts_rejects_invalid_post_without_changes(self) -> None:
+        family_chat = self._connect_family_chat(
+            send_family_alerts=True,
+            send_new_login_alerts=True,
+        )
+        self.client.force_login(self.owner)
+        alerts_url = reverse(
+            'notifications:telegram_family_alerts',
+            args=[self.group.pk],
+        )
+
+        for payload in (
+            {},
+            {'send_family_alerts': 'maybe'},
+            {'send_new_login_alerts': '2'},
+            {'send_family_alerts': ''},
+            {'send_new_login_alerts': ''},
+        ):
+            response = self.client.post(alerts_url, payload)
+            self.assertEqual(response.status_code, 302)
+            family_chat.refresh_from_db()
+            self.assertTrue(family_chat.send_family_alerts)
+            self.assertTrue(family_chat.send_new_login_alerts)
 
     def test_disconnect_command_only_for_owner(self) -> None:
         self._connect_family_chat()
@@ -868,6 +917,44 @@ class FamilyTelegramAlertsAndMigrationTest(FamilyTelegramBaseTestCase):
         )
         self.assertEqual(self.family_service.dispatch_family_alerts(), 1)
         self.assertEqual(len(self.bot.sent), 1)
+
+    def test_new_login_retryable_error_logs_warning_and_releases_log(
+        self,
+    ) -> None:
+        FamilyTelegramChat.objects.filter(pk=self.family_chat.pk).update(
+            send_new_login_alerts=True,
+        )
+        self.bot.send_side_effects.append(
+            TelegramBotAPIError(
+                'Too Many Requests',
+                status_code=429,
+                retryable=True,
+            ),
+        )
+
+        with capture_logs() as cap_logs:
+            sent = self.family_service.send_new_login_alerts(
+                self.owner,
+                text='Новый вход',
+                dedup_key='new_login:retryable-test',
+            )
+
+        self.assertEqual(sent, 0)
+        self.assertFalse(
+            FamilyTelegramAlertLog.objects.filter(
+                family_chat=self.family_chat,
+                dedup_key='new_login:retryable-test',
+            ).exists(),
+        )
+        warnings = [
+            entry
+            for entry in cap_logs
+            if entry.get('event') == 'new_login_family_telegram_delivery_failed'
+        ]
+        self.assertEqual(len(warnings), 1)
+        self.assertEqual(warnings[0].get('log_level'), 'warning')
+        self.assertTrue(warnings[0].get('retryable'))
+        self.assertIn('Too Many Requests', str(warnings[0].get('error')))
 
     def test_connect_family_escapes_group_name_and_missing_token_hint(
         self,

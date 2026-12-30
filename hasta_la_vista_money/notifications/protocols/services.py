@@ -11,7 +11,7 @@ if TYPE_CHECKING:
         Notification,
         NotificationPreference,
     )
-    from hasta_la_vista_money.users.models import User
+    from hasta_la_vista_money.users.models import User, UserSession
 
 
 class NotificationServiceProtocol(Protocol):
@@ -85,3 +85,19 @@ class NotificationServiceProtocol(Protocol):
     ) -> 'QuerySet[Notification]': ...
 
     def get_preferences(self, user: 'User') -> 'NotificationPreference': ...
+
+
+class NewLoginNotificationServiceProtocol(Protocol):
+    """Immediate in-app and Telegram notification for a new-device login."""
+
+    def notify_new_login(
+        self,
+        user: 'User',
+        session: 'UserSession',
+    ) -> 'Notification': ...
+
+    def deliver_telegram_alerts(
+        self,
+        user: 'User',
+        session: 'UserSession',
+    ) -> None: ...

@@ -119,6 +119,41 @@ class UserSessionRepository:
             revoked_at__isnull=True,
         ).order_by('-last_seen_at', '-id')
 
+    def has_other_sessions(
+        self,
+        user_id: int,
+        *,
+        exclude_session_id: int,
+    ) -> bool:
+        return (
+            UserSession.objects.filter(user_id=user_id)
+            .exclude(pk=exclude_session_id)
+            .exists()
+        )
+
+    def has_recent_matching_session(
+        self,
+        user_id: int,
+        *,
+        browser: str,
+        os: str,
+        ip_subnet: str,
+        since: datetime,
+        exclude_session_id: int,
+    ) -> bool:
+        return (
+            UserSession.objects.filter(
+                user_id=user_id,
+                browser=browser,
+                os=os,
+                ip_subnet=ip_subnet,
+                created_at__gte=since,
+                last_seen_at__gte=since,
+            )
+            .exclude(pk=exclude_session_id)
+            .exists()
+        )
+
     def list_active_web_sessions(
         self,
         *,
@@ -320,6 +355,16 @@ class UserSessionRepository:
     ) -> None:
         User.objects.filter(pk=user_id).update(
             tokens_valid_after=valid_after,
+        )
+
+    def set_user_first_login_at(
+        self,
+        user_id: int,
+        *,
+        first_login_at: datetime,
+    ) -> None:
+        User.objects.filter(pk=user_id).update(
+            first_login_at=first_login_at,
         )
 
     def is_refresh_jti_blacklisted(self, jti: str) -> bool:

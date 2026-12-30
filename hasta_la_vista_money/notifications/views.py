@@ -20,6 +20,7 @@ from django.views.generic import TemplateView
 
 from hasta_la_vista_money import constants
 from hasta_la_vista_money.notifications.forms import (
+    FamilyTelegramAlertsToggleForm,
     NotificationPreferencesForm,
     TelegramDefaultAccountForm,
 )
@@ -401,24 +402,63 @@ class FamilyTelegramToggleAlertsView(LoginRequiredMixin, View):
         user = cast('User', request.user)
         group = get_object_or_404(Group, pk=group_pk)
         family_service = _family_telegram_chat_service(request)
-        enabled = request.POST.get('send_family_alerts') == '1'
-        updated = family_service.set_send_family_alerts(
-            user,
-            group,
-            enabled=enabled,
-        )
-        if updated is None:
-            messages.error(request, _('Семейный чат не подключён.'))
-        elif enabled:
-            messages.success(
+        family_service.require_owner(user, group)
+        form = FamilyTelegramAlertsToggleForm(request.POST)
+        if not form.is_valid():
+            messages.error(
                 request,
-                _('Критичные семейные уведомления для чата включены.'),
+                _('Не удалось изменить настройки семейного чата.'),
             )
-        else:
-            messages.success(
-                request,
-                _('Критичные семейные уведомления для чата выключены.'),
+            return _profile_notifications_redirect(user)
+        cleaned_data = form.cleaned_data
+        if 'send_family_alerts' in request.POST:
+            enabled = cleaned_data['send_family_alerts'] == '1'
+            updated = family_service.set_send_family_alerts(
+                user,
+                group,
+                enabled=enabled,
             )
+            if updated is None:
+                messages.error(request, _('Семейный чат не подключён.'))
+            elif enabled:
+                messages.success(
+                    request,
+                    _(
+                        'Критичные семейные уведомления для чата включены.',
+                    ),
+                )
+            else:
+                messages.success(
+                    request,
+                    _(
+                        'Критичные семейные уведомления для чата выключены.',
+                    ),
+                )
+        if 'send_new_login_alerts' in request.POST:
+            new_login_enabled = cleaned_data['send_new_login_alerts'] == '1'
+            updated = family_service.set_send_new_login_alerts(
+                user,
+                group,
+                enabled=new_login_enabled,
+            )
+            if updated is None:
+                messages.error(request, _('Семейный чат не подключён.'))
+            elif new_login_enabled:
+                messages.success(
+                    request,
+                    _(
+                        'Оповещения о входах с новых устройств для чата '
+                        'включены.',
+                    ),
+                )
+            else:
+                messages.success(
+                    request,
+                    _(
+                        'Оповещения о входах с новых устройств для чата '
+                        'выключены.',
+                    ),
+                )
         return _profile_notifications_redirect(user)
 
 

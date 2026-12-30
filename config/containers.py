@@ -119,6 +119,9 @@ class ApplicationContainer(containers.DeclarativeContainer):
         telegram_password_reset_channel=(
             notifications.telegram_password_reset_channel
         ),
+        new_login_notification_service=(
+            notifications.new_login_notification_service
+        ),
     )
 
     notifications.users.override(users)

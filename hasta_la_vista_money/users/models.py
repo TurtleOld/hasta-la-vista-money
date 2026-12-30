@@ -93,6 +93,7 @@ class User(AbstractUser):
     )
     sessions_valid_after = DateTimeField(null=True, blank=True)
     tokens_valid_after = DateTimeField(null=True, blank=True)
+    first_login_at = DateTimeField(null=True, blank=True)
 
     def __str__(self) -> str:
         """Return string representation of the user.

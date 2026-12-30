@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("users", "0043_sessions_valid_after_and_unique_web_key"),
+        ('users', '0044_user_first_login_at'),
     ]
 
     operations = [
