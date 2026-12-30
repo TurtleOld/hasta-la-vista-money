@@ -169,14 +169,27 @@ class UserSessionRepository:
             .first()
         )
 
-    def lock_active_by_ids(self, session_ids: list[int]) -> list[UserSession]:
-        if not session_ids:
+    def lock_active_matching_snapshots(
+        self,
+        snapshots: list[tuple[int, str, datetime]],
+    ) -> list[UserSession]:
+        if not snapshots:
             return []
-        return list(
+        expected = {
+            pk: (session_key, last_seen_at)
+            for pk, session_key, last_seen_at in snapshots
+        }
+        locked = list(
             UserSession.objects.select_for_update(of=('self',))
-            .filter(pk__in=session_ids, revoked_at__isnull=True)
+            .filter(pk__in=expected.keys(), revoked_at__isnull=True)
             .order_by('pk'),
         )
+        return [
+            session
+            for session in locked
+            if (session.session_key, session.last_seen_at)
+            == expected[session.pk]
+        ]
 
     def bulk_mark_revoked(
         self,

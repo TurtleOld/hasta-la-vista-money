@@ -3,17 +3,24 @@
 from __future__ import annotations
 
 import importlib
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Final
 from unittest.mock import patch
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
+from django.contrib.auth.signals import user_logged_out
 from django.contrib.sessions.models import Session
 from django.core.cache import cache
-from django.db import IntegrityError
-from django.test import Client, RequestFactory, TestCase, override_settings
+from django.db import IntegrityError, connection
+from django.test import (
+    Client,
+    RequestFactory,
+    TestCase,
+    TransactionTestCase,
+    override_settings,
+)
 from django.urls import reverse
 from django.utils import timezone
 from django_celery_beat.models import PeriodicTask
@@ -23,6 +30,9 @@ from config.containers import ApplicationContainer
 from hasta_la_vista_money import constants
 from hasta_la_vista_money.system.models import AuditLog
 from hasta_la_vista_money.users.models import FamilyGroupMembership, UserSession
+from hasta_la_vista_money.users.services.password import (
+    _create_rotated_session as real_create_rotated,
+)
 from hasta_la_vista_money.users.services.user_session import (
     _session_seen_cache_key,
 )
@@ -501,6 +511,41 @@ class UserSessionsEndToEndTest(TestCase):
             ).exists(),
         )
 
+    def test_password_change_with_revoked_session_logs_out_without_rotation(
+        self,
+    ) -> None:
+        current = self._login(self.client, user_agent=CHROME_MAC_UA)
+        old_key = current.session_key
+        UserSession.objects.filter(pk=current.pk).update(
+            revoked_at=timezone.now(),
+            revoked_reason=UserSession.RevokedReason.REVOKED_BY_USER,
+        )
+
+        new_password = 'new-strong-password-789!'
+        with self.captureOnCommitCallbacks(execute=True):
+            change_resp = self.client.post(
+                reverse('users:password'),
+                {
+                    'old_password': PASSWORD,
+                    'new_password1': new_password,
+                    'new_password2': new_password,
+                },
+            )
+        self.assertEqual(change_resp.status_code, 302)
+        current.refresh_from_db()
+        self.assertEqual(current.session_key, old_key)
+        self.assertIsNotNone(current.revoked_at)
+        self.assertEqual(
+            UserSession.objects.filter(user=self.user).count(),
+            1,
+        )
+        page = self.client.get(reverse('users:sessions'))
+        self.assertRedirects(
+            page,
+            f'{reverse("login")}?next={reverse("users:sessions")}',
+            fetch_redirect_response=False,
+        )
+
     def test_expired_db_session_still_in_table_is_marked_expired(self) -> None:
         if settings.SESSION_ENGINE not in {
             'django.contrib.sessions.backends.db',
@@ -654,14 +699,214 @@ class UserSessionsEndToEndTest(TestCase):
         self.assertIsNone(session.revoked_at)
         self.assertTrue(_session_exists(session.session_key))
 
+    def test_revoke_all_others_button_visible_with_only_current_session(
+        self,
+    ) -> None:
+        self._login(self.client, user_agent=CHROME_MAC_UA)
+        self.assertEqual(UserSession.objects.filter(user=self.user).count(), 1)
+
+        response = self.client.get(reverse('users:sessions'))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Завершить все остальные сессии')
+        self.assertContains(response, 'id="revoke-all-sessions-dialog"')
+        self.assertContains(response, reverse('users:sessions_revoke_others'))
+
+    def test_expire_stale_skips_session_rotated_before_lock(self) -> None:
+        stale_key = 'stale-key-before-rotation-123'
+        new_key = 'new-key-after-rotation-456'
+        old_seen = timezone.now() - timedelta(minutes=10)
+        session = UserSession.objects.create(
+            user=self.user,
+            channel=UserSession.Channel.WEB,
+            session_key=stale_key,
+            browser='Chrome',
+            os='Linux',
+            device_label='Chrome · Linux',
+            last_seen_at=old_seen,
+        )
+        service = ApplicationContainer().users.user_session_service()
+        real_lock = service.repository.lock_active_matching_snapshots
+
+        def rotate_then_lock(
+            snapshots: list[tuple[int, str, datetime]],
+        ) -> list[UserSession]:
+            UserSession.objects.filter(pk=session.pk).update(
+                session_key=new_key,
+                last_seen_at=timezone.now(),
+            )
+            return list(real_lock(snapshots))
+
+        with patch.object(
+            service.repository,
+            'lock_active_matching_snapshots',
+            side_effect=rotate_then_lock,
+        ):
+            expired_count = service.expire_stale_web_sessions(
+                user_id=self.user.pk,
+            )
+
+        self.assertEqual(expired_count, 0)
+        session.refresh_from_db()
+        self.assertIsNone(session.revoked_at)
+        self.assertEqual(session.session_key, new_key)
+
+    def test_expire_stale_skips_session_when_last_seen_changed_before_lock(
+        self,
+    ) -> None:
+        stale_key = 'stale-key-last-seen-race-123'
+        old_seen = timezone.now() - timedelta(minutes=10)
+        new_seen = timezone.now()
+        session = UserSession.objects.create(
+            user=self.user,
+            channel=UserSession.Channel.WEB,
+            session_key=stale_key,
+            browser='Chrome',
+            os='Linux',
+            device_label='Chrome · Linux',
+            last_seen_at=old_seen,
+        )
+        service = ApplicationContainer().users.user_session_service()
+        real_lock = service.repository.lock_active_matching_snapshots
+
+        def touch_then_lock(
+            snapshots: list[tuple[int, str, datetime]],
+        ) -> list[UserSession]:
+            UserSession.objects.filter(pk=session.pk).update(
+                last_seen_at=new_seen,
+            )
+            return list(real_lock(snapshots))
+
+        with patch.object(
+            service.repository,
+            'lock_active_matching_snapshots',
+            side_effect=touch_then_lock,
+        ):
+            expired_count = service.expire_stale_web_sessions(
+                user_id=self.user.pk,
+            )
+
+        self.assertEqual(expired_count, 0)
+        session.refresh_from_db()
+        self.assertIsNone(session.revoked_at)
+
+    def test_cache_failure_does_not_break_login_or_lazy_registration(
+        self,
+    ) -> None:
+        real_set = cache.set
+        real_delete = cache.delete
+
+        def fail_user_session_set(
+            key: str,
+            value: object,
+            timeout: float | None = None,
+            version: int | None = None,
+        ) -> None:
+            if key.startswith('user_session_'):
+                raise RuntimeError('redis down')
+            real_set(key, value, timeout=timeout, version=version)
+
+        def fail_user_session_delete(
+            key: str,
+            version: int | None = None,
+        ) -> bool:
+            if key.startswith('user_session_'):
+                raise RuntimeError('redis down')
+            return bool(real_delete(key, version=version))
+
+        with (
+            patch(
+                'hasta_la_vista_money.users.services.user_session.cache.set',
+                side_effect=fail_user_session_set,
+            ),
+            patch(
+                'hasta_la_vista_money.users.services.user_session.cache.delete',
+                side_effect=fail_user_session_delete,
+            ),
+            self.captureOnCommitCallbacks(execute=True),
+        ):
+            login_resp = self.client.post(
+                reverse('login'),
+                {'username': self.user.username, 'password': PASSWORD},
+                HTTP_USER_AGENT=CHROME_MAC_UA,
+            )
+        self.assertEqual(login_resp.status_code, 302)
+        login_key = self.client.session.session_key
+        self.assertTrue(
+            UserSession.objects.filter(
+                user=self.user,
+                session_key=login_key,
+                revoked_at__isnull=True,
+            ).exists(),
+        )
+
+        lazy_client = Client()
+        lazy_client.force_login(self.user)
+        lazy_key = lazy_client.session.session_key
+        if not lazy_key:
+            self.fail('Expected Django session_key after force_login')
+        UserSession.objects.filter(session_key=lazy_key).delete()
+
+        with (
+            patch(
+                'hasta_la_vista_money.users.services.user_session.cache.set',
+                side_effect=fail_user_session_set,
+            ),
+            patch(
+                'hasta_la_vista_money.users.services.user_session.cache.delete',
+                side_effect=fail_user_session_delete,
+            ),
+            self.captureOnCommitCallbacks(execute=True),
+        ):
+            page_resp = lazy_client.get(
+                reverse('users:sessions'),
+                HTTP_USER_AGENT=FIREFOX_LINUX_UA,
+            )
+        self.assertEqual(page_resp.status_code, 200)
+        self.assertTrue(
+            UserSession.objects.filter(
+                user=self.user,
+                session_key=lazy_key,
+                revoked_at__isnull=True,
+            ).exists(),
+        )
+
+    def test_user_logged_out_signal_marks_session_revoked(self) -> None:
+        session = self._login(self.client, user_agent=CHROME_MAC_UA)
+        request = RequestFactory().post('/admin/logout/')
+        request.session = self.client.session
+        request.user = self.user
+
+        with self.captureOnCommitCallbacks(execute=True):
+            user_logged_out.send(
+                sender=User,
+                request=request,
+                user=self.user,
+            )
+
+        session.refresh_from_db()
+        self.assertIsNotNone(session.revoked_at)
+        self.assertEqual(
+            session.revoked_reason,
+            UserSession.RevokedReason.LOGOUT,
+        )
+
     def test_logout_marks_current_session_revoked(self) -> None:
         session = self._login(self.client, user_agent=CHROME_MAC_UA)
         with (
             self.captureOnCommitCallbacks(execute=True),
             capture_logs() as cap_logs,
+            patch(
+                'hasta_la_vista_money.users.views.auth.blacklist_refresh_token',
+            ) as mock_blacklist,
+            patch(
+                'hasta_la_vista_money.users.views.auth.clear_auth_cookies',
+                side_effect=lambda resp: resp,
+            ) as mock_clear_cookies,
         ):
             response = self.client.post(reverse('logout'))
         self.assertEqual(response.status_code, 302)
+        mock_blacklist.assert_called_once()
+        mock_clear_cookies.assert_called_once()
 
         session.refresh_from_db()
         self.assertIsNotNone(session.revoked_at)
@@ -739,3 +984,146 @@ class UserSessionsEndToEndTest(TestCase):
 @override_settings(SESSION_ENGINE='django.contrib.sessions.backends.cache')
 class UserSessionsCacheBackendTest(UserSessionsEndToEndTest):
     """Run all end-to-end session tests against backends.cache."""
+
+
+class PasswordChangeRotationRaceTest(TransactionTestCase):
+    """Verify create-before-delete rotation is safe and lock-free."""
+
+    def test_create_before_delete_keeps_old_alive_until_commit(self) -> None:
+        cache.clear()
+        user = User.objects.create_user(
+            username='race-owner',
+            password=PASSWORD,
+        )
+        client = Client()
+        login_resp = client.post(
+            reverse('login'),
+            {'username': user.username, 'password': PASSWORD},
+            HTTP_USER_AGENT=CHROME_MAC_UA,
+        )
+        self.assertEqual(login_resp.status_code, 302)
+        old_key = client.session.session_key
+        if not old_key:
+            self.fail('Expected Django session_key after login')
+        session = UserSession.objects.get(session_key=old_key)
+
+        observed_in_atomic: list[bool] = []
+        observed_old_alive_before_rotate: list[bool] = []
+        observed_new_alive_before_rotate: list[bool] = []
+        observed_password_unchanged: list[bool] = []
+        expire_results: list[int] = []
+
+        def create_and_check_expire(
+            request: object,
+            auth_hash: str,
+        ) -> str:
+            observed_in_atomic.append(connection.in_atomic_block)
+            new_key = real_create_rotated(request, auth_hash)  # type: ignore[arg-type]
+            observed_old_alive_before_rotate.append(_session_exists(old_key))
+            observed_new_alive_before_rotate.append(_session_exists(new_key))
+            db_user = User.objects.get(pk=user.pk)
+            observed_password_unchanged.append(
+                db_user.check_password(PASSWORD),
+            )
+            service = ApplicationContainer().users.user_session_service()
+            expire_results.append(
+                service.expire_stale_web_sessions(user_id=user.pk),
+            )
+            return new_key
+
+        new_password = 'race-new-password-456!'
+        with patch(
+            'hasta_la_vista_money.users.services.password.'
+            '_create_rotated_session',
+            side_effect=create_and_check_expire,
+        ):
+            change_resp = client.post(
+                reverse('users:password'),
+                {
+                    'old_password': PASSWORD,
+                    'new_password1': new_password,
+                    'new_password2': new_password,
+                },
+            )
+        self.assertEqual(change_resp.status_code, 302)
+        self.assertEqual(observed_in_atomic, [False])
+        self.assertEqual(observed_old_alive_before_rotate, [True])
+        self.assertEqual(observed_new_alive_before_rotate, [True])
+        self.assertEqual(observed_password_unchanged, [True])
+        self.assertEqual(expire_results, [0])
+
+        new_key = client.session.session_key
+        if not new_key:
+            self.fail('Expected new Django session_key after password change')
+        self.assertNotEqual(new_key, old_key)
+        self.assertFalse(_session_exists(old_key))
+        self.assertTrue(_session_exists(new_key))
+        user.refresh_from_db()
+        self.assertTrue(user.check_password(new_password))
+        session.refresh_from_db()
+        self.assertIsNone(session.revoked_at)
+        self.assertEqual(session.session_key, new_key)
+
+        page = client.get(reverse('users:sessions'))
+        self.assertEqual(page.status_code, 200)
+
+    def test_rollback_cleans_up_new_session_and_keeps_old_and_password(
+        self,
+    ) -> None:
+        cache.clear()
+        user = User.objects.create_user(
+            username='rollback-owner',
+            password=PASSWORD,
+        )
+        client = Client()
+        login_resp = client.post(
+            reverse('login'),
+            {'username': user.username, 'password': PASSWORD},
+            HTTP_USER_AGENT=CHROME_MAC_UA,
+        )
+        self.assertEqual(login_resp.status_code, 302)
+        old_key = client.session.session_key
+        if not old_key:
+            self.fail('Expected Django session_key after login')
+        session = UserSession.objects.get(session_key=old_key)
+
+        created_keys: list[str] = []
+
+        def capture_create(request: object, auth_hash: str) -> str:
+            key = real_create_rotated(request, auth_hash)  # type: ignore[arg-type]
+            created_keys.append(key)
+            return key
+
+        new_password = 'Xy9!kLmN#2pQ-different'
+        with (
+            patch(
+                'hasta_la_vista_money.users.services.password.'
+                '_create_rotated_session',
+                side_effect=capture_create,
+            ),
+            patch(
+                'hasta_la_vista_money.users.services.user_session.'
+                'UserSessionService.rotate_web_session_key',
+                side_effect=RuntimeError('simulated db failure'),
+            ),
+            self.assertRaisesRegex(RuntimeError, 'simulated db failure'),
+        ):
+            client.post(
+                reverse('users:password'),
+                {
+                    'old_password': PASSWORD,
+                    'new_password1': new_password,
+                    'new_password2': new_password,
+                },
+            )
+
+        self.assertEqual(len(created_keys), 1)
+        new_key = created_keys[0]
+        self.assertNotEqual(new_key, old_key)
+        self.assertFalse(_session_exists(new_key))
+        self.assertTrue(_session_exists(old_key))
+        user.refresh_from_db()
+        self.assertTrue(user.check_password(PASSWORD))
+        session.refresh_from_db()
+        self.assertEqual(session.session_key, old_key)
+        self.assertIsNone(session.revoked_at)

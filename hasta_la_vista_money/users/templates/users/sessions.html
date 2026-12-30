@@ -19,16 +19,14 @@
                     {% translate 'Управляйте устройствами, с которых выполнен вход в ваш аккаунт. Доступ прекращается сразу после завершения сессии.' %}
                 </p>
             </div>
-            {% if other_active_count > 0 %}
-                <button
-                    type="button"
-                    class="btn btn-error btn-outline btn-sm shrink-0 self-start sm:self-auto"
-                    data-session-dialog-open="revoke-all-sessions-dialog"
-                >
-                    {% include 'partials/_icon.html' with icon='logout' class='w-4 h-4' %}
-                    <span>{% translate 'Завершить все остальные сессии' %}</span>
-                </button>
-            {% endif %}
+            <button
+                type="button"
+                class="btn btn-error btn-outline btn-sm shrink-0 self-start sm:self-auto"
+                data-session-dialog-open="revoke-all-sessions-dialog"
+            >
+                {% include 'partials/_icon.html' with icon='logout' class='w-4 h-4' %}
+                <span>{% translate 'Завершить все остальные сессии' %}</span>
+            </button>
         </header>
 
         <section class="profile-panel p-5 sm:p-6 space-y-6">
@@ -124,32 +122,30 @@
             {% endif %}
         </section>
 
-        {% if other_active_count > 0 %}
-            <dialog id="revoke-all-sessions-dialog" class="modal" data-session-dialog>
-                <div class="modal-box max-w-md space-y-4">
-                    <h3 class="text-lg font-semibold text-base-content">
-                        {% translate 'Завершить все остальные сессии?' %}
-                    </h3>
-                    <p class="text-sm text-base-content/70">
-                        {% translate 'Все активные входы, кроме текущего браузера, будут немедленно закрыты.' %}
-                    </p>
-                    <div class="modal-action mt-2">
-                        <button type="button" class="btn btn-ghost btn-sm" data-session-dialog-close>
-                            {% translate 'Отмена' %}
+        <dialog id="revoke-all-sessions-dialog" class="modal" data-session-dialog>
+            <div class="modal-box max-w-md space-y-4">
+                <h3 class="text-lg font-semibold text-base-content">
+                    {% translate 'Завершить все остальные сессии?' %}
+                </h3>
+                <p class="text-sm text-base-content/70">
+                    {% translate 'Все активные входы, кроме текущего браузера, будут немедленно закрыты.' %}
+                </p>
+                <div class="modal-action mt-2">
+                    <button type="button" class="btn btn-ghost btn-sm" data-session-dialog-close>
+                        {% translate 'Отмена' %}
+                    </button>
+                    <form method="post" action="{% url 'users:sessions_revoke_others' %}">
+                        {% csrf_token %}
+                        <button type="submit" class="btn btn-error btn-sm">
+                            {% translate 'Завершить все остальные' %}
                         </button>
-                        <form method="post" action="{% url 'users:sessions_revoke_others' %}">
-                            {% csrf_token %}
-                            <button type="submit" class="btn btn-error btn-sm">
-                                {% translate 'Завершить все остальные' %}
-                            </button>
-                        </form>
-                    </div>
+                    </form>
                 </div>
-                <form method="dialog" class="modal-backdrop">
-                    <button type="submit">{% translate 'Закрыть' %}</button>
-                </form>
-            </dialog>
-        {% endif %}
+            </div>
+            <form method="dialog" class="modal-backdrop">
+                <button type="submit">{% translate 'Закрыть' %}</button>
+            </form>
+        </dialog>
 
         <section class="profile-panel p-5 sm:p-6 mt-6 space-y-4">
             <div class="flex items-center justify-between gap-3">

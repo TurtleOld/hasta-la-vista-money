@@ -4,7 +4,7 @@ Invalidates the statistics cache of the record owner and of everyone who
 reads their data through a group whenever statistics inputs change.
 """
 
-from django.contrib.auth.signals import user_logged_in
+from django.contrib.auth.signals import user_logged_in, user_logged_out
 from django.db import transaction
 from django.db.models import Model
 from django.db.models.signals import post_delete, post_save
@@ -156,3 +156,26 @@ def register_web_session_on_login(
         else ApplicationContainer().users.user_session_service()
     )
     service.register_web_session(request, user)
+
+
+@receiver(user_logged_out)
+def revoke_web_session_on_logout(
+    sender: object,
+    request: HttpRequest | None,
+    user: object,
+    **kwargs: object,
+) -> None:
+    del sender, kwargs
+    if (
+        request is None
+        or not isinstance(user, User)
+        or not hasattr(request, 'session')
+    ):
+        return
+    container = getattr(request, 'container', None)
+    service = (
+        container.users.user_session_service()
+        if container is not None
+        else ApplicationContainer().users.user_session_service()
+    )
+    service.revoke_current_session_on_logout(request)

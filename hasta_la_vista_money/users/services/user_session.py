@@ -18,7 +18,6 @@ from hasta_la_vista_money.constants import (
     USER_SESSION_LAST_SEEN_THROTTLE_SECONDS,
     USER_SESSION_MAX_UA_LENGTH,
     USER_SESSION_RETENTION_DAYS,
-    USER_SESSION_REVOKED_CACHE_TTL_SECONDS,
 )
 from hasta_la_vista_money.core.client_ip import get_client_ip
 from hasta_la_vista_money.users.models import User, UserSession
@@ -57,10 +56,6 @@ class UserSessionsOverview:
 
 def _session_seen_cache_key(user_id: int, session_key: str) -> str:
     return f'user_session_seen:{user_id}:{session_key}'
-
-
-def _session_revoked_cache_key(session_key: str) -> str:
-    return f'user_session_revoked:{session_key}'
 
 
 def _get_session_store(session_key: str) -> object:
@@ -110,18 +105,6 @@ def _mark_keys_revoked_in_cache(
         except Exception:
             logger.exception(
                 'user_session_seen_cache_delete_failed',
-                user_id=user_id,
-                session_key_prefix=key[:8],
-            )
-        try:
-            cache.set(
-                _session_revoked_cache_key(key),
-                1,
-                timeout=USER_SESSION_REVOKED_CACHE_TTL_SECONDS,
-            )
-        except Exception:
-            logger.exception(
-                'user_session_revoked_cache_set_failed',
                 user_id=user_id,
                 session_key_prefix=key[:8],
             )
@@ -175,12 +158,27 @@ class UserSessionService:
             now=now,
         )
         if session_key and session.revoked_at is None:
-            cache.delete(_session_revoked_cache_key(session_key))
-            cache.set(
-                _session_seen_cache_key(user.pk, session_key),
-                1,
-                timeout=USER_SESSION_LAST_SEEN_THROTTLE_SECONDS,
-            )
+            uid = user.pk
+            key = session_key
+
+            def _cache_seen(
+                user_id: int = uid,
+                sess_key: str = key,
+            ) -> None:
+                try:
+                    cache.set(
+                        _session_seen_cache_key(user_id, sess_key),
+                        1,
+                        timeout=USER_SESSION_LAST_SEEN_THROTTLE_SECONDS,
+                    )
+                except Exception:
+                    logger.exception(
+                        'user_session_seen_cache_set_failed',
+                        user_id=user_id,
+                        session_key_prefix=sess_key[:8],
+                    )
+
+            transaction.on_commit(_cache_seen)
         if created:
             logger.info(
                 'user_session_created',
@@ -206,18 +204,6 @@ class UserSessionService:
             return self._register_if_allowed(request, user)
 
         if existing.revoked_at is not None or existing.user_id != user.pk:
-            try:
-                cache.set(
-                    _session_revoked_cache_key(session_key),
-                    1,
-                    timeout=USER_SESSION_REVOKED_CACHE_TTL_SECONDS,
-                )
-            except Exception:
-                logger.exception(
-                    'user_session_revoked_cache_set_failed',
-                    user_id=user.pk,
-                    session_key_prefix=session_key[:8],
-                )
             return SessionCheckStatus.REVOKED
 
         self._touch_and_cache(
@@ -268,39 +254,60 @@ class UserSessionService:
                 if locked_user.sessions_valid_after is not None:
                     return False
                 self.register_web_session(request, locked_user)
+                self._schedule_old_session_key_delete(old_session_key)
                 return True
 
-            locked_user_id = locked_user.pk
+            self._schedule_rotated_session_cleanup(
+                locked_user.pk,
+                old_session_key,
+                new_session_key,
+            )
+        return True
 
-            def _refresh_seen_cache(
-                uid: int = locked_user_id,
-                old_key: str = old_session_key,
-                new_key: str = new_session_key,
-            ) -> None:
-                if old_key:
-                    try:
-                        cache.delete(_session_seen_cache_key(uid, old_key))
-                    except Exception:
-                        logger.exception(
-                            'user_session_seen_cache_delete_failed',
-                            user_id=uid,
-                            session_key_prefix=old_key[:8],
-                        )
+    def _schedule_old_session_key_delete(self, old_session_key: str) -> None:
+        if not old_session_key:
+            return
+
+        def _delete_old_key(old_key: str = old_session_key) -> None:
+            _delete_django_session_keys([old_key])
+
+        transaction.on_commit(_delete_old_key)
+
+    def _schedule_rotated_session_cleanup(
+        self,
+        user_id: int,
+        old_session_key: str,
+        new_session_key: str,
+    ) -> None:
+        def _refresh_seen_cache(
+            uid: int = user_id,
+            old_key: str = old_session_key,
+            new_key: str = new_session_key,
+        ) -> None:
+            if old_key:
+                _delete_django_session_keys([old_key])
                 try:
-                    cache.set(
-                        _session_seen_cache_key(uid, new_key),
-                        1,
-                        timeout=USER_SESSION_LAST_SEEN_THROTTLE_SECONDS,
-                    )
+                    cache.delete(_session_seen_cache_key(uid, old_key))
                 except Exception:
                     logger.exception(
-                        'user_session_seen_cache_set_failed',
+                        'user_session_seen_cache_delete_failed',
                         user_id=uid,
-                        session_key_prefix=new_key[:8],
+                        session_key_prefix=old_key[:8],
                     )
+            try:
+                cache.set(
+                    _session_seen_cache_key(uid, new_key),
+                    1,
+                    timeout=USER_SESSION_LAST_SEEN_THROTTLE_SECONDS,
+                )
+            except Exception:
+                logger.exception(
+                    'user_session_seen_cache_set_failed',
+                    user_id=uid,
+                    session_key_prefix=new_key[:8],
+                )
 
-            transaction.on_commit(_refresh_seen_cache)
-        return True
+        transaction.on_commit(_refresh_seen_cache)
 
     def _touch_and_cache(
         self,
@@ -336,13 +343,13 @@ class UserSessionService:
                 session_id=session_id,
             )
 
-    def _find_stale_web_session_ids(
+    def _find_stale_web_session_snapshots(
         self,
         *,
         user_id: int | None,
         exclude_session_key: str,
         current_time: datetime,
-    ) -> list[int]:
+    ) -> list[tuple[int, str, datetime]]:
         max_age = timedelta(seconds=settings.SESSION_COOKIE_AGE)
         candidates = list(
             self.repository.list_active_web_sessions(user_id=user_id),
@@ -367,7 +374,7 @@ class UserSessionService:
             else set()
         )
         return [
-            s.pk
+            (s.pk, s.session_key, s.last_seen_at)
             for s in filtered
             if s.last_seen_at < current_time - max_age
             or not s.session_key
@@ -386,16 +393,16 @@ class UserSessionService:
         now: datetime | None = None,
     ) -> int:
         current_time = now or timezone.now()
-        stale_ids = self._find_stale_web_session_ids(
+        snapshots = self._find_stale_web_session_snapshots(
             user_id=user_id,
             exclude_session_key=exclude_session_key,
             current_time=current_time,
         )
-        if not stale_ids:
+        if not snapshots:
             return 0
 
         with transaction.atomic():
-            locked = self.repository.lock_active_by_ids(stale_ids)
+            locked = self.repository.lock_active_matching_snapshots(snapshots)
             if not locked:
                 return 0
             self.repository.bulk_mark_revoked(
