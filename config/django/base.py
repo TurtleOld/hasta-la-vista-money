@@ -513,7 +513,7 @@ REST_FRAMEWORK = {
     ),
     'DEFAULT_AUTHENTICATION_CLASSES': (
         'hasta_la_vista_money.authentication.authentication.CookieJWTAuthentication',
-        'rest_framework_simplejwt.authentication.JWTAuthentication',
+        'hasta_la_vista_money.authentication.authentication.SessionCheckedJWTAuthentication',
         'rest_framework.authentication.SessionAuthentication',
     ),
     'DEFAULT_THROTTLE_CLASSES': [
@@ -548,7 +548,7 @@ SPECTACULAR_SETTINGS = {
     'COMPONENT_SPLIT_REQUEST': True,
     'AUTHENTICATION_WHITELIST': [
         'hasta_la_vista_money.authentication.authentication.CookieJWTAuthentication',
-        'rest_framework_simplejwt.authentication.JWTAuthentication',
+        'hasta_la_vista_money.authentication.authentication.SessionCheckedJWTAuthentication',
     ],
     'TAGS': [
         {

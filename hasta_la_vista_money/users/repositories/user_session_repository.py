@@ -6,6 +6,10 @@ from typing import TYPE_CHECKING
 
 from django.contrib.sessions.models import Session
 from django.db import IntegrityError
+from rest_framework_simplejwt.token_blacklist.models import (
+    BlacklistedToken,
+    OutstandingToken,
+)
 
 from hasta_la_vista_money.users.models import User, UserSession
 
@@ -239,6 +243,88 @@ class UserSessionRepository:
     ) -> None:
         User.objects.filter(pk=user_id).update(
             sessions_valid_after=valid_after,
+        )
+
+    def set_user_tokens_valid_after(
+        self,
+        user_id: int,
+        *,
+        valid_after: datetime,
+    ) -> None:
+        User.objects.filter(pk=user_id).update(
+            tokens_valid_after=valid_after,
+        )
+
+    def is_refresh_jti_blacklisted(self, jti: str) -> bool:
+        if not jti:
+            return True
+        return BlacklistedToken.objects.filter(token__jti=jti).exists()
+
+    def bind_refresh_jti(self, session_id: int, refresh_jti: str) -> None:
+        if not refresh_jti:
+            return
+        UserSession.objects.filter(pk=session_id).update(
+            refresh_jti=refresh_jti,
+        )
+
+    def touch_and_bind_refresh_jti(
+        self,
+        session_id: int,
+        refresh_jti: str,
+        *,
+        now: datetime,
+        threshold: datetime,
+    ) -> None:
+        updated = UserSession.objects.filter(
+            pk=session_id,
+            revoked_at__isnull=True,
+            last_seen_at__lte=threshold,
+        ).update(
+            refresh_jti=refresh_jti,
+            last_seen_at=now,
+        )
+        if not updated and refresh_jti:
+            UserSession.objects.filter(
+                pk=session_id,
+                revoked_at__isnull=True,
+            ).update(refresh_jti=refresh_jti)
+
+    def blacklist_refresh_jtis(self, user_id: int, jtis: list[str]) -> None:
+        cleaned = [jti for jti in jtis if jti]
+        if not cleaned:
+            return
+        token_ids = list(
+            OutstandingToken.objects.filter(
+                user_id=user_id,
+                jti__in=cleaned,
+                blacklistedtoken__isnull=True,
+            ).values_list('pk', flat=True),
+        )
+        if not token_ids:
+            return
+        BlacklistedToken.objects.bulk_create(
+            [BlacklistedToken(token_id=token_id) for token_id in token_ids],
+            ignore_conflicts=True,
+        )
+
+    def blacklist_user_refresh_tokens_except(
+        self,
+        user_id: int,
+        *,
+        exclude_jti: str = '',
+    ) -> None:
+        queryset = OutstandingToken.objects.filter(
+            user_id=user_id,
+            blacklistedtoken__isnull=True,
+        )
+        if exclude_jti:
+            queryset = queryset.exclude(jti=exclude_jti)
+        token_ids = list(queryset.values_list('pk', flat=True))
+        if not token_ids:
+            return
+        BlacklistedToken.objects.bulk_create(
+            [BlacklistedToken(token_id=token_id) for token_id in token_ids],
+            ignore_conflicts=True,
         )
 
     def rotate_web_session_key(

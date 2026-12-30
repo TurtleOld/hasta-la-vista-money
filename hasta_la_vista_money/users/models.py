@@ -92,6 +92,7 @@ class User(AbstractUser):
         verbose_name=_('Срок хранения банковских данных, дни'),
     )
     sessions_valid_after = DateTimeField(null=True, blank=True)
+    tokens_valid_after = DateTimeField(null=True, blank=True)
 
     def __str__(self) -> str:
         """Return string representation of the user.
@@ -834,6 +835,12 @@ class UserSession(Model):
     )
     session_key = CharField(
         max_length=128,
+        blank=True,
+        default='',
+        db_index=True,
+    )
+    refresh_jti = CharField(
+        max_length=255,
         blank=True,
         default='',
         db_index=True,

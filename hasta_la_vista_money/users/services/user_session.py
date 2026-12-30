@@ -6,15 +6,21 @@ import importlib
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
+from uuid import UUID
 
 import structlog
 from django.conf import settings
 from django.core.cache import cache
 from django.db import transaction
 from django.utils import timezone
+from django.utils.translation import gettext_lazy as _
+from rest_framework_simplejwt.exceptions import InvalidToken
+from rest_framework_simplejwt.settings import api_settings
+from rest_framework_simplejwt.tokens import RefreshToken
 
 from hasta_la_vista_money.constants import (
+    JWT_SID_CLAIM,
     USER_SESSION_LAST_SEEN_THROTTLE_SECONDS,
     USER_SESSION_MAX_UA_LENGTH,
     USER_SESSION_RETENTION_DAYS,
@@ -27,8 +33,6 @@ from hasta_la_vista_money.users.utils.user_agent import (
 )
 
 if TYPE_CHECKING:
-    from uuid import UUID
-
     from django.http import HttpRequest
 
     from hasta_la_vista_money.users.repositories.user_session_repository import (  # noqa: E501
@@ -450,6 +454,165 @@ class UserSessionService:
             recent_revoked=recent_revoked,
         )
 
+    def issue_api_session_tokens(
+        self,
+        request: HttpRequest,
+        user_id: int,
+        verified_password: str,
+    ) -> tuple[UserSession, str, str] | None:
+        now = timezone.now()
+        raw_ua, browser, os_name, device_label, ip_address, ip_subnet = (
+            _extract_request_metadata(request)
+        )
+        with transaction.atomic():
+            locked_user = self.repository.lock_user(user_id)
+            if locked_user is None or locked_user.password != verified_password:
+                return None
+            session = self.repository.create(
+                user=locked_user,
+                channel=UserSession.Channel.API,
+                session_key='',
+                user_agent=raw_ua,
+                browser=browser,
+                os=os_name,
+                device_label=device_label,
+                ip_address=ip_address,
+                ip_subnet=ip_subnet,
+                now=now,
+            )
+            refresh = RefreshToken.for_user(locked_user)
+            refresh[JWT_SID_CLAIM] = str(session.sid)
+            self.repository.bind_refresh_jti(
+                session.pk,
+                str(refresh['jti']),
+            )
+        logger.info(
+            'user_session_created',
+            user_id=locked_user.pk,
+            sid=str(session.sid),
+            channel=session.channel,
+            ip_subnet=ip_subnet,
+        )
+        return session, str(refresh.access_token), str(refresh)
+
+    @staticmethod
+    def _parse_int_claim(value: object) -> int:
+        if not value:
+            raise InvalidToken(str(_('Сессия завершена.')))
+        try:
+            return int(str(value))
+        except (ValueError, TypeError) as exc:
+            raise InvalidToken(str(_('Сессия завершена.'))) from exc
+
+    @staticmethod
+    def _check_legacy_refresh_cutoff(
+        locked_user: User,
+        payload: dict[str, Any],
+    ) -> None:
+        if locked_user.tokens_valid_after is None:
+            return
+        iat = payload.get('iat')
+        if iat is None:
+            raise InvalidToken(str(_('Сессия завершена.')))
+        try:
+            iat_ts = float(iat)
+        except (ValueError, TypeError) as exc:
+            raise InvalidToken(str(_('Сессия завершена.'))) from exc
+        if iat_ts < locked_user.tokens_valid_after.timestamp():
+            raise InvalidToken(str(_('Сессия завершена.')))
+
+    def lock_and_validate_refresh(
+        self,
+        payload: dict[str, Any],
+    ) -> tuple[User, UserSession | None]:
+        user_pk = self._parse_int_claim(
+            payload.get(api_settings.USER_ID_CLAIM),
+        )
+        locked_user = self.repository.lock_user(user_pk)
+        if locked_user is None:
+            raise InvalidToken(str(_('Сессия завершена.')))
+
+        jti = str(payload.get('jti') or '')
+        if self.repository.is_refresh_jti_blacklisted(jti):
+            raise InvalidToken(str(_('Сессия завершена.')))
+
+        sid_raw = payload.get(JWT_SID_CLAIM)
+        if sid_raw is not None:
+            try:
+                sid = UUID(str(sid_raw))
+            except (ValueError, TypeError) as exc:
+                raise InvalidToken(str(_('Сессия завершена.'))) from exc
+            session = self.repository.lock_by_sid_for_user(locked_user.pk, sid)
+            if session is None or session.revoked_at is not None:
+                raise InvalidToken(str(_('Сессия завершена.')))
+            return locked_user, session
+
+        self._check_legacy_refresh_cutoff(locked_user, payload)
+        return locked_user, None
+
+    def resolve_session_for_legacy_refresh(
+        self,
+        request: HttpRequest,
+        user: User,
+    ) -> UserSession:
+        django_session = getattr(request, 'session', None)
+        session_key = (
+            getattr(django_session, 'session_key', None)
+            if django_session is not None
+            else None
+        )
+        if session_key:
+            web_session = self.repository.get_web_by_session_key(
+                str(session_key),
+            )
+            if (
+                web_session is not None
+                and web_session.user_id == user.pk
+                and web_session.revoked_at is None
+            ):
+                return web_session
+        now = timezone.now()
+        raw_ua, browser, os_name, device_label, ip_address, ip_subnet = (
+            _extract_request_metadata(request)
+        )
+        session = self.repository.create(
+            user=user,
+            channel=UserSession.Channel.API,
+            session_key='',
+            user_agent=raw_ua,
+            browser=browser,
+            os=os_name,
+            device_label=device_label,
+            ip_address=ip_address,
+            ip_subnet=ip_subnet,
+            now=now,
+        )
+        logger.info(
+            'user_session_created',
+            user_id=user.pk,
+            sid=str(session.sid),
+            channel=session.channel,
+            ip_subnet=ip_subnet,
+        )
+        return session
+
+    def bind_refresh_jti(self, session_id: int, refresh_jti: str) -> None:
+        self.repository.bind_refresh_jti(session_id, refresh_jti)
+
+    def touch_and_bind_refresh_jti(
+        self,
+        session_id: int,
+        refresh_jti: str,
+    ) -> None:
+        now = timezone.now()
+        throttle = timedelta(seconds=USER_SESSION_LAST_SEEN_THROTTLE_SECONDS)
+        self.repository.touch_and_bind_refresh_jti(
+            session_id,
+            refresh_jti,
+            now=now,
+            threshold=now - throttle,
+        )
+
     def revoke_session_by_sid(
         self,
         user: User,
@@ -458,6 +621,7 @@ class UserSessionService:
         current_session_key: str,
     ) -> bool:
         revoked_key = ''
+        revoked_sid = str(sid)
         with transaction.atomic():
             session = self.repository.lock_by_sid_for_user(user.pk, sid)
             if session is None or session.revoked_at is not None:
@@ -473,21 +637,28 @@ class UserSessionService:
                 now=timezone.now(),
                 reason=UserSession.RevokedReason.REVOKED_BY_USER,
             )
+            if session.refresh_jti:
+                self.repository.blacklist_refresh_jtis(
+                    user.pk,
+                    [session.refresh_jti],
+                )
             revoked_key = session.session_key
+            revoked_sid = str(session.sid)
 
             def _cleanup_revoked_key(
                 key: str = revoked_key,
                 uid: int = user.pk,
             ) -> None:
-                _delete_django_session_keys([key])
-                _mark_keys_revoked_in_cache(uid, [key])
+                if key:
+                    _delete_django_session_keys([key])
+                    _mark_keys_revoked_in_cache(uid, [key])
 
             transaction.on_commit(_cleanup_revoked_key)
 
         logger.info(
             'user_session_revoked',
             user_id=user.pk,
-            sid=str(sid),
+            sid=revoked_sid,
             reason=UserSession.RevokedReason.REVOKED_BY_USER,
         )
         return True
@@ -497,6 +668,7 @@ class UserSessionService:
         user: User,
         *,
         current_session_key: str,
+        reason: str = UserSession.RevokedReason.REVOKED_ALL,
     ) -> int:
         now = timezone.now()
         with transaction.atomic():
@@ -512,9 +684,29 @@ class UserSessionService:
             self.repository.bulk_mark_revoked(
                 sessions,
                 now=now,
-                reason=UserSession.RevokedReason.REVOKED_ALL,
+                reason=reason,
             )
-            self.repository.set_user_sessions_valid_after(
+            exclude_jti = ''
+            if current_session_key:
+                current_session = self.repository.get_web_by_session_key(
+                    current_session_key,
+                )
+                if (
+                    current_session is not None
+                    and current_session.user_id == locked_user_id
+                    and current_session.revoked_at is None
+                ):
+                    exclude_jti = current_session.refresh_jti
+            self.repository.blacklist_user_refresh_tokens_except(
+                locked_user_id,
+                exclude_jti=exclude_jti,
+            )
+            if reason == UserSession.RevokedReason.REVOKED_ALL:
+                self.repository.set_user_sessions_valid_after(
+                    locked_user_id,
+                    valid_after=now,
+                )
+            self.repository.set_user_tokens_valid_after(
                 locked_user_id,
                 valid_after=now,
             )
@@ -528,12 +720,14 @@ class UserSessionService:
 
             transaction.on_commit(_cleanup_revoked_keys)
 
-        user.sessions_valid_after = now
+        if reason == UserSession.RevokedReason.REVOKED_ALL:
+            user.sessions_valid_after = now
+        user.tokens_valid_after = now
         logger.info(
             'user_sessions_revoked_all_others',
             user_id=user.pk,
             revoked_count=len(sessions),
-            reason=UserSession.RevokedReason.REVOKED_ALL,
+            reason=reason,
         )
         return len(sessions)
 
@@ -561,6 +755,11 @@ class UserSessionService:
                 now=timezone.now(),
                 reason=UserSession.RevokedReason.LOGOUT,
             )
+            if session.refresh_jti:
+                self.repository.blacklist_refresh_jtis(
+                    user_id,
+                    [session.refresh_jti],
+                )
             revoked_sid = str(session.sid)
 
             def _cleanup_logout_cache(

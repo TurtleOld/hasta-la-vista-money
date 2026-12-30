@@ -1,30 +1,74 @@
-from typing import Any, cast
+from __future__ import annotations
 
-from django.contrib.auth.models import AnonymousUser
+from typing import TYPE_CHECKING, Any, cast
+
 from django.db import transaction
 from django.utils.translation import gettext_lazy as _
 from drf_spectacular.openapi import AutoSchema
 from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework import status
+from rest_framework.authentication import SessionAuthentication
 from rest_framework.permissions import IsAuthenticated
-from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
-from rest_framework_simplejwt.settings import api_settings
+from rest_framework_simplejwt.serializers import TokenObtainSerializer
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import (
     TokenObtainPairView,
     TokenRefreshView,
 )
 
+from config.containers import ApplicationContainer
 from hasta_la_vista_money.api.throttling import LoginRateThrottle
 from hasta_la_vista_money.authentication.authentication import (
     clear_auth_cookies,
     get_refresh_token_from_cookie,
     set_auth_cookies,
 )
-from hasta_la_vista_money.users.models import User
+from hasta_la_vista_money.constants import JWT_SID_CLAIM
+from hasta_la_vista_money.users.models import User, UserSession
+
+if TYPE_CHECKING:
+    from django.contrib.auth.models import AnonymousUser
+    from django.http import HttpRequest
+    from rest_framework.request import Request
+
+    from hasta_la_vista_money.users.protocols.services import (
+        UserSessionServiceProtocol,
+    )
+
+
+def _raw_request(request: Request) -> HttpRequest:
+    return cast('HttpRequest', getattr(request, '_request', request))
+
+
+def _get_user_session_service(
+    request: Request,
+) -> UserSessionServiceProtocol:
+    container = getattr(request, 'container', None)
+    if container is None:
+        container = getattr(_raw_request(request), 'container', None)
+    if container is not None:
+        return cast(
+            'UserSessionServiceProtocol',
+            container.users.user_session_service(),
+        )
+    return cast(
+        'UserSessionServiceProtocol',
+        ApplicationContainer().users.user_session_service(),
+    )
+
+
+def _issue_session_tokens(
+    user: User,
+    session: UserSession,
+    session_service: UserSessionServiceProtocol,
+) -> tuple[str, str]:
+    refresh = RefreshToken.for_user(user)
+    refresh[JWT_SID_CLAIM] = str(session.sid)
+    session_service.bind_refresh_jti(session.pk, str(refresh['jti']))
+    return str(refresh.access_token), str(refresh)
 
 
 @extend_schema(
@@ -51,6 +95,7 @@ class SessionTokenObtainView(APIView):
     """Get JWT tokens based on Django session authentication"""
 
     schema = AutoSchema()
+    authentication_classes = (SessionAuthentication,)
     permission_classes = (IsAuthenticated,)
 
     def _validate_user(self, user: User | AnonymousUser) -> None:
@@ -61,9 +106,29 @@ class SessionTokenObtainView(APIView):
         try:
             self._validate_user(request.user)
             user = cast('User', request.user)
-            refresh = RefreshToken.for_user(user)
-            access_token = str(refresh.access_token)
-            refresh_token = str(refresh)
+            raw_request = _raw_request(request)
+            if not getattr(raw_request.session, 'session_key', None):
+                response = Response(
+                    {'error': str(_('Сессия завершена.'))},
+                    status=status.HTTP_401_UNAUTHORIZED,
+                )
+                return clear_auth_cookies(response)
+            session_service = _get_user_session_service(request)
+            session = session_service.register_web_session(
+                raw_request,
+                user,
+            )
+            if session.revoked_at is not None or session.user_id != user.pk:
+                response = Response(
+                    {'error': str(_('Сессия завершена.'))},
+                    status=status.HTTP_401_UNAUTHORIZED,
+                )
+                return clear_auth_cookies(response)
+            access_token, refresh_token = _issue_session_tokens(
+                user,
+                session,
+                session_service,
+            )
 
             response = Response({'success': True})
             return set_auth_cookies(response, access_token, refresh_token)
@@ -104,27 +169,44 @@ class CookieTokenObtainPairView(TokenObtainPairView):
     """Custom token obtain view that sets HttpOnly cookies and returns JSON"""
 
     schema = AutoSchema()
+    serializer_class = TokenObtainSerializer
     throttle_classes = (LoginRateThrottle,)
 
     def post(self, request: Request, *args: Any, **kwargs: Any) -> Response:
         try:
-            response = super().post(request, *args, **kwargs)
+            serializer = self.get_serializer(data=request.data)
+            serializer.is_valid(raise_exception=True)
+            user = getattr(serializer, 'user', None)
+            if not isinstance(user, User):
+                raise TypeError(_('Пользователь не авторизован'))
 
-            if response.data:
-                access_token = response.data.get('access')
-                refresh_token = response.data.get('refresh')
+            session_service = _get_user_session_service(request)
+            issued = session_service.issue_api_session_tokens(
+                _raw_request(request),
+                user.pk,
+                user.password,
+            )
+            if issued is None:
+                response = Response(
+                    {'error': str(_('Сессия завершена.'))},
+                    status=status.HTTP_401_UNAUTHORIZED,
+                )
+                return clear_auth_cookies(response)
+            _session, access_token, refresh_token = issued
 
-                if access_token and refresh_token:
-                    response = set_auth_cookies(
-                        response,
-                        access_token,
-                        refresh_token,
-                    )
-                    response.data = {
-                        'success': True,
-                        'access': access_token,
-                        'refresh': refresh_token,
-                    }
+            response = Response(
+                {
+                    'success': True,
+                    'access': access_token,
+                    'refresh': refresh_token,
+                },
+                status=status.HTTP_200_OK,
+            )
+            return set_auth_cookies(
+                response,
+                access_token,
+                refresh_token,
+            )
 
         except (TypeError, ValueError, KeyError) as e:
             response = Response(
@@ -132,8 +214,6 @@ class CookieTokenObtainPairView(TokenObtainPairView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
             return clear_auth_cookies(response)
-        else:
-            return response
 
 
 @extend_schema(
@@ -171,27 +251,6 @@ class CookieTokenRefreshView(TokenRefreshView):
 
     schema = AutoSchema()
 
-    @staticmethod
-    def _lock_refresh_user(refresh_token: str) -> None:
-        try:
-            payload = RefreshToken(cast('Any', refresh_token)).payload
-        except (InvalidToken, TokenError, TypeError, ValueError, KeyError):
-            return
-        user_id = payload.get(api_settings.USER_ID_CLAIM)
-        if not user_id:
-            return
-        try:
-            locked_user = (
-                User.objects.select_for_update(of=('self',))
-                .order_by('pk')
-                .filter(pk=user_id)
-                .first()
-            )
-        except (ValueError, TypeError):
-            return
-        if locked_user is None:
-            return
-
     def post(self, request: Request, *args: Any, **kwargs: Any) -> Response:
         refresh_token = None
 
@@ -213,17 +272,44 @@ class CookieTokenRefreshView(TokenRefreshView):
             return clear_auth_cookies(response)
 
         try:
+            session_service = _get_user_session_service(request)
+            raw_request = _raw_request(request)
             with transaction.atomic():
-                if isinstance(refresh_token, str):
-                    self._lock_refresh_user(refresh_token)
-                serializer = self.get_serializer(
-                    data={'refresh': refresh_token},
+                if not isinstance(refresh_token, str):
+                    raise InvalidToken(str(_('Сессия завершена.')))
+                old_refresh = RefreshToken(cast('Any', refresh_token))
+                locked_user, session = (
+                    session_service.lock_and_validate_refresh(
+                        dict(old_refresh.payload),
+                    )
                 )
-                serializer.is_valid(raise_exception=True)
-                refresh = serializer.validated_data
-
-                new_access = refresh['access']
-                new_refresh = refresh.get('refresh', refresh_token)
+                if session is None:
+                    old_refresh.blacklist()
+                    session = (
+                        session_service.resolve_session_for_legacy_refresh(
+                            raw_request,
+                            locked_user,
+                        )
+                    )
+                    new_access, new_refresh = _issue_session_tokens(
+                        locked_user,
+                        session,
+                        session_service,
+                    )
+                else:
+                    serializer = self.get_serializer(
+                        data={'refresh': refresh_token},
+                    )
+                    serializer.is_valid(raise_exception=True)
+                    refresh = serializer.validated_data
+                    new_access = refresh['access']
+                    new_refresh = refresh.get('refresh', refresh_token)
+                    if isinstance(new_refresh, str):
+                        new_refresh_obj = RefreshToken(cast('Any', new_refresh))
+                        session_service.touch_and_bind_refresh_jti(
+                            session.pk,
+                            str(new_refresh_obj['jti']),
+                        )
 
             response = Response(
                 {

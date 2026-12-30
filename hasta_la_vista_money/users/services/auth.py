@@ -6,7 +6,9 @@ from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
 from typing_extensions import TypedDict
 
+from config.containers import ApplicationContainer
 from hasta_la_vista_money.authentication.authentication import set_auth_cookies
+from hasta_la_vista_money.constants import JWT_SID_CLAIM
 from hasta_la_vista_money.users.models import User
 
 
@@ -63,7 +65,19 @@ def login_user(
     if user is not None and isinstance(user, User):
         login(request, user)
         try:
+            container = getattr(request, 'container', None)
+            session_service = (
+                container.users.user_session_service()
+                if container is not None
+                else ApplicationContainer().users.user_session_service()
+            )
+            session = session_service.register_web_session(request, user)
             tokens = RefreshToken.for_user(user)
+            tokens[JWT_SID_CLAIM] = str(session.sid)
+            session_service.bind_refresh_jti(
+                session.pk,
+                str(tokens['jti']),
+            )
             jwt_access_token = str(tokens.access_token)
             jwt_refresh_token = str(tokens)
         except (ValueError, TypeError, AttributeError):

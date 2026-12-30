@@ -224,6 +224,14 @@ class UsersContainer(containers.DeclarativeContainer):
         balance_service=balance_service,
     )
 
+    user_session_repository = providers.Singleton(UserSessionRepository)
+    user_session_service: providers.Factory[UserSessionServiceProtocol] = (
+        providers.Factory(
+            UserSessionService,
+            repository=user_session_repository,
+        )
+    )
+
     password_reset_repository = providers.Singleton(PasswordResetRepository)
     email_password_reset_channel = providers.Singleton(
         EmailPasswordResetChannel,
@@ -242,13 +250,6 @@ class UsersContainer(containers.DeclarativeContainer):
             ),
             scheduler=password_reset_scheduler,
             rate_limiter=password_reset_rate_limiter,
-        )
-    )
-
-    user_session_repository = providers.Singleton(UserSessionRepository)
-    user_session_service: providers.Factory[UserSessionServiceProtocol] = (
-        providers.Factory(
-            UserSessionService,
-            repository=user_session_repository,
+            user_session_service=user_session_service,
         )
     )
