@@ -23,7 +23,9 @@ from hasta_la_vista_money.receipts.models import (
 from hasta_la_vista_money.receipts.services.fns_client import (
     FNSAuthenticationError,
     FNSRateLimitError,
+    FNSReceiptNotReadyError,
     FNSTemporaryUnavailableError,
+    FNSTimeoutError,
     FNSUnauthorizedError,
 )
 from hasta_la_vista_money.receipts.tasks import (
@@ -323,6 +325,42 @@ class ProcessingRetryTests(_ProcessingLogCase):
             constants.RECEIPT_PROCESSING_MAX_RETRIES + 1,
         )
 
+    def test_not_ready_receipt_is_retried_with_dedicated_code(self) -> None:
+        with mock.patch(f'{_TASKS}.FNSClient') as client:
+            client.return_value.fetch_receipt.side_effect = (
+                FNSReceiptNotReadyError('receipt is not ready')
+            )
+            log = self._run(self._log())
+
+        self.assert_failed_at(
+            log,
+            ReceiptProcessingErrorCode.FNS_RECEIPT_NOT_READY,
+            ReceiptProcessingStage.FNS,
+        )
+        self.assertEqual(
+            log.error_message,
+            'Чек ещё не поступил в ФНС: касса или ОФД не успели передать '
+            'данные. Попробуйте позже.',
+        )
+        self.assertNotIn('автоматически', log.error_message)
+        self.assertEqual(
+            client.return_value.fetch_receipt.call_count,
+            constants.RECEIPT_PROCESSING_MAX_RETRIES + 1,
+        )
+
+    def test_network_timeout_is_still_fns_unavailable(self) -> None:
+        with mock.patch(f'{_TASKS}.FNSClient') as client:
+            client.return_value.fetch_receipt.side_effect = FNSTimeoutError(
+                'timed out',
+            )
+            log = self._run(self._log())
+
+        self.assert_failed_at(
+            log,
+            ReceiptProcessingErrorCode.FNS_UNAVAILABLE,
+            ReceiptProcessingStage.FNS,
+        )
+
     def test_retry_countdown_honours_retry_after(self) -> None:
         with (
             mock.patch(f'{_TASKS}.FNSClient') as client,
@@ -461,3 +499,21 @@ class ProcessingLogDeleteAndReuploadTests(_ProcessingLogCase):
         response = self.client.get(reverse('receipts:list'))
 
         self.assertContains(response, constants.ISSUE_TRACKER_URL, count=1)
+
+    def test_processing_card_uses_not_ready_retry_message(self) -> None:
+        self._log(error_code=ReceiptProcessingErrorCode.FNS_RECEIPT_NOT_READY)
+        self._log(
+            qr_raw='other',
+            error_code=ReceiptProcessingErrorCode.FNS_UNAVAILABLE,
+        )
+
+        response = self.client.get(reverse('receipts:list'))
+
+        self.assertContains(
+            response,
+            'Чек ещё не поступил в ФНС — повторим проверку автоматически',
+        )
+        self.assertContains(
+            response,
+            'Временная ошибка на стороне ФНС — повторим попытку автоматически.',
+        )

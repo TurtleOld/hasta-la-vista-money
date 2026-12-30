@@ -27,6 +27,55 @@ HTTP_UNAUTHORIZED: Final[int] = 401
 HTTP_FORBIDDEN: Final[int] = 403
 HTTP_RATE_LIMIT: Final[int] = 429
 
+_ALLOWED_FNS_INT_STATUSES: Final = frozenset({0, 1, 2, 3, 4, 5})
+_ALLOWED_FNS_INT_CODES: Final = frozenset(
+    {0, 1, 2, 3, 4, 5, 400, 401, 403, 404, 429, 500, 502, 503, 504},
+)
+_POLL_ALLOWED_STATUS_VALUES: Final = frozenset(
+    {
+        'ok',
+        'pending',
+        'in_progress',
+        'processing',
+        'not_found',
+        'error',
+        'failed',
+    },
+)
+_POLL_ALLOWED_CODE_VALUES: Final = frozenset(
+    {
+        'ok',
+        'error',
+        'failed',
+        'not_found',
+        'document_not_found',
+        'invalid',
+        'unauthorized',
+        'rate_limited',
+    },
+)
+_POLL_ALLOWED_KEYS: Final = frozenset(
+    {
+        'id',
+        'ticketId',
+        'status',
+        'code',
+        'message',
+        'kind',
+        'ticket',
+        'document',
+        'receipt',
+        'bso',
+        'correctionReceipt',
+        'operation',
+        'query',
+        'error',
+        'processId',
+        'createdAt',
+        'statusReal',
+    },
+)
+
 
 class FNSIntegrationError(Exception):
     """Base exception for safe FNS integration failures."""
@@ -54,6 +103,10 @@ class FNSRateLimitError(FNSIntegrationError):
 
 class FNSTemporaryUnavailableError(FNSIntegrationError):
     """Raised when the FNS API is temporarily unavailable."""
+
+
+class FNSReceiptNotReadyError(FNSTemporaryUnavailableError):
+    """Raised when FNS accepted the ticket but has no receipt data yet."""
 
 
 class FNSTimeoutError(FNSIntegrationError):
@@ -173,19 +226,41 @@ class FNSClient:
         session: FNSSession,
         ticket_id: str,
     ) -> dict[str, Any]:
+        last_payload: dict[str, Any] = {}
         for attempt in range(self._poll_attempts):
             payload = self._request_json(
                 'GET',
                 f'/tickets/{ticket_id}',
                 session=session,
             )
+            last_payload = payload
             receipt = find_fns_receipt(payload)
             if receipt is not None:
                 return payload
             if attempt < self._poll_attempts - 1:
                 time.sleep(self._poll_interval_seconds)
 
-        raise FNSTimeoutError('FNS ticket polling timed out')
+        self._log_ticket_poll_exhausted(last_payload)
+        raise FNSReceiptNotReadyError('FNS receipt is not ready yet')
+
+    def _log_ticket_poll_exhausted(
+        self,
+        payload: dict[str, Any],
+    ) -> None:
+        ticket = _as_dict(payload.get('ticket'))
+        document = _as_dict(payload.get('document'))
+        if document is None and ticket is not None:
+            document = _as_dict(ticket.get('document'))
+        fields = _poll_log_fields(payload, ticket, document)
+        logger.warning(
+            'fns_ticket_poll_exhausted',
+            status=fields['status'],
+            code=fields['code'],
+            has_message=fields['has_message'],
+            payload_keys=_safe_poll_keys(payload),
+            ticket_keys=_safe_poll_keys(ticket),
+            document_keys=_safe_poll_keys(document),
+        )
 
     def _request_json(
         self,
@@ -442,6 +517,71 @@ class FNSClient:
             raise FNSConfigurationError('FNS_CLIENT_SECRET is not configured')
 
 
+def _safe_poll_status(value: Any) -> int | str | None:
+    return _safe_poll_identifier(
+        value,
+        allowed_strings=_POLL_ALLOWED_STATUS_VALUES,
+        allowed_ints=_ALLOWED_FNS_INT_STATUSES,
+    )
+
+
+def _safe_poll_code(value: Any) -> int | str | None:
+    return _safe_poll_identifier(
+        value,
+        allowed_strings=_POLL_ALLOWED_CODE_VALUES,
+        allowed_ints=_ALLOWED_FNS_INT_CODES,
+    )
+
+
+def _safe_poll_identifier(
+    value: Any,
+    *,
+    allowed_strings: frozenset[str],
+    allowed_ints: frozenset[int],
+) -> int | str | None:
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return 'other'
+    if isinstance(value, int):
+        return value if value in allowed_ints else 'other'
+    if isinstance(value, str):
+        normalized = value.lower()
+        if normalized in allowed_strings:
+            return normalized
+    return 'other'
+
+
+def _poll_log_fields(
+    payload: dict[str, Any],
+    ticket: dict[str, Any] | None,
+    document: dict[str, Any] | None,
+) -> dict[str, Any]:
+    raw_fields: dict[str, Any] = {}
+    has_message = False
+    for source in (payload, ticket, document):
+        if not source:
+            continue
+        for raw_key, value in source.items():
+            key = str(raw_key).replace('_', '').replace('-', '').lower()
+            if key == 'message':
+                if value not in (None, ''):
+                    has_message = True
+            elif key in {'status', 'code'} and key not in raw_fields:
+                raw_fields[key] = value
+    return {
+        'status': _safe_poll_status(raw_fields.get('status')),
+        'code': _safe_poll_code(raw_fields.get('code')),
+        'has_message': has_message,
+    }
+
+
+def _safe_poll_keys(payload: dict[str, Any] | None) -> list[str]:
+    if not payload:
+        return []
+    return sorted(key for key in payload if key in _POLL_ALLOWED_KEYS)
+
+
 def _required_text(payload: dict[str, Any], field: str) -> str:
     text = _optional_text(payload.get(field))
     if text is None:
@@ -498,6 +638,7 @@ __all__ = [
     'FNSIntegrationError',
     'FNSMalformedResponseError',
     'FNSRateLimitError',
+    'FNSReceiptNotReadyError',
     'FNSTemporaryUnavailableError',
     'FNSTimeoutError',
     'FNSUnauthorizedError',
