@@ -689,6 +689,7 @@ Release Please подхватит его при следующем запуск�
 ```
 
 **Важно:**
+- Заголовок PR проверяется CI-воркфлоу `.github/workflows/semantic-pull-request.yml` (`amannn/action-semantic-pull-request`): допустимые типы — `feat`, `fix`, `chore`, `docs`, `test`, `refactor`, `perf`, `ci`, а описание (`subject`) обязано соответствовать `^[a-z].+$` (начинаться со строчной латинской буквы).
 - Заголовок PR пишется **на английском языке**. Release Please формирует changelog из заголовков PR, и английский заголовок гарантирует читаемый changelog.
 - Тип и описание — строчными буквами.
 - Scope соответствует Django-приложению: `finance_account`, `receipts`, `expense`, `income`, `loan`, `budget`, `api`, `auth`.
