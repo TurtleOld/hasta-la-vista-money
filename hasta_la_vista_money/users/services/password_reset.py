@@ -18,12 +18,13 @@ from django.core.cache import cache
 from django.core.mail import send_mail
 from django.db import close_old_connections, transaction
 from django.urls import reverse
-from django.utils import translation
+from django.utils import timezone, translation
 from django.utils.encoding import force_bytes
 from django.utils.http import urlsafe_base64_encode
 
 from hasta_la_vista_money import constants
 from hasta_la_vista_money.core.client_ip import get_client_ip
+from hasta_la_vista_money.users.models import UserSession
 from hasta_la_vista_money.users.services.password import (
     blacklist_user_refresh_tokens,
 )
@@ -38,6 +39,7 @@ if TYPE_CHECKING:
         PasswordResetChannelProtocol,
         PasswordResetRateLimiterProtocol,
         PasswordResetTaskSchedulerProtocol,
+        UserSessionServiceProtocol,
     )
     from hasta_la_vista_money.users.repositories.password_reset_repository import (  # noqa: E501
         PasswordResetRepository,
@@ -171,11 +173,13 @@ class PasswordResetService:
         channels: Sequence[PasswordResetChannelProtocol],
         scheduler: PasswordResetTaskSchedulerProtocol,
         rate_limiter: PasswordResetRateLimiterProtocol | None = None,
+        user_session_service: UserSessionServiceProtocol | None = None,
     ) -> None:
         self._repository = repository
         self._channels = tuple(channels)
         self._scheduler = scheduler
         self._rate_limiter = rate_limiter
+        self._user_session_service = user_session_service
 
     def is_available(self) -> bool:
         return is_password_reset_available()
@@ -247,6 +251,16 @@ class PasswordResetService:
             user.set_password(new_password)
             user.save(update_fields=['password'])
             blacklist_user_refresh_tokens(user)
+            if self._user_session_service is not None:
+                self._user_session_service.revoke_all_other_sessions(
+                    user,
+                    current_session_key='',
+                    reason=UserSession.RevokedReason.PASSWORD_RESET,
+                )
+            else:
+                now = timezone.now()
+                user.tokens_valid_after = now
+                user.save(update_fields=['tokens_valid_after'])
             return user
 
 

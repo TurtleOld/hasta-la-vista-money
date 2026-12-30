@@ -21,6 +21,7 @@ from django.test import (
 )
 from django.urls import reverse
 from django.utils import timezone, translation
+from rest_framework.test import APIClient
 from structlog.testing import capture_logs
 
 from config.containers import ApplicationContainer
@@ -426,6 +427,32 @@ class NewLoginDetectionTest(NewLoginAlertsBaseTestCase):
             ).exists(),
         )
         self.assertEqual(len(self.bot.sent), 1)
+
+    def test_api_token_login_from_new_device_creates_alert(self) -> None:
+        self._seed_session()
+        api_client = APIClient()
+        with self.captureOnCommitCallbacks(execute=True):
+            response = api_client.post(
+                reverse('authentication:token'),
+                {
+                    'username': self.user.username,
+                    'password': PASSWORD,
+                },
+                format='json',
+                HTTP_USER_AGENT=FIREFOX_LINUX_UA,
+                REMOTE_ADDR='203.0.113.20',
+            )
+
+        self.assertEqual(response.status_code, 200)
+        notification = Notification.objects.get(
+            user=self.user,
+            kind=Notification.Kind.NEW_LOGIN,
+        )
+        self.assertIn('Firefox · Linux', notification.message)
+        self.assertIn('203.0.113.20', notification.message)
+        self.assertEqual(len(self.bot.sent), 1)
+        self.assertEqual(self.bot.sent[0]['chat_id'], PERSONAL_CHAT_ID)
+        self.assertIn('API', self.bot.sent[0]['text'])
 
     def test_lazy_registration_does_not_create_new_login_alert(self) -> None:
         client = Client()
