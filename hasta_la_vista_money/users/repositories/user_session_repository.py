@@ -15,6 +15,12 @@ from rest_framework_simplejwt.token_blacklist.models import (
 from hasta_la_vista_money.constants import JWT_SID_CLAIM
 from hasta_la_vista_money.users.models import User, UserSession
 
+if TYPE_CHECKING:
+    from datetime import datetime
+    from uuid import UUID
+
+    from django.db.models import QuerySet
+
 
 def _token_matches_sid(raw_token: str, expected_sid: str) -> bool:
     if not expected_sid or not raw_token:
@@ -24,13 +30,6 @@ def _token_matches_sid(raw_token: str, expected_sid: str) -> bool:
     except jwt.PyJWTError:
         return False
     return str(payload.get(JWT_SID_CLAIM) or '') == expected_sid
-
-
-if TYPE_CHECKING:
-    from datetime import datetime
-    from uuid import UUID
-
-    from django.db.models import QuerySet
 
 
 class UserSessionRepository:
