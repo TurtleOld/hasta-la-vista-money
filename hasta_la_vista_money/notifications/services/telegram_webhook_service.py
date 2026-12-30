@@ -7,6 +7,7 @@ import structlog
 from celery import current_app
 from django.conf import settings
 from django.db import transaction
+from django.utils import translation
 from django.utils.translation import gettext as _
 
 from hasta_la_vista_money import constants
@@ -46,7 +47,6 @@ if TYPE_CHECKING:
 
 logger = structlog.get_logger(__name__)
 _CALLBACK_QUERY_ID_MAX_LENGTH = 128
-_CALLBACK_DATA_MAX_BYTES = 64
 _DRAFT_TOKEN_RE = re.compile(r'^[A-Za-z0-9_-]{1,32}$')
 _SESSION_SID_HEX_RE = re.compile(r'^[0-9a-f]{32}$')
 _TX_PAIR_PARTS = 2
@@ -171,6 +171,33 @@ def _parse_session_revoke_callback(data: str) -> UUID | None:
     if not _SESSION_SID_HEX_RE.fullmatch(raw_sid):
         return None
     return UUID(hex=raw_sid)
+
+
+_SESSION_REVOKE_ENGLISH_MARKERS = (
+    'New account sign-in',
+    'New login to your account',
+    'Revoke this session',
+)
+
+
+def _session_revoke_language(message: Mapping[str, Any]) -> str:
+    texts = [str(message.get('text') or '')]
+    reply_markup = message.get('reply_markup')
+    if isinstance(reply_markup, Mapping):
+        rows = reply_markup.get('inline_keyboard')
+        if isinstance(rows, list):
+            for row in rows:
+                if not isinstance(row, list):
+                    continue
+                texts.extend(
+                    str(button.get('text') or '')
+                    for button in row
+                    if isinstance(button, Mapping)
+                )
+    combined = '\n'.join(texts)
+    if any(marker in combined for marker in _SESSION_REVOKE_ENGLISH_MARKERS):
+        return 'en'
+    return 'ru-RU'
 
 
 def _parse_group_command(text: str) -> tuple[str, str] | None:
@@ -770,7 +797,8 @@ class TelegramWebhookService:
         data = (
             raw_data.strip()
             if isinstance(raw_data, str)
-            and len(raw_data.encode('utf-8')) <= _CALLBACK_DATA_MAX_BYTES
+            and len(raw_data.encode('utf-8'))
+            <= constants.TELEGRAM_CALLBACK_DATA_MAX_BYTES
             else None
         )
         if data is None or (
@@ -931,40 +959,41 @@ class TelegramWebhookService:
                 str(_('Некорректное действие.')),
             )
             return
-        revoked = self.user_session_service.revoke_session_by_sid(
-            user,
-            sid,
-            current_session_key='',
-        )
-        answer_text = (
-            str(_('Сессия завершена.'))
-            if revoked
-            else str(_('Сессия уже завершена.'))
-        )
-        self._safe_answer(callback_query_id, answer_text)
-        message_id = _extract_int(message.get('message_id'))
-        if message_id is None:
-            return
-        if not revoked:
-            self._safe_clear_markup(chat_id, message_id)
-            return
-        original_text = str(message.get('text') or '').strip()
-        if not original_text:
-            self._safe_clear_markup(chat_id, message_id)
-            return
-        status_line = f'✅ {_("Сессия завершена")!s}'
-        updated_text = (
-            original_text
-            if status_line in original_text
-            else f'{original_text}\n\n{status_line}'
-        )
-        self._safe_edit_text(
-            chat_id,
-            message_id,
-            updated_text,
-            reply_markup={'inline_keyboard': []},
-            parse_mode=None,
-        )
+        language = _session_revoke_language(message)
+        with translation.override(language):
+            revoked = self.user_session_service.revoke_session_by_sid(
+                user,
+                sid,
+                current_session_key='',
+            )
+            owned = revoked or self.user_session_service.has_session_by_sid(
+                user,
+                sid,
+            )
+            answer_text = (
+                str(_('Сессия завершена.'))
+                if revoked
+                else str(_('Сессия уже завершена.'))
+            )
+            self._safe_answer(callback_query_id, answer_text)
+            message_id = _extract_int(message.get('message_id'))
+            if message_id is None:
+                return
+            if not owned:
+                self._safe_clear_markup(chat_id, message_id)
+                return
+            original_text = str(message.get('text') or '').strip()
+            status_line = f'✅ {_("Сессия завершена")!s}'
+            if not original_text or status_line in original_text:
+                self._safe_clear_markup(chat_id, message_id)
+                return
+            self._safe_edit_text(
+                chat_id,
+                message_id,
+                f'{original_text}\n\n{status_line}',
+                reply_markup={'inline_keyboard': []},
+                parse_mode=None,
+            )
 
     def _handle_scope_callback(
         self,

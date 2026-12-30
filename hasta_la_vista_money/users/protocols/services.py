@@ -713,6 +713,8 @@ class UserSessionServiceProtocol(Protocol):
         now: datetime | None = None,
     ) -> UserSessionsOverview: ...
 
+    def has_session_by_sid(self, user: User, sid: UUID) -> bool: ...
+
     def revoke_session_by_sid(
         self,
         user: User,

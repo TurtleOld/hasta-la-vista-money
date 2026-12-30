@@ -382,6 +382,89 @@ class TelegramSessionRevokeWebhookTest(TestCase):
         self.assertEqual(len(self.bot.edited_markups), 1)
         self.assertIsNone(self.bot.edited_markups[0]['reply_markup'])
 
+    def test_repeat_tap_restores_mark_when_message_edit_missing(
+        self,
+    ) -> None:
+        first_client = Client()
+        self.assertEqual(self._web_login(first_client).status_code, 302)
+
+        suspicious_client = Client()
+        self.assertEqual(
+            self._web_login(
+                suspicious_client,
+                user_agent=FIREFOX_UA,
+                remote_addr='203.0.113.20',
+            ).status_code,
+            302,
+        )
+        new_session = UserSession.objects.get(
+            user=self.owner,
+            ip_address='203.0.113.20',
+        )
+        personal = next(
+            item for item in self.bot.sent if item['chat_id'] == OWNER_CHAT_ID
+        )
+        callback_data = personal['reply_markup']['inline_keyboard'][0][0][
+            'callback_data'
+        ]
+        UserSession.objects.filter(pk=new_session.pk).update(
+            revoked_at=timezone.now(),
+        )
+
+        resp = self._post_callback(
+            callback_id='cb-revoke-restore-mark',
+            chat_id=OWNER_CHAT_ID,
+            chat_type='private',
+            from_id=OWNER_CHAT_ID,
+            data=callback_data,
+            message_text=personal['text'],
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(self.bot.answers[-1]['text'], 'Сессия уже завершена.')
+        self.assertEqual(len(self.bot.edited_texts), 1)
+        edited = self.bot.edited_texts[0]
+        self.assertIn('✅ Сессия завершена', edited['text'])
+        self.assertIn(personal['text'], edited['text'])
+        self.assertEqual(edited['reply_markup'], {'inline_keyboard': []})
+        self.assertIsNone(edited['parse_mode'])
+
+    def test_english_notification_callback_answers_in_english(self) -> None:
+        first_client = Client()
+        self.assertEqual(self._web_login(first_client).status_code, 302)
+
+        english_client = Client(HTTP_ACCEPT_LANGUAGE='en')
+        self.assertEqual(
+            self._web_login(
+                english_client,
+                user_agent=FIREFOX_UA,
+                remote_addr='203.0.113.20',
+            ).status_code,
+            302,
+        )
+        personal = next(
+            item for item in self.bot.sent if item['chat_id'] == OWNER_CHAT_ID
+        )
+        self.assertIn('New account sign-in', personal['text'])
+        callback_data = personal['reply_markup']['inline_keyboard'][0][0][
+            'callback_data'
+        ]
+
+        resp = self._post_callback(
+            callback_id='cb-revoke-en',
+            chat_id=OWNER_CHAT_ID,
+            chat_type='private',
+            from_id=OWNER_CHAT_ID,
+            data=callback_data,
+            message_text=personal['text'],
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(self.bot.answers[-1]['text'], 'Session ended.')
+        self.assertEqual(len(self.bot.edited_texts), 1)
+        edited = self.bot.edited_texts[0]
+        self.assertIn('✅ Session revoked', edited['text'])
+        self.assertNotIn('Сессия завершена', edited['text'])
+        self.assertEqual(edited['reply_markup'], {'inline_keyboard': []})
+
     def test_owner_revoke_terminates_api_jwt_immediately(self) -> None:
         first_client = Client()
         self.assertEqual(self._web_login(first_client).status_code, 302)
@@ -454,6 +537,8 @@ class TelegramSessionRevokeWebhookTest(TestCase):
             data=callback_data,
         )
         self.assertEqual(other_resp.status_code, 200)
+        self.assertEqual(self.bot.answers[-1]['text'], 'Сессия уже завершена.')
+        self.assertEqual(self.bot.edited_texts, [])
         new_session.refresh_from_db()
         self.assertIsNone(new_session.revoked_at)
         self.assertEqual(
@@ -496,6 +581,7 @@ class TelegramSessionRevokeWebhookTest(TestCase):
         )
         self.assertEqual(missing_resp.status_code, 200)
         self.assertEqual(self.bot.answers[-1]['text'], 'Сессия уже завершена.')
+        self.assertEqual(self.bot.edited_texts, [])
 
     def test_oversized_and_noncanonical_callback_data_rejected(self) -> None:
         first_client = Client()
