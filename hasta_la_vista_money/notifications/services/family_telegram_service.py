@@ -3,7 +3,7 @@ import secrets
 from collections.abc import Sequence
 from datetime import timedelta
 from html import escape
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import structlog
 from django.conf import settings
@@ -330,6 +330,21 @@ class FamilyTelegramChatService:
                 enabled=enabled,
             )
 
+    def set_send_new_login_alerts(
+        self,
+        user: 'User',
+        group: Group,
+        *,
+        enabled: bool,
+    ) -> FamilyTelegramChat | None:
+        self.require_owner(user, group)
+        with transaction.atomic():
+            self._lock_group(group.pk)
+            return self.chat_repository.set_send_new_login_alerts(
+                group,
+                enabled=enabled,
+            )
+
     def authorize_member(
         self,
         family_chat: FamilyTelegramChat,
@@ -385,10 +400,18 @@ class FamilyTelegramChatService:
         self,
         family_chat: FamilyTelegramChat,
         text: str,
+        *,
+        parse_mode: str | None = 'HTML',
+        reply_markup: dict[str, Any] | None = None,
     ) -> tuple[bool, str, bool]:
         chat_id = family_chat.chat_id
         try:
-            self.bot_client.send_message(chat_id, text)
+            self.bot_client.send_message(
+                chat_id,
+                text,
+                reply_markup=reply_markup,
+                parse_mode=parse_mode,
+            )
         except TelegramBotAPIError as exc:
             if exc.migrate_to_chat_id is not None:
                 migrated = self.handle_chat_migration(
@@ -401,6 +424,8 @@ class FamilyTelegramChatService:
                         self.bot_client.send_message(
                             exc.migrate_to_chat_id,
                             text,
+                            reply_markup=reply_markup,
+                            parse_mode=parse_mode,
                         )
                     except TelegramBotAPIError as retry_exc:
                         if retry_exc.is_permanent_blocked:
@@ -459,6 +484,64 @@ class FamilyTelegramChatService:
             family_chat.chat_id,
         )
         return False, deactivated
+
+    def send_new_login_alerts(
+        self,
+        user: 'User',
+        *,
+        text: str,
+        dedup_key: str,
+    ) -> int:
+        if not self.bot_client.is_configured():
+            return 0
+        sent_count = 0
+        family_chats = self.chat_repository.get_active_for_new_login_alerts(
+            user.pk,
+        )
+        for family_chat in family_chats:
+            log = self.alert_log_repository.claim(
+                family_chat,
+                dedup_key=dedup_key,
+                kind=Notification.Kind.NEW_LOGIN,
+            )
+            if log is None:
+                continue
+            try:
+                ok, err, retryable = self._send_alert_with_migration_retry(
+                    family_chat,
+                    text,
+                    parse_mode=None,
+                    reply_markup=None,
+                )
+            except Exception as exc:
+                logger.exception(
+                    'family_new_login_alert_send_failed',
+                    chat_id=family_chat.chat_id,
+                )
+                self.alert_log_repository.mark_failed(
+                    log.pk,
+                    error_message=str(exc),
+                )
+                continue
+            if ok:
+                self.alert_log_repository.mark_sent(
+                    log.pk,
+                    sent_at=timezone.now(),
+                )
+                sent_count += 1
+            elif retryable:
+                self.alert_log_repository.release(log.pk)
+            else:
+                logger.warning(
+                    'new_login_family_telegram_delivery_failed',
+                    chat_id=family_chat.chat_id,
+                    retryable=retryable,
+                )
+                self.alert_log_repository.mark_failed(
+                    log.pk,
+                    error_message=err,
+                )
+        return sent_count
 
     def dispatch_family_alerts(self) -> int:
         if not self.bot_client.is_configured():

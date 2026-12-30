@@ -2,6 +2,7 @@ from dependency_injector import containers, providers
 
 from hasta_la_vista_money.notifications.protocols import (
     FamilyTelegramChatServiceProtocol,
+    NewLoginNotificationServiceProtocol,
     NotificationChannelProtocol,
     NotificationDispatchServiceProtocol,
     NotificationEvaluationServiceProtocol,
@@ -43,11 +44,17 @@ from hasta_la_vista_money.notifications.services.channels import (
     EmailNotificationChannel,
     TelegramNotificationChannel,
 )
+from hasta_la_vista_money.notifications.services.channels.telegram_new_login_channel import (  # noqa: E501
+    TelegramNewLoginChannel,
+)
 from hasta_la_vista_money.notifications.services.channels.telegram_password_reset_channel import (  # noqa: E501
     TelegramPasswordResetChannel,
 )
 from hasta_la_vista_money.notifications.services.family_telegram_service import (  # noqa: E501
     FamilyTelegramChatService,
+)
+from hasta_la_vista_money.notifications.services.new_login_notification_service import (  # noqa: E501
+    NewLoginNotificationService,
 )
 from hasta_la_vista_money.notifications.services.rules import (
     BudgetLimitRule,
@@ -301,6 +308,19 @@ class NotificationsContainer(containers.DeclarativeContainer):
         TelegramPasswordResetChannel,
         connection_repository=telegram_connection_repository,
         bot_client=telegram_bot_client,
+    )
+    telegram_new_login_channel = providers.Factory(
+        TelegramNewLoginChannel,
+        connection_repository=telegram_connection_repository,
+        bot_client=telegram_bot_client,
+    )
+    new_login_notification_service: providers.Factory[
+        NewLoginNotificationServiceProtocol
+    ] = providers.Factory(
+        NewLoginNotificationService,
+        notification_service=notification_service,
+        personal_channel=telegram_new_login_channel,
+        family_chat_service=family_telegram_chat_service,
     )
     delivery_channels = providers.List(email_channel, telegram_channel)
     notification_dispatch_service: providers.Factory[

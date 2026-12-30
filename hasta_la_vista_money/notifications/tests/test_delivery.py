@@ -533,6 +533,38 @@ class NotificationDispatchServiceTest(TestCase):
         service.dispatch_for_user(self.user, now=digest_now)
         self.assertEqual(len(self.channel.digest_calls), 1)
 
+    def test_daily_digest_excludes_new_login_notifications(self) -> None:
+        self._make_notification(
+            dedup_key='digest:visible',
+            is_critical=False,
+        )
+        Notification.objects.create(
+            user=self.user,
+            kind=Notification.Kind.NEW_LOGIN,
+            severity=Notification.Severity.WARNING,
+            dedup_key='new_login:digest-test',
+            title='Новый вход в аккаунт',
+            message='Новый вход в аккаунт: Chrome, IP 203.0.113.20.',
+            masked_message='Новый вход в аккаунт.',
+            action_url='/users/profile/sessions/',
+            payload={'session_sid': 'digest-test'},
+        )
+        service = self._service()
+        digest_now = datetime(2026, 12, 18, 6, 0, tzinfo=UTC)
+
+        service.dispatch_for_user(self.user, now=digest_now)
+
+        self.assertEqual(len(self.channel.digest_calls), 1)
+        digest = self.channel.digest_calls[0]['digest']
+        self.assertEqual(digest.total_count, 1)
+        item_kinds = [
+            item.kind for group in digest.groups for item in group.items
+        ]
+        self.assertEqual(
+            item_kinds,
+            [Notification.Kind.CREDIT_CARD_GRACE],
+        )
+
     def test_unconfigured_channel_skips_without_permanent_log(self) -> None:
         self._make_notification(dedup_key='crit:unconf', is_critical=True)
         unconfigured = _RecordingChannel(configured=False)

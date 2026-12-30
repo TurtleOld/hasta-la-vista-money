@@ -334,6 +334,17 @@
                                                                     {% endif %}
                                                                 </button>
                                                             </form>
+                                                            <form method="post" action="{% url 'notifications:telegram_family_alerts' entry.group_id %}">
+                                                                {% csrf_token %}
+                                                                <input type="hidden" name="send_new_login_alerts" value="{% if entry.chat.send_new_login_alerts %}0{% else %}1{% endif %}">
+                                                                <button type="submit" class="profile-button profile-button-secondary">
+                                                                    {% if entry.chat.send_new_login_alerts %}
+                                                                        <span>{% translate 'Выключить оповещения о входах с новых устройств' %}</span>
+                                                                    {% else %}
+                                                                        <span>{% translate 'Уведомлять о входах с новых устройств' %}</span>
+                                                                    {% endif %}
+                                                                </button>
+                                                            </form>
                                                         {% endif %}
                                                         <form method="post" action="{% url 'notifications:telegram_family_link' entry.group_id %}">
                                                             {% csrf_token %}

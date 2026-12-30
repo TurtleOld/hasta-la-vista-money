@@ -14,6 +14,7 @@ UNRESOLVED_STATUSES = (
     Notification.Status.READ,
     Notification.Status.SNOOZED,
 )
+_SCHEDULED_DELIVERY_EXCLUDED_KINDS = (Notification.Kind.NEW_LOGIN,)
 
 
 def _expired_snooze(now: datetime) -> Q:
@@ -177,8 +178,10 @@ class NotificationRepository:
         now: datetime,
         accessible_family_ids: set[int] | None = None,
     ) -> QuerySet[Notification]:
-        queryset = Notification.objects.filter(user=user).filter(
-            _unread_filter(now),
+        queryset = (
+            Notification.objects.filter(user=user)
+            .filter(_unread_filter(now))
+            .exclude(kind__in=_SCHEDULED_DELIVERY_EXCLUDED_KINDS)
         )
         return _exclude_unreadable_family(
             queryset,
@@ -199,6 +202,7 @@ class NotificationRepository:
                 pk=notification_id,
             )
             .filter(_unread_filter(now))
+            .exclude(kind__in=_SCHEDULED_DELIVERY_EXCLUDED_KINDS)
             .first()
         )
         if notification is None:

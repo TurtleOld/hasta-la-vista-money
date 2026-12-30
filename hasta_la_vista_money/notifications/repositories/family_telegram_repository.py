@@ -52,6 +52,21 @@ class FamilyTelegramChatRepository:
             .order_by('pk'),
         )
 
+    def get_active_for_new_login_alerts(
+        self,
+        user_id: int,
+    ) -> list[FamilyTelegramChat]:
+        return list(
+            FamilyTelegramChat.objects.select_related('group')
+            .filter(
+                is_active=True,
+                send_new_login_alerts=True,
+                group__family_memberships__user_id=user_id,
+            )
+            .distinct()
+            .order_by('pk'),
+        )
+
     def get_by_groups(
         self,
         group_ids: Sequence[int],
@@ -153,6 +168,31 @@ class FamilyTelegramChatRepository:
         *,
         enabled: bool,
     ) -> FamilyTelegramChat | None:
+        return self._set_flag(
+            group,
+            field='send_family_alerts',
+            enabled=enabled,
+        )
+
+    def set_send_new_login_alerts(
+        self,
+        group: Group,
+        *,
+        enabled: bool,
+    ) -> FamilyTelegramChat | None:
+        return self._set_flag(
+            group,
+            field='send_new_login_alerts',
+            enabled=enabled,
+        )
+
+    @staticmethod
+    def _set_flag(
+        group: Group,
+        *,
+        field: str,
+        enabled: bool,
+    ) -> FamilyTelegramChat | None:
         family_chat = (
             FamilyTelegramChat.objects.select_for_update(of=('self',))
             .order_by('pk')
@@ -161,8 +201,8 @@ class FamilyTelegramChatRepository:
         )
         if family_chat is None:
             return None
-        family_chat.send_family_alerts = enabled
-        family_chat.save(update_fields=['send_family_alerts', 'updated_at'])
+        setattr(family_chat, field, enabled)
+        family_chat.save(update_fields=[field, 'updated_at'])
         return family_chat
 
 

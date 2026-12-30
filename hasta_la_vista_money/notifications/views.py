@@ -401,24 +401,65 @@ class FamilyTelegramToggleAlertsView(LoginRequiredMixin, View):
         user = cast('User', request.user)
         group = get_object_or_404(Group, pk=group_pk)
         family_service = _family_telegram_chat_service(request)
-        enabled = request.POST.get('send_family_alerts') == '1'
-        updated = family_service.set_send_family_alerts(
-            user,
-            group,
-            enabled=enabled,
-        )
-        if updated is None:
-            messages.error(request, _('Семейный чат не подключён.'))
-        elif enabled:
-            messages.success(
-                request,
-                _('Критичные семейные уведомления для чата включены.'),
+        handled = False
+        if 'send_family_alerts' in request.POST:
+            enabled = request.POST.get('send_family_alerts') == '1'
+            updated = family_service.set_send_family_alerts(
+                user,
+                group,
+                enabled=enabled,
             )
-        else:
-            messages.success(
-                request,
-                _('Критичные семейные уведомления для чата выключены.'),
+            handled = True
+            if updated is None:
+                messages.error(request, _('Семейный чат не подключён.'))
+            elif enabled:
+                messages.success(
+                    request,
+                    _(
+                        'Критичные семейные уведомления для чата включены.',
+                    ),
+                )
+            else:
+                messages.success(
+                    request,
+                    _(
+                        'Критичные семейные уведомления для чата выключены.',
+                    ),
+                )
+        if 'send_new_login_alerts' in request.POST:
+            new_login_enabled = request.POST.get('send_new_login_alerts') == '1'
+            updated = family_service.set_send_new_login_alerts(
+                user,
+                group,
+                enabled=new_login_enabled,
             )
+            handled = True
+            if updated is None:
+                messages.error(request, _('Семейный чат не подключён.'))
+            elif new_login_enabled:
+                messages.success(
+                    request,
+                    _(
+                        'Оповещения о входах с новых устройств для чата '
+                        'включены.',
+                    ),
+                )
+            else:
+                messages.success(
+                    request,
+                    _(
+                        'Оповещения о входах с новых устройств для чата '
+                        'выключены.',
+                    ),
+                )
+        if not handled:
+            updated = family_service.set_send_family_alerts(
+                user,
+                group,
+                enabled=False,
+            )
+            if updated is None:
+                messages.error(request, _('Семейный чат не подключён.'))
         return _profile_notifications_redirect(user)
 
 
