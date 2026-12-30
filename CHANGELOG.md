@@ -1,5 +1,26 @@
 # История изменений
 
+## [2.32.0](https://github.com/TurtleOld/hasta-la-vista-money/compare/v2.31.2...v2.32.0) (2026-12-30)
+
+
+### ✨ Новые возможности
+
+* **auth:** track API JWT sessions and revoke access tokens immediately ([#1406](https://github.com/TurtleOld/hasta-la-vista-money/issues/1406)) ([383e19a](https://github.com/TurtleOld/hasta-la-vista-money/commit/383e19a3b4a146c87c6f4d42d719d448ae96f0aa))
+* **notifications:** add inline session revoke button to Telegram login alerts ([#1407](https://github.com/TurtleOld/hasta-la-vista-money/issues/1407)) ([ee54845](https://github.com/TurtleOld/hasta-la-vista-money/commit/ee54845161e5b9de6855616bc33728ca32a3067e))
+* **notifications:** add new login alerts for web and Telegram ([#1405](https://github.com/TurtleOld/hasta-la-vista-money/issues/1405)) ([5f3172c](https://github.com/TurtleOld/hasta-la-vista-money/commit/5f3172cae6d9dec80e6a5e858641a2726b344882))
+* **users:** manage active web sessions ([#1403](https://github.com/TurtleOld/hasta-la-vista-money/issues/1403)) ([a923523](https://github.com/TurtleOld/hasta-la-vista-money/commit/a923523a6e370d3b97a20752e5c3963f98e4b86d))
+
+
+### 🐛 Исправления
+
+* **receipts:** distinguish pending FNS receipt from outage ([#1408](https://github.com/TurtleOld/hasta-la-vista-money/issues/1408)) ([bd1067d](https://github.com/TurtleOld/hasta-la-vista-money/commit/bd1067d2472bc3c4f3ab359a9958f11640a6d0d4))
+* **users:** harden password reset and change session handling ([#1409](https://github.com/TurtleOld/hasta-la-vista-money/issues/1409)) ([fd72dc7](https://github.com/TurtleOld/hasta-la-vista-money/commit/fd72dc7e01f7b50bd368c7390cb808e7bb18e56a))
+
+
+### 📚 Документация
+
+* **sessions:** add glossary and ADR-0021 for active sessions ([#1402](https://github.com/TurtleOld/hasta-la-vista-money/issues/1402)) ([48b6ea0](https://github.com/TurtleOld/hasta-la-vista-money/commit/48b6ea00187f58e184df82a23bb5403e0ae028c3))
+
 ## [2.31.2](https://github.com/TurtleOld/hasta-la-vista-money/compare/v2.31.1...v2.31.2) (2026-12-29)
 
 
