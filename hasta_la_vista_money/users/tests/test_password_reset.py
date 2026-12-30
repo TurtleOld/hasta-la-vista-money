@@ -31,6 +31,7 @@ from hasta_la_vista_money.notifications.services.channels.telegram_password_rese
 from hasta_la_vista_money.notifications.services.telegram_client import (
     TelegramBotAPIError,
 )
+from hasta_la_vista_money.users.models import UserSession
 from hasta_la_vista_money.users.repositories.password_reset_repository import (
     PasswordResetRepository,
 )
@@ -508,6 +509,59 @@ class PasswordResetFlowTest(TestCase):
             str(constants.PASSWORD_RESET_INVALID_LINK_MESSAGE),
         )
         self.assertNotContains(reused, 'name="new_password1"')
+
+    def test_reset_logs_out_current_authenticated_browser_and_revokes_session(
+        self,
+    ) -> None:
+        login_response = self.client.post(
+            reverse('login'),
+            {
+                'username': self.user.username,
+                'password': OLD_PASSWORD,
+            },
+        )
+        self.assertEqual(login_response.status_code, 302)
+        self.assertTrue(
+            UserSession.objects.filter(
+                user=self.user,
+                revoked_at__isnull=True,
+            ).exists(),
+        )
+
+        self.user.refresh_from_db()
+        confirm_response = self.client.get(self._confirm_url(self.user))
+        self.assertEqual(confirm_response.status_code, 302)
+        set_password_path = confirm_response['Location']
+
+        reset_response = self.client.post(
+            set_password_path,
+            {
+                'new_password1': NEW_PASSWORD,
+                'new_password2': NEW_PASSWORD,
+            },
+        )
+        self.assertRedirects(
+            reset_response,
+            reverse('users:password_reset_complete'),
+        )
+        for cookie_name in ('access_token', 'refresh_token'):
+            with self.subTest(cookie=cookie_name):
+                self.assertIn(cookie_name, reset_response.cookies)
+                cookie = reset_response.cookies[cookie_name]
+                self.assertEqual(cookie['max-age'], 0)
+                self.assertEqual(cookie['domain'], '')
+                self.assertEqual(cookie['path'], '/')
+        self.assertFalse(
+            UserSession.objects.filter(
+                user=self.user,
+                revoked_at__isnull=True,
+            ).exists(),
+        )
+        self.assertNotIn('_auth_user_id', self.client.session)
+
+        next_response = self.client.get(reverse('users:sessions'))
+        self.assertEqual(next_response.status_code, 302)
+        self.assertIn(reverse('login'), next_response['Location'])
 
 
 @override_settings(

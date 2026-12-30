@@ -41,7 +41,6 @@ from hasta_la_vista_money.users.services.user_session import (
 from hasta_la_vista_money.users.tasks import cleanup_expired_user_sessions
 from hasta_la_vista_money.users.utils.user_agent import (
     normalize_client_ip,
-    normalize_ip_subnet,
     parse_user_agent,
 )
 
@@ -78,18 +77,18 @@ class UserAgentAndSubnetHelpersTest(TestCase):
         unknown = parse_user_agent('')
         self.assertEqual(unknown.device_label, '')
 
-    def test_normalize_ip_subnet_ipv4_and_ipv6(self) -> None:
+    def test_normalize_client_ip_ipv4_and_ipv6(self) -> None:
         self.assertEqual(
-            normalize_ip_subnet('192.168.10.42'),
-            '192.168.10.0/24',
+            normalize_client_ip('192.168.10.42'),
+            ('192.168.10.42', '192.168.10.0/24'),
         )
         self.assertEqual(
-            normalize_ip_subnet('2001:db8:abcd:0012::1'),
-            '2001:db8:abcd::/48',
+            normalize_client_ip('2001:db8:abcd:0012::1'),
+            ('2001:db8:abcd:12::1', '2001:db8:abcd::/48'),
         )
         self.assertEqual(normalize_client_ip('unknown'), (None, ''))
-        self.assertEqual(normalize_ip_subnet(None), '')
-        self.assertEqual(normalize_ip_subnet('not-an-ip'), '')
+        self.assertEqual(normalize_client_ip(None), (None, ''))
+        self.assertEqual(normalize_client_ip('not-an-ip'), (None, ''))
 
 
 class UserSessionsEndToEndTest(TestCase):

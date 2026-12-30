@@ -250,7 +250,6 @@ class PasswordResetService:
                 return None
             user.set_password(new_password)
             user.save(update_fields=['password'])
-            blacklist_user_refresh_tokens(user)
             if self._user_session_service is not None:
                 self._user_session_service.revoke_all_other_sessions(
                     user,
@@ -258,6 +257,7 @@ class PasswordResetService:
                     reason=UserSession.RevokedReason.PASSWORD_RESET,
                 )
             else:
+                blacklist_user_refresh_tokens(user)
                 now = timezone.now()
                 user.tokens_valid_after = now
                 user.save(update_fields=['tokens_valid_after'])

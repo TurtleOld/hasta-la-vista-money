@@ -278,7 +278,13 @@ class SetPasswordUserView(LoginRequiredMixin, PasswordChangeView):
         return context
 
     def form_valid(self, form: PasswordChangeForm) -> HttpResponse:
-        set_user_password(form, self.request)
+        if not set_user_password(form, self.request):
+            messages.error(
+                self.request,
+                _('Сессия завершена.'),
+            )
+            response = redirect('users:login')
+            return clear_auth_cookies(response)
         messages.success(
             self.request,
             gettext('Пароль успешно установлен для пользователя %(user)s')
