@@ -6,7 +6,7 @@ import importlib
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID
 
 import structlog
@@ -33,6 +33,7 @@ from hasta_la_vista_money.users.utils.user_agent import (
 )
 
 if TYPE_CHECKING:
+    from django.contrib.sessions.backends.base import SessionBase
     from django.http import HttpRequest
 
     from hasta_la_vista_money.notifications.models import Notification
@@ -66,9 +67,9 @@ def _session_seen_cache_key(user_id: int, session_key: str) -> str:
     return f'user_session_seen:{user_id}:{session_key}'
 
 
-def _get_session_store(session_key: str) -> object:
+def _get_session_store(session_key: str) -> SessionBase:
     engine = importlib.import_module(settings.SESSION_ENGINE)
-    return engine.SessionStore(session_key=session_key)
+    return cast('SessionBase', engine.SessionStore(session_key=session_key))
 
 
 def _delete_django_session_keys(session_keys: list[str]) -> None:
@@ -78,7 +79,7 @@ def _delete_django_session_keys(session_keys: list[str]) -> None:
             continue
         try:
             store = _get_session_store(session_key)
-            store.delete()  # type: ignore[attr-defined]
+            store.delete()
         except Exception:
             logger.exception(
                 'user_session_backend_delete_failed',
@@ -90,7 +91,7 @@ def _is_django_session_alive(session_key: str) -> bool:
     if not session_key:
         return False
     store = _get_session_store(session_key)
-    return bool(store.exists(session_key))  # type: ignore[attr-defined]
+    return bool(store.exists(session_key))
 
 
 _DB_SESSION_ENGINES: frozenset[str] = frozenset(

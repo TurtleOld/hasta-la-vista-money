@@ -101,9 +101,3 @@ def normalize_client_ip(raw_ip: str | None) -> tuple[str | None, str]:
     )
     subnet = str(ipaddress.ip_network(f'{parsed}/{prefix}', strict=False))
     return str(parsed), subnet
-
-
-def normalize_ip_subnet(ip_address: str | None) -> str:
-    """Normalize IPv4 to /24 and IPv6 to /48 subnet CIDR notation."""
-    _validated_ip, subnet = normalize_client_ip(ip_address)
-    return subnet

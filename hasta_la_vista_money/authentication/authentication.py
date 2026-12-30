@@ -281,15 +281,20 @@ def set_auth_cookies[T: HttpResponse](
 def clear_auth_cookies[T: HttpResponse](response: T) -> T:
     """Clear JWT token cookies from the response"""
     jwt_settings = settings.SIMPLE_JWT
+    cookie_domain = (
+        str(jwt_settings['AUTH_COOKIE_DOMAIN'])
+        if jwt_settings['AUTH_COOKIE_DOMAIN']
+        else None
+    )
     response.delete_cookie(
         str(jwt_settings['AUTH_COOKIE']),
         path=str(jwt_settings['AUTH_COOKIE_PATH']),
-        domain=str(jwt_settings['AUTH_COOKIE_DOMAIN']),
+        domain=cookie_domain,
     )
     response.delete_cookie(
         str(jwt_settings['AUTH_COOKIE_REFRESH']),
         path=str(jwt_settings['AUTH_COOKIE_PATH']),
-        domain=str(jwt_settings['AUTH_COOKIE_DOMAIN']),
+        domain=cookie_domain,
     )
     return response
 

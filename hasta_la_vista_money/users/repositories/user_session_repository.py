@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 import jwt
 from django.contrib.sessions.models import Session
-from django.db import IntegrityError
+from django.db import IntegrityError, transaction
 from rest_framework_simplejwt.token_blacklist.models import (
     BlacklistedToken,
     OutstandingToken,
@@ -80,19 +80,20 @@ class UserSessionRepository:
         if existing is not None:
             return existing, False
         try:
-            session = UserSession.objects.create(
-                user=user,
-                channel=UserSession.Channel.WEB,
-                session_key=session_key,
-                user_agent=user_agent,
-                browser=browser,
-                os=os,
-                device_label=device_label,
-                ip_address=ip_address,
-                ip_subnet=ip_subnet,
-                created_at=now,
-                last_seen_at=now,
-            )
+            with transaction.atomic():
+                session = UserSession.objects.create(
+                    user=user,
+                    channel=UserSession.Channel.WEB,
+                    session_key=session_key,
+                    user_agent=user_agent,
+                    browser=browser,
+                    os=os,
+                    device_label=device_label,
+                    ip_address=ip_address,
+                    ip_subnet=ip_subnet,
+                    created_at=now,
+                    last_seen_at=now,
+                )
         except IntegrityError:
             existing = self.get_web_by_session_key(session_key)
             if existing is None:

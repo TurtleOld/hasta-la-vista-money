@@ -44,16 +44,11 @@ class UserSessionsView(LoginRequiredMixin, View):
             }
             for session in overview.active
         ]
-        other_active_count = sum(
-            1 for item in active_sessions if not item['is_current']
-        )
-
         return render(
             request,
             self.template_name,
             {
                 'active_sessions': active_sessions,
-                'other_active_count': other_active_count,
                 'recent_revoked': overview.recent_revoked,
             },
         )

@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, cast
 
 from django.conf import settings
-from django.contrib.auth import update_session_auth_hash
+from django.contrib.auth import logout
 from django.contrib.auth.decorators import login_not_required
 from django.contrib.auth.views import INTERNAL_RESET_SESSION_TOKEN
 from django.contrib.auth.views import (
@@ -27,6 +27,9 @@ from django.views.decorators.debug import sensitive_post_parameters
 from django.views.generic import FormView, TemplateView
 
 from hasta_la_vista_money import constants
+from hasta_la_vista_money.authentication.authentication import (
+    clear_auth_cookies,
+)
 from hasta_la_vista_money.users.forms import PasswordResetRequestForm
 from hasta_la_vista_money.users.services.password_reset import (
     is_axes_locked,
@@ -186,9 +189,15 @@ class PasswordResetConfirmView(DjangoPasswordResetConfirmView):
         if user is None:
             self.validlink = False
             return self.render_to_response(self.get_context_data())
-        update_session_auth_hash(self.request, user)
         reset_axes_lockout(user.get_username())
-        return HttpResponseRedirect(self.get_success_url())
+        response = HttpResponseRedirect(self.get_success_url())
+        if (
+            self.request.user.is_authenticated
+            and self.request.user.pk == user.pk
+        ):
+            logout(self.request)
+            clear_auth_cookies(response)
+        return response
 
 
 @method_decorator(login_not_required, name='dispatch')
