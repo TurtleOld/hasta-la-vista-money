@@ -691,6 +691,7 @@ class TelegramTokenRevocationOnDisconnectTest(TestCase):
 class ReverseMigration0007Test(TransactionTestCase):
     def test_revert_deduplicates_multiple_occurrences(self) -> None:
         executor = MigrationExecutor(connection)
+        latest_targets = executor.loader.graph.leaf_nodes('notifications')
         target_forward = [
             ('notifications', '0007_notification_occurrence_version'),
         ]
@@ -748,4 +749,4 @@ class ReverseMigration0007Test(TransactionTestCase):
             )
         finally:
             executor = MigrationExecutor(connection)
-            executor.migrate(target_forward)
+            executor.migrate(latest_targets)

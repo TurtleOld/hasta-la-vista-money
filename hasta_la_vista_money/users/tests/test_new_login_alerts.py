@@ -264,7 +264,11 @@ class NewLoginDetectionTest(NewLoginAlertsBaseTestCase):
             'https://money.example.com/users/profile/sessions/',
             sent['text'],
         )
-        self.assertIsNone(sent['reply_markup'])
+        self.assertIsNotNone(sent['reply_markup'])
+        button = sent['reply_markup']['inline_keyboard'][0][0]
+        self.assertEqual(button['text'], 'Завершить эту сессию')
+        self.assertTrue(button['callback_data'].startswith('session_revoke:'))
+        self.assertLessEqual(len(button['callback_data'].encode('utf-8')), 64)
         self.assertIsNone(sent['parse_mode'])
         self.assertEqual(
             sent['savepoint_depth'],
@@ -611,6 +615,10 @@ class NewLoginDeliveryTest(NewLoginAlertsBaseTestCase):
         self.assertIn('Firefox · Linux', family_message['text'])
         self.assertIn('Веб', family_message['text'])
         self.assertIn('203.0.113.20', family_message['text'])
+        self.assertIn(
+            'https://money.example.com/users/profile/sessions/',
+            family_message['text'],
+        )
         self.assertIsNone(family_message['reply_markup'])
         self.assertIsNone(family_message['parse_mode'])
         personal_message = by_chat[PERSONAL_CHAT_ID]

@@ -1,6 +1,7 @@
 import re
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
+from uuid import UUID
 
 import structlog
 from celery import current_app
@@ -39,10 +40,15 @@ if TYPE_CHECKING:
         TelegramConnectionRepository,
     )
     from hasta_la_vista_money.users.models import User
+    from hasta_la_vista_money.users.protocols.services import (
+        UserSessionServiceProtocol,
+    )
 
 logger = structlog.get_logger(__name__)
 _CALLBACK_QUERY_ID_MAX_LENGTH = 128
+_CALLBACK_DATA_MAX_BYTES = 64
 _DRAFT_TOKEN_RE = re.compile(r'^[A-Za-z0-9_-]{1,32}$')
+_SESSION_SID_HEX_RE = re.compile(r'^[0-9a-f]{32}$')
 _TX_PAIR_PARTS = 2
 
 
@@ -56,7 +62,7 @@ def _private_self_chat_id(chat: Any, sender: Any) -> int | None:
     if not isinstance(chat, Mapping) or chat.get('type') != 'private':
         return None
     chat_id = _extract_int(chat.get('id'))
-    if chat_id is None or not isinstance(sender, Mapping):
+    if chat_id is None or chat_id <= 0 or not isinstance(sender, Mapping):
         return None
     from_id = _extract_int(sender.get('id'))
     if from_id is None or from_id != chat_id:
@@ -158,6 +164,15 @@ def _is_receipt_callback(data: str) -> bool:
     return data.startswith(constants.TELEGRAM_CALLBACK_PREFIX_RECEIPT)
 
 
+def _parse_session_revoke_callback(data: str) -> UUID | None:
+    if not data.startswith(constants.TELEGRAM_CALLBACK_PREFIX_SESSION_REVOKE):
+        return None
+    raw_sid = data[len(constants.TELEGRAM_CALLBACK_PREFIX_SESSION_REVOKE) :]
+    if not _SESSION_SID_HEX_RE.fullmatch(raw_sid):
+        return None
+    return UUID(hex=raw_sid)
+
+
 def _parse_group_command(text: str) -> tuple[str, str] | None:
     if not text.startswith('/'):
         return None
@@ -211,6 +226,7 @@ class TelegramWebhookService:
         quick_entry_service: 'TelegramQuickEntryServiceProtocol | None' = None,
         receipt_service: 'TelegramReceiptServiceProtocol | None' = None,
         family_chat_service: 'FamilyTelegramChatServiceProtocol | None' = None,
+        user_session_service: 'UserSessionServiceProtocol | None' = None,
     ) -> None:
         self.connection_repository = connection_repository
         self.callback_event_repository = callback_event_repository
@@ -221,6 +237,7 @@ class TelegramWebhookService:
         self.quick_entry_service = quick_entry_service
         self.receipt_service = receipt_service
         self.family_chat_service = family_chat_service
+        self.user_session_service = user_session_service
 
     def handle_update(self, payload: Mapping[str, Any]) -> None:
         callback_query = payload.get('callback_query')
@@ -300,6 +317,7 @@ class TelegramWebhookService:
         text: str,
         *,
         reply_markup: dict[str, Any] | None = None,
+        parse_mode: str | None = 'HTML',
     ) -> None:
         try:
             self.bot_client.edit_message_text(
@@ -307,6 +325,7 @@ class TelegramWebhookService:
                 message_id,
                 text,
                 reply_markup=reply_markup,
+                parse_mode=parse_mode,
             )
         except TelegramBotAPIError as exc:
             self._handle_api_error(chat_id, exc)
@@ -747,7 +766,24 @@ class TelegramWebhookService:
             or len(callback_query_id) > _CALLBACK_QUERY_ID_MAX_LENGTH
         ):
             return
-        data = str(callback_query.get('data') or '').strip()
+        raw_data = callback_query.get('data')
+        data = (
+            raw_data.strip()
+            if isinstance(raw_data, str)
+            and len(raw_data.encode('utf-8')) <= _CALLBACK_DATA_MAX_BYTES
+            else None
+        )
+        if data is None or (
+            data != raw_data
+            and data.startswith(
+                constants.TELEGRAM_CALLBACK_PREFIX_SESSION_REVOKE,
+            )
+        ):
+            self._safe_answer(
+                callback_query_id,
+                str(_('Некорректное действие.')),
+            )
+            return
         message = callback_query.get('message')
         if not isinstance(message, Mapping):
             self._safe_answer(
@@ -784,12 +820,29 @@ class TelegramWebhookService:
                 str(_('Действие недоступно.')),
             )
             return
+        self._dispatch_private_callback_query(
+            callback_query_id=callback_query_id,
+            chat_id=chat_id,
+            message=message,
+            user=connection.user,
+            data=data,
+        )
+
+    def _dispatch_private_callback_query(
+        self,
+        *,
+        callback_query_id: str,
+        chat_id: int,
+        message: Mapping[str, Any],
+        user: 'User',
+        data: str,
+    ) -> None:
         if _is_receipt_callback(data):
             self._handle_receipt_callback(
                 callback_query_id=callback_query_id,
                 chat_id=chat_id,
                 message=message,
-                user=connection.user,
+                user=user,
                 data=data,
             )
         elif _is_tx_callback(data):
@@ -797,7 +850,17 @@ class TelegramWebhookService:
                 callback_query_id=callback_query_id,
                 chat_id=chat_id,
                 message=message,
-                user=connection.user,
+                user=user,
+                data=data,
+            )
+        elif data.startswith(
+            constants.TELEGRAM_CALLBACK_PREFIX_SESSION_REVOKE,
+        ):
+            self._handle_session_revoke_callback(
+                callback_query_id=callback_query_id,
+                chat_id=chat_id,
+                message=message,
+                user=user,
                 data=data,
             )
         elif (scope_parsed := _parse_scope_callback(data)) is not None:
@@ -805,7 +868,7 @@ class TelegramWebhookService:
                 callback_query_id=callback_query_id,
                 chat_id=chat_id,
                 message=message,
-                user=connection.user,
+                user=user,
                 command=scope_parsed[0],
                 scope=scope_parsed[1],
             )
@@ -814,7 +877,7 @@ class TelegramWebhookService:
                 callback_query_id=callback_query_id,
                 chat_id=chat_id,
                 message=message,
-                user=connection.user,
+                user=user,
                 action=parsed[0],
                 notification_id=parsed[1],
             )
@@ -851,6 +914,57 @@ class TelegramWebhookService:
         message_id = _extract_int(message.get('message_id'))
         if message_id is not None:
             self._safe_clear_markup(chat_id, message_id)
+
+    def _handle_session_revoke_callback(
+        self,
+        *,
+        callback_query_id: str,
+        chat_id: int,
+        message: Mapping[str, Any],
+        user: 'User',
+        data: str,
+    ) -> None:
+        sid = _parse_session_revoke_callback(data)
+        if sid is None or self.user_session_service is None:
+            self._safe_answer(
+                callback_query_id,
+                str(_('Некорректное действие.')),
+            )
+            return
+        revoked = self.user_session_service.revoke_session_by_sid(
+            user,
+            sid,
+            current_session_key='',
+        )
+        answer_text = (
+            str(_('Сессия завершена.'))
+            if revoked
+            else str(_('Сессия уже завершена.'))
+        )
+        self._safe_answer(callback_query_id, answer_text)
+        message_id = _extract_int(message.get('message_id'))
+        if message_id is None:
+            return
+        if not revoked:
+            self._safe_clear_markup(chat_id, message_id)
+            return
+        original_text = str(message.get('text') or '').strip()
+        if not original_text:
+            self._safe_clear_markup(chat_id, message_id)
+            return
+        status_line = f'✅ {_("Сессия завершена")!s}'
+        updated_text = (
+            original_text
+            if status_line in original_text
+            else f'{original_text}\n\n{status_line}'
+        )
+        self._safe_edit_text(
+            chat_id,
+            message_id,
+            updated_text,
+            reply_markup={'inline_keyboard': []},
+            parse_mode=None,
+        )
 
     def _handle_scope_callback(
         self,

@@ -11898,6 +11898,18 @@ msgstr "Select group."
 msgid "Сессия завершена."
 msgstr "Session ended."
 
+#: hasta_la_vista_money/notifications/services/new_login_notification_service.py:211
+msgid "Завершить эту сессию"
+msgstr "Revoke this session"
+
+#: hasta_la_vista_money/notifications/services/telegram_webhook_service.py:854
+msgid "Сессия завершена"
+msgstr "Session revoked"
+
+#: hasta_la_vista_money/notifications/services/telegram_webhook_service.py:841
+msgid "Сессия уже завершена."
+msgstr "Session has already been revoked."
+
 #: hasta_la_vista_money/users/models.py:92
 msgid "Срок хранения банковских данных, дни"
 msgstr "Bank data retention, days"

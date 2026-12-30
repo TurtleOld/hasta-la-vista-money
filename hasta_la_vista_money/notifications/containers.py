@@ -288,6 +288,7 @@ class NotificationsContainer(containers.DeclarativeContainer):
         quick_entry_service=telegram_quick_entry_service,
         receipt_service=telegram_receipt_service,
         family_chat_service=family_telegram_chat_service,
+        user_session_service=users.user_session_service,
     )
     telegram_webhook_admin_service: providers.Factory[
         TelegramWebhookAdminServiceProtocol
