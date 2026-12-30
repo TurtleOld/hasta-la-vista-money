@@ -22,6 +22,7 @@ from hasta_la_vista_money.receipts.services.fns_client import (
     FNSConfigurationError,
     FNSMalformedResponseError,
     FNSRateLimitError,
+    FNSReceiptNotReadyError,
     FNSTemporaryUnavailableError,
     FNSTimeoutError,
     FNSUnauthorizedError,
@@ -44,7 +45,11 @@ from hasta_la_vista_money.receipts.validators.parsed_receipt import (
 Code = ReceiptProcessingErrorCode
 
 RETRYABLE_ERROR_CODES: Final = frozenset(
-    {Code.FNS_UNAVAILABLE, Code.FNS_RATE_LIMITED},
+    {
+        Code.FNS_UNAVAILABLE,
+        Code.FNS_RATE_LIMITED,
+        Code.FNS_RECEIPT_NOT_READY,
+    },
 )
 REPORTABLE_ERROR_CODES: Final = frozenset(
     {
@@ -79,6 +84,10 @@ USER_MESSAGES: Final = {
     ),
     Code.FNS_UNAVAILABLE: _(
         'Сервис ФНС временно недоступен. Попробуйте обработать чек позже.',
+    ),
+    Code.FNS_RECEIPT_NOT_READY: _(
+        'Чек ещё не поступил в ФНС: касса или ОФД не успели передать данные. '
+        'Попробуйте позже.',
     ),
     Code.FNS_RATE_LIMITED: _(
         'Сервис ФНС временно ограничил частоту запросов. '
@@ -117,6 +126,7 @@ _CODES_BY_EXCEPTION: Final[tuple[tuple[Any, Code], ...]] = (
         (FNSAuthenticationError, FNSConfigurationError, FNSUnauthorizedError),
         Code.FNS_AUTH_FAILED,
     ),
+    (FNSReceiptNotReadyError, Code.FNS_RECEIPT_NOT_READY),
     (
         (FNSTemporaryUnavailableError, FNSTimeoutError),
         Code.FNS_UNAVAILABLE,
