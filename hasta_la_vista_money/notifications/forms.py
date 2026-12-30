@@ -200,6 +200,42 @@ class NotificationPreferencesForm(forms.ModelForm[NotificationPreference]):
         return result
 
 
+FAMILY_TELEGRAM_TOGGLE_FIELDS: Final = (
+    'send_family_alerts',
+    'send_new_login_alerts',
+)
+
+
+class FamilyTelegramAlertsToggleForm(forms.Form):
+    send_family_alerts = forms.ChoiceField(
+        choices=(('0', '0'), ('1', '1')),
+        required=False,
+    )
+    send_new_login_alerts = forms.ChoiceField(
+        choices=(('0', '0'), ('1', '1')),
+        required=False,
+    )
+
+    def clean(self) -> dict[str, Any]:
+        cleaned_data = super().clean() or {}
+        present = [
+            field
+            for field in FAMILY_TELEGRAM_TOGGLE_FIELDS
+            if field in self.data
+        ]
+        if not present:
+            raise forms.ValidationError(
+                _('Не переданы настройки семейного чата.'),
+            )
+        for field in present:
+            if cleaned_data.get(field) not in ('0', '1'):
+                self.add_error(
+                    field,
+                    _('Некорректное значение настройки семейного чата.'),
+                )
+        return cleaned_data
+
+
 class TelegramDefaultAccountForm(forms.ModelForm[TelegramConnection]):
     default_account = forms.ModelChoiceField(
         queryset=Account.objects.none(),

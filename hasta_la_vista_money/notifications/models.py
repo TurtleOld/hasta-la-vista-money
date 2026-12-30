@@ -37,6 +37,7 @@ class Notification(models.Model):
         STATEMENT_ISSUE = 'statement_issue', _('Проблема выписки')
         LOW_BALANCE = 'low_balance', _('Низкий остаток')
         RECEIPT_ERROR = 'receipt_error', _('Ошибка чека')
+        NEW_LOGIN = 'new_login', _('Новый вход в аккаунт')
 
     class Severity(models.TextChoices):
         INFO = 'info', _('Информация')
@@ -596,6 +597,10 @@ class FamilyTelegramChat(models.Model):
     send_family_alerts = models.BooleanField(
         default=False,
         verbose_name=_('Слать критичные семейные уведомления'),
+    )
+    send_new_login_alerts = models.BooleanField(
+        default=False,
+        verbose_name=_('Уведомлять о входах с новых устройств'),
     )
     is_active = models.BooleanField(
         default=True,

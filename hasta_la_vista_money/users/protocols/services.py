@@ -26,6 +26,7 @@ if TYPE_CHECKING:
         StatementPeriodCoverage,
         TransferMoneyLog,
     )
+    from hasta_la_vista_money.notifications.models import Notification
     from hasta_la_vista_money.transactions.models import Category, Transaction
     from hasta_la_vista_money.users.models import (
         BankStatementRow,
@@ -612,7 +613,33 @@ class UserSessionServiceProtocol(Protocol):
         self,
         request: HttpRequest,
         user: User,
+        *,
+        notify_new_login: bool = True,
     ) -> UserSession: ...
+
+    def register_login_session(
+        self,
+        *,
+        user: User,
+        channel: str = 'web',
+        session_key: str = '',
+        user_agent: str,
+        browser: str,
+        os: str,
+        device_label: str,
+        ip_address: str | None,
+        ip_subnet: str,
+        now: datetime | None = None,
+        notify_new_login: bool = True,
+    ) -> UserSession: ...
+
+    def notify_if_new_login_under_lock(
+        self,
+        locked_user: User,
+        session: UserSession,
+        *,
+        now: datetime,
+    ) -> Notification | None: ...
 
     def rotate_web_session_key(
         self,

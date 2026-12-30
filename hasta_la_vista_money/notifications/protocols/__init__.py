@@ -9,6 +9,7 @@ from hasta_la_vista_money.notifications.protocols.rules import (
     ObligationRuleProtocol,
 )
 from hasta_la_vista_money.notifications.protocols.services import (
+    NewLoginNotificationServiceProtocol,
     NotificationServiceProtocol,
 )
 from hasta_la_vista_money.notifications.protocols.telegram import (
@@ -24,6 +25,7 @@ from hasta_la_vista_money.notifications.protocols.telegram import (
 
 __all__ = [
     'FamilyTelegramChatServiceProtocol',
+    'NewLoginNotificationServiceProtocol',
     'NotificationChannelProtocol',
     'NotificationDispatchServiceProtocol',
     'NotificationEvaluationServiceProtocol',

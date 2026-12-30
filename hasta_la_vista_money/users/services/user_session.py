@@ -31,6 +31,10 @@ if TYPE_CHECKING:
 
     from django.http import HttpRequest
 
+    from hasta_la_vista_money.notifications.models import Notification
+    from hasta_la_vista_money.notifications.protocols import (
+        NewLoginNotificationServiceProtocol,
+    )
     from hasta_la_vista_money.users.repositories.user_session_repository import (  # noqa: E501
         UserSessionRepository,
     )
@@ -131,23 +135,33 @@ def _extract_request_metadata(
 class UserSessionService:
     """Manages active user sessions, lazy registration, and revocation."""
 
-    def __init__(self, repository: UserSessionRepository) -> None:
+    def __init__(
+        self,
+        repository: UserSessionRepository,
+        *,
+        new_login_notification_service: (
+            NewLoginNotificationServiceProtocol | None
+        ) = None,
+    ) -> None:
         self.repository = repository
+        self.new_login_notification_service = new_login_notification_service
 
     def register_web_session(
         self,
         request: HttpRequest,
         user: User,
+        *,
+        notify_new_login: bool = True,
     ) -> UserSession:
         if not request.session.session_key:
             request.session.save()
         session_key = request.session.session_key or ''
-        now = timezone.now()
         raw_ua, browser, os_name, device_label, ip_address, ip_subnet = (
             _extract_request_metadata(request)
         )
-        session, created = self.repository.get_or_create_web_session(
+        session = self.register_login_session(
             user=user,
+            channel=UserSession.Channel.WEB,
             session_key=session_key,
             user_agent=raw_ua,
             browser=browser,
@@ -155,7 +169,7 @@ class UserSessionService:
             device_label=device_label,
             ip_address=ip_address,
             ip_subnet=ip_subnet,
-            now=now,
+            notify_new_login=notify_new_login,
         )
         if session_key and session.revoked_at is None:
             uid = user.pk
@@ -179,15 +193,115 @@ class UserSessionService:
                     )
 
             transaction.on_commit(_cache_seen)
-        if created:
-            logger.info(
-                'user_session_created',
-                user_id=user.pk,
-                sid=str(session.sid),
-                channel=session.channel,
-                ip_subnet=ip_subnet,
-            )
         return session
+
+    def register_login_session(
+        self,
+        *,
+        user: User,
+        channel: str = UserSession.Channel.WEB,
+        session_key: str = '',
+        user_agent: str,
+        browser: str,
+        os: str,
+        device_label: str,
+        ip_address: str | None,
+        ip_subnet: str,
+        now: datetime | None = None,
+        notify_new_login: bool = True,
+    ) -> UserSession:
+        current = now or timezone.now()
+        with transaction.atomic():
+            locked_user = self.repository.lock_user(user.pk) or user
+            if channel == UserSession.Channel.WEB:
+                session, created = self.repository.get_or_create_web_session(
+                    user=locked_user,
+                    session_key=session_key,
+                    user_agent=user_agent,
+                    browser=browser,
+                    os=os,
+                    device_label=device_label,
+                    ip_address=ip_address,
+                    ip_subnet=ip_subnet,
+                    now=current,
+                )
+            else:
+                session = self.repository.create(
+                    user=locked_user,
+                    channel=channel,
+                    session_key=session_key,
+                    user_agent=user_agent,
+                    browser=browser,
+                    os=os,
+                    device_label=device_label,
+                    ip_address=ip_address,
+                    ip_subnet=ip_subnet,
+                    now=current,
+                )
+                created = True
+            if created:
+                logger.info(
+                    'user_session_created',
+                    user_id=locked_user.pk,
+                    sid=str(session.sid),
+                    channel=session.channel,
+                    ip_subnet=session.ip_subnet,
+                )
+                if notify_new_login:
+                    self.notify_if_new_login_under_lock(
+                        locked_user,
+                        session,
+                        now=current,
+                    )
+        return session
+
+    def notify_if_new_login_under_lock(
+        self,
+        locked_user: User,
+        session: UserSession,
+        *,
+        now: datetime,
+    ) -> Notification | None:
+        has_other = self.repository.has_other_sessions(
+            locked_user.pk,
+            exclude_session_id=session.pk,
+        )
+        first_login_at = locked_user.first_login_at
+        has_login_history = first_login_at is not None or has_other
+        if first_login_at is None:
+            self.repository.set_user_first_login_at(
+                locked_user.pk,
+                first_login_at=now,
+            )
+            locked_user.first_login_at = now
+        if not has_login_history:
+            return None
+        if self.new_login_notification_service is None:
+            return None
+        if has_other:
+            since = now - timedelta(days=USER_SESSION_RETENTION_DAYS)
+            has_match = self.repository.has_recent_matching_session(
+                locked_user.pk,
+                browser=session.browser,
+                os=session.os,
+                ip_subnet=session.ip_subnet,
+                since=since,
+                exclude_session_id=session.pk,
+            )
+            if has_match:
+                return None
+        try:
+            return self.new_login_notification_service.notify_new_login(
+                locked_user,
+                session,
+            )
+        except Exception:
+            logger.exception(
+                'new_login_notification_failed',
+                user_id=locked_user.pk,
+                sid=str(session.sid),
+            )
+            return None
 
     def check_active_web_session(
         self,
@@ -222,7 +336,11 @@ class UserSessionService:
             locked_user = self.repository.lock_user(user.pk)
             if locked_user is None or locked_user.sessions_valid_after:
                 return SessionCheckStatus.REVOKED
-            created = self.register_web_session(request, locked_user)
+            created = self.register_web_session(
+                request,
+                locked_user,
+                notify_new_login=False,
+            )
             if created.revoked_at is not None or created.user_id != user.pk:
                 return SessionCheckStatus.REVOKED
             return SessionCheckStatus.ACTIVE
@@ -253,7 +371,11 @@ class UserSessionService:
             if outcome == 'missing':
                 if locked_user.sessions_valid_after is not None:
                     return False
-                self.register_web_session(request, locked_user)
+                self.register_web_session(
+                    request,
+                    locked_user,
+                    notify_new_login=False,
+                )
                 self._schedule_old_session_key_delete(old_session_key)
                 return True
 

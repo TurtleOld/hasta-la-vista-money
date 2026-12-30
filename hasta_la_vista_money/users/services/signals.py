@@ -155,7 +155,7 @@ def register_web_session_on_login(
         if container is not None
         else ApplicationContainer().users.user_session_service()
     )
-    service.register_web_session(request, user)
+    service.register_web_session(request, user, notify_new_login=True)
 
 
 @receiver(user_logged_out)
