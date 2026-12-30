@@ -12,12 +12,13 @@ from django.contrib.auth import (
 )
 from django.db import transaction
 from django.http import HttpRequest
+from django.utils import timezone
 from rest_framework_simplejwt.token_blacklist.models import (
     BlacklistedToken,
     OutstandingToken,
 )
 
-from hasta_la_vista_money.users.models import User
+from hasta_la_vista_money.users.models import User, UserSession
 from hasta_la_vista_money.users.services.user_session import (
     _delete_django_session_keys,
 )
@@ -53,8 +54,10 @@ def _create_rotated_session(
 def _apply_password_update(
     form: Any,
     password: str,
+    *,
+    blacklist_all: bool = True,
 ) -> User | None:
-    """Lock user, persist password hash, and blacklist refresh tokens."""
+    """Lock user, persist password hash, and optionally blacklist tokens."""
     user = (
         User.objects.select_for_update(of=('self',))
         .order_by('pk')
@@ -64,9 +67,15 @@ def _apply_password_update(
     if user is None:
         return None
     user.password = password
-    user.save(update_fields=['password'])
+    update_fields = ['password']
+    if blacklist_all:
+        now = timezone.now()
+        user.tokens_valid_after = now
+        update_fields.append('tokens_valid_after')
+    user.save(update_fields=update_fields)
     form.user = user
-    blacklist_user_refresh_tokens(user)
+    if blacklist_all:
+        blacklist_user_refresh_tokens(user)
     return user
 
 
@@ -109,15 +118,28 @@ def set_user_password(form: Any, request: HttpRequest) -> None:
 
     try:
         with transaction.atomic():
-            user = _apply_password_update(form, candidate_user.password)
+            user = _apply_password_update(
+                form,
+                candidate_user.password,
+                blacklist_all=False,
+            )
             if user is None:
                 user_missing = True
-            elif new_session_key and new_session_key != old_session_key:
-                should_logout = not session_service.rotate_web_session_key(
-                    request,
+            else:
+                if new_session_key and new_session_key != old_session_key:
+                    should_logout = not session_service.rotate_web_session_key(
+                        request,
+                        user,
+                        old_session_key=old_session_key,
+                        new_session_key=new_session_key,
+                    )
+                    active_key = '' if should_logout else new_session_key
+                else:
+                    active_key = old_session_key
+                session_service.revoke_all_other_sessions(
                     user,
-                    old_session_key=old_session_key,
-                    new_session_key=new_session_key,
+                    current_session_key=active_key,
+                    reason=UserSession.RevokedReason.PASSWORD_CHANGED,
                 )
     except Exception:
         _cleanup_new_session(old_session_key, new_session_key)

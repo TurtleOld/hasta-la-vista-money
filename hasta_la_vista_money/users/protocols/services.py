@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
     from collections.abc import (
@@ -609,6 +609,8 @@ class PasswordResetRateLimiterProtocol(Protocol):
 class UserSessionServiceProtocol(Protocol):
     """Protocol for tracking and revoking user sessions."""
 
+    def lock_user(self, user_id: int) -> User | None: ...
+
     def register_web_session(
         self,
         request: HttpRequest,
@@ -616,6 +618,38 @@ class UserSessionServiceProtocol(Protocol):
         *,
         notify_new_login: bool = True,
     ) -> UserSession: ...
+
+    def issue_api_session_tokens(
+        self,
+        request: HttpRequest,
+        user_id: int,
+        verified_password: str,
+    ) -> tuple[UserSession, str, str] | None: ...
+
+    def lock_and_validate_refresh(
+        self,
+        payload: dict[str, Any],
+    ) -> tuple[User, UserSession | None]: ...
+
+    def resolve_session_for_legacy_refresh(
+        self,
+        request: HttpRequest,
+        user: User,
+    ) -> UserSession: ...
+
+    def bind_refresh_jti(
+        self,
+        session_id: int,
+        refresh_jti: str,
+        *,
+        raw_token: str = '',
+    ) -> None: ...
+
+    def touch_and_bind_refresh_jti(
+        self,
+        session_id: int,
+        refresh_jti: str,
+    ) -> None: ...
 
     def register_login_session(
         self,
@@ -664,6 +698,13 @@ class UserSessionServiceProtocol(Protocol):
         now: datetime | None = None,
     ) -> int: ...
 
+    def expire_stale_api_sessions(
+        self,
+        *,
+        user_id: int | None = None,
+        now: datetime | None = None,
+    ) -> int: ...
+
     def list_sessions_for_user(
         self,
         user: User,
@@ -685,6 +726,7 @@ class UserSessionServiceProtocol(Protocol):
         user: User,
         *,
         current_session_key: str,
+        reason: str = ...,
     ) -> int: ...
 
     def revoke_current_session_on_logout(

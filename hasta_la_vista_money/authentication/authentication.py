@@ -1,4 +1,5 @@
 from typing import Literal, ParamSpec, TypeVar, cast
+from uuid import UUID
 
 import structlog
 from django.conf import settings
@@ -9,16 +10,89 @@ from rest_framework import exceptions
 from rest_framework.request import Request
 from rest_framework_simplejwt.authentication import JWTAuthentication
 from rest_framework_simplejwt.exceptions import InvalidToken
+from rest_framework_simplejwt.settings import api_settings
 from rest_framework_simplejwt.tokens import Token
 
-from hasta_la_vista_money.users.models import User
+from hasta_la_vista_money.constants import JWT_SID_CLAIM
+from hasta_la_vista_money.users.models import User, UserSession
 
 T = TypeVar('T', bound=HttpResponse)
 P = ParamSpec('P')
 SameSite = Literal['Strict', 'Lax', 'None'] | None
 
 
-class CookieJWTAuthentication(JWTAuthentication):
+class RevokedTokenError(InvalidToken):
+    """Raised when a syntactically valid JWT has been revoked."""
+
+
+def _check_sid_not_revoked(validated_token: Token, sid_raw: object) -> None:
+    try:
+        sid = UUID(str(sid_raw))
+    except (ValueError, TypeError) as exc:
+        raise RevokedTokenError(str(_('Сессия завершена.'))) from exc
+
+    row = (
+        UserSession.objects.filter(sid=sid)
+        .values('user_id', 'revoked_at')
+        .first()
+    )
+    token_user_id = validated_token.get(api_settings.USER_ID_CLAIM)
+    if (
+        row is None
+        or row['revoked_at'] is not None
+        or (
+            token_user_id is not None
+            and str(row['user_id']) != str(token_user_id)
+        )
+    ):
+        raise RevokedTokenError(str(_('Сессия завершена.')))
+
+
+def _check_legacy_token_not_revoked(validated_token: Token) -> None:
+    user_id = validated_token.get(api_settings.USER_ID_CLAIM)
+    if user_id is None:
+        return
+    try:
+        user_pk = int(str(user_id))
+        valid_after = (
+            User.objects.filter(pk=user_pk)
+            .values_list('tokens_valid_after', flat=True)
+            .first()
+        )
+    except (ValueError, TypeError):
+        return
+    if valid_after is None:
+        return
+    iat = validated_token.get('iat')
+    if iat is None:
+        raise RevokedTokenError(str(_('Сессия завершена.')))
+    try:
+        iat_ts = float(iat)
+    except (ValueError, TypeError) as exc:
+        raise RevokedTokenError(str(_('Сессия завершена.'))) from exc
+    if iat_ts < valid_after.timestamp():
+        raise RevokedTokenError(str(_('Сессия завершена.')))
+
+
+def assert_token_not_revoked(validated_token: Token) -> None:
+    """Reject JWTs revoked by session ``sid`` or user ``tokens_valid_after``."""
+    sid_raw = validated_token.get(JWT_SID_CLAIM)
+    if sid_raw is not None:
+        _check_sid_not_revoked(validated_token, sid_raw)
+        return
+    _check_legacy_token_not_revoked(validated_token)
+
+
+class SessionCheckedJWTAuthentication(JWTAuthentication):
+    """JWT authentication that rejects revoked sessions and legacy tokens."""
+
+    def get_validated_token(self, raw_token: bytes) -> Token:
+        validated_token = super().get_validated_token(raw_token)
+        assert_token_not_revoked(validated_token)
+        return validated_token
+
+
+class CookieJWTAuthentication(SessionCheckedJWTAuthentication):
     """Custom JWT authentication that uses HttpOnly cookies
     instead of Authorization header"""
 
@@ -48,7 +122,7 @@ class CookieJWTAuthentication(JWTAuthentication):
             if not isinstance(user, User):
                 self._raise_invalid_user_type(user)
                 return None
-        except TypeError:
+        except (TypeError, RevokedTokenError):
             raise
         except (
             InvalidToken,
@@ -121,7 +195,7 @@ class CookieJWTAuthentication(JWTAuthentication):
                 self._raise_invalid_user_type(user)
                 return None
             return user, validated_token
-        except TypeError:
+        except (TypeError, RevokedTokenError):
             raise
         except (
             InvalidToken,

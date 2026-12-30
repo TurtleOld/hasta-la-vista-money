@@ -2,6 +2,7 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING
 from unittest.mock import MagicMock, patch
 
+from django.contrib.auth import authenticate as real_authenticate
 from django.contrib.auth import get_user_model
 from django.contrib.auth.forms import AuthenticationForm
 from django.contrib.messages.middleware import MessageMiddleware
@@ -9,6 +10,7 @@ from django.contrib.sessions.middleware import SessionMiddleware
 from django.http import HttpRequest, HttpResponse
 from django.test import RequestFactory, TestCase
 
+from hasta_la_vista_money.users.models import UserSession
 from hasta_la_vista_money.users.services.auth import (
     LoginResult,
     login_user,
@@ -235,6 +237,41 @@ class LoginUserServiceTest(TestCase):
 
         with self.assertRaises(KeyError):
             login_user(request, form, 'Fail!')
+
+    def test_login_user_rejects_when_password_changed_after_authenticate(
+        self,
+    ) -> None:
+        def change_password_after_auth(
+            *args: object,
+            **kwargs: object,
+        ) -> object:
+            authenticated = real_authenticate(*args, **kwargs)  # type: ignore[arg-type]
+            self.user.set_password('changed-concurrently-123!')
+            self.user.save(update_fields=['password'])
+            return authenticated
+
+        request: HttpRequest = self.get_request()
+        form: AuthenticationForm = AuthenticationForm(
+            request,
+            data={
+                'username': str(self.user.get_username()),
+                'password': TEST_PASSWORD,
+            },
+        )
+        form.is_valid()
+        with patch(
+            'hasta_la_vista_money.users.services.auth.authenticate',
+            side_effect=change_password_after_auth,
+        ):
+            result: LoginResult = login_user(request, form, 'Success!')
+
+        self.assertFalse(result.get('success', True))
+        self.assertNotIn('access', result)
+        self.assertNotIn('refresh', result)
+        self.assertEqual(
+            UserSession.objects.filter(user=self.user).count(),
+            0,
+        )
 
 
 class SetAuthCookiesInResponseTest(TestCase):

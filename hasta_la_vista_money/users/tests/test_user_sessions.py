@@ -24,6 +24,8 @@ from django.test import (
 from django.urls import reverse
 from django.utils import timezone
 from django_celery_beat.models import PeriodicTask
+from rest_framework_simplejwt.settings import api_settings
+from rest_framework_simplejwt.tokens import RefreshToken
 from structlog.testing import capture_logs
 
 from config.containers import ApplicationContainer
@@ -979,6 +981,134 @@ class UserSessionsEndToEndTest(TestCase):
             constants.USER_SESSION_CLEANUP_TASK_NAME,
         )
         self.assertTrue(periodic.enabled)
+
+    def test_expired_api_sessions_marked_expired_and_cleaned_up(self) -> None:
+        self._login(self.client, user_agent=CHROME_MAC_UA)
+        now = timezone.now()
+        access_lt = api_settings.ACCESS_TOKEN_LIFETIME
+        refresh_lt = api_settings.REFRESH_TOKEN_LIFETIME
+        grace = timedelta(
+            seconds=constants.USER_SESSION_LAST_SEEN_THROTTLE_SECONDS,
+        )
+
+        live_refresh = RefreshToken.for_user(self.user)
+        live_api = UserSession.objects.create(
+            user=self.user,
+            channel=UserSession.Channel.API,
+            session_key='',
+            refresh_jti=str(live_refresh['jti']),
+            browser='curl',
+            os='Linux',
+            device_label='curl · Linux',
+            last_seen_at=now,
+        )
+
+        expired_api = UserSession.objects.create(
+            user=self.user,
+            channel=UserSession.Channel.API,
+            session_key='',
+            refresh_jti='missing-expired-jti-123',
+            browser='Postman',
+            os='macOS',
+            device_label='Postman · macOS',
+            last_seen_at=now - access_lt - grace - timedelta(minutes=5),
+        )
+
+        no_jti_expired_api = UserSession.objects.create(
+            user=self.user,
+            channel=UserSession.Channel.API,
+            session_key='',
+            refresh_jti='',
+            browser='HTTPie',
+            os='Linux',
+            device_label='HTTPie · Linux',
+            last_seen_at=now - refresh_lt - timedelta(minutes=5),
+        )
+
+        page = self.client.get(reverse('users:sessions'))
+        self.assertEqual(page.status_code, 200)
+
+        live_api.refresh_from_db()
+        expired_api.refresh_from_db()
+        no_jti_expired_api.refresh_from_db()
+        self.assertIsNone(live_api.revoked_at)
+        self.assertEqual(
+            expired_api.revoked_reason,
+            UserSession.RevokedReason.EXPIRED,
+        )
+        self.assertEqual(
+            no_jti_expired_api.revoked_reason,
+            UserSession.RevokedReason.EXPIRED,
+        )
+
+        UserSession.objects.filter(pk=expired_api.pk).update(
+            revoked_at=now - timedelta(days=31),
+        )
+        cleanup_api = UserSession.objects.create(
+            user=self.user,
+            channel=UserSession.Channel.API,
+            session_key='',
+            refresh_jti='cleanup-missing-jti-456',
+            last_seen_at=now - access_lt - grace - timedelta(minutes=5),
+        )
+
+        cleanup_expired_user_sessions()
+        self.assertFalse(UserSession.objects.filter(pk=expired_api.pk).exists())
+        cleanup_api.refresh_from_db()
+        self.assertEqual(
+            cleanup_api.revoked_reason,
+            UserSession.RevokedReason.EXPIRED,
+        )
+        live_api.refresh_from_db()
+        self.assertIsNone(live_api.revoked_at)
+
+    def test_expired_api_session_respects_throttle_grace(
+        self,
+    ) -> None:
+        access_lt = timedelta(minutes=30)
+        refresh_lt = timedelta(minutes=10)
+        grace = timedelta(
+            seconds=constants.USER_SESSION_LAST_SEEN_THROTTLE_SECONDS,
+        )
+        custom_simple_jwt = {
+            **settings.SIMPLE_JWT,
+            'ACCESS_TOKEN_LIFETIME': access_lt,
+            'REFRESH_TOKEN_LIFETIME': refresh_lt,
+        }
+        now = timezone.now()
+        service = ApplicationContainer().users.user_session_service()
+
+        with override_settings(SIMPLE_JWT=custom_simple_jwt):
+            api_session = UserSession.objects.create(
+                user=self.user,
+                channel=UserSession.Channel.API,
+                session_key='',
+                refresh_jti='expired-refresh-but-live-access',
+                last_seen_at=now - access_lt - timedelta(seconds=30),
+            )
+            self.assertEqual(
+                service.expire_stale_api_sessions(
+                    user_id=self.user.pk,
+                    now=now,
+                ),
+                0,
+            )
+            api_session.refresh_from_db()
+            self.assertIsNone(api_session.revoked_at)
+
+            after_grace = now + grace
+            self.assertEqual(
+                service.expire_stale_api_sessions(
+                    user_id=self.user.pk,
+                    now=after_grace,
+                ),
+                1,
+            )
+            api_session.refresh_from_db()
+            self.assertEqual(
+                api_session.revoked_reason,
+                UserSession.RevokedReason.EXPIRED,
+            )
 
 
 @override_settings(SESSION_ENGINE='django.contrib.sessions.backends.cache')
