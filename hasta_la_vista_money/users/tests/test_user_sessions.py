@@ -178,6 +178,11 @@ class UserSessionsEndToEndTest(TestCase):
         self,
     ) -> None:
         self.client.force_login(self.user)
+        UserSession.objects.filter(user=self.user).delete()
+        session_key = self.client.session.session_key
+        if not session_key:
+            self.fail('Expected Django session_key after force_login')
+        cache.delete(_session_seen_cache_key(self.user.pk, session_key))
         self.assertEqual(UserSession.objects.filter(user=self.user).count(), 0)
 
         response = self.client.get(
@@ -577,6 +582,9 @@ class UserSessionsEndToEndTest(TestCase):
         legacy_key = legacy_client.session.session_key
         if not legacy_key:
             self.fail('Expected Django session_key for legacy session')
+        # Simulate a pre-deploy session with no UserSession row.
+        UserSession.objects.filter(session_key=legacy_key).delete()
+        cache.delete(_session_seen_cache_key(self.user.pk, legacy_key))
         self.assertFalse(
             UserSession.objects.filter(session_key=legacy_key).exists(),
         )

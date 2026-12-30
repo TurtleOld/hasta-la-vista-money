@@ -1,5 +1,3 @@
-from typing import TYPE_CHECKING
-
 from django.contrib import messages
 from django.contrib.auth import authenticate, login
 from django.contrib.auth.forms import AuthenticationForm
@@ -8,27 +6,8 @@ from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
 from typing_extensions import TypedDict
 
-from config.containers import ApplicationContainer
 from hasta_la_vista_money.authentication.authentication import set_auth_cookies
 from hasta_la_vista_money.users.models import User
-
-if TYPE_CHECKING:
-    from hasta_la_vista_money.users.protocols.services import (
-        UserSessionServiceProtocol,
-    )
-
-
-def _get_session_service(request: HttpRequest) -> 'UserSessionServiceProtocol':
-    container = getattr(request, 'container', None)
-    if container is not None:
-        service: UserSessionServiceProtocol = (
-            container.users.user_session_service()
-        )
-        return service
-    fallback: UserSessionServiceProtocol = (
-        ApplicationContainer().users.user_session_service()
-    )
-    return fallback
 
 
 def blacklist_refresh_token(raw_token: str | None) -> None:
@@ -83,7 +62,6 @@ def login_user(
     )
     if user is not None and isinstance(user, User):
         login(request, user)
-        _get_session_service(request).register_web_session(request, user)
         try:
             tokens = RefreshToken.for_user(user)
             jwt_access_token = str(tokens.access_token)
