@@ -67,7 +67,11 @@ def _issue_session_tokens(
 ) -> tuple[str, str]:
     refresh = RefreshToken.for_user(user)
     refresh[JWT_SID_CLAIM] = str(session.sid)
-    session_service.bind_refresh_jti(session.pk, str(refresh['jti']))
+    session_service.bind_refresh_jti(
+        session.pk,
+        str(refresh['jti']),
+        raw_token=str(refresh),
+    )
     return str(refresh.access_token), str(refresh)
 
 
@@ -114,21 +118,32 @@ class SessionTokenObtainView(APIView):
                 )
                 return clear_auth_cookies(response)
             session_service = _get_user_session_service(request)
-            session = session_service.register_web_session(
-                raw_request,
-                user,
-            )
-            if session.revoked_at is not None or session.user_id != user.pk:
-                response = Response(
-                    {'error': str(_('Сессия завершена.'))},
-                    status=status.HTTP_401_UNAUTHORIZED,
+            with transaction.atomic():
+                locked_user = session_service.lock_user(user.pk)
+                if locked_user is None or not locked_user.is_active:
+                    response = Response(
+                        {'error': str(_('Сессия завершена.'))},
+                        status=status.HTTP_401_UNAUTHORIZED,
+                    )
+                    return clear_auth_cookies(response)
+                session = session_service.register_web_session(
+                    raw_request,
+                    locked_user,
                 )
-                return clear_auth_cookies(response)
-            access_token, refresh_token = _issue_session_tokens(
-                user,
-                session,
-                session_service,
-            )
+                if (
+                    session.revoked_at is not None
+                    or session.user_id != locked_user.pk
+                ):
+                    response = Response(
+                        {'error': str(_('Сессия завершена.'))},
+                        status=status.HTTP_401_UNAUTHORIZED,
+                    )
+                    return clear_auth_cookies(response)
+                access_token, refresh_token = _issue_session_tokens(
+                    locked_user,
+                    session,
+                    session_service,
+                )
 
             response = Response({'success': True})
             return set_auth_cookies(response, access_token, refresh_token)

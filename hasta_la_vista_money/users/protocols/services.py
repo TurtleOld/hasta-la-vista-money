@@ -608,6 +608,8 @@ class PasswordResetRateLimiterProtocol(Protocol):
 class UserSessionServiceProtocol(Protocol):
     """Protocol for tracking and revoking user sessions."""
 
+    def lock_user(self, user_id: int) -> User | None: ...
+
     def register_web_session(
         self,
         request: HttpRequest,
@@ -632,7 +634,13 @@ class UserSessionServiceProtocol(Protocol):
         user: User,
     ) -> UserSession: ...
 
-    def bind_refresh_jti(self, session_id: int, refresh_jti: str) -> None: ...
+    def bind_refresh_jti(
+        self,
+        session_id: int,
+        refresh_jti: str,
+        *,
+        raw_token: str = '',
+    ) -> None: ...
 
     def touch_and_bind_refresh_jti(
         self,
@@ -660,6 +668,13 @@ class UserSessionServiceProtocol(Protocol):
         *,
         user_id: int | None = None,
         exclude_session_key: str = '',
+        now: datetime | None = None,
+    ) -> int: ...
+
+    def expire_stale_api_sessions(
+        self,
+        *,
+        user_id: int | None = None,
         now: datetime | None = None,
     ) -> int: ...
 

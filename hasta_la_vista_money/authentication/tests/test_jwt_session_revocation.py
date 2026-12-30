@@ -6,6 +6,7 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.tokens import default_token_generator
 from django.core.cache import cache
+from django.db import connection
 from django.test import Client, RequestFactory, TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -20,6 +21,12 @@ from hasta_la_vista_money.authentication.authentication import (
     CookieJWTAuthentication,
     RevokedTokenError,
     SessionCheckedJWTAuthentication,
+)
+from hasta_la_vista_money.authentication.views import (
+    SessionTokenObtainView,
+)
+from hasta_la_vista_money.authentication.views import (
+    _issue_session_tokens as real_issue_tokens,
 )
 from hasta_la_vista_money.constants import (
     JWT_SID_CLAIM,
@@ -521,3 +528,96 @@ class JWTSessionRevocationEndToEndTest(TestCase):
                     self.fail('Expected active session token to authenticate')
                 user, _ = result
                 self.assertEqual(user.pk, self.user.pk)
+
+    def test_revoke_all_others_keeps_earlier_refresh_for_current_sid(
+        self,
+    ) -> None:
+        web_client = Client()
+        login_response = web_client.post(
+            reverse('login'),
+            {'username': self.user.username, 'password': PASSWORD},
+        )
+        self.assertEqual(login_response.status_code, 302)
+
+        refresh_cookie_name = str(settings.SIMPLE_JWT['AUTH_COOKIE_REFRESH'])
+        first_token_resp = web_client.post(self.session_token_url)
+        self.assertEqual(first_token_resp.status_code, status.HTTP_200_OK)
+        first_refresh = first_token_resp.cookies[refresh_cookie_name].value
+
+        second_token_resp = web_client.post(self.session_token_url)
+        self.assertEqual(second_token_resp.status_code, status.HTTP_200_OK)
+        second_refresh = second_token_resp.cookies[refresh_cookie_name].value
+        self.assertNotEqual(first_refresh, second_refresh)
+
+        other_api = self._api_login()
+        legacy_refresh = str(RefreshToken.for_user(self.user))
+
+        with self.captureOnCommitCallbacks(execute=True):
+            revoke_resp = web_client.post(
+                reverse('users:sessions_revoke_others'),
+            )
+        self.assertEqual(revoke_resp.status_code, 302)
+
+        self.assertEqual(
+            self._refresh(first_refresh).status_code,
+            status.HTTP_200_OK,
+        )
+        self.assertEqual(
+            self._refresh(other_api['refresh']).status_code,
+            status.HTTP_401_UNAUTHORIZED,
+        )
+        self.assertEqual(
+            self._refresh(legacy_refresh).status_code,
+            status.HTTP_401_UNAUTHORIZED,
+        )
+
+    def test_legacy_refresh_rejects_inactive_user(self) -> None:
+        legacy_refresh = str(RefreshToken.for_user(self.user))
+        self.user.is_active = False
+        self.user.save(update_fields=['is_active'])
+
+        response = self._refresh(legacy_refresh)
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertNotIn('access', response.data)
+        self.assertNotIn('refresh', response.data)
+        self.assertEqual(
+            UserSession.objects.filter(user=self.user).count(),
+            0,
+        )
+
+    def test_session_token_obtain_issues_atomically_and_rejects_revoked(
+        self,
+    ) -> None:
+        web_client = Client()
+        web_client.force_login(self.user)
+        observed_in_atomic: list[bool] = []
+
+        def spy_issue_tokens(
+            *args: Any,
+            **kwargs: Any,
+        ) -> tuple[str, str]:
+            observed_in_atomic.append(connection.in_atomic_block)
+            return real_issue_tokens(*args, **kwargs)
+
+        with patch(
+            'hasta_la_vista_money.authentication.views._issue_session_tokens',
+            side_effect=spy_issue_tokens,
+        ):
+            ok_resp = web_client.post(self.session_token_url)
+        self.assertEqual(ok_resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(observed_in_atomic, [True])
+
+        tokens_before = OutstandingToken.objects.filter(user=self.user).count()
+        UserSession.objects.filter(user=self.user).update(
+            revoked_at=timezone.now(),
+            revoked_reason=UserSession.RevokedReason.REVOKED_BY_USER,
+        )
+        req = APIRequestFactory().post(self.session_token_url)
+        req.user = self.user
+        req.session = web_client.session
+        revoked_resp = SessionTokenObtainView.as_view()(req)
+        self.assertEqual(revoked_resp.status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertEqual(
+            OutstandingToken.objects.filter(user=self.user).count(),
+            tokens_before,
+        )

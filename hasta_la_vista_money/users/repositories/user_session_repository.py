@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import jwt
 from django.contrib.sessions.models import Session
 from django.db import IntegrityError
 from rest_framework_simplejwt.token_blacklist.models import (
@@ -11,7 +12,19 @@ from rest_framework_simplejwt.token_blacklist.models import (
     OutstandingToken,
 )
 
+from hasta_la_vista_money.constants import JWT_SID_CLAIM
 from hasta_la_vista_money.users.models import User, UserSession
+
+
+def _token_matches_sid(raw_token: str, expected_sid: str) -> bool:
+    if not expected_sid or not raw_token:
+        return False
+    try:
+        payload = jwt.decode(raw_token, options={'verify_signature': False})
+    except jwt.PyJWTError:
+        return False
+    return str(payload.get(JWT_SID_CLAIM) or '') == expected_sid
+
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -119,6 +132,19 @@ class UserSessionRepository:
             queryset = queryset.filter(user_id=user_id)
         return queryset.order_by('pk')
 
+    def list_active_api_sessions(
+        self,
+        *,
+        user_id: int | None = None,
+    ) -> QuerySet[UserSession]:
+        queryset = UserSession.objects.filter(
+            channel=UserSession.Channel.API,
+            revoked_at__isnull=True,
+        )
+        if user_id is not None:
+            queryset = queryset.filter(user_id=user_id)
+        return queryset.order_by('pk')
+
     def list_recent_revoked_for_user(
         self,
         user_id: int,
@@ -195,6 +221,47 @@ class UserSessionRepository:
             == expected[session.pk]
         ]
 
+    def lock_active_api_matching_snapshots(
+        self,
+        snapshots: list[tuple[int, str, datetime]],
+    ) -> list[UserSession]:
+        if not snapshots:
+            return []
+        expected = {
+            pk: (refresh_jti, last_seen_at)
+            for pk, refresh_jti, last_seen_at in snapshots
+        }
+        locked = list(
+            UserSession.objects.select_for_update(of=('self',))
+            .filter(
+                pk__in=expected.keys(),
+                channel=UserSession.Channel.API,
+                revoked_at__isnull=True,
+            )
+            .order_by('pk'),
+        )
+        return [
+            session
+            for session in locked
+            if (session.refresh_jti, session.last_seen_at)
+            == expected[session.pk]
+        ]
+
+    def get_outstanding_token_states(
+        self,
+        jtis: list[str],
+    ) -> dict[str, tuple[datetime, bool]]:
+        cleaned = [jti for jti in jtis if jti]
+        if not cleaned:
+            return {}
+        rows = OutstandingToken.objects.filter(
+            jti__in=cleaned,
+        ).values_list('jti', 'expires_at', 'blacklistedtoken__id')
+        return {
+            jti: (expires_at, blacklisted_id is not None)
+            for jti, expires_at, blacklisted_id in rows
+        }
+
     def bulk_mark_revoked(
         self,
         sessions: list[UserSession],
@@ -260,12 +327,22 @@ class UserSessionRepository:
             return True
         return BlacklistedToken.objects.filter(token__jti=jti).exists()
 
-    def bind_refresh_jti(self, session_id: int, refresh_jti: str) -> None:
+    def bind_refresh_jti(
+        self,
+        session_id: int,
+        refresh_jti: str,
+        *,
+        raw_token: str = '',
+    ) -> None:
         if not refresh_jti:
             return
         UserSession.objects.filter(pk=session_id).update(
             refresh_jti=refresh_jti,
         )
+        if raw_token:
+            OutstandingToken.objects.filter(jti=refresh_jti).update(
+                token=raw_token,
+            )
 
     def touch_and_bind_refresh_jti(
         self,
@@ -312,6 +389,7 @@ class UserSessionRepository:
         user_id: int,
         *,
         exclude_jti: str = '',
+        exclude_sid: str = '',
     ) -> None:
         queryset = OutstandingToken.objects.filter(
             user_id=user_id,
@@ -319,7 +397,14 @@ class UserSessionRepository:
         )
         if exclude_jti:
             queryset = queryset.exclude(jti=exclude_jti)
-        token_ids = list(queryset.values_list('pk', flat=True))
+        if exclude_sid:
+            token_ids = [
+                token_id
+                for token_id, raw_token in queryset.values_list('pk', 'token')
+                if not _token_matches_sid(raw_token, exclude_sid)
+            ]
+        else:
+            token_ids = list(queryset.values_list('pk', flat=True))
         if not token_ids:
             return
         BlacklistedToken.objects.bulk_create(

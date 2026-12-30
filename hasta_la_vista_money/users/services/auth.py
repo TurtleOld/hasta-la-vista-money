@@ -1,6 +1,7 @@
 from django.contrib import messages
 from django.contrib.auth import authenticate, login
 from django.contrib.auth.forms import AuthenticationForm
+from django.db import transaction
 from django.http import HttpRequest, HttpResponse
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
@@ -63,30 +64,51 @@ def login_user(
         backend='django.contrib.auth.backends.ModelBackend',
     )
     if user is not None and isinstance(user, User):
-        login(request, user)
-        try:
-            container = getattr(request, 'container', None)
-            session_service = (
-                container.users.user_session_service()
-                if container is not None
-                else ApplicationContainer().users.user_session_service()
+        verified_password = user.password
+        container = getattr(request, 'container', None)
+        session_service = (
+            container.users.user_session_service()
+            if container is not None
+            else ApplicationContainer().users.user_session_service()
+        )
+        with transaction.atomic():
+            locked_user = session_service.lock_user(user.pk)
+            if (
+                locked_user is None
+                or locked_user.password != verified_password
+                or not locked_user.is_active
+            ):
+                return {'success': False}
+            login(
+                request,
+                locked_user,
+                backend=getattr(
+                    user,
+                    'backend',
+                    'django.contrib.auth.backends.ModelBackend',
+                ),
             )
-            session = session_service.register_web_session(request, user)
-            tokens = RefreshToken.for_user(user)
-            tokens[JWT_SID_CLAIM] = str(session.sid)
-            session_service.bind_refresh_jti(
-                session.pk,
-                str(tokens['jti']),
-            )
-            jwt_access_token = str(tokens.access_token)
-            jwt_refresh_token = str(tokens)
-        except (ValueError, TypeError, AttributeError):
-            jwt_access_token = ''  # nosec B105 - пустой фолбэк, не пароль
-            jwt_refresh_token = ''  # nosec B105 - пустой фолбэк, не пароль
+            try:
+                session = session_service.register_web_session(
+                    request,
+                    locked_user,
+                )
+                tokens = RefreshToken.for_user(locked_user)
+                tokens[JWT_SID_CLAIM] = str(session.sid)
+                session_service.bind_refresh_jti(
+                    session.pk,
+                    str(tokens['jti']),
+                    raw_token=str(tokens),
+                )
+                jwt_access_token = str(tokens.access_token)
+                jwt_refresh_token = str(tokens)
+            except (ValueError, TypeError, AttributeError):
+                jwt_access_token = ''  # nosec B105 - пустой фолбэк, не пароль
+                jwt_refresh_token = ''  # nosec B105 - пустой фолбэк, не пароль
 
         messages.success(request, success_message)
         return {
-            'user': user,
+            'user': locked_user,
             'access': jwt_access_token,
             'refresh': jwt_refresh_token,
             'success': True,

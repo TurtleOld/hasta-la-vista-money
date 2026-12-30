@@ -15,8 +15,8 @@ from django.core.cache import cache
 from django.db import transaction
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
+from rest_framework_simplejwt import settings as jwt_settings
 from rest_framework_simplejwt.exceptions import InvalidToken
-from rest_framework_simplejwt.settings import api_settings
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from hasta_la_vista_money.constants import (
@@ -137,6 +137,9 @@ class UserSessionService:
 
     def __init__(self, repository: UserSessionRepository) -> None:
         self.repository = repository
+
+    def lock_user(self, user_id: int) -> User | None:
+        return self.repository.lock_user(user_id)
 
     def register_web_session(
         self,
@@ -431,6 +434,81 @@ class UserSessionService:
 
         return len(locked)
 
+    def _find_stale_api_session_snapshots(
+        self,
+        *,
+        user_id: int | None,
+        current_time: datetime,
+    ) -> list[tuple[int, str, datetime]]:
+        candidates = list(
+            self.repository.list_active_api_sessions(user_id=user_id),
+        )
+        if not candidates:
+            return []
+        access_lifetime = jwt_settings.api_settings.ACCESS_TOKEN_LIFETIME
+        refresh_lifetime = jwt_settings.api_settings.REFRESH_TOKEN_LIFETIME
+        access_grace = timedelta(
+            seconds=USER_SESSION_LAST_SEEN_THROTTLE_SECONDS,
+        )
+        jtis = [s.refresh_jti for s in candidates if s.refresh_jti]
+        token_states = self.repository.get_outstanding_token_states(jtis)
+
+        stale: list[tuple[int, str, datetime]] = []
+        for session in candidates:
+            if not session.refresh_jti:
+                if session.last_seen_at + refresh_lifetime <= current_time:
+                    stale.append(
+                        (
+                            session.pk,
+                            session.refresh_jti,
+                            session.last_seen_at,
+                        ),
+                    )
+                continue
+            access_expired = (
+                session.last_seen_at + access_lifetime + access_grace
+                <= current_time
+            )
+            if not access_expired:
+                continue
+            state = token_states.get(session.refresh_jti)
+            if state is None:
+                refresh_expired = True
+            else:
+                expires_at, is_blacklisted = state
+                refresh_expired = is_blacklisted or expires_at <= current_time
+            if refresh_expired:
+                stale.append(
+                    (session.pk, session.refresh_jti, session.last_seen_at),
+                )
+        return stale
+
+    def expire_stale_api_sessions(
+        self,
+        *,
+        user_id: int | None = None,
+        now: datetime | None = None,
+    ) -> int:
+        current_time = now or timezone.now()
+        snapshots = self._find_stale_api_session_snapshots(
+            user_id=user_id,
+            current_time=current_time,
+        )
+        if not snapshots:
+            return 0
+        with transaction.atomic():
+            locked = self.repository.lock_active_api_matching_snapshots(
+                snapshots,
+            )
+            if not locked:
+                return 0
+            self.repository.bulk_mark_revoked(
+                locked,
+                now=current_time,
+                reason=UserSession.RevokedReason.EXPIRED,
+            )
+        return len(locked)
+
     def list_sessions_for_user(
         self,
         user: User,
@@ -442,6 +520,10 @@ class UserSessionService:
         self.expire_stale_web_sessions(
             user_id=user.pk,
             exclude_session_key=current_session_key,
+            now=current_time,
+        )
+        self.expire_stale_api_sessions(
+            user_id=user.pk,
             now=current_time,
         )
         since = current_time - timedelta(days=USER_SESSION_RETENTION_DAYS)
@@ -485,6 +567,7 @@ class UserSessionService:
             self.repository.bind_refresh_jti(
                 session.pk,
                 str(refresh['jti']),
+                raw_token=str(refresh),
             )
         logger.info(
             'user_session_created',
@@ -526,7 +609,7 @@ class UserSessionService:
         payload: dict[str, Any],
     ) -> tuple[User, UserSession | None]:
         user_pk = self._parse_int_claim(
-            payload.get(api_settings.USER_ID_CLAIM),
+            payload.get(jwt_settings.api_settings.USER_ID_CLAIM),
         )
         locked_user = self.repository.lock_user(user_pk)
         if locked_user is None:
@@ -547,6 +630,8 @@ class UserSessionService:
                 raise InvalidToken(str(_('Сессия завершена.')))
             return locked_user, session
 
+        if not jwt_settings.api_settings.USER_AUTHENTICATION_RULE(locked_user):
+            raise InvalidToken(str(_('Сессия завершена.')))
         self._check_legacy_refresh_cutoff(locked_user, payload)
         return locked_user, None
 
@@ -596,8 +681,18 @@ class UserSessionService:
         )
         return session
 
-    def bind_refresh_jti(self, session_id: int, refresh_jti: str) -> None:
-        self.repository.bind_refresh_jti(session_id, refresh_jti)
+    def bind_refresh_jti(
+        self,
+        session_id: int,
+        refresh_jti: str,
+        *,
+        raw_token: str = '',
+    ) -> None:
+        self.repository.bind_refresh_jti(
+            session_id,
+            refresh_jti,
+            raw_token=raw_token,
+        )
 
     def touch_and_bind_refresh_jti(
         self,
@@ -687,6 +782,7 @@ class UserSessionService:
                 reason=reason,
             )
             exclude_jti = ''
+            exclude_sid = ''
             if current_session_key:
                 current_session = self.repository.get_web_by_session_key(
                     current_session_key,
@@ -697,9 +793,11 @@ class UserSessionService:
                     and current_session.revoked_at is None
                 ):
                     exclude_jti = current_session.refresh_jti
+                    exclude_sid = str(current_session.sid)
             self.repository.blacklist_user_refresh_tokens_except(
                 locked_user_id,
                 exclude_jti=exclude_jti,
+                exclude_sid=exclude_sid,
             )
             if reason == UserSession.RevokedReason.REVOKED_ALL:
                 self.repository.set_user_sessions_valid_after(
@@ -784,6 +882,7 @@ class UserSessionService:
     ) -> int:
         current_time = now or timezone.now()
         self.expire_stale_web_sessions(now=current_time)
+        self.expire_stale_api_sessions(now=current_time)
         cutoff = current_time - timedelta(days=USER_SESSION_RETENTION_DAYS)
         deleted = self.repository.delete_revoked_before(cutoff)
         logger.info(
