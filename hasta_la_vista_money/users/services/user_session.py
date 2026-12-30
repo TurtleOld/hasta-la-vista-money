@@ -1,0 +1,595 @@
+"""Service layer for tracking and revoking user sessions."""
+
+from __future__ import annotations
+
+import importlib
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from enum import StrEnum
+from typing import TYPE_CHECKING
+
+import structlog
+from django.conf import settings
+from django.core.cache import cache
+from django.db import transaction
+from django.utils import timezone
+
+from hasta_la_vista_money.constants import (
+    USER_SESSION_LAST_SEEN_THROTTLE_SECONDS,
+    USER_SESSION_MAX_UA_LENGTH,
+    USER_SESSION_RETENTION_DAYS,
+)
+from hasta_la_vista_money.core.client_ip import get_client_ip
+from hasta_la_vista_money.users.models import User, UserSession
+from hasta_la_vista_money.users.utils.user_agent import (
+    normalize_client_ip,
+    parse_user_agent,
+)
+
+if TYPE_CHECKING:
+    from uuid import UUID
+
+    from django.http import HttpRequest
+
+    from hasta_la_vista_money.users.repositories.user_session_repository import (  # noqa: E501
+        UserSessionRepository,
+    )
+
+logger = structlog.get_logger(__name__)
+
+
+class SessionCheckStatus(StrEnum):
+    """Outcome of checking the current web session in middleware."""
+
+    ACTIVE = 'active'
+    REVOKED = 'revoked'
+    SKIPPED = 'skipped'
+
+
+@dataclass(frozen=True)
+class UserSessionsOverview:
+    """Active sessions and 30-day history of revoked sessions."""
+
+    active: list[UserSession]
+    recent_revoked: list[UserSession]
+
+
+def _session_seen_cache_key(user_id: int, session_key: str) -> str:
+    return f'user_session_seen:{user_id}:{session_key}'
+
+
+def _get_session_store(session_key: str) -> object:
+    engine = importlib.import_module(settings.SESSION_ENGINE)
+    return engine.SessionStore(session_key=session_key)
+
+
+def _delete_django_session_keys(session_keys: list[str]) -> None:
+    """Delete keys from the configured Django session backend."""
+    for session_key in session_keys:
+        if not session_key:
+            continue
+        try:
+            store = _get_session_store(session_key)
+            store.delete()  # type: ignore[attr-defined]
+        except Exception:
+            logger.exception(
+                'user_session_backend_delete_failed',
+                session_key_prefix=session_key[:8],
+            )
+
+
+def _is_django_session_alive(session_key: str) -> bool:
+    if not session_key:
+        return False
+    store = _get_session_store(session_key)
+    return bool(store.exists(session_key))  # type: ignore[attr-defined]
+
+
+_DB_SESSION_ENGINES: frozenset[str] = frozenset(
+    {
+        'django.contrib.sessions.backends.db',
+        'django.contrib.sessions.backends.cached_db',
+    },
+)
+
+
+def _mark_keys_revoked_in_cache(
+    user_id: int,
+    session_keys: list[str],
+) -> None:
+    for key in session_keys:
+        if not key:
+            continue
+        try:
+            cache.delete(_session_seen_cache_key(user_id, key))
+        except Exception:
+            logger.exception(
+                'user_session_seen_cache_delete_failed',
+                user_id=user_id,
+                session_key_prefix=key[:8],
+            )
+
+
+def _extract_request_metadata(
+    request: HttpRequest,
+) -> tuple[str, str, str, str, str | None, str]:
+    raw_ua = request.META.get('HTTP_USER_AGENT', '')[
+        :USER_SESSION_MAX_UA_LENGTH
+    ]
+    parsed = parse_user_agent(raw_ua)
+    ip_address, ip_subnet = normalize_client_ip(get_client_ip(request))
+    return (
+        raw_ua,
+        parsed.browser,
+        parsed.os,
+        parsed.device_label,
+        ip_address,
+        ip_subnet,
+    )
+
+
+class UserSessionService:
+    """Manages active user sessions, lazy registration, and revocation."""
+
+    def __init__(self, repository: UserSessionRepository) -> None:
+        self.repository = repository
+
+    def register_web_session(
+        self,
+        request: HttpRequest,
+        user: User,
+    ) -> UserSession:
+        if not request.session.session_key:
+            request.session.save()
+        session_key = request.session.session_key or ''
+        now = timezone.now()
+        raw_ua, browser, os_name, device_label, ip_address, ip_subnet = (
+            _extract_request_metadata(request)
+        )
+        session, created = self.repository.get_or_create_web_session(
+            user=user,
+            session_key=session_key,
+            user_agent=raw_ua,
+            browser=browser,
+            os=os_name,
+            device_label=device_label,
+            ip_address=ip_address,
+            ip_subnet=ip_subnet,
+            now=now,
+        )
+        if session_key and session.revoked_at is None:
+            uid = user.pk
+            key = session_key
+
+            def _cache_seen(
+                user_id: int = uid,
+                sess_key: str = key,
+            ) -> None:
+                try:
+                    cache.set(
+                        _session_seen_cache_key(user_id, sess_key),
+                        1,
+                        timeout=USER_SESSION_LAST_SEEN_THROTTLE_SECONDS,
+                    )
+                except Exception:
+                    logger.exception(
+                        'user_session_seen_cache_set_failed',
+                        user_id=user_id,
+                        session_key_prefix=sess_key[:8],
+                    )
+
+            transaction.on_commit(_cache_seen)
+        if created:
+            logger.info(
+                'user_session_created',
+                user_id=user.pk,
+                sid=str(session.sid),
+                channel=session.channel,
+                ip_subnet=ip_subnet,
+            )
+        return session
+
+    def check_active_web_session(
+        self,
+        request: HttpRequest,
+        user: User,
+    ) -> SessionCheckStatus:
+        session_key = request.session.session_key
+        if not session_key:
+            return SessionCheckStatus.SKIPPED
+
+        seen_cache_key = _session_seen_cache_key(user.pk, session_key)
+        existing = self.repository.get_web_by_session_key(session_key)
+        if existing is None:
+            return self._register_if_allowed(request, user)
+
+        if existing.revoked_at is not None or existing.user_id != user.pk:
+            return SessionCheckStatus.REVOKED
+
+        self._touch_and_cache(
+            existing.pk,
+            existing.last_seen_at,
+            seen_cache_key,
+        )
+        return SessionCheckStatus.ACTIVE
+
+    def _register_if_allowed(
+        self,
+        request: HttpRequest,
+        user: User,
+    ) -> SessionCheckStatus:
+        with transaction.atomic():
+            locked_user = self.repository.lock_user(user.pk)
+            if locked_user is None or locked_user.sessions_valid_after:
+                return SessionCheckStatus.REVOKED
+            created = self.register_web_session(request, locked_user)
+            if created.revoked_at is not None or created.user_id != user.pk:
+                return SessionCheckStatus.REVOKED
+            return SessionCheckStatus.ACTIVE
+
+    def rotate_web_session_key(
+        self,
+        request: HttpRequest,
+        user: User,
+        *,
+        old_session_key: str,
+        new_session_key: str,
+    ) -> bool:
+        if not new_session_key or old_session_key == new_session_key:
+            return True
+        now = timezone.now()
+        with transaction.atomic():
+            locked_user = self.repository.lock_user(user.pk)
+            if locked_user is None:
+                return False
+            outcome = self.repository.rotate_web_session_key(
+                user_id=locked_user.pk,
+                old_session_key=old_session_key,
+                new_session_key=new_session_key,
+                now=now,
+            )
+            if outcome == 'revoked':
+                return False
+            if outcome == 'missing':
+                if locked_user.sessions_valid_after is not None:
+                    return False
+                self.register_web_session(request, locked_user)
+                self._schedule_old_session_key_delete(old_session_key)
+                return True
+
+            self._schedule_rotated_session_cleanup(
+                locked_user.pk,
+                old_session_key,
+                new_session_key,
+            )
+        return True
+
+    def _schedule_old_session_key_delete(self, old_session_key: str) -> None:
+        if not old_session_key:
+            return
+
+        def _delete_old_key(old_key: str = old_session_key) -> None:
+            _delete_django_session_keys([old_key])
+
+        transaction.on_commit(_delete_old_key)
+
+    def _schedule_rotated_session_cleanup(
+        self,
+        user_id: int,
+        old_session_key: str,
+        new_session_key: str,
+    ) -> None:
+        def _refresh_seen_cache(
+            uid: int = user_id,
+            old_key: str = old_session_key,
+            new_key: str = new_session_key,
+        ) -> None:
+            if old_key:
+                _delete_django_session_keys([old_key])
+                try:
+                    cache.delete(_session_seen_cache_key(uid, old_key))
+                except Exception:
+                    logger.exception(
+                        'user_session_seen_cache_delete_failed',
+                        user_id=uid,
+                        session_key_prefix=old_key[:8],
+                    )
+            try:
+                cache.set(
+                    _session_seen_cache_key(uid, new_key),
+                    1,
+                    timeout=USER_SESSION_LAST_SEEN_THROTTLE_SECONDS,
+                )
+            except Exception:
+                logger.exception(
+                    'user_session_seen_cache_set_failed',
+                    user_id=uid,
+                    session_key_prefix=new_key[:8],
+                )
+
+        transaction.on_commit(_refresh_seen_cache)
+
+    def _touch_and_cache(
+        self,
+        session_id: int,
+        last_seen_at: datetime,
+        seen_cache_key: str,
+    ) -> None:
+        try:
+            if cache.get(seen_cache_key):
+                return
+        except Exception:
+            logger.exception(
+                'user_session_seen_cache_get_failed',
+                session_id=session_id,
+            )
+        now = timezone.now()
+        throttle = timedelta(seconds=USER_SESSION_LAST_SEEN_THROTTLE_SECONDS)
+        if last_seen_at <= now - throttle:
+            self.repository.touch_last_seen(
+                session_id,
+                now=now,
+                threshold=now - throttle,
+            )
+        try:
+            cache.set(
+                seen_cache_key,
+                1,
+                timeout=USER_SESSION_LAST_SEEN_THROTTLE_SECONDS,
+            )
+        except Exception:
+            logger.exception(
+                'user_session_seen_cache_set_failed',
+                session_id=session_id,
+            )
+
+    def _find_stale_web_session_snapshots(
+        self,
+        *,
+        user_id: int | None,
+        exclude_session_key: str,
+        current_time: datetime,
+    ) -> list[tuple[int, str, datetime]]:
+        max_age = timedelta(seconds=settings.SESSION_COOKIE_AGE)
+        candidates = list(
+            self.repository.list_active_web_sessions(user_id=user_id),
+        )
+        filtered = [
+            s
+            for s in candidates
+            if not (
+                exclude_session_key and s.session_key == exclude_session_key
+            )
+        ]
+        if not filtered:
+            return []
+
+        use_db_check = settings.SESSION_ENGINE in _DB_SESSION_ENGINES
+        alive_db_keys = (
+            self.repository.alive_db_session_keys(
+                [s.session_key for s in filtered if s.session_key],
+                now=current_time,
+            )
+            if use_db_check
+            else set()
+        )
+        return [
+            (s.pk, s.session_key, s.last_seen_at)
+            for s in filtered
+            if s.last_seen_at < current_time - max_age
+            or not s.session_key
+            or (
+                s.session_key not in alive_db_keys
+                if use_db_check
+                else not _is_django_session_alive(s.session_key)
+            )
+        ]
+
+    def expire_stale_web_sessions(
+        self,
+        *,
+        user_id: int | None = None,
+        exclude_session_key: str = '',
+        now: datetime | None = None,
+    ) -> int:
+        current_time = now or timezone.now()
+        snapshots = self._find_stale_web_session_snapshots(
+            user_id=user_id,
+            exclude_session_key=exclude_session_key,
+            current_time=current_time,
+        )
+        if not snapshots:
+            return 0
+
+        with transaction.atomic():
+            locked = self.repository.lock_active_matching_snapshots(snapshots)
+            if not locked:
+                return 0
+            self.repository.bulk_mark_revoked(
+                locked,
+                now=current_time,
+                reason=UserSession.RevokedReason.EXPIRED,
+            )
+            expired_by_user: dict[int, list[str]] = {}
+            for session in locked:
+                if session.session_key:
+                    expired_by_user.setdefault(session.user_id, []).append(
+                        session.session_key,
+                    )
+
+            def _evict_expired_cache(
+                mapping: dict[int, list[str]] = expired_by_user,
+            ) -> None:
+                for uid, keys in mapping.items():
+                    _mark_keys_revoked_in_cache(uid, keys)
+
+            transaction.on_commit(_evict_expired_cache)
+
+        return len(locked)
+
+    def list_sessions_for_user(
+        self,
+        user: User,
+        *,
+        current_session_key: str = '',
+        now: datetime | None = None,
+    ) -> UserSessionsOverview:
+        current_time = now or timezone.now()
+        self.expire_stale_web_sessions(
+            user_id=user.pk,
+            exclude_session_key=current_session_key,
+            now=current_time,
+        )
+        since = current_time - timedelta(days=USER_SESSION_RETENTION_DAYS)
+        active = list(self.repository.list_active_for_user(user.pk))
+        recent_revoked = list(
+            self.repository.list_recent_revoked_for_user(user.pk, since=since),
+        )
+        return UserSessionsOverview(
+            active=active,
+            recent_revoked=recent_revoked,
+        )
+
+    def revoke_session_by_sid(
+        self,
+        user: User,
+        sid: UUID,
+        *,
+        current_session_key: str,
+    ) -> bool:
+        revoked_key = ''
+        with transaction.atomic():
+            session = self.repository.lock_by_sid_for_user(user.pk, sid)
+            if session is None or session.revoked_at is not None:
+                return False
+            if (
+                current_session_key
+                and session.session_key
+                and session.session_key == current_session_key
+            ):
+                return False
+            self.repository.bulk_mark_revoked(
+                [session],
+                now=timezone.now(),
+                reason=UserSession.RevokedReason.REVOKED_BY_USER,
+            )
+            revoked_key = session.session_key
+
+            def _cleanup_revoked_key(
+                key: str = revoked_key,
+                uid: int = user.pk,
+            ) -> None:
+                _delete_django_session_keys([key])
+                _mark_keys_revoked_in_cache(uid, [key])
+
+            transaction.on_commit(_cleanup_revoked_key)
+
+        logger.info(
+            'user_session_revoked',
+            user_id=user.pk,
+            sid=str(sid),
+            reason=UserSession.RevokedReason.REVOKED_BY_USER,
+        )
+        return True
+
+    def revoke_all_other_sessions(
+        self,
+        user: User,
+        *,
+        current_session_key: str,
+    ) -> int:
+        now = timezone.now()
+        with transaction.atomic():
+            locked_user = self.repository.lock_user(user.pk)
+            if locked_user is None:
+                return 0
+            locked_user_id = locked_user.pk
+            sessions = self.repository.lock_other_active_for_user(
+                locked_user_id,
+                exclude_session_key=current_session_key,
+            )
+            keys_to_delete = [s.session_key for s in sessions if s.session_key]
+            self.repository.bulk_mark_revoked(
+                sessions,
+                now=now,
+                reason=UserSession.RevokedReason.REVOKED_ALL,
+            )
+            self.repository.set_user_sessions_valid_after(
+                locked_user_id,
+                valid_after=now,
+            )
+
+            def _cleanup_revoked_keys(
+                keys: list[str] = keys_to_delete,
+                uid: int = locked_user_id,
+            ) -> None:
+                _delete_django_session_keys(keys)
+                _mark_keys_revoked_in_cache(uid, keys)
+
+            transaction.on_commit(_cleanup_revoked_keys)
+
+        user.sessions_valid_after = now
+        logger.info(
+            'user_sessions_revoked_all_others',
+            user_id=user.pk,
+            revoked_count=len(sessions),
+            reason=UserSession.RevokedReason.REVOKED_ALL,
+        )
+        return len(sessions)
+
+    def revoke_current_session_on_logout(
+        self,
+        request: HttpRequest,
+    ) -> bool:
+        user = getattr(request, 'user', None)
+        session_key = getattr(request.session, 'session_key', None)
+        if not isinstance(user, User) or not session_key:
+            return False
+
+        user_id = user.pk
+        session_key_str = str(session_key)
+        revoked_sid: str | None = None
+        with transaction.atomic():
+            session = self.repository.lock_active_by_session_key(
+                user_id,
+                session_key_str,
+            )
+            if session is None:
+                return False
+            self.repository.bulk_mark_revoked(
+                [session],
+                now=timezone.now(),
+                reason=UserSession.RevokedReason.LOGOUT,
+            )
+            revoked_sid = str(session.sid)
+
+            def _cleanup_logout_cache(
+                key: str = session_key_str,
+                uid: int = user_id,
+            ) -> None:
+                _mark_keys_revoked_in_cache(uid, [key])
+
+            transaction.on_commit(_cleanup_logout_cache)
+
+        logger.info(
+            'user_session_logout',
+            user_id=user_id,
+            sid=revoked_sid,
+            reason=UserSession.RevokedReason.LOGOUT,
+        )
+        return True
+
+    def cleanup_expired_sessions(
+        self,
+        now: datetime | None = None,
+    ) -> int:
+        current_time = now or timezone.now()
+        self.expire_stale_web_sessions(now=current_time)
+        cutoff = current_time - timedelta(days=USER_SESSION_RETENTION_DAYS)
+        deleted = self.repository.delete_revoked_before(cutoff)
+        logger.info(
+            'user_sessions_cleanup_completed',
+            deleted=deleted,
+            cutoff=cutoff.isoformat(),
+        )
+        return deleted

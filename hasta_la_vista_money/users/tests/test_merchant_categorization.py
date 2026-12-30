@@ -877,17 +877,19 @@ class MerchantCategoryKeyMigrationTest(TransactionTestCase):
         self.executor = MigrationExecutor(transaction.get_connection())
         self.executor.migrate(self.migrate_from)
         old_apps = self.executor.loader.project_state(self.migrate_from).apps
-        self.user = User.objects.create_user(
+        old_user_model = old_apps.get_model('users', 'User')
+        old_category_model = old_apps.get_model('transactions', 'Category')
+        self.user = old_user_model.objects.create(
             username='merchant-key-migration',
             password='pass',  # nosec B106: test-only password
         )
-        self.older_category = Category.objects.create(
-            user=self.user,
+        self.older_category = old_category_model.objects.create(
+            user_id=self.user.pk,
             name='Продукты',
             type='expense',
         )
-        self.newer_category = Category.objects.create(
-            user=self.user,
+        self.newer_category = old_category_model.objects.create(
+            user_id=self.user.pk,
             name='Супермаркеты',
             type='expense',
         )

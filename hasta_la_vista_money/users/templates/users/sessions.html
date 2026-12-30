@@ -1,0 +1,195 @@
+{% extends 'base.html' %}
+{% load i18n %}
+{% load static %}
+{% load word_hash %}
+
+{% block title %}{% translate 'Активные сессии' %}{% endblock %}
+
+{% block content %}
+<div class="profile-app" hx-history="false">
+    <div class="profile-wrap">
+        <header class="profile-page-header flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+            <div class="space-y-2">
+                <a href="{% url 'users:profile' user.pk %}?tab=settings" class="inline-flex items-center gap-1.5 text-sm font-medium text-base-content/70 transition-colors hover:text-base-content">
+                    {% include 'partials/_icon.html' with icon='arrow-left' class='w-4 h-4' %}
+                    <span>{% translate 'Назад в профиль' %}</span>
+                </a>
+                <h1 class="profile-title">{% translate 'Активные сессии' %}</h1>
+                <p class="max-w-2xl text-sm text-base-content/70">
+                    {% translate 'Управляйте устройствами, с которых выполнен вход в ваш аккаунт. Доступ прекращается сразу после завершения сессии.' %}
+                </p>
+            </div>
+            <button
+                type="button"
+                class="btn btn-error btn-outline btn-sm shrink-0 self-start sm:self-auto"
+                data-session-dialog-open="revoke-all-sessions-dialog"
+            >
+                {% include 'partials/_icon.html' with icon='logout' class='w-4 h-4' %}
+                <span>{% translate 'Завершить все остальные сессии' %}</span>
+            </button>
+        </header>
+
+        <section class="profile-panel p-5 sm:p-6 space-y-6">
+            <div class="flex items-center justify-between gap-3">
+                <h2 class="profile-section-title mb-0">{% translate 'Действующие входы' %}</h2>
+                <span class="badge badge-neutral badge-sm tabular-nums">{{ active_sessions|length }}</span>
+            </div>
+
+            {% if active_sessions %}
+                <ul class="divide-y divide-base-300/70">
+                    {% for item in active_sessions %}
+                        {% with session=item.session %}
+                            <li class="py-4 first:pt-0 last:pb-0 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                                <div class="min-w-0 space-y-1.5">
+                                    <div class="flex flex-wrap items-center gap-2">
+                                        <span class="font-semibold text-base-content">
+                                            {{ session.device_label|default:_('Неизвестное устройство') }}
+                                        </span>
+                                        <span class="badge badge-ghost badge-sm">
+                                            {{ session.get_channel_display }}
+                                        </span>
+                                        {% if item.is_current %}
+                                            <span class="badge badge-success badge-sm">
+                                                {% translate 'Текущая' %}
+                                            </span>
+                                        {% endif %}
+                                    </div>
+                                    <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-base-content/70">
+                                        <span class="inline-flex items-center gap-1 tabular-nums">
+                                            {% include 'partials/_icon.html' with icon='location-marker' class='w-3.5 h-3.5 shrink-0' %}
+                                            <span>{{ session.ip_address|default:'—' }}</span>
+                                        </span>
+                                        <span class="tabular-nums">
+                                            {% translate 'Вход' %}: {{ session.created_at|date:'d.m.Y H:i' }}
+                                        </span>
+                                        <span class="tabular-nums">
+                                            {% translate 'Активность' %}: {{ session.last_seen_at|date:'d.m.Y H:i' }}
+                                        </span>
+                                    </div>
+                                </div>
+
+                                {% if not item.is_current %}
+                                    <div class="shrink-0">
+                                        <button
+                                            type="button"
+                                            class="btn btn-error btn-ghost btn-sm"
+                                            data-session-dialog-open="revoke-session-{{ session.sid }}"
+                                        >
+                                            {% include 'partials/_icon.html' with icon='x-circle' class='w-4 h-4' %}
+                                            <span>{% translate 'Завершить' %}</span>
+                                        </button>
+                                    </div>
+
+                                    <dialog id="revoke-session-{{ session.sid }}" class="modal" data-session-dialog>
+                                        <div class="modal-box max-w-md space-y-4">
+                                            <h3 class="text-lg font-semibold text-base-content">
+                                                {% translate 'Завершить сессию?' %}
+                                            </h3>
+                                            <p class="text-sm text-base-content/75">
+                                                {% translate 'Устройство' %}: <span class="font-medium text-base-content">{{ session.device_label|default:_('Неизвестное устройство') }}</span>
+                                                {% if session.ip_address %}
+                                                    <span class="tabular-nums">({{ session.ip_address }})</span>
+                                                {% endif %}
+                                            </p>
+                                            <p class="text-sm text-base-content/70">
+                                                {% translate 'На следующем запросе это устройство потеряет доступ и должно будет войти заново.' %}
+                                            </p>
+                                            <div class="modal-action mt-2">
+                                                <button type="button" class="btn btn-ghost btn-sm" data-session-dialog-close>
+                                                    {% translate 'Отмена' %}
+                                                </button>
+                                                <form method="post" action="{% url 'users:session_revoke' session.sid %}">
+                                                    {% csrf_token %}
+                                                    <button type="submit" class="btn btn-error btn-sm">
+                                                        {% translate 'Завершить' %}
+                                                    </button>
+                                                </form>
+                                            </div>
+                                        </div>
+                                        <form method="dialog" class="modal-backdrop">
+                                            <button type="submit">{% translate 'Закрыть' %}</button>
+                                        </form>
+                                    </dialog>
+                                {% endif %}
+                            </li>
+                        {% endwith %}
+                    {% endfor %}
+                </ul>
+            {% else %}
+                <p class="text-sm text-base-content/70">
+                    {% translate 'Активных сессий не найдено.' %}
+                </p>
+            {% endif %}
+        </section>
+
+        <dialog id="revoke-all-sessions-dialog" class="modal" data-session-dialog>
+            <div class="modal-box max-w-md space-y-4">
+                <h3 class="text-lg font-semibold text-base-content">
+                    {% translate 'Завершить все остальные сессии?' %}
+                </h3>
+                <p class="text-sm text-base-content/70">
+                    {% translate 'Все активные входы, кроме текущего браузера, будут немедленно закрыты.' %}
+                </p>
+                <div class="modal-action mt-2">
+                    <button type="button" class="btn btn-ghost btn-sm" data-session-dialog-close>
+                        {% translate 'Отмена' %}
+                    </button>
+                    <form method="post" action="{% url 'users:sessions_revoke_others' %}">
+                        {% csrf_token %}
+                        <button type="submit" class="btn btn-error btn-sm">
+                            {% translate 'Завершить все остальные' %}
+                        </button>
+                    </form>
+                </div>
+            </div>
+            <form method="dialog" class="modal-backdrop">
+                <button type="submit">{% translate 'Закрыть' %}</button>
+            </form>
+        </dialog>
+
+        <section class="profile-panel p-5 sm:p-6 mt-6 space-y-4">
+            <div class="flex items-center justify-between gap-3">
+                <h2 class="profile-section-title mb-0">{% translate 'Недавние завершённые' %}</h2>
+                <span class="text-xs text-base-content/60">{% translate 'За последние 30 дней' %}</span>
+            </div>
+
+            {% if recent_revoked %}
+                <div class="overflow-x-auto">
+                    <table class="table table-sm w-full">
+                        <thead>
+                            <tr>
+                                <th>{% translate 'Устройство' %}</th>
+                                <th>{% translate 'Канал' %}</th>
+                                <th>{% translate 'IP-адрес' %}</th>
+                                <th>{% translate 'Завершена' %}</th>
+                                <th>{% translate 'Причина' %}</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for session in recent_revoked %}
+                                <tr>
+                                    <td class="font-medium text-base-content">
+                                        {{ session.device_label|default:_('Неизвестное устройство') }}
+                                    </td>
+                                    <td>{{ session.get_channel_display }}</td>
+                                    <td class="tabular-nums">{{ session.ip_address|default:'—' }}</td>
+                                    <td class="tabular-nums">{{ session.revoked_at|date:'d.m.Y H:i' }}</td>
+                                    <td>{{ session.get_revoked_reason_display|default:'—' }}</td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            {% else %}
+                <p class="text-sm text-base-content/70">
+                    {% translate 'За последние 30 дней завершённых сессий не было.' %}
+                </p>
+            {% endif %}
+        </section>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+    <script nonce="{{request.csp_nonce}}" src="{% static 'js/dist/pages/sessions.js' %}?v={% word_hash %}"></script>
+{% endblock %}

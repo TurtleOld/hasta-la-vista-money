@@ -224,16 +224,16 @@ class ProductCategoryMigrationTest(TransactionTestCase):
     migrate_to = [('receipts', '0015_productcategory_and_more')]
 
     def setUp(self) -> None:
-        self.executor = MigrationExecutor(transaction.get_connection())
-        self.executor.migrate(self.migrate_from)
-        old_apps = self.executor.loader.project_state(self.migrate_from).apps
-        old_product_model = old_apps.get_model('receipts', 'Product')
         post_save.disconnect(seed_product_categories_for_new_user, sender=User)
         self.user = User.objects.create_user(
             username='migration-user',
             password='pass',  # nosec B106: test-only password
             theme='auto',
         )
+        self.executor = MigrationExecutor(transaction.get_connection())
+        self.executor.migrate(self.migrate_from)
+        old_apps = self.executor.loader.project_state(self.migrate_from).apps
+        old_product_model = old_apps.get_model('receipts', 'Product')
         old_product_model.objects.create(
             user_id=self.user.pk,
             product_name='Курица',

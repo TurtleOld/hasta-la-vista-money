@@ -159,7 +159,7 @@ class LoginUser(SuccessMessageMixin[UserLoginForm], LoginView):
 
 
 class LogoutUser(LogoutView, SuccessMessageMixin[BaseForm]):
-    def dispatch(
+    def post(
         self,
         request: HttpRequest,
         *args: Any,
@@ -171,7 +171,7 @@ class LogoutUser(LogoutView, SuccessMessageMixin[BaseForm]):
             constants.SUCCESS_MESSAGE_LOGOUT,
         )
         blacklist_refresh_token(get_refresh_token_from_cookie(request))
-        response = super().dispatch(request, *args, **kwargs)
+        response = super().post(request, *args, **kwargs)
         return clear_auth_cookies(response)
 
 
@@ -284,7 +284,7 @@ class SetPasswordUserView(LoginRequiredMixin, PasswordChangeView):
             gettext('Пароль успешно установлен для пользователя %(user)s')
             % {'user': form.user},
         )
-        return super().form_valid(form)
+        return redirect(self.get_success_url())
 
     def get_success_url(self) -> str:
         return str(

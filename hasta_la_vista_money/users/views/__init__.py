@@ -43,6 +43,11 @@ from hasta_la_vista_money.users.views.profile import (
     UserStatisticsExportView,
     UserStatisticsView,
 )
+from hasta_la_vista_money.users.views.sessions import (
+    UserSessionRevokeAllOthersView,
+    UserSessionRevokeView,
+    UserSessionsView,
+)
 
 __all__ = [
     'AuthRequest',
@@ -69,6 +74,9 @@ __all__ = [
     'SetPasswordUserView',
     'SwitchThemeView',
     'UpdateUserView',
+    'UserSessionRevokeAllOthersView',
+    'UserSessionRevokeView',
+    'UserSessionsView',
     'UserStatisticsExportView',
     'UserStatisticsView',
     'cache',

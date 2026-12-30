@@ -6,6 +6,7 @@ including dashboard widgets and admin configurations.
 
 from datetime import datetime, timedelta
 from typing import Any
+from uuid import uuid4
 
 from django.contrib import admin
 from django.contrib.auth.models import AbstractUser, Group
@@ -22,6 +23,7 @@ from django.db.models import (
     DecimalField,
     FileField,
     ForeignKey,
+    GenericIPAddressField,
     Index,
     IntegerField,
     JSONField,
@@ -45,6 +47,7 @@ from hasta_la_vista_money.constants import (
     STATEMENT_RETENTION_DAYS,
     STATEMENT_RETENTION_DAYS_MAX,
     STATEMENT_RETENTION_DAYS_MIN,
+    USER_SESSION_MAX_UA_LENGTH,
 )
 from hasta_la_vista_money.core.upload_paths import bank_statement_upload_to
 
@@ -88,6 +91,7 @@ class User(AbstractUser):
         ],
         verbose_name=_('Срок хранения банковских данных, дни'),
     )
+    sessions_valid_after = DateTimeField(null=True, blank=True)
 
     def __str__(self) -> str:
         """Return string representation of the user.
@@ -800,6 +804,80 @@ class FamilyInvite(Model):
 
     def __str__(self) -> str:
         return f'{self.group.name}: {self.role}'
+
+
+class UserSession(Model):
+    """Active and recently revoked user authentication session."""
+
+    class Channel(TextChoices):
+        WEB = 'web', _('Веб')
+        API = 'api', _('API')
+
+    class RevokedReason(TextChoices):
+        LOGOUT = 'logout', _('Выход из аккаунта')
+        REVOKED_BY_USER = 'revoked_by_user', _('Завершена пользователем')
+        REVOKED_ALL = 'revoked_all', _('Завершены все остальные')
+        PASSWORD_CHANGED = 'password_changed', _('Изменён пароль')
+        PASSWORD_RESET = 'password_reset', _('Сброс пароля')
+        EXPIRED = 'expired', _('Истёк срок действия')
+
+    sid = UUIDField(default=uuid4, unique=True, editable=False)
+    user = ForeignKey(
+        User,
+        on_delete=CASCADE,
+        related_name='sessions',
+    )
+    channel = CharField(
+        max_length=16,
+        choices=Channel.choices,
+        default=Channel.WEB,
+    )
+    session_key = CharField(
+        max_length=128,
+        blank=True,
+        default='',
+        db_index=True,
+    )
+    user_agent = CharField(
+        max_length=USER_SESSION_MAX_UA_LENGTH,
+        blank=True,
+        default='',
+    )
+    browser = CharField(max_length=64, blank=True, default='')
+    os = CharField(max_length=64, blank=True, default='')
+    device_label = CharField(max_length=128, blank=True, default='')
+    ip_address = GenericIPAddressField(null=True, blank=True)
+    ip_subnet = CharField(max_length=64, blank=True, default='')
+    created_at = DateTimeField(default=timezone.now)
+    last_seen_at = DateTimeField(default=timezone.now)
+    revoked_at = DateTimeField(null=True, blank=True)
+    revoked_reason = CharField(
+        max_length=32,
+        choices=RevokedReason.choices,
+        blank=True,
+        default='',
+    )
+
+    class Meta:
+        ordering = ['-last_seen_at', '-id']
+        constraints = [
+            UniqueConstraint(
+                fields=['session_key'],
+                condition=Q(channel='web') & ~Q(session_key=''),
+                name='unique_web_user_session_key',
+            ),
+        ]
+        indexes = [
+            Index(
+                fields=['user', 'revoked_at', '-last_seen_at'],
+                name='users_sess_user_rev_seen_idx',
+            ),
+        ]
+        verbose_name = _('Сессия пользователя')
+        verbose_name_plural = _('Сессии пользователей')
+
+    def __str__(self) -> str:
+        return f'{self.user.username} ({self.channel}, {self.sid})'
 
 
 class TokenAdmin(admin.ModelAdmin[Any]):
