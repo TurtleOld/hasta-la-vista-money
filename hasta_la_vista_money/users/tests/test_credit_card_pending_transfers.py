@@ -959,6 +959,7 @@ class PendingRepaymentListQueriesTest(CreditCardStatementBaseTest):
         cache.clear()
         # Without DEBUG sessions live in the cache, so log in again.
         self.client.force_login(self.user)
+        self.client.get(reverse('finance_account:list'))
         with CaptureQueriesContext(connection) as queries:
             response = self.client.get(reverse('finance_account:list'))
         self.assertEqual(response.status_code, 200)

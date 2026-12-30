@@ -26,6 +26,7 @@ from hasta_la_vista_money.users.protocols.services import (
     StatementCoverageServiceProtocol,
     StatementMarkupServiceProtocol,
     StatementRowLinkServiceProtocol,
+    UserSessionServiceProtocol,
     UserStatisticsServiceProtocol,
 )
 from hasta_la_vista_money.users.repositories.dashboard_widget_repository import (  # noqa: E501
@@ -45,6 +46,9 @@ from hasta_la_vista_money.users.repositories.statement_row_repository import (
 )
 from hasta_la_vista_money.users.repositories.statistics_repository import (
     StatisticsRepository,
+)
+from hasta_la_vista_money.users.repositories.user_session_repository import (
+    UserSessionRepository,
 )
 from hasta_la_vista_money.users.services.accounting_control import (
     AccountingControlService,
@@ -87,6 +91,9 @@ from hasta_la_vista_money.users.services.statement_row_links import (
 )
 from hasta_la_vista_money.users.services.statistics import (
     UserStatisticsService,
+)
+from hasta_la_vista_money.users.services.user_session import (
+    UserSessionService,
 )
 
 
@@ -235,5 +242,13 @@ class UsersContainer(containers.DeclarativeContainer):
             ),
             scheduler=password_reset_scheduler,
             rate_limiter=password_reset_rate_limiter,
+        )
+    )
+
+    user_session_repository = providers.Singleton(UserSessionRepository)
+    user_session_service: providers.Factory[UserSessionServiceProtocol] = (
+        providers.Factory(
+            UserSessionService,
+            repository=user_session_repository,
         )
     )

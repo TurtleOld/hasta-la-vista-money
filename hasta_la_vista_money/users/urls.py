@@ -20,6 +20,9 @@ from hasta_la_vista_money.users.views import (
     SetPasswordUserView,
     SwitchThemeView,
     UpdateUserView,
+    UserSessionRevokeAllOthersView,
+    UserSessionRevokeView,
+    UserSessionsView,
     UserStatisticsExportView,
     UserStatisticsView,
 )
@@ -30,6 +33,17 @@ urlpatterns = [
     path('registration/', CreateUser.as_view(), name='registration'),
     path('profile/<int:pk>/', ListUsers.as_view(), name='profile'),
     path('profile/password/', SetPasswordUserView.as_view(), name='password'),
+    path('profile/sessions/', UserSessionsView.as_view(), name='sessions'),
+    path(
+        'profile/sessions/revoke-others/',
+        UserSessionRevokeAllOthersView.as_view(),
+        name='sessions_revoke_others',
+    ),
+    path(
+        'profile/sessions/<uuid:sid>/revoke/',
+        UserSessionRevokeView.as_view(),
+        name='session_revoke',
+    ),
     path('login/', LoginUser.as_view(), name='login'),
     path(
         'password-reset/',

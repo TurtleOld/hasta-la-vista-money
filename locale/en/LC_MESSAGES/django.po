@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Hasta La Vista Money\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-27 09:36+0300\n"
+"POT-Creation-Date: 2026-12-30 09:50+0300\n"
 "PO-Revision-Date: 2026-12-05 11:06+0300\n"
 "Last-Translator: \n"
 "Language-Team: English\n"
@@ -101,10 +101,10 @@ msgstr "Currency"
 #: hasta_la_vista_money/notifications/models.py:191
 #: hasta_la_vista_money/notifications/models.py:357
 #: hasta_la_vista_money/notifications/models.py:457
-#: hasta_la_vista_money/notifications/models.py:504
+#: hasta_la_vista_money/notifications/models.py:512
 #: hasta_la_vista_money/system/models.py:83
 #: hasta_la_vista_money/users/forms.py:373
-#: hasta_la_vista_money/users/templates/users/profile.html:20
+#: hasta_la_vista_money/users/templates/users/profile.html:21
 #: hasta_la_vista_money/users/templates/users/set_password.html:20
 msgid "Пользователь"
 msgstr "User"
@@ -127,7 +127,7 @@ msgstr "User for whom the date list is maintained"
 #: hasta_la_vista_money/users/templates/users/statistics.html:476
 #: hasta_la_vista_money/users/templates/users/statistics.html:509
 #: hasta_la_vista_money/users/templates/users/statistics.html:833
-#: hasta_la_vista_money/users/templates/users/statistics.html:872
+#: hasta_la_vista_money/users/templates/users/statistics.html:873
 msgid "Дата"
 msgstr "Date"
 
@@ -173,7 +173,7 @@ msgstr "User for whom planning is maintained"
 #: hasta_la_vista_money/finance_account/templates/finance_account/partials/_finances_list.html:5
 #: hasta_la_vista_money/finance_account/templates/finance_account/partials/_finances_toolbar.html:89
 #: hasta_la_vista_money/notifications/models.py:62
-#: hasta_la_vista_money/notifications/models.py:668
+#: hasta_la_vista_money/notifications/models.py:676
 #: hasta_la_vista_money/notifications/services/telegram_quick_entry_service.py:91
 #: hasta_la_vista_money/receipts/forms.py:370
 #: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_results.html:52
@@ -206,7 +206,7 @@ msgstr "Transaction category"
 #: hasta_la_vista_money/finance_account/templates/finance_account/partials/_finances_list.html:7
 #: hasta_la_vista_money/finance_account/templates/finance_account/partials/_finances_toolbar.html:115
 #: hasta_la_vista_money/loan/templates/loan/components/_loan_results.html:186
-#: hasta_la_vista_money/notifications/services/telegram_receipt_service.py:115
+#: hasta_la_vista_money/notifications/services/telegram_receipt_service.py:129
 #: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_category_drilldown.html:64
 #: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_category_drilldown.html:98
 #: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_product_drilldown.html:39
@@ -228,7 +228,7 @@ msgstr "Transaction category"
 #: hasta_la_vista_money/users/templates/users/statistics.html:509
 #: hasta_la_vista_money/users/templates/users/statistics.html:687
 #: hasta_la_vista_money/users/templates/users/statistics.html:836
-#: hasta_la_vista_money/users/views/profile.py:363
+#: hasta_la_vista_money/users/views/profile.py:387
 msgid "Сумма"
 msgstr "Amount"
 
@@ -244,7 +244,7 @@ msgstr "Planned amount"
 #: hasta_la_vista_money/recurring/templates/recurring/partials/_rule_fields.html:5
 #: hasta_la_vista_money/users/templates/users/statistics.html:315
 #: hasta_la_vista_money/users/templates/users/statistics.html:835
-#: hasta_la_vista_money/users/views/profile.py:361
+#: hasta_la_vista_money/users/views/profile.py:385
 msgid "Тип"
 msgstr "Type"
 
@@ -318,7 +318,7 @@ msgstr "Date updated"
 #: hasta_la_vista_money/budget/templates/budget.html:5
 #: hasta_la_vista_money/notifications/models.py:264
 #: hasta_la_vista_money/templates/_mobile_menu.html:30
-#: hasta_la_vista_money/templates/header.html:53
+#: hasta_la_vista_money/templates/header.html:54
 #: hasta_la_vista_money/templates/partials/_site_tour_texts.html:19
 #: hasta_la_vista_money/users/services/summary_statistics_service.py:623
 msgid "Бюджет"
@@ -340,7 +340,7 @@ msgstr "The category must belong to the user."
 #: hasta_la_vista_money/budget/services/budget.py:355
 #: hasta_la_vista_money/budget/templates/budget/partials/_budget_limits.html:37
 #: hasta_la_vista_money/notifications/services/rules/budget_limit.py:196
-#: hasta_la_vista_money/notifications/services/telegram_command_service.py:474
+#: hasta_la_vista_money/notifications/services/telegram_command_service.py:524
 #: hasta_la_vista_money/users/services/monthly_statistics_service.py:831
 msgid "Общий лимит"
 msgstr "Overall limit"
@@ -379,7 +379,7 @@ msgstr "Income table"
 
 #: hasta_la_vista_money/budget/templates/budget.html:20
 #: hasta_la_vista_money/templates/_mobile_menu.html:42
-#: hasta_la_vista_money/templates/header.html:74
+#: hasta_la_vista_money/templates/header.html:75
 #: hasta_la_vista_money/templates/partials/_site_tour_texts.html:23
 #: hasta_la_vista_money/templates/partials/_site_tour_texts.html:75
 msgid "Статистика"
@@ -438,11 +438,11 @@ msgstr "Add months"
 #: hasta_la_vista_money/finance_account/templates/finance_account/partials/_finances_summary.html:5
 #: hasta_la_vista_money/finance_account/templates/finance_account/partials/_finances_toolbar.html:6
 #: hasta_la_vista_money/finance_account/views.py:910
-#: hasta_la_vista_money/notifications/services/telegram_command_service.py:524
+#: hasta_la_vista_money/notifications/services/telegram_command_service.py:574
 #: hasta_la_vista_money/recurring/templates/recurring/recurring_list.html:74
 #: hasta_la_vista_money/users/templates/users/statistics.html:257
-#: hasta_la_vista_money/users/templates/users/statistics.html:873
-#: hasta_la_vista_money/users/views/profile.py:371
+#: hasta_la_vista_money/users/templates/users/statistics.html:874
+#: hasta_la_vista_money/users/views/profile.py:395
 msgid "Доходы"
 msgstr "Income"
 
@@ -454,11 +454,11 @@ msgstr "Income"
 #: hasta_la_vista_money/finance_account/templates/finance_account/partials/_finances_summary.html:13
 #: hasta_la_vista_money/finance_account/templates/finance_account/partials/_finances_toolbar.html:7
 #: hasta_la_vista_money/finance_account/views.py:909
-#: hasta_la_vista_money/notifications/services/telegram_command_service.py:528
+#: hasta_la_vista_money/notifications/services/telegram_command_service.py:578
 #: hasta_la_vista_money/recurring/templates/recurring/recurring_list.html:73
 #: hasta_la_vista_money/users/templates/users/statistics.html:258
-#: hasta_la_vista_money/users/templates/users/statistics.html:874
-#: hasta_la_vista_money/users/views/profile.py:380
+#: hasta_la_vista_money/users/templates/users/statistics.html:875
+#: hasta_la_vista_money/users/views/profile.py:404
 msgid "Расходы"
 msgstr "Expenses"
 
@@ -473,9 +473,9 @@ msgstr "Budget tracking"
 
 #: hasta_la_vista_money/budget/templates/budget/partials/_budget_limits.html:23
 #: hasta_la_vista_money/budget/templates/budget/partials/_budget_matrix.html:33
-#: hasta_la_vista_money/users/views/profile.py:372
-#: hasta_la_vista_money/users/views/profile.py:381
-#: hasta_la_vista_money/users/views/profile.py:390
+#: hasta_la_vista_money/users/views/profile.py:396
+#: hasta_la_vista_money/users/views/profile.py:405
+#: hasta_la_vista_money/users/views/profile.py:414
 msgid "Факт"
 msgstr "Actual"
 
@@ -942,63 +942,63 @@ msgstr "November"
 msgid "Декабрь"
 msgstr "December"
 
-#: hasta_la_vista_money/constants.py:775
+#: hasta_la_vista_money/constants.py:778
 msgid "Счёт в архиве — выберите другой счёт"
 msgstr "Account is archived — choose another account"
 
-#: hasta_la_vista_money/constants.py:778
+#: hasta_la_vista_money/constants.py:781
 msgid "Поставить на паузу можно только активную регулярную операцию."
 msgstr "Only an active recurring transaction can be paused."
 
-#: hasta_la_vista_money/constants.py:781
+#: hasta_la_vista_money/constants.py:784
 msgid "Возобновить можно только регулярную операцию на паузе."
 msgstr "Only a paused recurring transaction can be resumed."
 
-#: hasta_la_vista_money/constants.py:784
+#: hasta_la_vista_money/constants.py:787
 msgid "Дата следующего исполнения позже даты остановки расписания."
 msgstr "The next occurrence date is after the schedule end date."
 
-#: hasta_la_vista_money/constants.py:787
+#: hasta_la_vista_money/constants.py:790
 msgid "Все повторения этой регулярной операции уже запланированы."
 msgstr "All occurrences of this recurring transaction are already scheduled."
 
-#: hasta_la_vista_money/constants.py:790
+#: hasta_la_vista_money/constants.py:793
 msgid "Эта регулярная операция уже завершена."
 msgstr "This recurring transaction is already completed."
 
-#: hasta_la_vista_money/constants.py:793
+#: hasta_la_vista_money/constants.py:796
 msgid "Завершённую регулярную операцию нельзя изменить."
 msgstr "A completed recurring transaction cannot be edited."
 
-#: hasta_la_vista_money/constants.py:796
+#: hasta_la_vista_money/constants.py:799
 msgid "Расписание изменилось во время операции. Повторите попытку."
 msgstr "The schedule changed during the operation. Please try again."
 
-#: hasta_la_vista_money/constants.py:799
+#: hasta_la_vista_money/constants.py:802
 msgid "Регулярная операция изменена."
 msgstr "Recurring transaction updated."
 
-#: hasta_la_vista_money/constants.py:802
+#: hasta_la_vista_money/constants.py:805
 msgid "Регулярная операция поставлена на паузу."
 msgstr "Recurring transaction paused."
 
-#: hasta_la_vista_money/constants.py:805
+#: hasta_la_vista_money/constants.py:808
 msgid "Регулярная операция возобновлена."
 msgstr "Recurring transaction resumed."
 
-#: hasta_la_vista_money/constants.py:808
+#: hasta_la_vista_money/constants.py:811
 msgid "Регулярная операция завершена."
 msgstr "Recurring transaction completed."
 
-#: hasta_la_vista_money/constants.py:821
+#: hasta_la_vista_money/constants.py:824
 msgid "Операция добавлена и связана с плановой операцией."
 msgstr "Transaction added and linked to the planned transaction."
 
-#: hasta_la_vista_money/constants.py:824
+#: hasta_la_vista_money/constants.py:827
 msgid "Предложение скрыто: эта операция не относится к плановой."
 msgstr "Suggestion dismissed: this transaction does not match the planned one."
 
-#: hasta_la_vista_money/constants.py:827
+#: hasta_la_vista_money/constants.py:830
 msgid "Аннулирование события тела вклада."
 msgstr "Deposit principal event voided."
 
@@ -2176,7 +2176,7 @@ msgstr "Transaction type"
 #: hasta_la_vista_money/notifications/services/telegram_quick_entry_service.py:97
 #: hasta_la_vista_money/recurring/forms.py:489
 #: hasta_la_vista_money/system/audit_registry.py:172
-#: hasta_la_vista_money/users/views/profile.py:362
+#: hasta_la_vista_money/users/views/profile.py:386
 msgid "Описание"
 msgstr "Description"
 
@@ -2787,7 +2787,7 @@ msgstr "New rate period"
 #: hasta_la_vista_money/finance_account/templates/finance_account/_balance_trend_widget_body.html:31
 #: hasta_la_vista_money/finance_account/templates/finance_account/account.html:76
 #: hasta_la_vista_money/notifications/models.py:252
-#: hasta_la_vista_money/notifications/services/telegram_command_service.py:368
+#: hasta_la_vista_money/notifications/services/telegram_command_service.py:393
 msgid "Вклады"
 msgstr "Deposits"
 
@@ -2884,7 +2884,7 @@ msgstr "Payment method"
 #: hasta_la_vista_money/loan/templates/loan/components/_loan_results.html:241
 #: hasta_la_vista_money/notifications/models.py:74
 #: hasta_la_vista_money/notifications/models.py:379
-#: hasta_la_vista_money/notifications/models.py:674
+#: hasta_la_vista_money/notifications/models.py:682
 #: hasta_la_vista_money/recurring/models.py:162
 #: hasta_la_vista_money/recurring/models.py:273
 #: hasta_la_vista_money/system/audit_registry.py:283
@@ -3067,7 +3067,7 @@ msgstr "No discrepancy"
 #: hasta_la_vista_money/finance_account/templates/finance_account/accounting_control.html:251
 #: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_upload.html:134
 #: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_upload.html:208
-#: hasta_la_vista_money/users/models.py:191
+#: hasta_la_vista_money/users/models.py:195
 #: hasta_la_vista_money/users/services/accounting_control.py:393
 #: hasta_la_vista_money/users/services/statement_balance_verification.py:605
 msgid "Расхождение"
@@ -3458,6 +3458,8 @@ msgstr "Card payment"
 #: hasta_la_vista_money/transactions/templates/transactions/partials/_category_tree_item_form.html:38
 #: hasta_la_vista_money/users/templates/users/dashboard.html:181
 #: hasta_la_vista_money/users/templates/users/join_family_group.html:15
+#: hasta_la_vista_money/users/templates/users/sessions.html:101
+#: hasta_la_vista_money/users/templates/users/sessions.html:138
 msgid "Отмена"
 msgstr "Cancel"
 
@@ -3498,25 +3500,25 @@ msgstr ""
 msgid "Произошла ошибка при загрузке файла: %(error)s"
 msgstr "Could not upload the file: %(error)s"
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:627
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:640
 msgid "Выберите строки одного направления, кроме своих переводов."
 msgstr ""
 "Select rows with the same direction of funds and exclude transfers between "
 "your accounts."
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:629
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:642
 msgid "Выберите категорию подходящего типа."
 msgstr "Select a category of the appropriate type."
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:630
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:643
 msgid "Выберите свой счёт для перевода."
 msgstr "Select one of your accounts for the transfer."
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:631
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:644
 msgid "Номер счёта выбранного счёта не подходит."
 msgstr "The selected account number does not match."
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:633
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:646
 msgid ""
 "Плановая операция уже выполнена или не подходит. Проведите строку без "
 "связывания."
@@ -3524,7 +3526,7 @@ msgstr ""
 "The planned transaction is already completed or no longer matches. Post the "
 "row without linking."
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:637
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:650
 msgid ""
 "Не удалось распознать плановую операцию для строки. Строка осталась "
 "неразмеченной."
@@ -3532,84 +3534,84 @@ msgstr ""
 "Could not recognize the planned transaction for this row. The row remains "
 "unmarked."
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:642
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:655
 msgid "Строка уже размечена или срок разметки истёк."
 msgstr ""
 "This row has already been categorized or its categorization deadline has "
 "passed."
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:791
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:804
 msgid "Выберите категорию хотя бы для одной строки."
 msgstr "Select a category for at least one row."
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:804
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:817
 #, python-format
 msgid "Размечено строк: %(count)s"
 msgstr "Rows categorized: %(count)s"
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:809
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:822
 #, python-format
 msgid "Не удалось разметить строк: %(count)s"
 msgstr "Rows that could not be categorized: %(count)s"
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:868
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:881
 msgid "Не удалось провести строки."
 msgstr "Could not post the selected rows."
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:895
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:908
 #, python-format
 msgid "Проведено строк: %(count)s"
 msgstr "Rows posted: %(count)s"
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:900
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:913
 #, python-format
 msgid "Не удалось провести строк: %(count)s"
 msgstr "Rows that could not be posted: %(count)s"
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:925
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:938
 #, python-format
 msgid "Отмечено уже учтённых строк: %(count)s"
 msgstr "Already recorded rows marked: %(count)s"
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:962
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:975
 msgid "Строка уже вернулась в обработку или срок истёк."
 msgstr ""
 "This row has already returned to processing or its deadline has passed."
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:1024
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:1037
 msgid "Такая категория уже существует."
 msgstr "This category already exists."
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:1097
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:1110
 msgid "Выберите учтённую операцию перед подтверждением."
 msgstr "Select a recorded transaction before confirming."
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:1169
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:1182
 msgid "Срок сверки выписки истёк."
 msgstr "The statement reconciliation deadline has passed."
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:1174
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:1187
 msgid "Выбранная операция больше не подходит."
 msgstr "The chosen transaction no longer fits."
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:1178
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:1191
 msgid "Строка выписки связана с выбранной операцией."
 msgstr "The statement row is linked to the chosen transaction."
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:1234
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:1271
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:1247
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:1284
 msgid "У строки выписки пока нет операции для связывания."
 msgstr "This statement row has no transaction to link yet."
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:1248
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:1261
 msgid "Плановая операция связана с операцией выписки."
 msgstr "Planned transaction linked to the statement transaction."
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:1489
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:1502
 msgid "Погашение связано с переводом."
 msgstr "The repayment is linked to a transfer."
 
-#: hasta_la_vista_money/finance_account/bank_statement_views.py:1496
+#: hasta_la_vista_money/finance_account/bank_statement_views.py:1509
 msgid "Перевод не подходит для этой строки выписки."
 msgstr "The transfer does not match this statement row."
 
@@ -3792,7 +3794,7 @@ msgstr "Please select a file to upload."
 #: hasta_la_vista_money/finance_account/templates/finance_account/partials/_finances_list.html:6
 #: hasta_la_vista_money/finance_account/templates/finance_account/partials/_finances_toolbar.html:71
 #: hasta_la_vista_money/notifications/services/telegram_quick_entry_service.py:92
-#: hasta_la_vista_money/notifications/services/telegram_receipt_service.py:118
+#: hasta_la_vista_money/notifications/services/telegram_receipt_service.py:132
 #: hasta_la_vista_money/receipts/forms.py:593
 #: hasta_la_vista_money/receipts/forms.py:634
 #: hasta_la_vista_money/receipts/templates/receipts/filter.html:99
@@ -3881,7 +3883,7 @@ msgstr "Built-in bank"
 #: hasta_la_vista_money/finance_account/models.py:41
 #: hasta_la_vista_money/finance_account/templates/finance_account/_account_row.html:66
 #: hasta_la_vista_money/recurring/models.py:86
-#: hasta_la_vista_money/users/models.py:737
+#: hasta_la_vista_money/users/models.py:741
 msgid "Владелец"
 msgstr "Owner"
 
@@ -4025,7 +4027,7 @@ msgstr ""
 "account \"{to_account}\". "
 
 #: hasta_la_vista_money/finance_account/page_context_service.py:309
-#: hasta_la_vista_money/notifications/services/telegram_command_service.py:361
+#: hasta_la_vista_money/notifications/services/telegram_command_service.py:386
 msgid "Дебетовые и наличные"
 msgstr "Debit and cash"
 
@@ -4144,7 +4146,7 @@ msgstr "Deposits:"
 #: hasta_la_vista_money/finance_account/templates/finance_account/_account_dashboard_partial.html:46
 #: hasta_la_vista_money/finance_account/templates/finance_account/account.html:146
 #: hasta_la_vista_money/users/templates/users/statistics.html:247
-#: hasta_la_vista_money/users/views/profile.py:428
+#: hasta_la_vista_money/users/views/profile.py:452
 msgid "Календарь"
 msgstr "Calendar"
 
@@ -4461,7 +4463,7 @@ msgid "Общий лимит:"
 msgstr "Total limit:"
 
 #: hasta_la_vista_money/finance_account/templates/finance_account/_upcoming_payments.html:6
-#: hasta_la_vista_money/notifications/services/telegram_command_service.py:430
+#: hasta_la_vista_money/notifications/services/telegram_command_service.py:480
 msgid "К оплате за 14 дней"
 msgstr "Due in 14 days"
 
@@ -4522,7 +4524,7 @@ msgid "Уже проведено"
 msgstr "Already posted"
 
 #: hasta_la_vista_money/finance_account/templates/finance_account/account.html:127
-#: hasta_la_vista_money/users/models.py:415
+#: hasta_la_vista_money/users/models.py:419
 msgid "Не погашение"
 msgstr "Not a repayment"
 
@@ -4545,7 +4547,7 @@ msgstr "Recent transactions"
 #: hasta_la_vista_money/recurring/templates/recurring/recurring_list.html:32
 #: hasta_la_vista_money/templates/_bottom_nav.html:19
 #: hasta_la_vista_money/templates/partials/_site_tour_texts.html:49
-#: hasta_la_vista_money/users/models.py:412
+#: hasta_la_vista_money/users/models.py:416
 msgid "Новая операция"
 msgstr "New transaction"
 
@@ -4567,7 +4569,7 @@ msgstr "Transaction"
 #: hasta_la_vista_money/system/models.py:23
 #: hasta_la_vista_money/system/services/audit_feed.py:88
 #: hasta_la_vista_money/transactions/models.py:26
-#: hasta_la_vista_money/users/models.py:425
+#: hasta_la_vista_money/users/models.py:429
 #: hasta_la_vista_money/users/templates/users/statistics.html:350
 #: hasta_la_vista_money/users/templates/users/statistics.html:851
 msgid "Расход"
@@ -4582,7 +4584,7 @@ msgstr "Expense"
 #: hasta_la_vista_money/system/models.py:22
 #: hasta_la_vista_money/system/services/audit_feed.py:87
 #: hasta_la_vista_money/transactions/models.py:25
-#: hasta_la_vista_money/users/models.py:424
+#: hasta_la_vista_money/users/models.py:428
 #: hasta_la_vista_money/users/templates/users/statistics.html:348
 #: hasta_la_vista_money/users/templates/users/statistics.html:851
 msgid "Доход"
@@ -4790,7 +4792,7 @@ msgid "Ожидают решения"
 msgstr "Awaiting resolution"
 
 #: hasta_la_vista_money/finance_account/templates/finance_account/accounting_control.html:172
-#: hasta_la_vista_money/users/models.py:413
+#: hasta_la_vista_money/users/models.py:417
 msgid "Нужен перевод"
 msgstr "Transfer required"
 
@@ -4807,7 +4809,7 @@ msgid "Требует проверки (легаси-пропуски)"
 msgstr "Review required (unresolved legacy rows)"
 
 #: hasta_la_vista_money/finance_account/templates/finance_account/accounting_control.html:184
-#: hasta_la_vista_money/users/models.py:416
+#: hasta_la_vista_money/users/models.py:420
 msgid "Срок решения истёк"
 msgstr "Resolution deadline passed"
 
@@ -4885,7 +4887,7 @@ msgstr ""
 
 #: hasta_la_vista_money/finance_account/templates/finance_account/accounting_control.html:249
 #: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_upload.html:126
-#: hasta_la_vista_money/users/models.py:300
+#: hasta_la_vista_money/users/models.py:304
 msgid "Остаток по выписке"
 msgstr "Statement balance"
 
@@ -5094,7 +5096,7 @@ msgstr "Only for this transaction"
 #: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_markup.html:132
 #: hasta_la_vista_money/finance_account/templates/finance_account/partials/_merchant_rules.html:16
 #: hasta_la_vista_money/finance_account/templates/finance_account/partials/_merchant_rules.html:39
-#: hasta_la_vista_money/users/models.py:610
+#: hasta_la_vista_money/users/models.py:614
 msgid "Всегда спрашивать"
 msgstr "Always ask"
 
@@ -5124,9 +5126,9 @@ msgstr "Keep in records…"
 #: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_markup.html:153
 #: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_reconciliation.html:223
 #: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_reconciliation.html:228
-#: hasta_la_vista_money/users/models.py:411
-#: hasta_la_vista_money/users/models.py:414
-#: hasta_la_vista_money/users/models.py:421
+#: hasta_la_vista_money/users/models.py:415
+#: hasta_la_vista_money/users/models.py:418
+#: hasta_la_vista_money/users/models.py:425
 msgid "Уже учтена"
 msgstr "Already recorded"
 
@@ -5151,9 +5153,9 @@ msgstr "Pagination"
 #: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_upload.html:170
 #: hasta_la_vista_money/finance_account/templates/finance_account/partials/_finances_list.html:68
 #: hasta_la_vista_money/loan/templates/loan/components/_loan_results.html:117
-#: hasta_la_vista_money/notifications/services/telegram_quick_entry_service.py:595
-#: hasta_la_vista_money/notifications/services/telegram_quick_entry_service.py:691
-#: hasta_la_vista_money/notifications/services/telegram_receipt_service.py:432
+#: hasta_la_vista_money/notifications/services/telegram_quick_entry_service.py:597
+#: hasta_la_vista_money/notifications/services/telegram_quick_entry_service.py:702
+#: hasta_la_vista_money/notifications/services/telegram_receipt_service.py:466
 #: hasta_la_vista_money/recurring/templates/recurring/partials/_link_candidates.html:19
 #: hasta_la_vista_money/system/templates/system/auditlog.html:105
 #: hasta_la_vista_money/templates/404.html:46
@@ -5190,7 +5192,7 @@ msgstr "Statement reconciliation"
 #: hasta_la_vista_money/recurring/templates/recurring/recurring_resume.html:19
 #: hasta_la_vista_money/templates/_bottom_nav.html:16
 #: hasta_la_vista_money/templates/_mobile_menu.html:24
-#: hasta_la_vista_money/templates/header.html:43
+#: hasta_la_vista_money/templates/header.html:44
 #: hasta_la_vista_money/templates/partials/_site_tour_texts.html:17
 msgid "Финансы"
 msgstr "Finance"
@@ -5386,7 +5388,7 @@ msgstr "Next"
 
 #: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_upload.html:6
 #: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_upload.html:19
-#: hasta_la_vista_money/users/models.py:387
+#: hasta_la_vista_money/users/models.py:391
 msgid "Загрузка банковской выписки"
 msgstr "Bank statement upload"
 
@@ -5558,7 +5560,7 @@ msgid "Не удалось обработать выписку"
 msgstr "Could not process the statement"
 
 #: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_upload.html:207
-#: hasta_la_vista_money/users/models.py:190
+#: hasta_la_vista_money/users/models.py:194
 #: hasta_la_vista_money/users/services/accounting_control.py:420
 #: hasta_la_vista_money/users/services/statement_balance_verification.py:601
 msgid "Совпадает"
@@ -5592,7 +5594,7 @@ msgstr "Income and expenses"
 
 #: hasta_la_vista_money/finance_account/templates/finance_account/categories.html:31
 #: hasta_la_vista_money/templates/partials/_site_tour_texts.html:95
-#: hasta_la_vista_money/users/templates/users/profile.html:51
+#: hasta_la_vista_money/users/templates/users/profile.html:52
 msgid "Настройки"
 msgstr "Settings"
 
@@ -5908,10 +5910,10 @@ msgstr "Transfer between accounts"
 #: hasta_la_vista_money/receipts/templates/receipts/upload_image.html:14
 #: hasta_la_vista_money/templates/_bottom_nav.html:36
 #: hasta_la_vista_money/templates/_mobile_menu.html:18
-#: hasta_la_vista_money/templates/header.html:32
+#: hasta_la_vista_money/templates/header.html:33
 #: hasta_la_vista_money/templates/partials/_site_tour_texts.html:15
 #: hasta_la_vista_money/users/services/category_statistics_service.py:183
-#: hasta_la_vista_money/users/views/profile.py:413
+#: hasta_la_vista_money/users/views/profile.py:437
 msgid "Чеки"
 msgstr "Receipts"
 
@@ -6044,7 +6046,7 @@ msgid "Отменить исключение"
 msgstr "Undo exclusion"
 
 #: hasta_la_vista_money/finance_account/templates/finance_account/partials/_statement_exclusions.html:29
-#: hasta_la_vista_money/users/models.py:250
+#: hasta_la_vista_money/users/models.py:254
 msgid "Требует проверки"
 msgstr "Review required"
 
@@ -6500,7 +6502,7 @@ msgstr ""
 "adding the loan, a payment schedule will be automatically created"
 
 #: hasta_la_vista_money/loan/templates/loan/components/_export.html:6
-#: hasta_la_vista_money/users/templates/users/profile.html:162
+#: hasta_la_vista_money/users/templates/users/profile.html:167
 msgid "Экспорт данных"
 msgstr "Data export"
 
@@ -6583,7 +6585,7 @@ msgstr "By term (ascending)"
 #: hasta_la_vista_money/receipts/templates/receipts/receipts_block.html:15
 #: hasta_la_vista_money/receipts/templates/receipts/receipts_block.html:16
 #: hasta_la_vista_money/receipts/templates/receipts/receipts_block.html:82
-#: hasta_la_vista_money/users/models.py:738
+#: hasta_la_vista_money/users/models.py:742
 msgid "Просмотр"
 msgstr "View"
 
@@ -6687,6 +6689,8 @@ msgstr "Delete payment?"
 #: hasta_la_vista_money/loan/templates/loan/components/_loan_results.html:274
 #: hasta_la_vista_money/loan/templates/loan/modals/payment-options.html:181
 #: hasta_la_vista_money/receipts/templates/receipts/modal/instruction_modal.html:34
+#: hasta_la_vista_money/users/templates/users/sessions.html:112
+#: hasta_la_vista_money/users/templates/users/sessions.html:149
 #: hasta_la_vista_money/users/templates/users/statistics.html:486
 #: hasta_la_vista_money/users/templates/users/statistics.html:519
 msgid "Закрыть"
@@ -6703,7 +6707,7 @@ msgstr "Add payment"
 #: hasta_la_vista_money/loan/templates/loan/loan.html:9
 #: hasta_la_vista_money/notifications/models.py:248
 #: hasta_la_vista_money/templates/_mobile_menu.html:36
-#: hasta_la_vista_money/templates/header.html:63
+#: hasta_la_vista_money/templates/header.html:64
 #: hasta_la_vista_money/templates/partials/_site_tour_texts.html:21
 msgid "Кредиты"
 msgstr "Loans"
@@ -7203,16 +7207,16 @@ msgstr "Critical reminders from other family access members."
 msgid "В Email и Telegram суммы заменяются текстом без чисел."
 msgstr "In Email and Telegram amounts are replaced with text without numbers."
 
-#: hasta_la_vista_money/notifications/forms.py:196
+#: hasta_la_vista_money/notifications/forms.py:207
 msgid "Авто (последний использованный счёт)"
 msgstr "Auto (last used account)"
 
-#: hasta_la_vista_money/notifications/forms.py:197
+#: hasta_la_vista_money/notifications/forms.py:208
 #: hasta_la_vista_money/notifications/models.py:486
 msgid "Счёт по умолчанию для Telegram"
 msgstr "Default account for Telegram"
 
-#: hasta_la_vista_money/notifications/forms.py:199
+#: hasta_la_vista_money/notifications/forms.py:210
 msgid ""
 "Используется для быстрого ввода операций текстом, если счёт не указан в "
 "сообщении."
@@ -7327,7 +7331,7 @@ msgid "Версия возникновения"
 msgstr "Occurrence version"
 
 #: hasta_la_vista_money/notifications/models.py:82
-#: hasta_la_vista_money/notifications/models.py:663
+#: hasta_la_vista_money/notifications/models.py:671
 msgid "Ключ дедупликации"
 msgstr "Deduplication key"
 
@@ -7361,16 +7365,16 @@ msgstr "Service data"
 
 #: hasta_la_vista_money/notifications/models.py:142
 #: hasta_la_vista_money/notifications/models.py:351
-#: hasta_la_vista_money/notifications/models.py:547
+#: hasta_la_vista_money/notifications/models.py:555
 msgid "Уведомление"
 msgstr "Notification"
 
 #: hasta_la_vista_money/notifications/models.py:143
 #: hasta_la_vista_money/notifications/templates/notifications/notifications.html:13
 #: hasta_la_vista_money/notifications/templates/notifications/partials/_dropdown.html:7
-#: hasta_la_vista_money/templates/header.html:107
-#: hasta_la_vista_money/users/templates/users/profile.html:55
-#: hasta_la_vista_money/users/templates/users/profile.html:186
+#: hasta_la_vista_money/templates/header.html:109
+#: hasta_la_vista_money/users/templates/users/profile.html:56
+#: hasta_la_vista_money/users/templates/users/profile.html:192
 msgid "Уведомления"
 msgstr "Notifications"
 
@@ -7411,7 +7415,8 @@ msgid "Час еженедельной сводки"
 msgstr "Weekly summary hour"
 
 #: hasta_la_vista_money/notifications/models.py:244
-#: hasta_la_vista_money/notifications/services/telegram_command_service.py:364
+#: hasta_la_vista_money/notifications/services/telegram_command_service.py:389
+#: hasta_la_vista_money/notifications/services/telegram_command_service.py:416
 #: hasta_la_vista_money/users/templates/users/statistics.html:245
 msgid "Кредитные карты"
 msgstr "Credit cards"
@@ -7489,24 +7494,25 @@ msgid "Еженедельный итог"
 msgstr "Weekly summary"
 
 #: hasta_la_vista_money/notifications/models.py:340
-#: hasta_la_vista_money/users/models.py:175
+#: hasta_la_vista_money/users/models.py:179
 msgid "В очереди"
 msgstr "In queue"
 
 #: hasta_la_vista_money/notifications/models.py:341
 #: hasta_la_vista_money/notifications/models.py:389
-#: hasta_la_vista_money/notifications/models.py:684
+#: hasta_la_vista_money/notifications/models.py:692
 msgid "Отправлено"
 msgstr "Sent"
 
 #: hasta_la_vista_money/notifications/models.py:342
 #: hasta_la_vista_money/notifications/models.py:384
-#: hasta_la_vista_money/notifications/models.py:679
-#: hasta_la_vista_money/users/models.py:186
+#: hasta_la_vista_money/notifications/models.py:687
+#: hasta_la_vista_money/users/models.py:190
 msgid "Ошибка"
 msgstr "Error"
 
 #: hasta_la_vista_money/notifications/models.py:362
+#: hasta_la_vista_money/users/templates/users/sessions.html:166
 msgid "Канал"
 msgstr "Channel"
 
@@ -7531,7 +7537,7 @@ msgid "Логи доставки уведомлений"
 msgstr "Notification delivery logs"
 
 #: hasta_la_vista_money/notifications/models.py:463
-#: hasta_la_vista_money/notifications/models.py:540
+#: hasta_la_vista_money/notifications/models.py:548
 #: hasta_la_vista_money/receipts/models.py:766
 msgid "ID чата Telegram"
 msgstr "Telegram chat ID"
@@ -7541,114 +7547,118 @@ msgid "Имя пользователя Telegram"
 msgstr "Telegram username"
 
 #: hasta_la_vista_money/notifications/models.py:473
-#: hasta_la_vista_money/notifications/models.py:594
+#: hasta_la_vista_money/notifications/models.py:602
 msgid "Активно"
 msgstr "Active"
 
 #: hasta_la_vista_money/notifications/models.py:478
-#: hasta_la_vista_money/notifications/models.py:598
+#: hasta_la_vista_money/notifications/models.py:606
 msgid "Дата подключения"
 msgstr "Connected at"
 
-#: hasta_la_vista_money/notifications/models.py:492
+#: hasta_la_vista_money/notifications/models.py:494
+msgid "Последний счёт для чеков в Telegram"
+msgstr "Last account for Telegram receipts"
+
+#: hasta_la_vista_money/notifications/models.py:500
 msgid "Привязка Telegram"
 msgstr "Telegram connection"
 
-#: hasta_la_vista_money/notifications/models.py:493
+#: hasta_la_vista_money/notifications/models.py:501
 msgid "Привязки Telegram"
 msgstr "Telegram connections"
 
-#: hasta_la_vista_money/notifications/models.py:509
-#: hasta_la_vista_money/notifications/models.py:629
+#: hasta_la_vista_money/notifications/models.py:517
+#: hasta_la_vista_money/notifications/models.py:637
 msgid "Хеш токена"
 msgstr "Token hash"
 
-#: hasta_la_vista_money/notifications/models.py:511
-#: hasta_la_vista_money/notifications/models.py:631
+#: hasta_la_vista_money/notifications/models.py:519
+#: hasta_la_vista_money/notifications/models.py:639
 msgid "Истекает"
 msgstr "Expires at"
 
-#: hasta_la_vista_money/notifications/models.py:515
-#: hasta_la_vista_money/notifications/models.py:635
+#: hasta_la_vista_money/notifications/models.py:523
+#: hasta_la_vista_money/notifications/models.py:643
 msgid "Использован"
 msgstr "Used at"
 
-#: hasta_la_vista_money/notifications/models.py:520
+#: hasta_la_vista_money/notifications/models.py:528
 msgid "Токен привязки Telegram"
 msgstr "Telegram link token"
 
-#: hasta_la_vista_money/notifications/models.py:521
+#: hasta_la_vista_money/notifications/models.py:529
 msgid "Токены привязки Telegram"
 msgstr "Telegram link tokens"
 
-#: hasta_la_vista_money/notifications/models.py:538
+#: hasta_la_vista_money/notifications/models.py:546
 msgid "ID callback-запроса Telegram"
 msgstr "Telegram callback query ID"
 
-#: hasta_la_vista_money/notifications/models.py:551
+#: hasta_la_vista_money/notifications/models.py:559
 #: hasta_la_vista_money/system/models.py:102
 msgid "Действие"
 msgstr "Action"
 
-#: hasta_la_vista_money/notifications/models.py:556
+#: hasta_la_vista_money/notifications/models.py:564
 msgid "Событие кнопки Telegram"
 msgstr "Telegram callback event"
 
-#: hasta_la_vista_money/notifications/models.py:557
+#: hasta_la_vista_money/notifications/models.py:565
 msgid "События кнопок Telegram"
 msgstr "Telegram callback events"
 
-#: hasta_la_vista_money/notifications/models.py:568
-#: hasta_la_vista_money/notifications/models.py:618
+#: hasta_la_vista_money/notifications/models.py:576
+#: hasta_la_vista_money/notifications/models.py:626
 msgid "Семейная группа"
 msgstr "Family group"
 
-#: hasta_la_vista_money/notifications/models.py:572
+#: hasta_la_vista_money/notifications/models.py:580
 msgid "ID группового чата Telegram"
 msgstr "Telegram group chat ID"
 
-#: hasta_la_vista_money/notifications/models.py:578
+#: hasta_la_vista_money/notifications/models.py:586
 msgid "Название чата"
 msgstr "Chat title"
 
-#: hasta_la_vista_money/notifications/models.py:586
+#: hasta_la_vista_money/notifications/models.py:594
 msgid "Подключил"
 msgstr "Connected by"
 
-#: hasta_la_vista_money/notifications/models.py:590
-#: hasta_la_vista_money/users/templates/users/profile.html:311
+#: hasta_la_vista_money/notifications/models.py:598
+#: hasta_la_vista_money/users/templates/users/profile.html:333
 msgid "Слать критичные семейные уведомления"
 msgstr "Send critical family notifications"
 
-#: hasta_la_vista_money/notifications/models.py:603
+#: hasta_la_vista_money/notifications/models.py:611
 msgid "Семейный чат Telegram"
 msgstr "Family Telegram chat"
 
-#: hasta_la_vista_money/notifications/models.py:604
+#: hasta_la_vista_money/notifications/models.py:612
 msgid "Семейные чаты Telegram"
 msgstr "Family Telegram chats"
 
-#: hasta_la_vista_money/notifications/models.py:624
+#: hasta_la_vista_money/notifications/models.py:632
 msgid "Создал"
 msgstr "Created by"
 
-#: hasta_la_vista_money/notifications/models.py:640
+#: hasta_la_vista_money/notifications/models.py:648
 msgid "Токен привязки семейного чата Telegram"
 msgstr "Family Telegram chat link token"
 
-#: hasta_la_vista_money/notifications/models.py:641
+#: hasta_la_vista_money/notifications/models.py:649
 msgid "Токены привязки семейного чата Telegram"
 msgstr "Family Telegram chat link tokens"
 
-#: hasta_la_vista_money/notifications/models.py:659
+#: hasta_la_vista_money/notifications/models.py:667
 msgid "Семейный чат"
 msgstr "Family chat"
 
-#: hasta_la_vista_money/notifications/models.py:689
+#: hasta_la_vista_money/notifications/models.py:697
 msgid "Лог семейного алерта Telegram"
 msgstr "Family Telegram alert log"
 
-#: hasta_la_vista_money/notifications/models.py:690
+#: hasta_la_vista_money/notifications/models.py:698
 msgid "Логи семейных алертов Telegram"
 msgstr "Family Telegram alert logs"
 
@@ -7719,73 +7729,81 @@ msgstr "Loan #%(loan)s"
 msgid "Только владелец группы может управлять семейным чатом."
 msgstr "Only the group owner can manage the family chat."
 
-#: hasta_la_vista_money/notifications/services/family_telegram_service.py:180
-msgid "Эта команда работает только в групповом чате Telegram."
-msgstr "This command only works in a Telegram group chat."
-
-#: hasta_la_vista_money/notifications/services/family_telegram_service.py:187
-msgid "Укажите токен привязки: /connect_family <токен>."
-msgstr "Specify a link token: /connect_family <token>."
-
-#: hasta_la_vista_money/notifications/services/family_telegram_service.py:196
-msgid ""
-"Сначала привяжите свой личный Telegram в разделе «Уведомления» в профиле."
-msgstr "First link your personal Telegram in the Notifications section of your profile."
-
-#: hasta_la_vista_money/notifications/services/family_telegram_service.py:205
-msgid "Не удалось привязать семейный чат. Токен недействителен или устарел."
-msgstr "Could not link the family chat. The token is invalid or expired."
-
-#: hasta_la_vista_money/notifications/services/family_telegram_service.py:213
-msgid "Привязать семейный чат может только владелец группы."
-msgstr "Only the group owner can link the family chat."
-
-#: hasta_la_vista_money/notifications/services/family_telegram_service.py:227
+#: hasta_la_vista_money/notifications/services/family_telegram_service.py:189
 msgid ""
 "Не удалось привязать семейный чат. Токен недействителен, уже использован или "
 "устарел."
-msgstr "Could not link the family chat. The token is invalid, already used, or expired."
+msgstr ""
+"Could not link the family chat. The token is invalid, already used, or "
+"expired."
 
-#: hasta_la_vista_money/notifications/services/family_telegram_service.py:241
+#: hasta_la_vista_money/notifications/services/family_telegram_service.py:203
 msgid "Этот групповой чат уже привязан к другой семье."
 msgstr "This group chat is already linked to another family."
 
-#: hasta_la_vista_money/notifications/services/family_telegram_service.py:246
+#: hasta_la_vista_money/notifications/services/family_telegram_service.py:208
 #, python-format
 msgid "Семейный чат успешно привязан к группе «%(group)s»."
 msgstr "Family chat has been successfully linked to group “%(group)s”."
 
-#: hasta_la_vista_money/notifications/services/family_telegram_service.py:270
-#: hasta_la_vista_money/notifications/services/family_telegram_service.py:297
+#: hasta_la_vista_money/notifications/services/family_telegram_service.py:224
+msgid "Эта команда работает только в групповом чате Telegram."
+msgstr "This command only works in a Telegram group chat."
+
+#: hasta_la_vista_money/notifications/services/family_telegram_service.py:232
+msgid "Укажите токен привязки: /connect_family <токен>."
+msgstr "Specify a link token: /connect_family <token>."
+
+#: hasta_la_vista_money/notifications/services/family_telegram_service.py:242
+msgid ""
+"Сначала привяжите свой личный Telegram в разделе «Уведомления» в профиле."
+msgstr ""
+"First link your personal Telegram in the Notifications section of your "
+"profile."
+
+#: hasta_la_vista_money/notifications/services/family_telegram_service.py:251
+msgid "Не удалось привязать семейный чат. Токен недействителен или устарел."
+msgstr "Could not link the family chat. The token is invalid or expired."
+
+#: hasta_la_vista_money/notifications/services/family_telegram_service.py:259
+msgid "Привязать семейный чат может только владелец группы."
+msgstr "Only the group owner can link the family chat."
+
+#: hasta_la_vista_money/notifications/services/family_telegram_service.py:289
+#: hasta_la_vista_money/notifications/services/family_telegram_service.py:316
 msgid "Этот чат не привязан к семейной группе."
 msgstr "This chat is not linked to a family group."
 
-#: hasta_la_vista_money/notifications/services/family_telegram_service.py:277
+#: hasta_la_vista_money/notifications/services/family_telegram_service.py:296
 msgid ""
 "Отвязать семейный чат может только владелец группы с привязанным личным "
 "Telegram."
-msgstr "Only the group owner with a linked personal Telegram can unlink the family chat."
+msgstr ""
+"Only the group owner with a linked personal Telegram can unlink the family "
+"chat."
 
-#: hasta_la_vista_money/notifications/services/family_telegram_service.py:286
+#: hasta_la_vista_money/notifications/services/family_telegram_service.py:305
 msgid "Отвязать семейный чат может только владелец группы."
 msgstr "Only the group owner can unlink the family chat."
 
-#: hasta_la_vista_money/notifications/services/family_telegram_service.py:296
+#: hasta_la_vista_money/notifications/services/family_telegram_service.py:315
 msgid "Семейный чат отвязан от группы."
 msgstr "Family chat has been unlinked from the group."
 
-#: hasta_la_vista_money/notifications/services/family_telegram_service.py:326
+#: hasta_la_vista_money/notifications/services/family_telegram_service.py:345
 msgid ""
 "Чтобы использовать команды в семейном чате, привяжите свой личный Telegram в "
 "разделе «Уведомления» в профиле."
-msgstr "To use commands in the family chat, link your personal Telegram in the Notifications section of your profile."
+msgstr ""
+"To use commands in the family chat, link your personal Telegram in the "
+"Notifications section of your profile."
 
-#: hasta_la_vista_money/notifications/services/family_telegram_service.py:335
-#: hasta_la_vista_money/notifications/services/telegram_command_service.py:262
+#: hasta_la_vista_money/notifications/services/family_telegram_service.py:354
+#: hasta_la_vista_money/notifications/services/telegram_command_service.py:279
 msgid "У вас нет доступа к этой семейной группе."
 msgstr "You do not have access to this family group."
 
-#: hasta_la_vista_money/notifications/services/notification_evaluation_service.py:225
+#: hasta_la_vista_money/notifications/services/notification_evaluation_service.py:263
 #: hasta_la_vista_money/notifications/services/rules/low_balance.py:77
 #: hasta_la_vista_money/notifications/services/rules/statement_issues.py:357
 msgid "Открыть счёт"
@@ -8093,12 +8111,9 @@ msgstr ""
 "Unposted credit card repayment for «%(account)s» is waiting for a transfer."
 
 #: hasta_la_vista_money/notifications/services/telegram_command_service.py:99
+#: hasta_la_vista_money/notifications/services/telegram_command_service.py:411
 msgid "долг"
 msgstr "debt"
-
-#: hasta_la_vista_money/notifications/services/telegram_command_service.py:415
-msgid "доступно"
-msgstr "available"
 
 #: hasta_la_vista_money/notifications/services/telegram_command_service.py:106
 msgid "грейс до"
@@ -8112,76 +8127,80 @@ msgstr "Show: Family"
 msgid "Показать: Мои"
 msgstr "Show: Mine"
 
-#: hasta_la_vista_money/notifications/services/telegram_command_service.py:292
+#: hasta_la_vista_money/notifications/services/telegram_command_service.py:308
 msgid "Команды бота"
 msgstr "Bot commands"
 
-#: hasta_la_vista_money/notifications/services/telegram_command_service.py:303
+#: hasta_la_vista_money/notifications/services/telegram_command_service.py:319
 msgid "отключить уведомления в Telegram"
 msgstr "disable Telegram notifications"
 
-#: hasta_la_vista_money/notifications/services/telegram_command_service.py:307
+#: hasta_la_vista_money/notifications/services/telegram_command_service.py:323
 msgid ""
 "«кофе 350», «350 кофе», «2400 продукты сбер», «+85000 зарплата» или /add ..."
 msgstr ""
 "\"coffee 350\", \"350 coffee\", \"2400 groceries card\", \"+85000 salary\", "
 "or /add ..."
 
-#: hasta_la_vista_money/notifications/services/telegram_command_service.py:311
+#: hasta_la_vista_money/notifications/services/telegram_command_service.py:327
 msgid "Быстрый ввод"
 msgstr "Quick entry"
 
-#: hasta_la_vista_money/notifications/services/telegram_command_service.py:315
+#: hasta_la_vista_money/notifications/services/telegram_command_service.py:331
 #: hasta_la_vista_money/notifications/services/telegram_quick_entry_service.py:61
 msgid "Без знака или «-» — расход, с «+» — доход."
 msgstr "No sign or '-' means expense, '+' means income."
 
-#: hasta_la_vista_money/notifications/services/telegram_command_service.py:326
+#: hasta_la_vista_money/notifications/services/telegram_command_service.py:342
 msgid "Балансы счетов"
 msgstr "Account balances"
 
-#: hasta_la_vista_money/notifications/services/telegram_command_service.py:331
-#: hasta_la_vista_money/notifications/services/telegram_command_service.py:508
+#: hasta_la_vista_money/notifications/services/telegram_command_service.py:347
+#: hasta_la_vista_money/notifications/services/telegram_command_service.py:558
 msgid "Активных счетов пока нет."
 msgstr "No active accounts yet."
 
-#: hasta_la_vista_money/notifications/services/telegram_command_service.py:372
+#: hasta_la_vista_money/notifications/services/telegram_command_service.py:400
 msgid "Итого по валютам"
 msgstr "Totals by currency"
 
-#: hasta_la_vista_money/notifications/services/telegram_command_service.py:387
+#: hasta_la_vista_money/notifications/services/telegram_command_service.py:412
+msgid "доступно"
+msgstr "available"
+
+#: hasta_la_vista_money/notifications/services/telegram_command_service.py:437
 msgid "Ближайшие платежи (14 дней)"
 msgstr "Upcoming payments (14 days)"
 
-#: hasta_la_vista_money/notifications/services/telegram_command_service.py:410
+#: hasta_la_vista_money/notifications/services/telegram_command_service.py:460
 msgid "Платежей на ближайшие 14 дней нет."
 msgstr "No payments in the next 14 days."
 
-#: hasta_la_vista_money/notifications/services/telegram_command_service.py:450
+#: hasta_la_vista_money/notifications/services/telegram_command_service.py:500
 msgid "Бюджет за текущий месяц"
 msgstr "Budget for the current month"
 
-#: hasta_la_vista_money/notifications/services/telegram_command_service.py:455
-#: hasta_la_vista_money/notifications/services/telegram_command_service.py:491
+#: hasta_la_vista_money/notifications/services/telegram_command_service.py:505
+#: hasta_la_vista_money/notifications/services/telegram_command_service.py:541
 msgid "Лимиты бюджета не заданы."
 msgstr "No budget limits configured."
 
-#: hasta_la_vista_money/notifications/services/telegram_command_service.py:479
+#: hasta_la_vista_money/notifications/services/telegram_command_service.py:529
 #: hasta_la_vista_money/receipts/services/receipt_analytics.py:31
 #: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_filters.html:117
 #: hasta_la_vista_money/receipts/views/analytics.py:122
 msgid "Без категории"
 msgstr "Uncategorized"
 
-#: hasta_la_vista_money/notifications/services/telegram_command_service.py:503
+#: hasta_la_vista_money/notifications/services/telegram_command_service.py:553
 msgid "Итоги месяца"
 msgstr "Month summary"
 
-#: hasta_la_vista_money/notifications/services/telegram_command_service.py:532
+#: hasta_la_vista_money/notifications/services/telegram_command_service.py:582
 msgid "Чистый итог"
 msgstr "Net total"
 
-#: hasta_la_vista_money/notifications/services/telegram_command_service.py:541
+#: hasta_la_vista_money/notifications/services/telegram_command_service.py:591
 #: hasta_la_vista_money/users/views/dashboard.py:147
 msgid "Топ категория"
 msgstr "Top category"
@@ -8211,7 +8230,7 @@ msgid "Сменить категорию"
 msgstr "Change category"
 
 #: hasta_la_vista_money/notifications/services/telegram_quick_entry_service.py:117
-#: hasta_la_vista_money/notifications/services/telegram_receipt_service.py:91
+#: hasta_la_vista_money/notifications/services/telegram_receipt_service.py:105
 msgid "Сменить счёт"
 msgstr "Change account"
 
@@ -8246,11 +8265,11 @@ msgstr "No suitable account for this transaction."
 
 #: hasta_la_vista_money/notifications/services/telegram_quick_entry_service.py:450
 #: hasta_la_vista_money/notifications/services/telegram_quick_entry_service.py:451
-#: hasta_la_vista_money/notifications/services/telegram_webhook_service.py:448
-#: hasta_la_vista_money/notifications/services/telegram_webhook_service.py:455
-#: hasta_la_vista_money/notifications/services/telegram_webhook_service.py:484
-#: hasta_la_vista_money/notifications/services/telegram_webhook_service.py:711
-#: hasta_la_vista_money/notifications/services/telegram_webhook_service.py:795
+#: hasta_la_vista_money/notifications/services/telegram_webhook_service.py:519
+#: hasta_la_vista_money/notifications/services/telegram_webhook_service.py:526
+#: hasta_la_vista_money/notifications/services/telegram_webhook_service.py:556
+#: hasta_la_vista_money/notifications/services/telegram_webhook_service.py:784
+#: hasta_la_vista_money/notifications/services/telegram_webhook_service.py:868
 msgid "Действие недоступно."
 msgstr "Action unavailable."
 
@@ -8275,8 +8294,8 @@ msgstr "Account or category is unavailable."
 #: hasta_la_vista_money/notifications/services/telegram_quick_entry_service.py:521
 #: hasta_la_vista_money/notifications/services/telegram_quick_entry_service.py:529
 #: hasta_la_vista_money/notifications/services/telegram_quick_entry_service.py:530
-#: hasta_la_vista_money/notifications/services/telegram_quick_entry_service.py:771
-#: hasta_la_vista_money/notifications/services/telegram_quick_entry_service.py:772
+#: hasta_la_vista_money/notifications/services/telegram_quick_entry_service.py:794
+#: hasta_la_vista_money/notifications/services/telegram_quick_entry_service.py:795
 msgid "Операция отменена."
 msgstr "Transaction cancelled."
 
@@ -8285,6 +8304,9 @@ msgid "Черновик уже удалён."
 msgstr "Draft already removed."
 
 #: hasta_la_vista_money/notifications/services/telegram_quick_entry_service.py:544
+#: hasta_la_vista_money/notifications/services/telegram_quick_entry_service.py:642
+#: hasta_la_vista_money/notifications/services/telegram_quick_entry_service.py:749
+#: hasta_la_vista_money/notifications/services/telegram_quick_entry_service.py:786
 #: hasta_la_vista_money/recurring/services/planned_match.py:428
 #: hasta_la_vista_money/recurring/services/planned_operation_actions.py:312
 msgid "Операция не найдена."
@@ -8294,38 +8316,38 @@ msgstr "Transaction not found."
 msgid "Операция старше 24 часов и недоступна."
 msgstr "Transaction is older than 24 hours and cannot be modified."
 
-#: hasta_la_vista_money/notifications/services/telegram_quick_entry_service.py:603
+#: hasta_la_vista_money/notifications/services/telegram_quick_entry_service.py:605
 msgid "Выберите новую категорию:"
 msgstr "Choose a new category:"
 
-#: hasta_la_vista_money/notifications/services/telegram_quick_entry_service.py:623
+#: hasta_la_vista_money/notifications/services/telegram_quick_entry_service.py:627
 msgid "Категория не найдена."
 msgstr "Category not found."
 
-#: hasta_la_vista_money/notifications/services/telegram_quick_entry_service.py:650
+#: hasta_la_vista_money/notifications/services/telegram_quick_entry_service.py:661
 msgid "Категория обновлена."
 msgstr "Category updated."
 
-#: hasta_la_vista_money/notifications/services/telegram_quick_entry_service.py:699
+#: hasta_la_vista_money/notifications/services/telegram_quick_entry_service.py:710
 msgid "Выберите новый счёт:"
 msgstr "Choose a new account:"
 
-#: hasta_la_vista_money/notifications/services/telegram_quick_entry_service.py:718
-#: hasta_la_vista_money/notifications/services/telegram_receipt_service.py:464
+#: hasta_la_vista_money/notifications/services/telegram_quick_entry_service.py:731
+#: hasta_la_vista_money/notifications/services/telegram_receipt_service.py:498
 #: hasta_la_vista_money/receipts/services/receipt_updater.py:234
 #: hasta_la_vista_money/recurring/apis.py:163
 msgid "Счёт не найден."
 msgstr "Account not found."
 
-#: hasta_la_vista_money/notifications/services/telegram_quick_entry_service.py:721
+#: hasta_la_vista_money/notifications/services/telegram_quick_entry_service.py:734
 msgid "Нельзя перенести операцию на счёт в другой валюте."
 msgstr "Cannot move the transaction to an account in another currency."
 
-#: hasta_la_vista_money/notifications/services/telegram_quick_entry_service.py:748
+#: hasta_la_vista_money/notifications/services/telegram_quick_entry_service.py:768
 msgid "Счёт обновлён."
 msgstr "Account updated."
 
-#: hasta_la_vista_money/notifications/services/telegram_receipt_service.py:109
+#: hasta_la_vista_money/notifications/services/telegram_receipt_service.py:123
 #: hasta_la_vista_money/receipts/services/receipt_creator.py:326
 #: hasta_la_vista_money/receipts/services/receipt_processing_service.py:333
 #: hasta_la_vista_money/receipts/templates/receipts/receipt_view.html:7
@@ -8334,11 +8356,11 @@ msgstr "Account updated."
 msgid "Неизвестный продавец"
 msgstr "Unknown merchant"
 
-#: hasta_la_vista_money/notifications/services/telegram_receipt_service.py:112
+#: hasta_la_vista_money/notifications/services/telegram_receipt_service.py:126
 msgid "Чек добавлен"
 msgstr "Receipt added"
 
-#: hasta_la_vista_money/notifications/services/telegram_receipt_service.py:113
+#: hasta_la_vista_money/notifications/services/telegram_receipt_service.py:127
 #: hasta_la_vista_money/receipts/templates/receipts/filter.html:90
 #: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_filters.html:92
 #: hasta_la_vista_money/receipts/views/analytics.py:138
@@ -8346,40 +8368,40 @@ msgstr "Receipt added"
 msgid "Продавец"
 msgstr "Merchant"
 
-#: hasta_la_vista_money/notifications/services/telegram_receipt_service.py:119
+#: hasta_la_vista_money/notifications/services/telegram_receipt_service.py:133
 #: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_results.html:55
 msgid "Позиций"
 msgstr "Items"
 
-#: hasta_la_vista_money/notifications/services/telegram_receipt_service.py:122
+#: hasta_la_vista_money/notifications/services/telegram_receipt_service.py:138
 #: hasta_la_vista_money/receipts/templates/receipts/upload_image.html:233
 msgid "Открыть чек"
 msgstr "Open receipt"
 
-#: hasta_la_vista_money/notifications/services/telegram_receipt_service.py:129
+#: hasta_la_vista_money/notifications/services/telegram_receipt_service.py:144
 msgid "Этот чек уже был добавлен ранее."
 msgstr "This receipt has already been added earlier."
 
-#: hasta_la_vista_money/notifications/services/telegram_receipt_service.py:132
+#: hasta_la_vista_money/notifications/services/telegram_receipt_service.py:148
 msgid "Открыть существующий чек"
 msgstr "Open existing receipt"
 
-#: hasta_la_vista_money/notifications/services/telegram_receipt_service.py:140
+#: hasta_la_vista_money/notifications/services/telegram_receipt_service.py:156
 #, python-format
 msgid "Файл слишком большой. Максимальный размер — %(limit)s МБ."
 msgstr "File is too large. Maximum size is %(limit)s MB."
 
-#: hasta_la_vista_money/notifications/services/telegram_receipt_service.py:228
+#: hasta_la_vista_money/notifications/services/telegram_receipt_service.py:253
 msgid "Нет активных не-депозитных счетов для чека."
 msgstr "No active non-deposit accounts available for the receipt."
 
-#: hasta_la_vista_money/notifications/services/telegram_receipt_service.py:242
+#: hasta_la_vista_money/notifications/services/telegram_receipt_service.py:267
 msgid ""
 "Не удалось прочитать изображение. Отправьте фото в формате JPG, PNG или WEBP."
 msgstr ""
 "Could not read the image. Please send a photo in JPG, PNG, or WEBP format."
 
-#: hasta_la_vista_money/notifications/services/telegram_receipt_service.py:282
+#: hasta_la_vista_money/notifications/services/telegram_receipt_service.py:307
 #, python-format
 msgid ""
 "Чек принят в обработку (счёт: %(account)s). Сообщу результат, как только ФНС "
@@ -8388,51 +8410,51 @@ msgstr ""
 "Receipt accepted for processing (account: %(account)s). I will notify you as "
 "soon as FNS responds."
 
-#: hasta_la_vista_money/notifications/services/telegram_receipt_service.py:299
-#: hasta_la_vista_money/notifications/services/telegram_receipt_service.py:316
+#: hasta_la_vista_money/notifications/services/telegram_receipt_service.py:324
+#: hasta_la_vista_money/notifications/services/telegram_receipt_service.py:341
 msgid "Не удалось получить файл из Telegram."
 msgstr "Could not retrieve the file from Telegram."
 
-#: hasta_la_vista_money/notifications/services/telegram_receipt_service.py:335
+#: hasta_la_vista_money/notifications/services/telegram_receipt_service.py:360
 msgid "Не удалось скачать фото чека из Telegram."
 msgstr "Could not download the receipt photo from Telegram."
 
-#: hasta_la_vista_money/notifications/services/telegram_receipt_service.py:369
+#: hasta_la_vista_money/notifications/services/telegram_receipt_service.py:399
 msgid "Неизвестная ошибка."
 msgstr "Unknown error."
 
-#: hasta_la_vista_money/notifications/services/telegram_receipt_service.py:371
+#: hasta_la_vista_money/notifications/services/telegram_receipt_service.py:401
 msgid "Не удалось обработать чек"
 msgstr "Could not process the receipt"
 
-#: hasta_la_vista_money/notifications/services/telegram_receipt_service.py:374
+#: hasta_la_vista_money/notifications/services/telegram_receipt_service.py:408
 msgid "Загрузить вручную"
 msgstr "Upload manually"
 
-#: hasta_la_vista_money/notifications/services/telegram_receipt_service.py:388
-#: hasta_la_vista_money/notifications/services/telegram_receipt_service.py:407
-#: hasta_la_vista_money/notifications/services/telegram_receipt_service.py:457
-#: hasta_la_vista_money/notifications/services/telegram_receipt_service.py:476
+#: hasta_la_vista_money/notifications/services/telegram_receipt_service.py:422
+#: hasta_la_vista_money/notifications/services/telegram_receipt_service.py:441
+#: hasta_la_vista_money/notifications/services/telegram_receipt_service.py:491
+#: hasta_la_vista_money/notifications/services/telegram_receipt_service.py:510
 #: hasta_la_vista_money/receipts/services/receipt_updater.py:232
 msgid "Чек не найден."
 msgstr "Receipt not found."
 
-#: hasta_la_vista_money/notifications/services/telegram_receipt_service.py:441
+#: hasta_la_vista_money/notifications/services/telegram_receipt_service.py:475
 msgid "Выберите новый счёт для чека:"
 msgstr "Choose a new account for the receipt:"
 
-#: hasta_la_vista_money/notifications/services/telegram_receipt_service.py:467
+#: hasta_la_vista_money/notifications/services/telegram_receipt_service.py:501
 #: hasta_la_vista_money/receipts/services/receipt_updater.py:241
 msgid "Нельзя перенести чек на счёт в другой валюте."
 msgstr "Cannot move the receipt to an account in another currency."
 
-#: hasta_la_vista_money/notifications/services/telegram_receipt_service.py:492
+#: hasta_la_vista_money/notifications/services/telegram_receipt_service.py:527
 msgid "Счёт чека обновлён."
 msgstr "Receipt account updated."
 
-#: hasta_la_vista_money/notifications/services/telegram_webhook_service.py:501
-#: hasta_la_vista_money/notifications/services/telegram_webhook_service.py:525
-#: hasta_la_vista_money/notifications/services/telegram_webhook_service.py:560
+#: hasta_la_vista_money/notifications/services/telegram_webhook_service.py:573
+#: hasta_la_vista_money/notifications/services/telegram_webhook_service.py:597
+#: hasta_la_vista_money/notifications/services/telegram_webhook_service.py:632
 msgid ""
 "Чтобы использовать команды бота, подключите Telegram в разделе «Уведомления» "
 "в профиле."
@@ -8440,18 +8462,18 @@ msgstr ""
 "To use bot commands, connect Telegram in the Notifications section of your "
 "profile."
 
-#: hasta_la_vista_money/notifications/services/telegram_webhook_service.py:587
+#: hasta_la_vista_money/notifications/services/telegram_webhook_service.py:659
 msgid ""
 "Для привязки аккаунта перейдите по ссылке из раздела «Уведомления» в профиле."
 msgstr ""
 "To link your account, open the link from the Notifications section in your "
 "profile."
 
-#: hasta_la_vista_money/notifications/services/telegram_webhook_service.py:603
+#: hasta_la_vista_money/notifications/services/telegram_webhook_service.py:675
 msgid "Не удалось привязать аккаунт. Ссылка недействительна или устарела."
 msgstr "Could not link account. The link is invalid or expired."
 
-#: hasta_la_vista_money/notifications/services/telegram_webhook_service.py:613
+#: hasta_la_vista_money/notifications/services/telegram_webhook_service.py:685
 msgid ""
 "Аккаунт успешно привязан. Уведомления в Telegram включены. Для отключения "
 "отправьте /stop."
@@ -8459,42 +8481,42 @@ msgstr ""
 "Account linked successfully. Telegram notifications are enabled. Send /stop "
 "to disable them."
 
-#: hasta_la_vista_money/notifications/services/telegram_webhook_service.py:624
+#: hasta_la_vista_money/notifications/services/telegram_webhook_service.py:696
 msgid "Уведомления в Telegram отключены."
 msgstr "Telegram notifications disabled."
 
-#: hasta_la_vista_money/notifications/services/telegram_webhook_service.py:629
+#: hasta_la_vista_money/notifications/services/telegram_webhook_service.py:701
 msgid "Этот чат не привязан к аккаунту."
 msgstr "This chat is not linked to an account."
 
-#: hasta_la_vista_money/notifications/services/telegram_webhook_service.py:650
-#: hasta_la_vista_money/notifications/services/telegram_webhook_service.py:845
-#: hasta_la_vista_money/notifications/services/telegram_webhook_service.py:956
+#: hasta_la_vista_money/notifications/services/telegram_webhook_service.py:722
+#: hasta_la_vista_money/notifications/services/telegram_webhook_service.py:918
+#: hasta_la_vista_money/notifications/services/telegram_webhook_service.py:1044
 msgid "Действие уже выполнено."
 msgstr "Action already completed."
 
-#: hasta_la_vista_money/notifications/services/telegram_webhook_service.py:662
+#: hasta_la_vista_money/notifications/services/telegram_webhook_service.py:734
 msgid "Отмечено как прочитанное."
 msgstr "Marked as read."
 
-#: hasta_la_vista_money/notifications/services/telegram_webhook_service.py:664
+#: hasta_la_vista_money/notifications/services/telegram_webhook_service.py:736
 msgid "Отложено на завтра."
 msgstr "Snoozed until tomorrow."
 
-#: hasta_la_vista_money/notifications/services/telegram_webhook_service.py:683
+#: hasta_la_vista_money/notifications/services/telegram_webhook_service.py:755
 msgid "Не удалось выполнить действие."
 msgstr "Could not perform action."
 
-#: hasta_la_vista_money/notifications/services/telegram_webhook_service.py:751
-#: hasta_la_vista_money/notifications/services/telegram_webhook_service.py:1010
+#: hasta_la_vista_money/notifications/services/telegram_webhook_service.py:824
+#: hasta_la_vista_money/notifications/services/telegram_webhook_service.py:1098
 msgid "Некорректное действие."
 msgstr "Invalid action."
 
-#: hasta_la_vista_money/notifications/services/telegram_webhook_service.py:774
+#: hasta_la_vista_money/notifications/services/telegram_webhook_service.py:847
 msgid "Уведомление не найдено."
 msgstr "Notification not found."
 
-#: hasta_la_vista_money/notifications/services/telegram_webhook_service.py:803
+#: hasta_la_vista_money/notifications/services/telegram_webhook_service.py:876
 msgid "Семейная группа недоступна."
 msgstr "Family group is not available."
 
@@ -8607,72 +8629,72 @@ msgstr "Snoozed"
 
 #: hasta_la_vista_money/notifications/templates/notifications/partials/_tabs.html:37
 #: hasta_la_vista_money/templates/_mobile_menu.html:54
-#: hasta_la_vista_money/templates/header.html:96
+#: hasta_la_vista_money/templates/header.html:97
 #: hasta_la_vista_money/users/templates/users/statistics.html:617
 msgid "История"
 msgstr "History"
 
-#: hasta_la_vista_money/notifications/views.py:233
+#: hasta_la_vista_money/notifications/views.py:234
 msgid "Некорректный срок откладывания."
 msgstr "Invalid snooze period."
 
-#: hasta_la_vista_money/notifications/views.py:275
+#: hasta_la_vista_money/notifications/views.py:276
 msgid "Настройки уведомлений сохранены."
 msgstr "Notification settings saved."
 
-#: hasta_la_vista_money/notifications/views.py:301
-#: hasta_la_vista_money/notifications/views.py:380
-#: hasta_la_vista_money/users/templates/users/profile.html:197
+#: hasta_la_vista_money/notifications/views.py:302
+#: hasta_la_vista_money/notifications/views.py:378
+#: hasta_la_vista_money/users/templates/users/profile.html:207
 msgid "Telegram-бот не настроен на сервере."
 msgstr "The Telegram bot is not configured on the server."
 
-#: hasta_la_vista_money/notifications/views.py:322
+#: hasta_la_vista_money/notifications/views.py:319
 msgid "Telegram-аккаунт отвязан."
 msgstr "Telegram account disconnected."
 
-#: hasta_la_vista_money/notifications/views.py:334
+#: hasta_la_vista_money/notifications/views.py:331
 msgid "Тестовое уведомление отправлено в Telegram."
 msgstr "Test notification sent to Telegram."
 
-#: hasta_la_vista_money/notifications/views.py:339
+#: hasta_la_vista_money/notifications/views.py:336
 msgid "Не удалось отправить тестовое уведомление в Telegram."
 msgstr "Failed to send test notification to Telegram."
 
-#: hasta_la_vista_money/notifications/views.py:350
-#: hasta_la_vista_money/users/templates/users/profile.html:247
+#: hasta_la_vista_money/notifications/views.py:347
+#: hasta_la_vista_money/users/templates/users/profile.html:269
 msgid "Telegram не подключён."
 msgstr "Telegram is not connected."
 
-#: hasta_la_vista_money/notifications/views.py:361
+#: hasta_la_vista_money/notifications/views.py:358
 msgid "Счёт по умолчанию для Telegram сохранён."
 msgstr "Default account for Telegram saved."
 
-#: hasta_la_vista_money/notifications/views.py:417
+#: hasta_la_vista_money/notifications/views.py:411
 msgid "Семейный чат не подключён."
 msgstr "Family chat is not connected."
 
-#: hasta_la_vista_money/notifications/views.py:421
+#: hasta_la_vista_money/notifications/views.py:415
 msgid "Критичные семейные уведомления для чата включены."
 msgstr "Critical family notifications for the chat are enabled."
 
-#: hasta_la_vista_money/notifications/views.py:426
+#: hasta_la_vista_money/notifications/views.py:420
 msgid "Критичные семейные уведомления для чата выключены."
 msgstr "Critical family notifications for the chat are disabled."
 
-#: hasta_la_vista_money/notifications/views.py:441
+#: hasta_la_vista_money/notifications/views.py:435
 msgid "Семейный чат Telegram отвязан."
 msgstr "Family Telegram chat unlinked."
 
-#: hasta_la_vista_money/notifications/views.py:474
-#: hasta_la_vista_money/users/templates/users/profile.html:442
+#: hasta_la_vista_money/notifications/views.py:469
+#: hasta_la_vista_money/users/templates/users/profile.html:464
 msgid "Не удалось получить статус Telegram webhook."
 msgstr "Failed to get Telegram webhook status."
 
-#: hasta_la_vista_money/notifications/views.py:479
+#: hasta_la_vista_money/notifications/views.py:474
 msgid "Статус Telegram webhook обновлён."
 msgstr "Telegram webhook status updated."
 
-#: hasta_la_vista_money/notifications/views.py:503
+#: hasta_la_vista_money/notifications/views.py:496
 msgid ""
 "Не удалось зарегистрировать Telegram webhook: проверьте настройки сервера "
 "(HTTPS BASE_URL, токен, секрет)."
@@ -8680,24 +8702,24 @@ msgstr ""
 "Failed to register Telegram webhook: check server settings (HTTPS BASE_URL, "
 "token, secret)."
 
-#: hasta_la_vista_money/notifications/views.py:515
+#: hasta_la_vista_money/notifications/views.py:508
 msgid "Не удалось зарегистрировать Telegram webhook."
 msgstr "Failed to register Telegram webhook."
 
-#: hasta_la_vista_money/notifications/views.py:520
+#: hasta_la_vista_money/notifications/views.py:513
 #, python-format
 msgid "Telegram webhook зарегистрирован: %(url)s"
 msgstr "Telegram webhook registered: %(url)s"
 
-#: hasta_la_vista_money/notifications/views.py:540
+#: hasta_la_vista_money/notifications/views.py:533
 msgid "Не удалось удалить Telegram webhook: проверьте настройки сервера."
 msgstr "Failed to delete Telegram webhook: check server settings."
 
-#: hasta_la_vista_money/notifications/views.py:551
+#: hasta_la_vista_money/notifications/views.py:544
 msgid "Не удалось удалить Telegram webhook."
 msgstr "Failed to delete Telegram webhook."
 
-#: hasta_la_vista_money/notifications/views.py:556
+#: hasta_la_vista_money/notifications/views.py:549
 msgid "Telegram webhook удалён."
 msgstr "Telegram webhook deleted."
 
@@ -8922,7 +8944,7 @@ msgid "Поставлено человеком"
 msgstr "Assigned manually"
 
 #: hasta_la_vista_money/receipts/models.py:297
-#: hasta_la_vista_money/users/models.py:410
+#: hasta_la_vista_money/users/models.py:414
 msgid "Ожидает решения"
 msgstr "Awaiting review"
 
@@ -9028,8 +9050,8 @@ msgid "Превышено время обработки"
 msgstr "Processing timed out"
 
 #: hasta_la_vista_money/receipts/models.py:719
-#: hasta_la_vista_money/users/tasks.py:296
-#: hasta_la_vista_money/users/tasks.py:311
+#: hasta_la_vista_money/users/tasks.py:306
+#: hasta_la_vista_money/users/tasks.py:321
 msgid "Непредвиденная ошибка"
 msgstr "Unexpected error"
 
@@ -9698,7 +9720,7 @@ msgid "Редактирование"
 msgstr "Edit"
 
 #: hasta_la_vista_money/receipts/templates/receipts/receipt_update.html:88
-#: hasta_la_vista_money/users/templates/users/profile.html:84
+#: hasta_la_vista_money/users/templates/users/profile.html:85
 msgid "Сохранить изменения"
 msgstr "Save changes"
 
@@ -10301,6 +10323,7 @@ msgid "На паузе"
 msgstr "Paused"
 
 #: hasta_la_vista_money/recurring/models.py:55
+#: hasta_la_vista_money/users/templates/users/sessions.html:168
 msgid "Завершена"
 msgstr "Completed"
 
@@ -10722,6 +10745,8 @@ msgid "Возобновить"
 msgstr "Resume"
 
 #: hasta_la_vista_money/recurring/templates/recurring/recurring_list.html:249
+#: hasta_la_vista_money/users/templates/users/sessions.html:81
+#: hasta_la_vista_money/users/templates/users/sessions.html:106
 msgid "Завершить"
 msgstr "Complete"
 
@@ -11186,7 +11211,7 @@ msgid "Открыть страницу транзакций"
 msgstr "Open transactions"
 
 #: hasta_la_vista_money/system/views.py:145
-#: hasta_la_vista_money/users/views/profile.py:268
+#: hasta_la_vista_money/users/views/profile.py:292
 msgid "Группа не найдена"
 msgstr "Group not found"
 
@@ -11266,7 +11291,7 @@ msgid "Закрыть меню"
 msgstr "Close menu"
 
 #: hasta_la_vista_money/templates/_mobile_menu.html:48
-#: hasta_la_vista_money/templates/header.html:85
+#: hasta_la_vista_money/templates/header.html:86
 #: hasta_la_vista_money/users/templates/users/dashboard.html:5
 msgid "Дашборд"
 msgstr "Dashboard"
@@ -11279,15 +11304,15 @@ msgstr "Profile"
 msgid "Открыть меню"
 msgstr "Open menu"
 
-#: hasta_la_vista_money/templates/header.html:120
+#: hasta_la_vista_money/templates/header.html:122
 msgid "Последние уведомления"
 msgstr "Recent notifications"
 
-#: hasta_la_vista_money/templates/header.html:125
+#: hasta_la_vista_money/templates/header.html:127
 msgid "Сменить тему"
 msgstr "Switch theme"
 
-#: hasta_la_vista_money/templates/header.html:140
+#: hasta_la_vista_money/templates/header.html:142
 msgid "Авто"
 msgstr "Auto"
 
@@ -11508,7 +11533,7 @@ msgstr ""
 "schedule; Make a payment records one."
 
 #: hasta_la_vista_money/templates/partials/_site_tour_texts.html:91
-#: hasta_la_vista_money/users/templates/users/profile.html:16
+#: hasta_la_vista_money/users/templates/users/profile.html:17
 msgid "Профиль пользователя"
 msgstr "User profile"
 
@@ -11517,7 +11542,7 @@ msgid "Имя, email и дата регистрации"
 msgstr "Name, email and registration date"
 
 #: hasta_la_vista_money/templates/partials/_site_tour_texts.html:93
-#: hasta_la_vista_money/users/templates/users/profile.html:47
+#: hasta_la_vista_money/users/templates/users/profile.html:48
 msgid "Персональная информация"
 msgstr "Personal information"
 
@@ -11779,35 +11804,39 @@ msgstr "Please select a user."
 msgid "Выберите группу."
 msgstr "Select group."
 
-#: hasta_la_vista_money/users/models.py:89
+#: hasta_la_vista_money/users/middleware.py:117
+msgid "Сессия завершена."
+msgstr "Session ended."
+
+#: hasta_la_vista_money/users/models.py:92
 msgid "Срок хранения банковских данных, дни"
 msgstr "Bank data retention, days"
 
-#: hasta_la_vista_money/users/models.py:131
+#: hasta_la_vista_money/users/models.py:135
 msgid "Виджет дашборда"
 msgstr "Dashboard widget"
 
-#: hasta_la_vista_money/users/models.py:132
+#: hasta_la_vista_money/users/models.py:136
 msgid "Виджеты дашборда"
 msgstr "Dashboard widgets"
 
-#: hasta_la_vista_money/users/models.py:176
+#: hasta_la_vista_money/users/models.py:180
 msgid "Обрабатывается"
 msgstr "Processing"
 
-#: hasta_la_vista_money/users/models.py:179
+#: hasta_la_vista_money/users/models.py:183
 msgid "Ожидает подтверждения"
 msgstr "Awaiting confirmation"
 
-#: hasta_la_vista_money/users/models.py:181
+#: hasta_la_vista_money/users/models.py:185
 msgid "Завершено"
 msgstr "Completed"
 
-#: hasta_la_vista_money/users/models.py:184
+#: hasta_la_vista_money/users/models.py:188
 msgid "Завершено с нерешёнными строками"
 msgstr "Completed with unresolved rows"
 
-#: hasta_la_vista_money/users/models.py:189
+#: hasta_la_vista_money/users/models.py:193
 #: hasta_la_vista_money/users/services/accounting_control.py:387
 #: hasta_la_vista_money/users/services/accounting_control.py:397
 #: hasta_la_vista_money/users/services/accounting_control.py:424
@@ -11815,165 +11844,205 @@ msgstr "Completed with unresolved rows"
 msgid "Не проверено"
 msgstr "Not checked"
 
-#: hasta_la_vista_money/users/models.py:194
+#: hasta_la_vista_money/users/models.py:198
 msgid "Тип остатка не подтверждён"
 msgstr "Balance type unconfirmed"
 
-#: hasta_la_vista_money/users/models.py:195
+#: hasta_la_vista_money/users/models.py:199
 msgid "Остаток на точный момент"
 msgstr "Balance at a specific time"
 
-#: hasta_la_vista_money/users/models.py:196
+#: hasta_la_vista_money/users/models.py:200
 msgid "Исходящий остаток на конец дня"
 msgstr "End-of-day closing balance"
 
-#: hasta_la_vista_money/users/models.py:199
+#: hasta_la_vista_money/users/models.py:203
 msgid "Результат разбора остатка неизвестен"
 msgstr "Balance parse outcome unknown"
 
-#: hasta_la_vista_money/users/models.py:200
+#: hasta_la_vista_money/users/models.py:204
 msgid "Остаток извлечён"
 msgstr "Balance extracted"
 
-#: hasta_la_vista_money/users/models.py:201
+#: hasta_la_vista_money/users/models.py:205
 msgid "Остатка нет в выписке"
 msgstr "The statement keeps no balance"
 
-#: hasta_la_vista_money/users/models.py:202
+#: hasta_la_vista_money/users/models.py:206
 msgid "Формат остатка не распознан"
 msgstr "Balance format not recognised"
 
-#: hasta_la_vista_money/users/models.py:205
+#: hasta_la_vista_money/users/models.py:209
 msgid "Остаток не указан"
 msgstr "Balance missing"
 
-#: hasta_la_vista_money/users/models.py:206
+#: hasta_la_vista_money/users/models.py:210
 msgid "Момент остатка не указан"
 msgstr "Balance timestamp missing"
 
-#: hasta_la_vista_money/users/models.py:209
+#: hasta_la_vista_money/users/models.py:213
 msgid "Банковская семантика остатка не подтверждена"
 msgstr "The type of balance reported by the bank has not been confirmed"
 
-#: hasta_la_vista_money/users/models.py:211
+#: hasta_la_vista_money/users/models.py:215
 msgid "Валюта не указана"
 msgstr "Currency missing"
 
-#: hasta_la_vista_money/users/models.py:214
+#: hasta_la_vista_money/users/models.py:218
 msgid "Валюта выписки не совпадает с валютой счёта"
 msgstr "The statement currency does not match the account currency"
 
-#: hasta_la_vista_money/users/models.py:218
+#: hasta_la_vista_money/users/models.py:222
 msgid "Изменились сумма или дата движения"
 msgstr "The transaction amount or date changed"
 
-#: hasta_la_vista_money/users/models.py:220
+#: hasta_la_vista_money/users/models.py:224
 msgid "Изменилась валюта счёта"
 msgstr "The account currency changed"
 
-#: hasta_la_vista_money/users/models.py:223
+#: hasta_la_vista_money/users/models.py:227
 msgid "Банковские данные очищены"
 msgstr "Bank data cleared"
 
-#: hasta_la_vista_money/users/models.py:227
+#: hasta_la_vista_money/users/models.py:231
 msgid "Учёт переоткрыт"
 msgstr "Reopened for reconciliation"
 
-#: hasta_la_vista_money/users/models.py:231
+#: hasta_la_vista_money/users/models.py:235
 msgid "Есть нерешённые строки выписки"
 msgstr "Some statement rows remain unresolved"
 
-#: hasta_la_vista_money/users/models.py:237
+#: hasta_la_vista_money/users/models.py:241
 msgid "Подтверждённое различие дат отражения"
 msgstr "Confirmed difference in posting dates"
 
-#: hasta_la_vista_money/users/models.py:241
+#: hasta_la_vista_money/users/models.py:245
 msgid "Осознанно неполный учёт"
 msgstr "Intentionally incomplete records"
 
-#: hasta_la_vista_money/users/models.py:245
+#: hasta_la_vista_money/users/models.py:249
 msgid "Импорт"
 msgstr "Import"
 
-#: hasta_la_vista_money/users/models.py:246
+#: hasta_la_vista_money/users/models.py:250
 msgid "Сверка"
 msgstr "Reconciliation"
 
-#: hasta_la_vista_money/users/models.py:249
+#: hasta_la_vista_money/users/models.py:253
 msgid "Проверка не требуется"
 msgstr "No review required"
 
-#: hasta_la_vista_money/users/models.py:255
+#: hasta_la_vista_money/users/models.py:259
 msgid "Нет построчных доказательств обработки"
 msgstr "No evidence of processing for individual rows"
 
-#: hasta_la_vista_money/users/models.py:259
+#: hasta_la_vista_money/users/models.py:263
 msgid "Легаси-пропуски без подтверждённой причины"
 msgstr "Legacy omissions with no confirmed reason"
 
-#: hasta_la_vista_money/users/models.py:307
+#: hasta_la_vista_money/users/models.py:311
 msgid "Остаток в приложении после импорта"
 msgstr "App balance after import"
 
-#: hasta_la_vista_money/users/models.py:314
+#: hasta_la_vista_money/users/models.py:318
 msgid "Расхождение баланса"
 msgstr "Balance discrepancy"
 
-#: hasta_la_vista_money/users/models.py:324
+#: hasta_la_vista_money/users/models.py:328
 msgid "Момент остатка по выписке"
 msgstr "Statement balance timestamp"
 
-#: hasta_la_vista_money/users/models.py:329
+#: hasta_la_vista_money/users/models.py:333
 msgid "Дата остатка по выписке"
 msgstr "Statement balance date"
 
-#: hasta_la_vista_money/users/models.py:388
+#: hasta_la_vista_money/users/models.py:392
 msgid "Загрузки банковских выписок"
 msgstr "Bank statement uploads"
 
-#: hasta_la_vista_money/users/models.py:417
+#: hasta_la_vista_money/users/models.py:421
 msgid "Ждёт разметки"
 msgstr "Awaiting categorization"
 
-#: hasta_la_vista_money/users/models.py:418
+#: hasta_la_vista_money/users/models.py:422
 msgid "Взаимная отмена"
 msgstr "Transactions offset each other"
 
-#: hasta_la_vista_money/users/models.py:419
+#: hasta_la_vista_money/users/models.py:423
 msgid "Пропущена"
 msgstr "Skipped"
 
-#: hasta_la_vista_money/users/models.py:420
+#: hasta_la_vista_money/users/models.py:424
 msgid "Точный дубль"
 msgstr "Exact duplicate"
 
-#: hasta_la_vista_money/users/models.py:430
+#: hasta_la_vista_money/users/models.py:434
 msgid "Нефинансовая запись банка"
 msgstr "Non-financial bank entry"
 
-#: hasta_la_vista_money/users/models.py:434
+#: hasta_la_vista_money/users/models.py:438
 msgid "Осознанно не включаю операцию в учёт"
 msgstr "I am choosing to exclude this transaction from my records"
 
-#: hasta_la_vista_money/users/models.py:609
+#: hasta_la_vista_money/users/models.py:613
 msgid "Запоминать"
 msgstr "Remember"
 
-#: hasta_la_vista_money/users/models.py:765
+#: hasta_la_vista_money/users/models.py:769
 msgid "Участник семейной группы"
 msgstr "Family group member"
 
-#: hasta_la_vista_money/users/models.py:766
+#: hasta_la_vista_money/users/models.py:770
 msgid "Участники семейных групп"
 msgstr "Family group members"
 
-#: hasta_la_vista_money/users/models.py:798
+#: hasta_la_vista_money/users/models.py:802
 msgid "Семейное приглашение"
 msgstr "Family invitation"
 
-#: hasta_la_vista_money/users/models.py:799
+#: hasta_la_vista_money/users/models.py:803
 msgid "Семейные приглашения"
 msgstr "Family invitations"
+
+#: hasta_la_vista_money/users/models.py:813
+msgid "Веб"
+msgstr "Web"
+
+#: hasta_la_vista_money/users/models.py:814
+msgid "API"
+msgstr "API"
+
+#: hasta_la_vista_money/users/models.py:817
+msgid "Выход из аккаунта"
+msgstr "Sign out"
+
+#: hasta_la_vista_money/users/models.py:818
+msgid "Завершена пользователем"
+msgstr "Revoked by user"
+
+#: hasta_la_vista_money/users/models.py:819
+msgid "Завершены все остальные"
+msgstr "All other sessions revoked"
+
+#: hasta_la_vista_money/users/models.py:820
+msgid "Изменён пароль"
+msgstr "Password changed"
+
+#: hasta_la_vista_money/users/models.py:821
+msgid "Сброс пароля"
+msgstr "Password reset"
+
+#: hasta_la_vista_money/users/models.py:822
+msgid "Истёк срок действия"
+msgstr "Expired"
+
+#: hasta_la_vista_money/users/models.py:876
+msgid "Сессия пользователя"
+msgstr "User session"
+
+#: hasta_la_vista_money/users/models.py:877
+msgid "Сессии пользователей"
+msgstr "User sessions"
 
 #: hasta_la_vista_money/users/services/accounting_control.py:66
 #, python-format
@@ -12088,7 +12157,7 @@ msgstr ""
 "Statement account number {number} does not match the selected account number."
 
 #: hasta_la_vista_money/users/services/bank_statement_import.py:2044
-#: hasta_la_vista_money/users/tasks.py:225
+#: hasta_la_vista_money/users/tasks.py:235
 msgid "Архивный счёт или счёт вклада недоступен для импорта."
 msgstr "Statements cannot be imported into archived or deposit accounts."
 
@@ -12098,7 +12167,7 @@ msgstr "This statement has already been uploaded."
 
 #: hasta_la_vista_money/users/services/bank_statement_import.py:2798
 #: hasta_la_vista_money/users/services/bank_statement_reconciliation.py:1328
-#: hasta_la_vista_money/users/services/statement_markup.py:470
+#: hasta_la_vista_money/users/services/statement_markup.py:495
 #, python-brace-format
 msgid "Перевод: {source} → {target}"
 msgstr "Transfer: {source} → {target}"
@@ -12304,7 +12373,7 @@ msgstr "You asked to always pick the category for %(merchant)s"
 msgid "Универсальный магазин — выберите категорию вручную"
 msgstr "Universal marketplace — choose the category manually"
 
-#: hasta_la_vista_money/users/services/statement_markup.py:501
+#: hasta_la_vista_money/users/services/statement_markup.py:532
 #, python-brace-format
 msgid "Чек: {seller}"
 msgstr "Receipt: {seller}"
@@ -12344,14 +12413,14 @@ msgstr "Expenses exceed income"
 msgid "Превышение за месяц: %(amount).2f ₽"
 msgstr "Monthly shortfall: %(amount).2f ₽"
 
-#: hasta_la_vista_money/users/tasks.py:135
+#: hasta_la_vista_money/users/tasks.py:141
 msgid ""
 "В выписке не удалось выделить ни одной операции; полнота не подтверждена."
 msgstr ""
 "No transactions could be extracted from the statement. Completeness is "
 "unconfirmed."
 
-#: hasta_la_vista_money/users/tasks.py:278
+#: hasta_la_vista_money/users/tasks.py:288
 msgid "Ошибка парсинга"
 msgstr "Parsing error"
 
@@ -12413,19 +12482,19 @@ msgstr "Height (pixels)"
 
 #: hasta_la_vista_money/users/templates/users/delete_user_from_group.html:3
 #: hasta_la_vista_money/users/templates/users/delete_user_from_group.html:6
-#: hasta_la_vista_money/users/templates/users/profile.html:145
+#: hasta_la_vista_money/users/templates/users/profile.html:150
 msgid "Удалить пользователя из семьи"
 msgstr "Remove user from the family group"
 
 #: hasta_la_vista_money/users/templates/users/group_create.html:3
 #: hasta_la_vista_money/users/templates/users/group_create.html:6
-#: hasta_la_vista_money/users/templates/users/profile.html:136
+#: hasta_la_vista_money/users/templates/users/profile.html:141
 msgid "Создать группу"
 msgstr "Create group"
 
 #: hasta_la_vista_money/users/templates/users/group_delete.html:3
 #: hasta_la_vista_money/users/templates/users/group_delete.html:6
-#: hasta_la_vista_money/users/templates/users/profile.html:141
+#: hasta_la_vista_money/users/templates/users/profile.html:146
 msgid "Удалить группу"
 msgstr "Delete group"
 
@@ -12540,43 +12609,49 @@ msgstr "Send link"
 msgid "Слишком много попыток"
 msgstr "Too many attempts"
 
-#: hasta_la_vista_money/users/templates/users/profile.html:7
+#: hasta_la_vista_money/users/templates/users/profile.html:8
 msgid "Личный кабинет пользователя "
 msgstr "User personal account "
 
-#: hasta_la_vista_money/users/templates/users/profile.html:15
+#: hasta_la_vista_money/users/templates/users/profile.html:16
 msgid "Личный кабинет"
 msgstr "My account"
 
-#: hasta_la_vista_money/users/templates/users/profile.html:32
+#: hasta_la_vista_money/users/templates/users/profile.html:33
 msgid "Email не указан"
 msgstr "No email address provided"
 
-#: hasta_la_vista_money/users/templates/users/profile.html:36
+#: hasta_la_vista_money/users/templates/users/profile.html:37
 msgid "Зарегистрирован"
 msgstr "Registered"
 
-#: hasta_la_vista_money/users/templates/users/profile.html:92
+#: hasta_la_vista_money/users/templates/users/profile.html:93
 msgid "Безопасность"
 msgstr "Security"
 
-#: hasta_la_vista_money/users/templates/users/profile.html:96
+#: hasta_la_vista_money/users/templates/users/profile.html:97
 msgid "Изменить пароль"
 msgstr "Change password"
 
-#: hasta_la_vista_money/users/templates/users/profile.html:102
+#: hasta_la_vista_money/users/templates/users/profile.html:101
+#: hasta_la_vista_money/users/templates/users/sessions.html:6
+#: hasta_la_vista_money/users/templates/users/sessions.html:17
+msgid "Активные сессии"
+msgstr "Active sessions"
+
+#: hasta_la_vista_money/users/templates/users/profile.html:107
 msgid "Выйти из аккаунта"
 msgstr "Sign out"
 
-#: hasta_la_vista_money/users/templates/users/profile.html:108
+#: hasta_la_vista_money/users/templates/users/profile.html:113
 msgid "Семейный доступ"
 msgstr "Family sharing"
 
-#: hasta_la_vista_money/users/templates/users/profile.html:120
+#: hasta_la_vista_money/users/templates/users/profile.html:125
 msgid "Ссылка приглашения"
 msgstr "Invitation link"
 
-#: hasta_la_vista_money/users/templates/users/profile.html:122
+#: hasta_la_vista_money/users/templates/users/profile.html:127
 msgid ""
 "Отправьте эту ссылку члену семьи. После входа в аккаунт он присоединится к "
 "семейному доступу."
@@ -12584,203 +12659,207 @@ msgstr ""
 "Send this link to a family member. Once they sign in, they can join your "
 "family group."
 
-#: hasta_la_vista_money/users/templates/users/profile.html:129
+#: hasta_la_vista_money/users/templates/users/profile.html:134
 msgid "Вы не состоите ни в одной группе"
 msgstr "You are not a member of any group"
 
-#: hasta_la_vista_money/users/templates/users/profile.html:130
+#: hasta_la_vista_money/users/templates/users/profile.html:135
 msgid ""
 "Создайте группу или присоединитесь по ссылке приглашения от участника семьи."
 msgstr "Create a group or join using an invitation link from a family member."
 
-#: hasta_la_vista_money/users/templates/users/profile.html:150
+#: hasta_la_vista_money/users/templates/users/profile.html:155
 msgid "Выйти из группы"
 msgstr "Leave group"
 
-#: hasta_la_vista_money/users/templates/users/profile.html:158
+#: hasta_la_vista_money/users/templates/users/profile.html:163
 msgid "Управление данными"
 msgstr "Data management"
 
-#: hasta_la_vista_money/users/templates/users/profile.html:167
+#: hasta_la_vista_money/users/templates/users/profile.html:172
 #, python-format
 msgid "Экспорт данных группы «%(name)s»"
 msgstr "Export data for the group “%(name)s”"
 
-#: hasta_la_vista_money/users/templates/users/profile.html:173
+#: hasta_la_vista_money/users/templates/users/profile.html:178
 msgid "Тур"
 msgstr "Tour"
 
-#: hasta_la_vista_money/users/templates/users/profile.html:176
+#: hasta_la_vista_money/users/templates/users/profile.html:181
 msgid "Включить тур по сайту"
 msgstr "Enable site tour"
 
-#: hasta_la_vista_money/users/templates/users/profile.html:177
+#: hasta_la_vista_money/users/templates/users/profile.html:182
 msgid "Отключить тур по сайту"
 msgstr "Disable site tour"
 
-#: hasta_la_vista_money/users/templates/users/profile.html:190
+#: hasta_la_vista_money/users/templates/users/profile.html:194
 msgid "Расписание уведомлений использует часовой пояс:"
 msgstr "The notification schedule uses time zone:"
 
-#: hasta_la_vista_money/users/templates/users/profile.html:191
+#: hasta_la_vista_money/users/templates/users/profile.html:201
 msgid "Почтовый сервер не настроен — Email-уведомления сейчас не отправляются."
 msgstr ""
 "Mail server is not configured — Email notifications are not being sent right "
 "now."
 
-#: hasta_la_vista_money/users/templates/users/profile.html:204
+#: hasta_la_vista_money/users/templates/users/profile.html:216
 #, python-format
 msgid "Telegram подключён: @%(username)s."
 msgstr "Telegram connected: @%(username)s."
 
-#: hasta_la_vista_money/users/templates/users/profile.html:206
+#: hasta_la_vista_money/users/templates/users/profile.html:218
 msgid "Telegram подключён."
 msgstr "Telegram connected."
 
-#: hasta_la_vista_money/users/templates/users/profile.html:214
+#: hasta_la_vista_money/users/templates/users/profile.html:226
 msgid "Отправить тестовое уведомление"
 msgstr "Send test notification"
 
-#: hasta_la_vista_money/users/templates/users/profile.html:220
-#: hasta_la_vista_money/users/templates/users/profile.html:261
+#: hasta_la_vista_money/users/templates/users/profile.html:232
+#: hasta_la_vista_money/users/templates/users/profile.html:283
 msgid "Отвязать Telegram"
 msgstr "Disconnect Telegram"
 
-#: hasta_la_vista_money/users/templates/users/profile.html:236
+#: hasta_la_vista_money/users/templates/users/profile.html:249
 msgid "Сохранить счёт по умолчанию"
 msgstr "Save default account"
 
-#: hasta_la_vista_money/users/templates/users/profile.html:245
+#: hasta_la_vista_money/users/templates/users/profile.html:267
 msgid "Подключение к Telegram приостановлено. Подключите бота заново."
 msgstr "Telegram connection is paused. Please reconnect the bot."
 
-#: hasta_la_vista_money/users/templates/users/profile.html:254
+#: hasta_la_vista_money/users/templates/users/profile.html:276
 msgid "Подключить Telegram"
 msgstr "Connect Telegram"
 
-#: hasta_la_vista_money/users/templates/users/profile.html:272
+#: hasta_la_vista_money/users/templates/users/profile.html:294
 msgid "Открыть бота в Telegram"
 msgstr "Open bot in Telegram"
 
-#: hasta_la_vista_money/users/templates/users/profile.html:276
+#: hasta_la_vista_money/users/templates/users/profile.html:298
 #, python-format
 msgid "Или отправьте боту команду: <code>/start %(command)s</code>"
 msgstr "Or send the bot this command: <code>/start %(command)s</code>"
 
-#: hasta_la_vista_money/users/templates/users/profile.html:277
+#: hasta_la_vista_money/users/templates/users/profile.html:299
 #, python-format
 msgid "Ссылка действует до %(expires)s."
 msgstr "Link is valid until %(expires)s."
 
-#: hasta_la_vista_money/users/templates/users/profile.html:284
+#: hasta_la_vista_money/users/templates/users/profile.html:306
 msgid "Семейный групповой чат Telegram"
 msgstr "Family Telegram group chat"
 
-#: hasta_la_vista_money/users/templates/users/profile.html:285
+#: hasta_la_vista_money/users/templates/users/profile.html:307
 msgid ""
 "Подключите бота в общий семейный чат для команд /add, /balance, /upcoming, /"
 "budget и /month от имени участников."
-msgstr "Add the bot to a shared family chat to run /add, /balance, /upcoming, /budget, and /month on behalf of members."
+msgstr ""
+"Add the bot to a shared family chat to run /add, /balance, /upcoming, /"
+"budget, and /month on behalf of members."
 
-#: hasta_la_vista_money/users/templates/users/profile.html:294
+#: hasta_la_vista_money/users/templates/users/profile.html:316
 #, python-format
 msgid "Семейный чат подключён: %(title)s"
 msgstr "Family chat connected: %(title)s"
 
-#: hasta_la_vista_money/users/templates/users/profile.html:297
+#: hasta_la_vista_money/users/templates/users/profile.html:319
 msgid "Подключение приостановлено. Подключите чат заново."
 msgstr "Connection is paused. Please reconnect the chat."
 
-#: hasta_la_vista_money/users/templates/users/profile.html:299
+#: hasta_la_vista_money/users/templates/users/profile.html:321
 msgid "Чат не подключён."
 msgstr "Chat is not connected."
 
-#: hasta_la_vista_money/users/templates/users/profile.html:309
+#: hasta_la_vista_money/users/templates/users/profile.html:331
 msgid "Выключить семейные алерты"
 msgstr "Disable family alerts"
 
-#: hasta_la_vista_money/users/templates/users/profile.html:320
+#: hasta_la_vista_money/users/templates/users/profile.html:342
 msgid "Перепривязать чат"
 msgstr "Relink chat"
 
-#: hasta_la_vista_money/users/templates/users/profile.html:322
+#: hasta_la_vista_money/users/templates/users/profile.html:344
 msgid "Подключить семейный чат"
 msgstr "Connect family chat"
 
-#: hasta_la_vista_money/users/templates/users/profile.html:330
+#: hasta_la_vista_money/users/templates/users/profile.html:352
 msgid "Отвязать чат"
 msgstr "Unlink chat"
 
-#: hasta_la_vista_money/users/templates/users/profile.html:342
+#: hasta_la_vista_money/users/templates/users/profile.html:364
 msgid "Добавить бота в семейный чат"
 msgstr "Add bot to family chat"
 
-#: hasta_la_vista_money/users/templates/users/profile.html:346
+#: hasta_la_vista_money/users/templates/users/profile.html:368
 #, python-format
 msgid ""
 "Или добавьте бота в группу и отправьте: <code>/connect_family %(command)s</"
 "code>"
-msgstr "Or add the bot to the group and send: <code>/connect_family %(command)s</code>"
+msgstr ""
+"Or add the bot to the group and send: <code>/connect_family %(command)s</"
+"code>"
 
-#: hasta_la_vista_money/users/templates/users/profile.html:347
+#: hasta_la_vista_money/users/templates/users/profile.html:369
 #, python-format
 msgid "Токен действует до %(expires)s."
 msgstr "Token is valid until %(expires)s."
 
-#: hasta_la_vista_money/users/templates/users/profile.html:378
+#: hasta_la_vista_money/users/templates/users/profile.html:400
 msgid "Сохранить настройки уведомлений"
 msgstr "Save notification settings"
 
-#: hasta_la_vista_money/users/templates/users/profile.html:384
+#: hasta_la_vista_money/users/templates/users/profile.html:406
 msgid "Управление Telegram-ботом (администратор)"
 msgstr "Telegram bot management (admin)"
 
-#: hasta_la_vista_money/users/templates/users/profile.html:389
-#: hasta_la_vista_money/users/templates/users/profile.html:397
-#: hasta_la_vista_money/users/templates/users/profile.html:405
+#: hasta_la_vista_money/users/templates/users/profile.html:411
+#: hasta_la_vista_money/users/templates/users/profile.html:419
+#: hasta_la_vista_money/users/templates/users/profile.html:427
 msgid "Настроен"
 msgstr "Configured"
 
-#: hasta_la_vista_money/users/templates/users/profile.html:391
-#: hasta_la_vista_money/users/templates/users/profile.html:399
-#: hasta_la_vista_money/users/templates/users/profile.html:407
+#: hasta_la_vista_money/users/templates/users/profile.html:413
+#: hasta_la_vista_money/users/templates/users/profile.html:421
+#: hasta_la_vista_money/users/templates/users/profile.html:429
 msgid "Не настроен"
 msgstr "Not configured"
 
-#: hasta_la_vista_money/users/templates/users/profile.html:412
+#: hasta_la_vista_money/users/templates/users/profile.html:434
 msgid "URL по умолчанию"
 msgstr "Default URL"
 
-#: hasta_la_vista_money/users/templates/users/profile.html:422
+#: hasta_la_vista_money/users/templates/users/profile.html:444
 msgid "Активный webhook URL"
 msgstr "Active webhook URL"
 
-#: hasta_la_vista_money/users/templates/users/profile.html:426
+#: hasta_la_vista_money/users/templates/users/profile.html:448
 msgid "не установлен"
 msgstr "not set"
 
-#: hasta_la_vista_money/users/templates/users/profile.html:430
+#: hasta_la_vista_money/users/templates/users/profile.html:452
 #, python-format
 msgid "Ожидающих обновлений: %(count)s"
 msgstr "Pending updates: %(count)s"
 
-#: hasta_la_vista_money/users/templates/users/profile.html:434
+#: hasta_la_vista_money/users/templates/users/profile.html:456
 msgid "Последняя ошибка доставки: есть"
 msgstr "Last delivery error: yes"
 
-#: hasta_la_vista_money/users/templates/users/profile.html:436
+#: hasta_la_vista_money/users/templates/users/profile.html:458
 msgid "Последняя ошибка доставки: нет"
 msgstr "Last delivery error: no"
 
-#: hasta_la_vista_money/users/templates/users/profile.html:449
+#: hasta_la_vista_money/users/templates/users/profile.html:471
 msgid "Проверить статус"
 msgstr "Check status"
 
-#: hasta_la_vista_money/users/templates/users/profile.html:455
+#: hasta_la_vista_money/users/templates/users/profile.html:477
 msgid "Зарегистрировать webhook"
 msgstr "Register webhook"
 
-#: hasta_la_vista_money/users/templates/users/profile.html:461
+#: hasta_la_vista_money/users/templates/users/profile.html:483
 msgid "Удалить webhook"
 msgstr "Delete webhook"
 
@@ -12794,7 +12873,7 @@ msgstr "Invitation"
 
 #: hasta_la_vista_money/users/templates/users/register_by_invite.html:23
 #: hasta_la_vista_money/users/templates/users/registration.html:23
-#: hasta_la_vista_money/users/views/auth.py:201
+#: hasta_la_vista_money/users/views/auth.py:206
 msgid "Регистрация"
 msgstr "Registration"
 
@@ -12834,6 +12913,97 @@ msgstr "Create an account to manage personal finances"
 #: hasta_la_vista_money/users/templates/users/registration.html:61
 msgid "Зарегистрироваться"
 msgstr "Register"
+
+#: hasta_la_vista_money/users/templates/users/sessions.html:15
+msgid "Назад в профиль"
+msgstr "Back to profile"
+
+#: hasta_la_vista_money/users/templates/users/sessions.html:19
+msgid ""
+"Управляйте устройствами, с которых выполнен вход в ваш аккаунт. Доступ "
+"прекращается сразу после завершения сессии."
+msgstr ""
+"Manage devices signed in to your account. Access is revoked immediately "
+"after ending a session."
+
+#: hasta_la_vista_money/users/templates/users/sessions.html:29
+msgid "Завершить все остальные сессии"
+msgstr "End all other sessions"
+
+#: hasta_la_vista_money/users/templates/users/sessions.html:36
+msgid "Действующие входы"
+msgstr "Current sign-ins"
+
+#: hasta_la_vista_money/users/templates/users/sessions.html:48
+#: hasta_la_vista_money/users/templates/users/sessions.html:91
+#: hasta_la_vista_money/users/templates/users/sessions.html:176
+msgid "Неизвестное устройство"
+msgstr "Unknown device"
+
+#: hasta_la_vista_money/users/templates/users/sessions.html:55
+msgid "Текущая"
+msgstr "Current"
+
+#: hasta_la_vista_money/users/templates/users/sessions.html:65
+msgid "Вход"
+msgstr "Signed in"
+
+#: hasta_la_vista_money/users/templates/users/sessions.html:68
+msgid "Активность"
+msgstr "Last active"
+
+#: hasta_la_vista_money/users/templates/users/sessions.html:88
+msgid "Завершить сессию?"
+msgstr "End session?"
+
+#: hasta_la_vista_money/users/templates/users/sessions.html:91
+#: hasta_la_vista_money/users/templates/users/sessions.html:165
+msgid "Устройство"
+msgstr "Device"
+
+#: hasta_la_vista_money/users/templates/users/sessions.html:97
+msgid ""
+"На следующем запросе это устройство потеряет доступ и должно будет войти "
+"заново."
+msgstr ""
+"This device will lose access on its next request and will need to sign in "
+"again."
+
+#: hasta_la_vista_money/users/templates/users/sessions.html:122
+msgid "Активных сессий не найдено."
+msgstr "No active sessions found."
+
+#: hasta_la_vista_money/users/templates/users/sessions.html:131
+msgid "Завершить все остальные сессии?"
+msgstr "End all other sessions?"
+
+#: hasta_la_vista_money/users/templates/users/sessions.html:134
+msgid "Все активные входы, кроме текущего браузера, будут немедленно закрыты."
+msgstr "All active sign-ins except this browser will be closed immediately."
+
+#: hasta_la_vista_money/users/templates/users/sessions.html:143
+msgid "Завершить все остальные"
+msgstr "End all others"
+
+#: hasta_la_vista_money/users/templates/users/sessions.html:156
+msgid "Недавние завершённые"
+msgstr "Recently ended"
+
+#: hasta_la_vista_money/users/templates/users/sessions.html:157
+msgid "За последние 30 дней"
+msgstr "Last 30 days"
+
+#: hasta_la_vista_money/users/templates/users/sessions.html:167
+msgid "IP-адрес"
+msgstr "IP address"
+
+#: hasta_la_vista_money/users/templates/users/sessions.html:169
+msgid "Причина"
+msgstr "Reason"
+
+#: hasta_la_vista_money/users/templates/users/sessions.html:189
+msgid "За последние 30 дней завершённых сессий не было."
+msgstr "No sessions were ended in the last 30 days."
 
 #: hasta_la_vista_money/users/templates/users/set_password.html:5
 msgid "Установка нового пароля для пользователя "
@@ -12932,7 +13102,7 @@ msgid "Доходы и расходы"
 msgstr "Income and expenses"
 
 #: hasta_la_vista_money/users/templates/users/statistics.html:230
-#: hasta_la_vista_money/users/templates/users/statistics.html:878
+#: hasta_la_vista_money/users/templates/users/statistics.html:879
 msgid "Баланс и прогноз"
 msgstr "Balance and forecast"
 
@@ -12945,7 +13115,7 @@ msgid "План/Факт"
 msgstr "Planned vs. actual"
 
 #: hasta_la_vista_money/users/templates/users/statistics.html:259
-#: hasta_la_vista_money/users/views/profile.py:389
+#: hasta_la_vista_money/users/views/profile.py:413
 msgid "Сбережения"
 msgstr "Savings"
 
@@ -13204,38 +13374,38 @@ msgstr "Event"
 msgid "Нет предстоящих платежей на ближайшие 6 месяцев"
 msgstr "No upcoming payments in the next 6 months"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:875
+#: hasta_la_vista_money/users/templates/users/statistics.html:876
 msgid "Скользящее среднее расходов (3 мес.)"
 msgstr "Spending moving average (3 months)"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:876
+#: hasta_la_vista_money/users/templates/users/statistics.html:877
 msgid "Нижняя граница прогноза"
 msgstr "Lower forecast bound"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:877
+#: hasta_la_vista_money/users/templates/users/statistics.html:878
 msgid "Верхняя граница прогноза"
 msgstr "Upper forecast bound"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:879
+#: hasta_la_vista_money/users/templates/users/statistics.html:880
 #, python-format
 msgid "Утилизация лимита, %%"
 msgstr "Credit limit utilization, %%"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:880
+#: hasta_la_vista_money/users/templates/users/statistics.html:881
 #, python-format
 msgid "Сумма (%(currency)s)"
 msgstr "Amount (%(currency)s)"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:881
+#: hasta_la_vista_money/users/templates/users/statistics.html:882
 #, python-format
 msgid "Баланс (%(currency)s)"
 msgstr "Balance (%(currency)s)"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:882
+#: hasta_la_vista_money/users/templates/users/statistics.html:883
 msgid "Нет данных для отображения графика"
 msgstr "No data to display in the chart"
 
-#: hasta_la_vista_money/users/templates/users/statistics.html:883
+#: hasta_la_vista_money/users/templates/users/statistics.html:884
 msgid "Нет данных по утилизации лимита"
 msgstr "No credit utilization data"
 
@@ -13251,22 +13421,22 @@ msgstr ""
 msgid "Неправильный логин или пароль!"
 msgstr "Incorrect username or password."
 
-#: hasta_la_vista_money/users/views/auth.py:200
+#: hasta_la_vista_money/users/views/auth.py:205
 msgid "Форма регистрации"
 msgstr "Registration form"
 
-#: hasta_la_vista_money/users/views/auth.py:230
-#: hasta_la_vista_money/users/views/auth.py:251
+#: hasta_la_vista_money/users/views/auth.py:235
+#: hasta_la_vista_money/users/views/auth.py:256
 #: hasta_la_vista_money/users/views/groups.py:159
 #: hasta_la_vista_money/users/views/groups.py:176
 msgid "Ссылка приглашения недействительна или истекла."
 msgstr "The invitation link is invalid or has expired."
 
-#: hasta_la_vista_money/users/views/auth.py:260
+#: hasta_la_vista_money/users/views/auth.py:265
 msgid "Аккаунт создан. Войдите, чтобы продолжить."
 msgstr "Account created. Sign in to continue."
 
-#: hasta_la_vista_money/users/views/auth.py:284
+#: hasta_la_vista_money/users/views/auth.py:289
 #, python-format
 msgid "Пароль успешно установлен для пользователя %(user)s"
 msgstr "Password set for %(user)s"
@@ -13333,20 +13503,36 @@ msgstr "User successfully removed from group"
 msgid "Вы присоединились к семейной группе «%(group)s»."
 msgstr "You joined the family group “%(group)s”."
 
-#: hasta_la_vista_money/users/views/profile.py:359
+#: hasta_la_vista_money/users/views/profile.py:383
 msgid "Раздел"
 msgstr "Section"
 
-#: hasta_la_vista_money/users/views/profile.py:360
+#: hasta_la_vista_money/users/views/profile.py:384
 msgid "Дата/период"
 msgstr "Date or period"
 
-#: hasta_la_vista_money/users/views/profile.py:369
-#: hasta_la_vista_money/users/views/profile.py:378
-#: hasta_la_vista_money/users/views/profile.py:387
+#: hasta_la_vista_money/users/views/profile.py:393
+#: hasta_la_vista_money/users/views/profile.py:402
+#: hasta_la_vista_money/users/views/profile.py:411
 msgid "Месяцы"
 msgstr "Months"
 
-#: hasta_la_vista_money/users/views/profile.py:398
+#: hasta_la_vista_money/users/views/profile.py:422
 msgid "Операции"
 msgstr "Transactions"
+
+#: hasta_la_vista_money/users/views/sessions.py:77
+msgid "Сессия успешно завершена."
+msgstr "Session ended successfully."
+
+#: hasta_la_vista_money/users/views/sessions.py:81
+msgid "Не удалось завершить выбранную сессию."
+msgstr "Could not end the selected session."
+
+#: hasta_la_vista_money/users/views/sessions.py:102
+msgid "Все остальные сессии завершены."
+msgstr "All other sessions have been ended."
+
+#: hasta_la_vista_money/users/views/sessions.py:107
+msgid "Других активных сессий не найдено."
+msgstr "No other active sessions found."

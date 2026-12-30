@@ -14,6 +14,7 @@ if TYPE_CHECKING:
     )
     from datetime import date, datetime
     from decimal import Decimal
+    from uuid import UUID
 
     from django.core.files.uploadedfile import UploadedFile
     from django.db.models import QuerySet
@@ -32,6 +33,7 @@ if TYPE_CHECKING:
         DashboardWidget,
         MerchantCategory,
         User,
+        UserSession,
     )
     from hasta_la_vista_money.users.services import (
         bank_statement_reconciliation,
@@ -63,6 +65,10 @@ if TYPE_CHECKING:
     from hasta_la_vista_money.users.services.statistics import UserStatistics
     from hasta_la_vista_money.users.services.summary_statistics_service import (
         UserDetailedStatisticsDict,
+    )
+    from hasta_la_vista_money.users.services.user_session import (
+        SessionCheckStatus,
+        UserSessionsOverview,
     )
 
 
@@ -596,3 +602,70 @@ class PasswordResetRateLimiterProtocol(Protocol):
     def consume_confirm(self, request: HttpRequest, uidb64: str) -> bool: ...
 
     def consume_delivery(self, user_id: int) -> bool: ...
+
+
+@runtime_checkable
+class UserSessionServiceProtocol(Protocol):
+    """Protocol for tracking and revoking user sessions."""
+
+    def register_web_session(
+        self,
+        request: HttpRequest,
+        user: User,
+    ) -> UserSession: ...
+
+    def rotate_web_session_key(
+        self,
+        request: HttpRequest,
+        user: User,
+        *,
+        old_session_key: str,
+        new_session_key: str,
+    ) -> bool: ...
+
+    def check_active_web_session(
+        self,
+        request: HttpRequest,
+        user: User,
+    ) -> SessionCheckStatus: ...
+
+    def expire_stale_web_sessions(
+        self,
+        *,
+        user_id: int | None = None,
+        exclude_session_key: str = '',
+        now: datetime | None = None,
+    ) -> int: ...
+
+    def list_sessions_for_user(
+        self,
+        user: User,
+        *,
+        current_session_key: str = '',
+        now: datetime | None = None,
+    ) -> UserSessionsOverview: ...
+
+    def revoke_session_by_sid(
+        self,
+        user: User,
+        sid: UUID,
+        *,
+        current_session_key: str,
+    ) -> bool: ...
+
+    def revoke_all_other_sessions(
+        self,
+        user: User,
+        *,
+        current_session_key: str,
+    ) -> int: ...
+
+    def revoke_current_session_on_logout(
+        self,
+        request: HttpRequest,
+    ) -> bool: ...
+
+    def cleanup_expired_sessions(
+        self,
+        now: datetime | None = None,
+    ) -> int: ...

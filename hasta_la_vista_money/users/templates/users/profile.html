@@ -96,6 +96,10 @@
                                             {% include 'partials/_icon.html' with icon='key' %}
                                             <span>{% translate 'Изменить пароль' %}</span>
                                         </a>
+                                        <a class="profile-action-link" href="{% url 'users:sessions' %}">
+                                            {% include 'partials/_icon.html' with icon='network' %}
+                                            <span>{% translate 'Активные сессии' %}</span>
+                                        </a>
                                         <form action="{% url 'logout' %}" method="post" class="profile-action-form">
                                             {% csrf_token %}
                                             <button class="profile-action-link profile-action-link-danger profile-action-button" type="submit">

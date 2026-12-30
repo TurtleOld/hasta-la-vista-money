@@ -5,7 +5,7 @@ This module provides services for managing user passwords.
 
 from typing import Any
 
-from django.contrib.auth import update_session_auth_hash
+from django.contrib.auth import logout, update_session_auth_hash
 from django.db import transaction
 from django.http import HttpRequest
 from rest_framework_simplejwt.token_blacklist.models import (
@@ -39,6 +39,7 @@ def set_user_password(form: Any, request: HttpRequest) -> None:
         form: Validated password change form.
         request: HTTP request object.
     """
+    old_session_key = request.session.session_key or ''
     with transaction.atomic():
         user = (
             User.objects.select_for_update(of=('self',))
@@ -52,3 +53,16 @@ def set_user_password(form: Any, request: HttpRequest) -> None:
         form.save()
         blacklist_user_refresh_tokens(user)
     update_session_auth_hash(request=request, user=user)
+    new_session_key = request.session.session_key or ''
+    if new_session_key and new_session_key != old_session_key:
+        container = getattr(request, 'container', None)
+        if container is not None:
+            session_service = container.users.user_session_service()
+            rotated = session_service.rotate_web_session_key(
+                request,
+                user,
+                old_session_key=old_session_key,
+                new_session_key=new_session_key,
+            )
+            if not rotated:
+                logout(request)

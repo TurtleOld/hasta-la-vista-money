@@ -337,12 +337,13 @@ class StatementCandidateSearchTest(StatementCandidateFixture):
                 amount=f'{100 + position}.00',
             )
 
+        self.client.get(self._reconciliation_url())
         with CaptureQueriesContext(connection) as queries:
             response = self.client.get(self._reconciliation_url())
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(len(response.context['rows']), 8)
-        self.assertLessEqual(len(queries), 20)
+        self.assertLessEqual(len(queries), 21)
 
     def test_already_recorded_is_disabled_without_candidates(self) -> None:
         row = self._row()

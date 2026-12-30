@@ -40,6 +40,12 @@ def _cleanup_expired_bank_statements() -> dict[str, int]:
     return {'cleaned': service.cleanup_expired()}
 
 
+def _cleanup_expired_user_sessions() -> dict[str, int]:
+    """Remove revoked user sessions older than the retention window."""
+    service = ApplicationContainer().users.user_session_service()
+    return {'deleted': service.cleanup_expired_sessions()}
+
+
 def _store_statement_balance(
     upload: BankStatementUpload,
     result: StatementImportResult,
@@ -166,6 +172,10 @@ def _finalize_upload(
 cleanup_expired_bank_statements = shared_task(
     name='users.cleanup_expired_bank_statements',
 )(_cleanup_expired_bank_statements)
+
+cleanup_expired_user_sessions = shared_task(
+    name=constants.USER_SESSION_CLEANUP_TASK_NAME,
+)(_cleanup_expired_user_sessions)
 
 
 @shared_task(  # type: ignore[untyped-decorator]
