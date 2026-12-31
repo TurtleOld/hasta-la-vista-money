@@ -1,5 +1,5 @@
 import json
-from datetime import date
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 from django.conf import settings
@@ -13,9 +13,11 @@ from hasta_la_vista_money import constants
 from hasta_la_vista_money.budget.apps import BudgetConfig
 from hasta_la_vista_money.budget.models import Budget
 from hasta_la_vista_money.budget.presentation import build_budget_matrix_context
+from hasta_la_vista_money.finance_account.models import Account
 from hasta_la_vista_money.transactions.models import (
     Category,
     SystemCategoryKind,
+    Transaction,
     TransactionType,
 )
 from hasta_la_vista_money.users.models import FamilyGroupMembership
@@ -140,6 +142,44 @@ class BudgetViewsTest(TestCase):
         )
         self.client.force_login(self.user)
         self.date = date(2024, 1, 1)
+
+    def test_budget_view_ignores_future_transaction_month(self) -> None:
+        current_month = timezone.localdate().replace(day=1)
+        future_month = (current_month + timedelta(days=32)).replace(day=1)
+        category = Category.objects.create(
+            user=self.user,
+            name='Future Food',
+            type=TransactionType.EXPENSE,
+        )
+        account = Account.objects.create(
+            user=self.user,
+            name_account='Future account',
+            currency='RUB',
+        )
+        Transaction.objects.create(
+            user=self.user,
+            account=account,
+            category=category,
+            type=TransactionType.EXPENSE,
+            amount=Decimal('100.00'),
+            date=datetime(
+                future_month.year,
+                future_month.month,
+                10,
+                tzinfo=timezone.get_current_timezone(),
+            ),
+        )
+
+        response = self.client.get(reverse('budget:list'))
+
+        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+        months = response.context['months']
+        self.assertEqual(months[-1], current_month)
+        self.assertNotIn(future_month, months)
+        self.assertEqual(
+            response.context['budget_limit_overview']['current_month'],
+            current_month,
+        )
 
     def test_budget_view_get(self) -> None:
         response = self.client.get(reverse('budget:list'))
@@ -580,6 +620,52 @@ class BudgetViewsTest(TestCase):
         self.assertEqual(response.status_code, constants.SUCCESS_CODE)
         self.assertContains(response, 'data-budget-range="all"', count=0)
         self.assertContains(response, 'range=all')
+
+    def test_save_planning_rejects_invalid_category_id(self) -> None:
+        for raw_category_id in (0, '0', 'abc'):
+            with self.subTest(raw_category_id=raw_category_id):
+                response = self.client.post(
+                    reverse('budget:save_planning'),
+                    {
+                        'category_id': raw_category_id,
+                        'month': self.date.isoformat(),
+                        'type': 'expense',
+                        'amount': '100',
+                    },
+                    content_type='application/json',
+                )
+
+                self.assertEqual(response.status_code, 400)
+                self.assertFalse(Budget.objects.exists())
+
+    def test_save_limit_rejects_invalid_category_id(self) -> None:
+        existing = Budget.objects.create(
+            user=self.user,
+            category=None,
+            period=self.date,
+            currency='RUB',
+            amount_limit=Decimal('5000.00'),
+        )
+        for raw_category_id in (0, '0', 'abc'):
+            with self.subTest(raw_category_id=raw_category_id):
+                response = self.client.post(
+                    reverse('budget:save_limit'),
+                    {
+                        'category_id': raw_category_id,
+                        'month': self.date.isoformat(),
+                        'amount_limit': '100',
+                        'alert_threshold': '80',
+                    },
+                    content_type='application/json',
+                )
+
+                self.assertEqual(response.status_code, 400)
+                existing.refresh_from_db()
+                self.assertEqual(
+                    existing.amount_limit,
+                    Decimal('5000.00'),
+                )
+                self.assertEqual(Budget.objects.count(), 1)
 
     def test_save_planning_rejects_system_category(self) -> None:
         system_category = Category.objects.get(

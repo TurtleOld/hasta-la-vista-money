@@ -5,6 +5,11 @@ from django.conf import settings
 from django.db import migrations, models
 
 
+def delete_family_budgets(apps, schema_editor):
+    budget_model = apps.get_model("budget", "Budget")
+    budget_model.objects.filter(user__isnull=True).delete()
+
+
 class Migration(migrations.Migration):
 
     dependencies = [
@@ -69,6 +74,10 @@ class Migration(migrations.Migration):
                 to=settings.AUTH_USER_MODEL,
                 verbose_name="Пользователь",
             ),
+        ),
+        migrations.RunPython(
+            migrations.RunPython.noop,
+            reverse_code=delete_family_budgets,
         ),
         migrations.AddIndex(
             model_name="budget",

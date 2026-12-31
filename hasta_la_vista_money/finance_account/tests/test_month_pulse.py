@@ -9,6 +9,7 @@ from django.contrib.auth.models import Group
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import formats, timezone
+from django.utils.html import escape
 
 from hasta_la_vista_money import constants
 from hasta_la_vista_money.budget.models import Budget
@@ -274,6 +275,41 @@ class MonthPulseViewTest(TestCase):
         self.assertNotIn('scope', query)
         self.assertContains(response, f'group_id={group.pk}')
 
+    def test_budget_link_shown_for_group_without_limit(self) -> None:
+        member_a = User.objects.create_user(
+            username='pulse-empty-a',
+            password='password123',
+        )
+        member_b = User.objects.create_user(
+            username='pulse-empty-b',
+            password='password123',
+        )
+        group_a = Group.objects.create(name='Pulse Empty A')
+        group_b = Group.objects.create(name='Pulse Empty B')
+        for group, member in ((group_a, member_a), (group_b, member_b)):
+            FamilyGroupMembership.objects.create(group=group, user=self.user)
+            FamilyGroupMembership.objects.create(
+                group=group,
+                user=member,
+            )
+
+        response = self.client.get(
+            self.url,
+            {'group_id': str(group_a.pk), 'currency': 'RUB'},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        pulse = response.context['month_pulse']
+        self.assertIsNone(pulse['budget_limit'])
+        parsed = urlparse(pulse['budget_url'])
+        query = parse_qs(parsed.query)
+        self.assertEqual(query['group_id'], [str(group_a.pk)])
+        self.assertEqual(query['currency'], ['RUB'])
+        self.assertContains(
+            response,
+            f'href="{escape(pulse["budget_url"])}"',
+        )
+
     def test_budget_url_keeps_selected_group_limit(self) -> None:
         member_a = User.objects.create_user(
             username='pulse-team-a',
@@ -296,7 +332,7 @@ class MonthPulseViewTest(TestCase):
             category=None,
             period=self.period_start,
             currency='RUB',
-            amount_limit=Decimal('30000.00'),
+            amount_limit=Decimal('10000.00'),
         )
         Budget.objects.create(
             user=member_b,
@@ -304,6 +340,14 @@ class MonthPulseViewTest(TestCase):
             period=self.period_start,
             currency='RUB',
             amount_limit=Decimal('20000.00'),
+        )
+        Budget.objects.create(
+            group=group_a,
+            user=None,
+            category=None,
+            period=self.period_start,
+            currency='RUB',
+            amount_limit=Decimal('30000.00'),
         )
 
         response = self.client.get(

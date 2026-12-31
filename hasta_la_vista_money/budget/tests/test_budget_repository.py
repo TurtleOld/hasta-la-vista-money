@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
@@ -10,9 +10,11 @@ from django.utils import timezone
 from config.containers import ApplicationContainer
 from hasta_la_vista_money.budget.models import Budget
 from hasta_la_vista_money.budget.services.budget import BudgetService
+from hasta_la_vista_money.finance_account.models import Account
 from hasta_la_vista_money.transactions.models import (
     Category,
     SystemCategoryKind,
+    Transaction,
     TransactionType,
 )
 
@@ -389,5 +391,82 @@ class BudgetRepositoryTestCase(TestCase):
         )
         self.assertEqual(
             self.repository.get_periods([self.other_user]),
+            [current_month],
+        )
+
+    def test_get_periods_includes_months_with_transactions(self) -> None:
+        current_month = timezone.localdate().replace(day=1)
+        transaction_month = date(2025, 12, 1)
+        account = Account.objects.create(
+            user=self.user,
+            name_account='Budget repo account',
+            currency='RUB',
+        )
+        Transaction.objects.create(
+            user=self.user,
+            account=account,
+            category=self.category,
+            type=TransactionType.EXPENSE,
+            amount=Decimal('100.00'),
+            date=datetime(
+                2025,
+                12,
+                10,
+                tzinfo=timezone.get_current_timezone(),
+            ),
+        )
+        other_account = Account.objects.create(
+            user=self.other_user,
+            name_account='Other budget repo account',
+            currency='RUB',
+        )
+        other_category = Category.objects.create(
+            user=self.other_user,
+            name='Other Food',
+            type=TransactionType.EXPENSE,
+        )
+        Transaction.objects.create(
+            user=self.other_user,
+            account=other_account,
+            category=other_category,
+            type=TransactionType.EXPENSE,
+            amount=Decimal('50.00'),
+            date=datetime(
+                2024,
+                6,
+                10,
+                tzinfo=timezone.get_current_timezone(),
+            ),
+        )
+
+        self.assertEqual(
+            self.repository.get_periods([self.user]),
+            sorted({transaction_month, current_month}),
+        )
+
+    def test_get_periods_ignores_future_transactions(self) -> None:
+        current_month = timezone.localdate().replace(day=1)
+        future_month = (current_month + timedelta(days=32)).replace(day=1)
+        account = Account.objects.create(
+            user=self.user,
+            name_account='Budget repo future account',
+            currency='RUB',
+        )
+        Transaction.objects.create(
+            user=self.user,
+            account=account,
+            category=self.category,
+            type=TransactionType.EXPENSE,
+            amount=Decimal('100.00'),
+            date=datetime(
+                future_month.year,
+                future_month.month,
+                10,
+                tzinfo=timezone.get_current_timezone(),
+            ),
+        )
+
+        self.assertEqual(
+            self.repository.get_periods([self.user]),
             [current_month],
         )

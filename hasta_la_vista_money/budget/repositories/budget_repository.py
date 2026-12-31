@@ -7,11 +7,12 @@ from decimal import Decimal
 from django.contrib.auth.models import Group
 from django.core.exceptions import ValidationError
 from django.db.models import Q, QuerySet
+from django.db.models.functions import TruncMonth
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
 from hasta_la_vista_money.budget.models import Budget
-from hasta_la_vista_money.transactions.models import Category
+from hasta_la_vista_money.transactions.models import Category, Transaction
 from hasta_la_vista_money.users.models import User
 
 
@@ -35,17 +36,33 @@ class BudgetRepository:
         users: Iterable[User],
         group: Group | None = None,
     ) -> list[date]:
-        owner_filter = Q(user__in=list(users))
+        users_list = list(users)
+        owner_filter = Q(user__in=users_list)
         if group is not None:
             owner_filter |= Q(group=group)
-        periods = Budget.objects.filter(owner_filter).values_list(
+        budget_periods = Budget.objects.filter(owner_filter).values_list(
             'period',
             flat=True,
         )
         current_month = timezone.localdate().replace(day=1)
-        return sorted(
-            {period.replace(day=1) for period in periods} | {current_month},
+        transaction_months = (
+            Transaction.objects.without_adjustments()
+            .filter(user__in=users_list)
+            .annotate(month=TruncMonth('date'))
+            .values_list('month', flat=True)
+            .distinct()
         )
+        periods = {period.replace(day=1) for period in budget_periods}
+        for transaction_month in transaction_months:
+            month_date = (
+                transaction_month.date()
+                if hasattr(transaction_month, 'date')
+                else transaction_month
+            )
+            period = month_date.replace(day=1)
+            if period <= current_month:
+                periods.add(period)
+        return sorted(periods | {current_month})
 
     @staticmethod
     def _validate_category_budget(user: User, category: Category) -> None:

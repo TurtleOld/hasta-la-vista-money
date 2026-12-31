@@ -37,6 +37,7 @@ from hasta_la_vista_money.budget.views import (
     _validate_requested_budget_scope,
 )
 from hasta_la_vista_money.core.decimal_fields import DecimalField
+from hasta_la_vista_money.core.ids import positive_int
 from hasta_la_vista_money.core.mixins import (
     FormErrorHandlingMixin,
     UserAuthMixin,
@@ -66,6 +67,23 @@ def _clean_budget_amount(value: Any, *, required: bool = True) -> Decimal:
         required=required,
     ).clean(value)
     return Decimal(0) if amount is None else amount
+
+
+def _clean_category_id(value: object, *, required: bool) -> int | None:
+    if value is None or value == '':
+        if required:
+            raise ValidationError(
+                detail='Invalid category_id value',
+                code='invalid_category_id',
+            )
+        return None
+    category_id = positive_int(str(value))
+    if category_id is None:
+        raise ValidationError(
+            detail='Invalid category_id value',
+            code='invalid_category_id',
+        )
+    return category_id
 
 
 def _budget_amount_error(
@@ -348,12 +366,16 @@ class SavePlanningAPIView(APIView, UserAuthMixin, FormErrorHandlingMixin):
             return _budget_amount_error(request, 'amount', e)
 
         type_ = request.data.get('type')
+        category_id = _clean_category_id(
+            request.data.get('category_id'),
+            required=True,
+        )
         budget_repository = (
             request_with_container.container.budget.budget_repository()
         )
 
         category_lookup: dict[str, Any] = {
-            'id': request.data['category_id'],
+            'id': category_id,
             'type': type_,
         }
         if budget_scope == 'family':
@@ -449,6 +471,11 @@ class SaveBudgetLimitAPIView(APIView, UserAuthMixin, FormErrorHandlingMixin):
         except FormValidationError as e:
             return _budget_amount_error(request, 'amount_limit', e)
 
+        category_id = _clean_category_id(
+            request.data.get('category_id'),
+            required=False,
+        )
+
         try:
             alert_threshold = int(request.data.get('alert_threshold') or 80)
         except (TypeError, ValueError) as e:
@@ -472,7 +499,7 @@ class SaveBudgetLimitAPIView(APIView, UserAuthMixin, FormErrorHandlingMixin):
             budget_scope=budget_scope,
             scope_users=scope_users,
             month=month,
-            raw_category_id=request.data.get('category_id'),
+            category_id=category_id,
             currency=_requested_currency(request, scope_users),
             amount_limit=amount_limit,
             alert_threshold=alert_threshold,
@@ -496,7 +523,7 @@ class SaveBudgetLimitAPIView(APIView, UserAuthMixin, FormErrorHandlingMixin):
         budget_scope: str,
         scope_users: list[User],
         month: date,
-        raw_category_id: object,
+        category_id: int | None,
         currency: str,
         amount_limit: Decimal,
         alert_threshold: int,
@@ -509,14 +536,14 @@ class SaveBudgetLimitAPIView(APIView, UserAuthMixin, FormErrorHandlingMixin):
             _validate_requested_budget_scope(request, budget_scope)
             selected_group = (
                 _explicit_budget_group(user, request)
-                if raw_category_id
+                if category_id is not None
                 else _budget_group_for_write(user, budget_scope, request)
             )
         except FormValidationError as e:
             return _budget_validation_error_response(e)
-        if raw_category_id:
+        if category_id is not None:
             category_lookup = {
-                'id': raw_category_id,
+                'id': category_id,
                 'type': TransactionType.EXPENSE,
             }
             if budget_scope == 'family':
