@@ -27,6 +27,7 @@ from hasta_la_vista_money.users.views.groups import (
     DeleteUserFromGroupView,
     GroupCreateView,
     GroupDeleteView,
+    GroupRenameView,
     JoinFamilyGroupView,
 )
 from hasta_la_vista_money.users.views.password_reset import (
@@ -61,6 +62,7 @@ __all__ = [
     'ExportUserDataView',
     'GroupCreateView',
     'GroupDeleteView',
+    'GroupRenameView',
     'IndexView',
     'JoinFamilyGroupView',
     'ListUsers',

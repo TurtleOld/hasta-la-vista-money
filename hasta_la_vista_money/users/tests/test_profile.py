@@ -314,6 +314,7 @@ class ProfileFamilyAccessTest(TestCase):
         self.assertContains(response, 'Вы не состоите ни в одной группе')
         self.assertNotContains(response, reverse('users:groups:delete'))
         self.assertNotContains(response, reverse('users:groups:delete_user'))
+        self.assertNotContains(response, reverse('users:groups:rename'))
         self.assertNotContains(response, 'Выйти из группы')
 
     def test_owner_sees_invite_and_group_management(self) -> None:
@@ -330,6 +331,7 @@ class ProfileFamilyAccessTest(TestCase):
         self.assertContains(response, reverse('users:groups:create'))
         self.assertContains(response, reverse('users:groups:delete'))
         self.assertContains(response, reverse('users:groups:delete_user'))
+        self.assertContains(response, reverse('users:groups:rename'))
 
     def test_viewer_sees_group_and_create_without_owner_actions(self) -> None:
         group = self._create_group(self.user)
@@ -348,8 +350,10 @@ class ProfileFamilyAccessTest(TestCase):
         self.assertContains(response, reverse('users:groups:delete_user'))
         self.assertContains(response, 'Выйти из группы')
         self.assertNotContains(response, reverse('users:groups:delete'))
+        self.assertNotContains(response, reverse('users:groups:rename'))
         self.assertNotContains(response, 'Удалить пользователя из семьи')
         self.assertNotContains(response, 'Удалить группу')
+        self.assertNotContains(response, 'Переименовать группу')
 
     def test_mixed_roles_keep_owner_actions(self) -> None:
         own_group = self._create_group(self.user, 'Own family')
@@ -367,6 +371,7 @@ class ProfileFamilyAccessTest(TestCase):
         self.assertContains(response, other_group.name)
         self.assertContains(response, reverse('users:groups:delete'))
         self.assertContains(response, reverse('users:groups:delete_user'))
+        self.assertContains(response, reverse('users:groups:rename'))
         self.assertContains(response, 'Удалить пользователя из семьи')
         self.assertNotContains(response, 'Выйти из группы')
 
