@@ -586,6 +586,43 @@ class MonthWorkspaceViewTest(TestCase):
             child_form,
         )
 
+    def test_save_child_updates_own_and_sibling_confirm_oob(self) -> None:
+        month = date(2026, 2, 1)
+        sibling = Category.objects.create(
+            user=self.user,
+            name='Groceries',
+            type=TransactionType.EXPENSE,
+            parent_category=self.root,
+        )
+        Budget.objects.create(
+            user=self.user,
+            category=self.root,
+            period=month,
+            currency='RUB',
+            amount_limit=Decimal('1000.00'),
+        )
+
+        response = self.client.post(
+            reverse('budget:save_limit'),
+            {
+                'month': month.isoformat(),
+                'category_id': str(self.child.pk),
+                'amount_limit': '600',
+                'alert_threshold': '80',
+                'currency': 'RUB',
+                'scope': 'my',
+            },
+            HTTP_HX_REQUEST='true',
+        )
+
+        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+        content = response.content.decode()
+        for category in (self.child, sibling):
+            with self.subTest(category=category.name):
+                form = self._month_limit_form_tag(content, category)
+                self.assertIn('hx-swap-oob="true"', form)
+                self.assertNotIn('hx-confirm', form)
+
     def test_save_child_budget_htmx_updates_parent_and_summary_oob(
         self,
     ) -> None:

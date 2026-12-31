@@ -5,11 +5,15 @@
 {% else %}
     {% if saved_node %}
         {% include 'budget/partials/_month_category_metrics.html' with item=saved_node oob=False is_income=saved_is_income %}
+        {% include 'budget/partials/_month_limit_form.html' with item=saved_node oob=True is_income=saved_is_income %}
         {% include 'budget/partials/_month_child_badge.html' with item=saved_node oob=True %}
         {% for ancestor in ancestor_nodes %}
             {% include 'budget/partials/_month_category_metrics.html' with item=ancestor oob=True is_income=saved_is_income %}
             {% include 'budget/partials/_month_limit_form.html' with item=ancestor oob=True is_income=saved_is_income %}
             {% include 'budget/partials/_month_child_badge.html' with item=ancestor oob=True %}
+        {% endfor %}
+        {% for sibling in sibling_nodes %}
+            {% include 'budget/partials/_month_limit_form.html' with item=sibling oob=True is_income=saved_is_income %}
         {% endfor %}
         {% for child in child_nodes %}
             {% include 'budget/partials/_month_category_node.html' with item=child oob=True is_income=saved_is_income %}

@@ -8,13 +8,15 @@ class FakeElement {
   constructor(selectors = {}) {
     this.selectors = selectors;
     this.attributes = new Map();
+    this.dataset = {};
     this.textContent = '';
     this.blurred = false;
     this.dispatchedEvents = [];
   }
 
   closest(selector) {
-    return this.selectors[selector] ?? null;
+    const match = this.selectors[selector];
+    return match === true ? this : (match ?? null);
   }
 
   matches(selector) {
@@ -75,8 +77,20 @@ function makeBudgetForm() {
       return name === 'amount_limit' ? input : null;
     },
   };
-  form.querySelector = (selector) =>
-    selector === '[data-budget-amount-error]' ? error : null;
+  form.querySelector = (selector) => {
+    if (selector === '[data-budget-amount-error]') return error;
+    if (selector === 'input[data-budget-dirty="1"]') {
+      return input.dataset.budgetDirty === '1' ? input : null;
+    }
+    return null;
+  };
+  form.querySelectorAll = (selector) => {
+    if (selector === 'input') return [input];
+    if (selector === 'input[data-budget-dirty="1"]') {
+      return input.dataset.budgetDirty === '1' ? [input] : [];
+    }
+    return [];
+  };
   return { form, input, error };
 }
 
@@ -257,6 +271,107 @@ test('cancelled OOB swap syncs hx-confirm for every nested form in article', () 
   assert.equal(childForm.attributes.has('hx-confirm'), false);
   assert.equal(article.attributes.has('hx-confirm'), false);
   globalThis.document.activeElement = null;
+});
+
+test('dirty sibling input keeps value and syncs hx-confirm when focus moved', () => {
+  const formA = makeBudgetForm();
+  const formB = makeBudgetForm();
+  formB.form.setAttribute('id', 'budget-row-form-2');
+  formB.input.value = '500';
+  globalThis.document.activeElement = new FakeElement();
+
+  emit('input', { target: formA.input });
+  emit('htmx:beforeRequest', {
+    detail: { elt: formA.form },
+    target: formA.form,
+  });
+  emit('input', { target: formB.input });
+  emit('htmx:beforeRequest', {
+    detail: { elt: formB.form },
+    target: formB.form,
+  });
+  assert.equal(formB.input.dataset.budgetDirty, '1');
+
+  emit('htmx:afterRequest', {
+    detail: { successful: true, elt: formA.form },
+    target: formA.form,
+  });
+  assert.equal(formA.input.dataset.budgetDirty, undefined);
+  assert.equal(formB.input.dataset.budgetDirty, '1');
+
+  const incomingB = makeForm(
+    'budget-row-form-2',
+    'Обнулить общий план родительской категории?',
+  );
+  const detail = {
+    shouldSwap: true,
+    target: formB.form,
+    fragment: {
+      querySelector: (selector) => (selector === 'form' ? incomingB : null),
+    },
+  };
+
+  emit('htmx:oobBeforeSwap', { detail });
+
+  assert.equal(detail.shouldSwap, false);
+  assert.equal(formB.input.value, '500');
+  assert.equal(
+    formB.form.attributes.get('hx-confirm'),
+    'Обнулить общий план родительской категории?',
+  );
+
+  emit('htmx:afterRequest', {
+    detail: { successful: true, elt: formB.form },
+    target: formB.form,
+  });
+  assert.equal(formB.input.dataset.budgetDirty, undefined);
+
+  const nextDetail = {
+    shouldSwap: true,
+    target: formB.form,
+    fragment: { querySelector: () => new FakeElement() },
+  };
+  emit('htmx:oobBeforeSwap', { detail: nextDetail });
+
+  assert.equal(nextDetail.shouldSwap, true);
+  globalThis.document.activeElement = null;
+});
+
+test('unsuccessful request keeps dirty input', () => {
+  const { form, input } = makeBudgetForm();
+
+  emit('input', { target: input });
+  emit('htmx:beforeRequest', { detail: { elt: form }, target: form });
+  emit('htmx:afterRequest', {
+    detail: { successful: false, elt: form },
+    target: form,
+  });
+
+  assert.equal(input.dataset.budgetDirty, '1');
+});
+
+test('input during in-flight request keeps dirty after success', () => {
+  const { form, input } = makeBudgetForm();
+
+  emit('input', { target: input });
+  assert.equal(input.dataset.budgetEditRev, '1');
+  emit('htmx:beforeRequest', { detail: { elt: form }, target: form });
+  assert.equal(input.dataset.budgetSubmittedRev, '1');
+  emit('input', { target: input });
+  assert.equal(input.dataset.budgetEditRev, '2');
+  emit('htmx:afterRequest', {
+    detail: { successful: true, elt: form },
+    target: form,
+  });
+  assert.equal(input.dataset.budgetDirty, '1');
+
+  emit('htmx:beforeRequest', { detail: { elt: form }, target: form });
+  assert.equal(input.dataset.budgetSubmittedRev, '2');
+  emit('htmx:afterRequest', {
+    detail: { successful: true, elt: form },
+    target: form,
+  });
+  assert.equal(input.dataset.budgetDirty, undefined);
 });
 
 test('cancelled OOB swap syncs hx-confirm and keeps active input', () => {

@@ -705,12 +705,33 @@ def render_month_budget_save_response(
                 for child in saved_node['children']
                 if not child['is_other'] and child['category_id'] is not None
             ]
+            sibling_nodes: list[MonthBudgetCategoryDict] = []
+            ancestor_ids = {ancestor['category_id'] for ancestor in ancestors}
+
+            def collect_sibling_nodes(
+                nodes: list[MonthBudgetCategoryDict],
+            ) -> None:
+                for node in nodes:
+                    node_id = node['category_id']
+                    if node_id is None or node['is_other']:
+                        continue
+                    if node_id == saved_node['category_id']:
+                        continue
+                    if node_id in ancestor_ids:
+                        collect_sibling_nodes(node['children'])
+                        continue
+                    sibling_nodes.append(node)
+                    collect_sibling_nodes(node['children'])
+
+            branch_root = ancestors[-1] if ancestors else saved_node
+            collect_sibling_nodes([branch_root])
             context.update(
                 {
                     'saved_node': saved_node,
                     'saved_is_income': saved_kind == 'income',
                     'ancestor_nodes': ancestors,
                     'child_nodes': child_nodes,
+                    'sibling_nodes': sibling_nodes,
                 },
             )
     return render(

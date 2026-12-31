@@ -29,6 +29,46 @@
         return null;
     }
 
+    function hasDirtyInput(target) {
+        if (!target || typeof target.querySelector !== 'function') {
+            return false;
+        }
+        return target.querySelector('input[data-budget-dirty="1"]') !== null;
+    }
+
+    function formInputs(form) {
+        if (!form || typeof form.querySelectorAll !== 'function') {
+            return [];
+        }
+        return form.querySelectorAll('input');
+    }
+
+    function requestForm(event) {
+        const detail = event.detail;
+        const elt = (detail && detail.elt) || event.target;
+        return findBudgetForm(elt);
+    }
+
+    function snapshotSubmittedRevisions(form) {
+        for (const input of formInputs(form)) {
+            if (input.dataset) {
+                input.dataset.budgetSubmittedRev =
+                    input.dataset.budgetEditRev || '';
+            }
+        }
+    }
+
+    function clearFormDirty(form) {
+        for (const input of formInputs(form)) {
+            if (!input.dataset) continue;
+            const currentRev = input.dataset.budgetEditRev || '';
+            const submittedRev = input.dataset.budgetSubmittedRev || '';
+            if (currentRev === submittedRev) {
+                delete input.dataset.budgetDirty;
+            }
+        }
+    }
+
     function formId(form) {
         if (!form || typeof form.getAttribute !== 'function') return null;
         return form.getAttribute('id');
@@ -92,6 +132,12 @@
         const form = findBudgetForm(event.target);
         if (!form) return;
 
+        if (event.target.dataset) {
+            const editRev =
+                (Number(event.target.dataset.budgetEditRev) || 0) + 1;
+            event.target.dataset.budgetEditRev = String(editRev);
+            event.target.dataset.budgetDirty = '1';
+        }
         if (typeof event.target.removeAttribute === 'function') {
             event.target.removeAttribute('aria-invalid');
         }
@@ -110,19 +156,31 @@
         }
     });
 
+    document.addEventListener('htmx:beforeRequest', (event) => {
+        snapshotSubmittedRevisions(requestForm(event));
+    });
+
+    document.addEventListener('htmx:afterRequest', (event) => {
+        const detail = event.detail;
+        if (!detail || detail.successful !== true) return;
+        clearFormDirty(requestForm(event));
+    });
+
     document.addEventListener('htmx:oobBeforeSwap', (event) => {
         const detail = event.detail;
         if (!detail) return;
         const target = detail.target;
+        if (!target) return;
         const activeElement = document.activeElement;
-        if (!target || !activeElement) return;
-        const containsActive = target === activeElement ||
-            (typeof target.contains === 'function' &&
-                target.contains(activeElement));
-        if (containsActive) {
-            detail.shouldSwap = false;
-            syncHxConfirm(target, detail.fragment);
-        }
+        const containsActive = Boolean(
+            activeElement &&
+            (target === activeElement ||
+                (typeof target.contains === 'function' &&
+                    target.contains(activeElement))),
+        );
+        if (!containsActive && !hasDirtyInput(target)) return;
+        detail.shouldSwap = false;
+        syncHxConfirm(target, detail.fragment);
     });
 
     document.addEventListener('submit', (event) => {
