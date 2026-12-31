@@ -173,25 +173,18 @@ class BudgetViewsTest(TestCase):
         response = self.client.get(reverse('budget:list'))
 
         self.assertEqual(response.status_code, constants.SUCCESS_CODE)
-        months = response.context['months']
-        self.assertEqual(months[-1], current_month)
-        self.assertNotIn(future_month, months)
+        self.assertEqual(response.context['selected_month'], current_month)
         self.assertEqual(
-            response.context['budget_limit_overview']['current_month'],
-            current_month,
+            response.context['month_budget']['expense_fact'],
+            Decimal('0.00'),
         )
 
     def test_budget_view_get(self) -> None:
         response = self.client.get(reverse('budget:list'))
-        self.assertIn(response.status_code, [200, 302])
-        if (
-            response.status_code == constants.SUCCESS_CODE
-            and response.context is not None
-        ):
-            self.assertIn('chart_data', response.context)
-            chart_data = response.context['chart_data']
-            self.assertIn('chart_plan_execution_income', chart_data)
-            self.assertIn('chart_plan_execution_expense', chart_data)
+        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+        self.assertEqual(response.context['budget_tab'], 'month')
+        self.assertNotIn('chart_data', response.context)
+        self.assertIn('month_budget', response.context)
 
     def test_budget_view_renders_family_scope_choice(self) -> None:
         group = Group.objects.create(name='Семья')
@@ -283,15 +276,16 @@ class BudgetViewsTest(TestCase):
 
         response = self.client.get(
             reverse('budget:list'),
-            {'group_id': str(group_a.pk)},
+            {
+                'group_id': str(group_a.pk),
+                'month': self.date.strftime('%Y-%m'),
+            },
         )
 
         self.assertEqual(response.status_code, constants.SUCCESS_CODE)
-        monthly_limits = response.context['budget_limit_overview'][
-            'monthly_limits'
-        ]
+        self.assertIsNone(response.context['month_budget']['overall_limit'])
         self.assertEqual(
-            monthly_limits[0]['limit'],
+            response.context['overall_progress']['limit'],
             Decimal(0),
         )
         self.assertContains(
@@ -327,15 +321,15 @@ class BudgetViewsTest(TestCase):
 
         response = self.client.get(
             reverse('budget:list'),
-            {'group_id': str(group.pk)},
+            {
+                'group_id': str(group.pk),
+                'month': self.date.strftime('%Y-%m'),
+            },
         )
 
         self.assertEqual(response.status_code, constants.SUCCESS_CODE)
-        monthly_limits = response.context['budget_limit_overview'][
-            'monthly_limits'
-        ]
         self.assertEqual(
-            monthly_limits[0]['limit'],
+            response.context['month_budget']['overall_limit'],
             Decimal('25000.00'),
         )
 
@@ -364,14 +358,15 @@ class BudgetViewsTest(TestCase):
 
         self.assertEqual(response.status_code, constants.SUCCESS_CODE)
         self.assertEqual(response.context['budget_scope'], 'family')
-        monthly_limits = response.context['budget_limit_overview'][
-            'monthly_limits'
-        ]
-        item = next(
-            limit for limit in monthly_limits if limit['period'] == self.date
+        self.assertIsNone(response.context['month_budget']['overall_limit'])
+        self.assertEqual(
+            response.context['overall_progress']['limit'],
+            Decimal(0),
         )
-        self.assertEqual(item['limit'], Decimal(0))
-        self.assertEqual(item['status'], 'empty')
+        self.assertEqual(
+            response.context['overall_progress']['status'],
+            'empty',
+        )
 
     def test_save_limit_family_scope_without_accessible_group_rejected(
         self,
@@ -583,26 +578,7 @@ class BudgetViewsTest(TestCase):
                 self.assertEqual(response.status_code, constants.SUCCESS_CODE)
                 self.assertEqual(response.context['budget_scope'], 'my')
 
-    def test_expense_table_range_buttons_render(self) -> None:
-        Category.objects.create(
-            user=self.user,
-            name='Food',
-            type=TransactionType.EXPENSE,
-        )
-
-        response = self.client.get(reverse('budget:expense_table'))
-
-        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
-        self.assertContains(
-            response,
-            'hx-get="/budget/expenses/?scope=my&range=6"',
-        )
-        self.assertContains(
-            response,
-            'hx-get="/budget/expenses/?scope=my&range=all"',
-        )
-
-    def test_expense_table_hx_range_all_marks_all_active(self) -> None:
+    def test_matrix_range_buttons_render(self) -> None:
         Category.objects.create(
             user=self.user,
             name='Food',
@@ -610,13 +586,44 @@ class BudgetViewsTest(TestCase):
         )
 
         response = self.client.get(
-            f'{reverse("budget:expense_table")}?range=all',
-            HTTP_HX_REQUEST='true',
+            reverse('budget:list'),
+            {
+                'tab': 'matrix',
+                'month': '2024-01',
+                'type': 'expense',
+                'range': '6',
+            },
         )
 
         self.assertEqual(response.status_code, constants.SUCCESS_CODE)
-        self.assertContains(response, 'data-budget-range="all"', count=0)
-        self.assertContains(response, 'range=all')
+        self.assertContains(response, 'range=6')
+        self.assertContains(response, 'range=12')
+        self.assertContains(response, 'type=income')
+        self.assertNotContains(response, 'range=all')
+
+    def test_matrix_twelve_month_range_renders(self) -> None:
+        Category.objects.create(
+            user=self.user,
+            name='Food',
+            type=TransactionType.EXPENSE,
+        )
+
+        response = self.client.get(
+            reverse('budget:list'),
+            {
+                'tab': 'matrix',
+                'month': '2024-01',
+                'type': 'expense',
+                'range': '12',
+            },
+        )
+
+        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+        self.assertContains(response, 'is-12')
+        self.assertEqual(
+            len(response.context['budget_matrix_months']),
+            constants.TWELVE,
+        )
 
     def test_save_planning_rejects_invalid_category_id(self) -> None:
         for raw_category_id in (0, '0', 'abc'):
@@ -921,11 +928,7 @@ class BudgetViewsTest(TestCase):
         )
         self.client.force_login(user2)
         response = self.client.get(reverse('budget:list'))
-        self.assertIn(response.status_code, [200, 302])
-        if (
-            response.status_code == constants.SUCCESS_CODE
-            and response.context is not None
-        ):
-            self.assertIn('chart_data', response.context)
-            chart_data = response.context['chart_data']
-            self.assertIn('chart_plan_execution_income', chart_data)
+        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+        self.assertEqual(response.context['budget_tab'], 'month')
+        self.assertNotIn('chart_data', response.context)
+        self.assertIn('month_budget', response.context)

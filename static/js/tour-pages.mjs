@@ -6,8 +6,6 @@ const PAGE_PATHS = new Map([
   ['/finance_account', 'finance_account'],
   ['/finance', 'finances'],
   ['/budget', 'budget'],
-  ['/budget/expenses', 'budget_expense'],
-  ['/budget/incomes', 'budget_income'],
   ['/loan', 'loan'],
 ]);
 

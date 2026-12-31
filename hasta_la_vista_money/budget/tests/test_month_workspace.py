@@ -635,10 +635,15 @@ class MonthWorkspaceViewTest(TestCase):
         self.assertNotContains(response, 'new Chart')
         self.assertContains(response, 'hx-history="false"')
 
-    def test_matrix_pages_connect_budget_js(self) -> None:
-        for view_name in ('budget:expense_table', 'budget:income_table'):
-            with self.subTest(view_name=view_name):
-                response = self.client.get(reverse(view_name))
+    def test_matrix_tab_connects_budget_js(self) -> None:
+        for table_type in ('expense', 'income'):
+            with self.subTest(table_type=table_type):
+                response = self.client.get(
+                    reverse('budget:list'),
+                    {'tab': 'matrix', 'type': table_type},
+                )
 
                 self.assertEqual(response.status_code, constants.SUCCESS_CODE)
                 self.assertContains(response, 'js/dist/pages/budget.js?v=')
+                self.assertContains(response, 'js/chart.umd.min.js?v=')
+                self.assertNotContains(response, 'new Chart')

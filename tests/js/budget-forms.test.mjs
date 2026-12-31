@@ -10,6 +10,7 @@ class FakeElement {
     this.attributes = new Map();
     this.textContent = '';
     this.blurred = false;
+    this.dispatchedEvents = [];
   }
 
   closest(selector) {
@@ -28,13 +29,27 @@ class FakeElement {
     this.attributes.delete(name);
   }
 
+  getAttribute(name) {
+    return this.attributes.get(name) ?? null;
+  }
+
   blur() {
     this.blurred = true;
+  }
+
+  dispatchEvent(event) {
+    this.dispatchedEvents.push(event);
+    return true;
+  }
+
+  contains() {
+    return false;
   }
 }
 
 globalThis.Element = FakeElement;
 globalThis.document = {
+  activeElement: null,
   addEventListener(name, handler) {
     const handlers = documentHandlers.get(name) || [];
     handlers.push(handler);
@@ -89,7 +104,7 @@ test('typing clears the previous amount error', () => {
   assert.equal(input.attributes.has('aria-invalid'), false);
 });
 
-test('Enter prevents native submit and blurs input to trigger change', () => {
+test('Enter prevents native submit and dispatches change without blur', () => {
   const { input } = makeBudgetForm();
   let prevented = false;
 
@@ -102,7 +117,10 @@ test('Enter prevents native submit and blurs input to trigger change', () => {
   });
 
   assert.equal(prevented, true);
-  assert.equal(input.blurred, true);
+  assert.equal(input.blurred, false);
+  assert.equal(input.dispatchedEvents.length, 1);
+  assert.equal(input.dispatchedEvents[0].type, 'change');
+  assert.equal(input.dispatchedEvents[0].bubbles, true);
 });
 
 test('other keys are left to the input', () => {
@@ -133,4 +151,65 @@ test('submit on a budget form is prevented', () => {
   });
 
   assert.equal(prevented, true);
+});
+
+test('OOB swap is cancelled when active input is inside target', () => {
+  const { form, input } = makeBudgetForm();
+  form.contains = (node) => node === input;
+  globalThis.document.activeElement = input;
+  const detail = { shouldSwap: true, target: form, fragment: {} };
+
+  emit('htmx:oobBeforeSwap', { detail });
+
+  assert.equal(detail.shouldSwap, false);
+  globalThis.document.activeElement = null;
+});
+
+test('OOB swap proceeds when active element is outside target', () => {
+  const { form } = makeBudgetForm();
+  globalThis.document.activeElement = new FakeElement();
+  const detail = { shouldSwap: true, target: form, fragment: {} };
+
+  emit('htmx:oobBeforeSwap', { detail });
+
+  assert.equal(detail.shouldSwap, true);
+  globalThis.document.activeElement = null;
+});
+
+test('cancelled OOB swap syncs hx-confirm and keeps active input', () => {
+  const { form, input } = makeBudgetForm();
+  input.value = '1 234,56';
+  form.contains = (node) => node === input;
+  globalThis.document.activeElement = input;
+  const incoming = new FakeElement();
+  incoming.setAttribute('hx-confirm', 'Обнулить подкатегории?');
+  const detail = {
+    shouldSwap: true,
+    target: form,
+    fragment: {
+      querySelector: (selector) => (selector === 'form' ? incoming : null),
+    },
+  };
+
+  emit('htmx:oobBeforeSwap', { detail });
+
+  assert.equal(detail.shouldSwap, false);
+  assert.equal(form.attributes.get('hx-confirm'), 'Обнулить подкатегории?');
+  assert.equal(input.value, '1 234,56');
+  assert.equal(input.blurred, false);
+  assert.equal(globalThis.document.activeElement, input);
+
+  const nextDetail = {
+    shouldSwap: true,
+    target: form,
+    fragment: { querySelector: () => new FakeElement() },
+  };
+
+  emit('htmx:oobBeforeSwap', { detail: nextDetail });
+
+  assert.equal(nextDetail.shouldSwap, false);
+  assert.equal(form.attributes.has('hx-confirm'), false);
+  assert.equal(input.value, '1 234,56');
+  assert.equal(globalThis.document.activeElement, input);
+  globalThis.document.activeElement = null;
 });

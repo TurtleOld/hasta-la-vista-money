@@ -29,6 +29,7 @@ from hasta_la_vista_money.budget.services.category_tree import (
     branch_root_id,
     build_category_maps,
     category_tree_maps,
+    category_tree_maps_from_categories,
     drop_shadowed_category_budgets,
     subtree_ids,
 )
@@ -63,9 +64,67 @@ class BudgetChartDataDict(TypedDict):
     """Budget chart data."""
 
     chart_labels: list[str]
-    chart_plan_execution_income: list[float]
-    chart_plan_execution_expense: list[float]
+    chart_plan_execution_income: list[float | None]
+    chart_plan_execution_expense: list[float | None]
     chart_balance: list[float]
+
+
+class BudgetMatrixCellDict(TypedDict):
+    """Cell of the multi-month budget matrix."""
+
+    month: date
+    fact: Decimal
+    plan: Decimal
+    own_plan: Decimal
+    diff: Decimal
+    percent: float | None
+    progress_width: float
+    status: str
+    has_child_limits: bool
+    has_ancestor_plan: bool
+
+
+class BudgetMatrixRowDict(TypedDict):
+    """Category row (with nested children) of the budget matrix."""
+
+    category_id: int
+    parent_id: int | None
+    name: str
+    owner_username: str
+    depth: int
+    progress_prefix: str
+    cells: list[BudgetMatrixCellDict]
+    children: list['BudgetMatrixRowDict']
+
+
+class BudgetMatrixDict(TypedDict):
+    """Multi-month budget matrix."""
+
+    type: str
+    months: list[date]
+    rows: list[BudgetMatrixRowDict]
+    total_cells: list[BudgetMatrixCellDict]
+
+
+class BudgetTrendsMonthDict(TypedDict):
+    """Fact and plan comparison for one month of the trends tab."""
+
+    month: date
+    income_fact: Decimal
+    income_plan: Decimal
+    expense_fact: Decimal
+    expense_plan: Decimal
+    income_percent: float | None
+    expense_percent: float | None
+
+
+class BudgetTrendsDict(TypedDict):
+    """Plan execution chart and fact/plan table for the trends tab."""
+
+    labels: list[str]
+    income_percent: list[float | None]
+    expense_percent: list[float | None]
+    months: list[BudgetTrendsMonthDict]
 
 
 class BudgetProgressDict(TypedDict):
@@ -351,6 +410,85 @@ def _split_budget_rows(
         child_limit_by_root,
         monthly_limit_by_period,
         monthly_threshold_by_period,
+    )
+
+
+def _matrix_cell_status(
+    type_value: str,
+    percent: float | None,
+    fact: Decimal,
+    plan: Decimal,
+) -> str:
+    if plan <= constants.ZERO:
+        status = 'empty'
+    elif type_value == TransactionType.EXPENSE:
+        if fact > plan:
+            status = 'over'
+        elif percent is not None and percent >= constants.EIGHTY:
+            status = 'warning'
+        else:
+            status = 'ok'
+    elif fact >= plan:
+        status = 'ok'
+    elif percent is not None and percent >= constants.EIGHTY:
+        status = 'warning'
+    else:
+        status = 'under'
+    return status
+
+
+def _matrix_cell(
+    month: date,
+    fact: Decimal,
+    plan: Decimal,
+    own_plan: Decimal,
+    *,
+    type_value: str,
+    has_child_limits: bool,
+    has_ancestor_plan: bool = False,
+) -> BudgetMatrixCellDict:
+    percent = (
+        round(float(fact / plan * Decimal(constants.ONE_HUNDRED)), 2)
+        if plan > constants.ZERO
+        else None
+    )
+    return {
+        'month': month,
+        'fact': fact,
+        'plan': plan,
+        'own_plan': own_plan,
+        'diff': fact - plan,
+        'percent': percent,
+        'progress_width': min(percent or 0.0, float(constants.ONE_HUNDRED)),
+        'status': _matrix_cell_status(type_value, percent, fact, plan),
+        'has_child_limits': has_child_limits,
+        'has_ancestor_plan': has_ancestor_plan,
+    }
+
+
+def _matrix_total_cell(
+    month: date,
+    root_results: list[
+        tuple[BudgetMatrixRowDict, list[Decimal], list[Decimal]]
+    ],
+    index: int,
+    type_value: str,
+) -> BudgetMatrixCellDict:
+    total_fact = sum(
+        (facts[index] for _row, facts, _plans in root_results),
+        Decimal(0),
+    )
+    total_plan = sum(
+        (plans[index] for _row, _facts, plans in root_results),
+        Decimal(0),
+    )
+    return _matrix_cell(
+        month,
+        total_fact,
+        total_plan,
+        total_plan,
+        type_value=type_value,
+        has_child_limits=False,
     )
 
 
@@ -1063,6 +1201,344 @@ class BudgetService:
             'total_plan_income': total_plan_income,
         }
 
+    def _matrix_categories(
+        self,
+        scope_users: list[User],
+        type_value: str,
+    ) -> tuple[
+        list[Category],
+        dict[int, list[Category]],
+        list[Category],
+    ]:
+        categories = list(
+            Category.objects.filter(
+                user__in=scope_users,
+                type=type_value,
+                system_kind='',
+            )
+            .select_related('user')
+            .order_by('user__username', 'name'),
+        )
+        children_by_parent: dict[int, list[Category]] = defaultdict(list)
+        roots: list[Category] = []
+        for category in categories:
+            if category.parent_category_id is None:
+                roots.append(category)
+            else:
+                children_by_parent[category.parent_category_id].append(category)
+        return categories, children_by_parent, roots
+
+    def _matrix_facts(
+        self,
+        scope_users: list[User],
+        months: list[date],
+        category_by_id: dict[int, Category],
+        type_value: str,
+        currency: str,
+    ) -> dict[int, dict[date, Decimal]]:
+        facts: dict[int, dict[date, Decimal]] = defaultdict(
+            lambda: defaultdict(lambda: Decimal(0)),
+        )
+        if not category_by_id:
+            return facts
+        start_date, end_date = _month_range(sorted(months))
+        rows = (
+            self.transaction_repository.filter_analytical(
+                user__in=scope_users,
+                type=type_value,
+                account__currency=currency,
+                category_id__in=list(category_by_id),
+                date__gte=start_date,
+                date__lte=end_date,
+            )
+            .annotate(month=TruncMonth('date'))
+            .values('category_id', 'month')
+            .annotate(total=Sum('amount'))
+        )
+        for row in rows:
+            row_category: Category | None = category_by_id.get(
+                row['category_id'],
+            )
+            if row_category is None or row_category.type != type_value:
+                continue
+            month_value = row['month']
+            month_date = (
+                month_value.date()
+                if hasattr(month_value, 'date')
+                else month_value
+            )
+            facts[row_category.pk][month_date.replace(day=1)] += Decimal(
+                str(row['total'] or 0),
+            )
+        return facts
+
+    def _matrix_plans(
+        self,
+        scope_users: list[User],
+        months: list[date],
+        categories: list[Category],
+        category_by_id: dict[int, Category],
+        currency: str,
+    ) -> dict[int, dict[date, Decimal]]:
+        plans: dict[int, dict[date, Decimal]] = defaultdict(
+            lambda: defaultdict(lambda: Decimal(0)),
+        )
+        if not category_by_id:
+            return plans
+        _parent_by_id, children_by_id = category_tree_maps_from_categories(
+            categories,
+        )
+        budgets = self.budget_repository.filter(
+            user__in=scope_users,
+            period__in=months,
+            currency=currency,
+            category_id__in=list(category_by_id),
+        )
+        for budget in drop_shadowed_category_budgets(
+            budgets,
+            children_by_id,
+        ):
+            if budget.category_id is None:
+                continue
+            plans[budget.category_id][budget.period.replace(day=1)] += (
+                budget.amount_limit
+            )
+        return plans
+
+    def _build_matrix_node(
+        self,
+        *,
+        category: Category,
+        depth: int,
+        children_by_parent: dict[int, list[Category]],
+        months: list[date],
+        facts_by_category: dict[int, dict[date, Decimal]],
+        plans_by_category: dict[int, dict[date, Decimal]],
+        type_value: str,
+        include_owner: bool,
+        ancestor_has_plan: list[bool],
+    ) -> tuple[BudgetMatrixRowDict, list[Decimal], list[Decimal]]:
+        own_plans = [plans_by_category[category.pk][month] for month in months]
+        child_ancestor_plan = [
+            ancestor_has_plan[index] or own_plans[index] > constants.ZERO
+            for index in range(len(months))
+        ]
+        child_results = [
+            self._build_matrix_node(
+                category=child,
+                depth=depth + 1,
+                children_by_parent=children_by_parent,
+                months=months,
+                facts_by_category=facts_by_category,
+                plans_by_category=plans_by_category,
+                type_value=type_value,
+                include_owner=include_owner,
+                ancestor_has_plan=child_ancestor_plan,
+            )
+            for child in children_by_parent.get(category.pk, [])
+        ]
+        cells: list[BudgetMatrixCellDict] = []
+        fact_totals: list[Decimal] = []
+        plan_totals: list[Decimal] = []
+        for index, month in enumerate(months):
+            fact = facts_by_category[category.pk][month]
+            child_plan = Decimal(0)
+            for _child_row, child_facts, child_plans in child_results:
+                fact += child_facts[index]
+                child_plan += child_plans[index]
+            own_plan = own_plans[index]
+            has_child_limits = child_plan > constants.ZERO
+            plan = child_plan if has_child_limits else own_plan
+            cells.append(
+                _matrix_cell(
+                    month,
+                    fact,
+                    plan,
+                    own_plan,
+                    type_value=type_value,
+                    has_child_limits=has_child_limits,
+                    has_ancestor_plan=ancestor_has_plan[index],
+                ),
+            )
+            fact_totals.append(fact)
+            plan_totals.append(plan)
+        row: BudgetMatrixRowDict = {
+            'category_id': category.pk,
+            'parent_id': category.parent_category_id,
+            'name': category.name,
+            'owner_username': category.user.username if include_owner else '',
+            'depth': depth,
+            'progress_prefix': f'budget-matrix-progress-{category.pk}',
+            'cells': cells,
+            'children': [child_row for child_row, _f, _p in child_results],
+        }
+        return row, fact_totals, plan_totals
+
+    def aggregate_budget_matrix(
+        self,
+        user: User,
+        months: list[date],
+        *,
+        type_value: str,
+        currency: str,
+        users: Iterable[User] | None = None,
+    ) -> BudgetMatrixDict:
+        """Aggregate category-tree facts and plans over a calendar window."""
+        if user is None:
+            raise BudgetDataError('User is required.')
+        if months is None:
+            raise BudgetDataError('Months list is required.')
+        normalized_months = [month.replace(day=1) for month in months]
+        if not normalized_months:
+            return {
+                'type': type_value,
+                'months': [],
+                'rows': [],
+                'total_cells': [],
+            }
+        scope_users = _scope_users(user, users)
+        categories, children_by_parent, roots = self._matrix_categories(
+            scope_users,
+            type_value,
+        )
+        category_by_id = {category.pk: category for category in categories}
+        facts_by_category = self._matrix_facts(
+            scope_users,
+            normalized_months,
+            category_by_id,
+            type_value,
+            currency,
+        )
+        plans_by_category = self._matrix_plans(
+            scope_users,
+            normalized_months,
+            categories,
+            category_by_id,
+            currency,
+        )
+        include_owner = _should_show_category_owner(categories, scope_users)
+        root_results = [
+            self._build_matrix_node(
+                category=root,
+                depth=0,
+                children_by_parent=children_by_parent,
+                months=normalized_months,
+                facts_by_category=facts_by_category,
+                plans_by_category=plans_by_category,
+                type_value=type_value,
+                include_owner=include_owner,
+                ancestor_has_plan=[False] * len(normalized_months),
+            )
+            for root in roots
+        ]
+        total_cells = [
+            _matrix_total_cell(month, root_results, index, type_value)
+            for index, month in enumerate(normalized_months)
+        ]
+        return {
+            'type': type_value,
+            'months': normalized_months,
+            'rows': [row for row, _facts, _plans in root_results],
+            'total_cells': total_cells,
+        }
+
+    def aggregate_budget_trends(
+        self,
+        user: User,
+        months: list[date],
+        expense_categories: list[Category],
+        income_categories: list[Category],
+        *,
+        currency: str,
+        users: Iterable[User] | None = None,
+    ) -> BudgetTrendsDict:
+        """Build plan execution chart data and fact/plan rows."""
+        _validate_budget_inputs(
+            user,
+            months,
+            expense_categories,
+            income_categories,
+        )
+        expense_fact_map = self._get_fact_map_decimal(
+            user,
+            months,
+            expense_categories,
+            TransactionType.EXPENSE,
+            currency=currency,
+            users=users,
+        )
+        expense_plan_map = self._get_plan_map_decimal(
+            user,
+            months,
+            expense_categories,
+            TransactionType.EXPENSE,
+            currency=currency,
+            users=users,
+        )
+        income_fact_map = self._get_fact_map_decimal(
+            user,
+            months,
+            income_categories,
+            TransactionType.INCOME,
+            currency=currency,
+            users=users,
+        )
+        income_plan_map = self._get_plan_map_decimal(
+            user,
+            months,
+            income_categories,
+            TransactionType.INCOME,
+            currency=currency,
+            users=users,
+        )
+        labels: list[str] = []
+        income_percent: list[float | None] = []
+        expense_percent: list[float | None] = []
+        month_rows: list[BudgetTrendsMonthDict] = []
+        for month in months:
+            expense_fact = sum(
+                (expense_fact_map[cat.pk][month] for cat in expense_categories),
+                Decimal(0),
+            )
+            expense_plan = sum(
+                (expense_plan_map[cat.pk][month] for cat in expense_categories),
+                Decimal(0),
+            )
+            income_fact = sum(
+                (income_fact_map[cat.pk][month] for cat in income_categories),
+                Decimal(0),
+            )
+            income_plan = sum(
+                (income_plan_map[cat.pk][month] for cat in income_categories),
+                Decimal(0),
+            )
+            expense_pct = _percent_float(
+                _calculate_percentage(expense_fact, expense_plan),
+            )
+            income_pct = _percent_float(
+                _calculate_percentage(income_fact, income_plan),
+            )
+            labels.append(month.strftime('%b %Y'))
+            income_percent.append(income_pct)
+            expense_percent.append(expense_pct)
+            month_rows.append(
+                {
+                    'month': month,
+                    'income_fact': income_fact,
+                    'income_plan': income_plan,
+                    'expense_fact': expense_fact,
+                    'expense_plan': expense_plan,
+                    'income_percent': income_pct,
+                    'expense_percent': expense_pct,
+                },
+            )
+        return {
+            'labels': labels,
+            'income_percent': income_percent,
+            'expense_percent': expense_percent,
+            'months': month_rows,
+        }
+
     def aggregate_expense_table(
         self,
         user: User,
@@ -1382,6 +1858,10 @@ def _build_income_data(
     return income_data
 
 
+def _percent_float(percent: Decimal | None) -> float | None:
+    return None if percent is None else round(float(percent), 2)
+
+
 def _build_chart_data(
     months: list[date],
     total_fact_income: list[Decimal],
@@ -1390,8 +1870,8 @@ def _build_chart_data(
     total_plan_expense: list[Decimal],
 ) -> BudgetChartDataDict:
     chart_labels = [m.strftime('%b %Y') for m in months]
-    chart_plan_execution_income: list[float] = []
-    chart_plan_execution_expense: list[float] = []
+    chart_plan_execution_income: list[float | None] = []
+    chart_plan_execution_expense: list[float | None] = []
     chart_balance: list[float] = []
 
     for i in range(len(months)):
@@ -1405,8 +1885,8 @@ def _build_chart_data(
         )
         balance = float(total_fact_income[i]) - float(total_fact_expense[i])
 
-        chart_plan_execution_income.append(float(income_percent))
-        chart_plan_execution_expense.append(float(expense_percent))
+        chart_plan_execution_income.append(_percent_float(income_percent))
+        chart_plan_execution_expense.append(_percent_float(expense_percent))
         chart_balance.append(balance)
 
     return {
@@ -1417,12 +1897,15 @@ def _build_chart_data(
     }
 
 
-def _calculate_percentage(fact: Decimal | int, plan: Decimal | int) -> Decimal:
+def _calculate_percentage(
+    fact: Decimal | int,
+    plan: Decimal | int,
+) -> Decimal | None:
     if plan > 0:
         fact_decimal = Decimal(fact) if isinstance(fact, int) else fact
         plan_decimal = Decimal(plan) if isinstance(plan, int) else plan
         return (fact_decimal / plan_decimal) * 100
-    return Decimal(0) if fact == 0 else Decimal(100)
+    return None
 
 
 def _validate_expense_table_inputs(

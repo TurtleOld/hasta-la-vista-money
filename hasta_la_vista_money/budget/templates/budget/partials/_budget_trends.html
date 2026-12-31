@@ -1,0 +1,62 @@
+{% load i18n comma %}
+<section id="budget-trends" class="budget-panel budget-trends-panel" hx-history="false">
+    <div class="budget-panel-head budget-trends-head">
+        <div>
+            <p class="budget-kicker">{% translate 'Динамика' %}</p>
+            <h2 class="budget-panel-title">{% translate 'Выполнение плана по месяцам' %}</h2>
+        </div>
+        <div class="budget-matrix-toolbar">
+            <div class="budget-segment" role="group" aria-label="{% translate 'Окно месяцев' %}">
+                <a class="budget-segment-item {% if budget_range == '6' %}is-active{% endif %}"
+                   href="{% querystring range='6' %}"
+                   {% if budget_range == '6' %}aria-current="true"{% endif %}>6</a>
+                <a class="budget-segment-item {% if budget_range == '12' %}is-active{% endif %}"
+                   href="{% querystring range='12' %}"
+                   {% if budget_range == '12' %}aria-current="true"{% endif %}>12</a>
+            </div>
+            {% include 'budget/partials/_budget_window_nav.html' %}
+        </div>
+    </div>
+    {% if trend_rows %}
+        <div class="budget-trends-chart-box">
+            {{ trends_chart_data|json_script:'budget-trends-data' }}
+            <canvas
+                id="budgetTrendsChart"
+                class="budget-trends-canvas"
+                data-currency="{{ analytics_currency.currency }}"
+                data-income-label="{% translate 'Доходы' %}"
+                data-expense-label="{% translate 'Расходы' %}"
+            ></canvas>
+        </div>
+        <div class="budget-table-scroll-container">
+            <table class="budget-table budget-trends-table">
+                <thead>
+                    <tr>
+                        <th scope="col">{% translate 'Месяц' %}</th>
+                        <th scope="col">{% translate 'Доходы: факт' %}</th>
+                        <th scope="col">{% translate 'Доходы: план' %}</th>
+                        <th scope="col">{% translate 'Расходы: факт' %}</th>
+                        <th scope="col">{% translate 'Расходы: план' %}</th>
+                        <th scope="col">{% translate 'Выполнение дохода' %}</th>
+                        <th scope="col">{% translate 'Выполнение расхода' %}</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in trend_rows %}
+                        <tr>
+                            <td>{{ row.month|date:'F Y' }}</td>
+                            <td>{{ row.income_fact|comma }} {{ analytics_currency.currency }}</td>
+                            <td>{{ row.income_plan|comma }} {{ analytics_currency.currency }}</td>
+                            <td>{{ row.expense_fact|comma }} {{ analytics_currency.currency }}</td>
+                            <td>{{ row.expense_plan|comma }} {{ analytics_currency.currency }}</td>
+                            <td>{% if row.income_percent is not None %}{{ row.income_percent|floatformat:0 }}%{% else %}—{% endif %}</td>
+                            <td>{% if row.expense_percent is not None %}{{ row.expense_percent|floatformat:0 }}%{% else %}—{% endif %}</td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    {% else %}
+        <div class="budget-empty">{% translate 'Нет данных для отображения.' %}</div>
+    {% endif %}
+</section>

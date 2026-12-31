@@ -800,6 +800,135 @@
   font-weight: 800;
 }
 
+.budget-window-nav {
+  align-items: center;
+  display: flex;
+  gap: 0.6rem;
+}
+
+.budget-window-range {
+  color: var(--budget-muted);
+  font-size: 0.82rem;
+  font-weight: 700;
+  min-width: 11rem;
+  text-align: center;
+}
+
+.budget-matrix {
+  --budget-matrix-columns: minmax(14rem, 1.3fr) repeat(6, minmax(10.5rem, 1fr));
+  min-width: 82rem;
+}
+
+.budget-matrix.is-12 {
+  --budget-matrix-columns: minmax(14rem, 1.3fr) repeat(12, minmax(10.5rem, 1fr));
+  min-width: 142rem;
+}
+
+.budget-matrix-head-row,
+.budget-matrix-row {
+  display: grid;
+  grid-template-columns: var(--budget-matrix-columns);
+}
+
+.budget-matrix-head-row {
+  background: var(--budget-surface-2);
+}
+
+.budget-matrix-month-head,
+.budget-matrix-category,
+.budget-matrix-cell {
+  border-bottom: 1px solid var(--budget-border);
+  padding: 0.65rem 0.75rem;
+}
+
+.budget-matrix-month-head {
+  color: var(--budget-muted);
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+.budget-matrix-category {
+  align-items: center;
+  background: var(--budget-surface);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  left: 0;
+  min-width: 14rem;
+  position: sticky;
+  z-index: 2;
+}
+
+.budget-matrix-depth-1 {
+  padding-left: 1.5rem;
+}
+
+.budget-matrix-depth-2 {
+  padding-left: 2.25rem;
+}
+
+.budget-matrix-depth-3 {
+  padding-left: 3rem;
+}
+
+.budget-matrix-cell {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.budget-matrix-cell-fact {
+  font-family: var(--font-family-mono);
+  font-size: 0.82rem;
+  white-space: nowrap;
+}
+
+.budget-matrix-plan-form {
+  margin-top: 0;
+}
+
+.budget-matrix-progress-cell .budget-progress {
+  margin-top: 0;
+}
+
+.budget-matrix-children {
+  border-bottom: 1px solid var(--budget-border);
+}
+
+.budget-matrix-children-toggle {
+  color: var(--budget-muted);
+  cursor: pointer;
+  font-size: 0.75rem;
+  font-weight: 800;
+  padding: 0.5rem 0.75rem;
+}
+
+.budget-matrix-children-list .budget-matrix-row {
+  background: color-mix(in oklab, var(--budget-surface-2) 45%, var(--budget-surface));
+}
+
+.budget-matrix-total-row {
+  background: color-mix(in oklab, var(--budget-accent) 6%, var(--budget-surface));
+  font-weight: 800;
+}
+
+.budget-trends-chart-box {
+  height: 22rem;
+  padding: 1rem 1.25rem;
+}
+
+.budget-trends-canvas {
+  display: block;
+  max-height: 100%;
+  width: 100%;
+}
+
+.budget-trends-table {
+  min-width: 54rem;
+}
+
 .budget-empty {
   color: var(--budget-muted);
   padding: 2rem 1rem;

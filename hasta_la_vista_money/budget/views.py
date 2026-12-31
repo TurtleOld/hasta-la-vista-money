@@ -2,13 +2,15 @@ from datetime import date
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any, TypedDict, cast
 
-from dateutil.relativedelta import relativedelta
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.auth.models import Group
 from django.core.exceptions import ValidationError
+from django.http import HttpResponseRedirect
 from django.shortcuts import get_object_or_404, render
+from django.urls import reverse
 from django.utils import timezone
 from django.utils.translation import gettext as _
+from django.views import View
 from django.views.generic import ListView
 from drf_spectacular.openapi import AutoSchema
 from drf_spectacular.utils import OpenApiResponse, extend_schema
@@ -23,8 +25,9 @@ from hasta_la_vista_money.authentication.authentication import (
     CookieJWTAuthentication,
 )
 from hasta_la_vista_money.budget.models import Budget
-from hasta_la_vista_money.budget.presentation import build_budget_matrix_context
 from hasta_la_vista_money.budget.services.budget import (
+    BudgetMatrixCellDict,
+    BudgetMatrixRowDict,
     MonthBudgetCategoryDict,
     MonthBudgetDict,
     get_categories,
@@ -34,7 +37,7 @@ from hasta_la_vista_money.finance_account.analytics_currency import (
     AnalyticsCurrency,
     get_analytics_currency,
 )
-from hasta_la_vista_money.transactions.models import Category
+from hasta_la_vista_money.transactions.models import TransactionType
 from hasta_la_vista_money.users.models import User
 from hasta_la_vista_money.users.services.groups import (
     get_family_groups,
@@ -69,11 +72,13 @@ class OverallProgressDict(TypedDict):
     alert_threshold: int
 
 
+class MatrixRelatedDict(TypedDict):
+    row: BudgetMatrixRowDict
+    cell: BudgetMatrixCellDict
+
+
 class BudgetPageContextDict(TypedDict):
     user: User
-    months: list[date]
-    expense_categories: list[Category]
-    income_categories: list[Category]
     scope_users: list[User]
     budget_scope: str
     budget_scope_choices: list[BudgetScopeChoiceDict]
@@ -377,10 +382,52 @@ def _selected_month(request: Any) -> date:
 
 
 def _shift_month(value: date, delta: int) -> date | None:
-    try:
-        return (value + relativedelta(months=delta)).replace(day=1)
-    except (OverflowError, ValueError):
+    month_index = value.year * constants.TWELVE + (value.month - 1) + delta
+    year, month_zero = divmod(month_index, constants.TWELVE)
+    if year < date.min.year or year > date.max.year:
         return None
+    return date(year, month_zero + 1, 1)
+
+
+def _clamp_month(value: date, min_month: date) -> date:
+    normalized = value.replace(day=1)
+    if normalized < min_month:
+        return min_month
+    return normalized
+
+
+def _budget_tab(request: Any) -> str:
+    tab = str(request.GET.get('tab') or 'month')
+    return tab if tab in {'month', 'matrix', 'trends'} else 'month'
+
+
+def _matrix_type(request: Any) -> str:
+    raw = str(request.GET.get('type') or TransactionType.EXPENSE)
+    if raw in (TransactionType.EXPENSE, TransactionType.INCOME):
+        return raw
+    return TransactionType.EXPENSE
+
+
+def _matrix_range(request: Any) -> int:
+    raw = str(request.GET.get('range') or '')
+    return constants.TWELVE if raw == str(constants.TWELVE) else constants.SIX
+
+
+def _calendar_window(month: date, range_count: int) -> list[date]:
+    anchor = _clamp_month(
+        month,
+        date(date.min.year, range_count, 1),
+    )
+    months: list[date] = []
+    for offset in range(-(range_count - 1), 1):
+        shifted = _shift_month(anchor, offset)
+        if shifted is not None:
+            months.append(shifted)
+    return months
+
+
+def _month_param(month: date | None) -> str:
+    return f'{month.year:04d}-{month.month:02d}' if month else ''
 
 
 def _raw_owner(request: Any) -> Any:
@@ -586,12 +633,136 @@ def month_node_index(
     return index
 
 
+def _find_matrix_node(
+    rows: list[BudgetMatrixRowDict],
+    category_id: int | None,
+    ancestors: list[BudgetMatrixRowDict],
+) -> tuple[BudgetMatrixRowDict, list[BudgetMatrixRowDict]] | None:
+    for row in rows:
+        if row['category_id'] == category_id:
+            return row, ancestors
+        found = _find_matrix_node(
+            row['children'],
+            category_id,
+            [*ancestors, row],
+        )
+        if found is not None:
+            return found
+    return None
+
+
+def _matrix_descendants(
+    rows: list[BudgetMatrixRowDict],
+) -> list[BudgetMatrixRowDict]:
+    result: list[BudgetMatrixRowDict] = []
+    for row in rows:
+        result.append(row)
+        result.extend(_matrix_descendants(row['children']))
+    return result
+
+
+def _request_budget_range(request: Any) -> str:
+    raw_range = request.data.get('range') or request.GET.get('range')
+    return (
+        str(constants.TWELVE)
+        if str(raw_range) == str(constants.TWELVE)
+        else str(constants.SIX)
+    )
+
+
+def render_budget_matrix_save_response(
+    request: Any,
+    *,
+    user: User,
+    saved_budget: Budget,
+    budget_type: str,
+    currency: str,
+) -> Any:
+    request_with_container = cast('RequestWithContainer', request)
+    budget_scope, scope_users, _choices, selected_group_id = (
+        _resolve_budget_scope(user, request)
+    )
+    month_users, selected_owner, _owner_choices = _resolve_owner_filter(
+        request,
+        user,
+        budget_scope,
+        scope_users,
+    )
+    selected_month = saved_budget.period.replace(day=1)
+    service = request_with_container.container.budget.budget_service()
+    matrix = service.aggregate_budget_matrix(
+        user=user,
+        months=[selected_month],
+        type_value=budget_type,
+        currency=currency,
+        users=month_users,
+    )
+    found = _find_matrix_node(
+        matrix['rows'],
+        saved_budget.category_id,
+        [],
+    )
+    if found is None and month_users != scope_users:
+        matrix = service.aggregate_budget_matrix(
+            user=user,
+            months=[selected_month],
+            type_value=budget_type,
+            currency=currency,
+            users=scope_users,
+        )
+        found = _find_matrix_node(
+            matrix['rows'],
+            saved_budget.category_id,
+            [],
+        )
+    saved_row: BudgetMatrixRowDict | None = None
+    saved_cell: BudgetMatrixCellDict | None = None
+    related_cells: list[MatrixRelatedDict] = []
+    if found is not None:
+        saved_row, ancestors = found
+        saved_cell = saved_row['cells'][0]
+        related_rows = list(ancestors)
+        if saved_budget.amount_limit > constants.ZERO:
+            related_rows.extend(
+                _matrix_descendants(saved_row['children']),
+            )
+        related_cells = [
+            {'row': row, 'cell': row['cells'][0]}
+            for row in related_rows
+            if row['category_id'] != saved_row['category_id']
+        ]
+    currencies = get_analytics_currency(
+        cast('HttpRequest', request),
+        scope_users,
+        remember=False,
+    ).currencies
+    return render(
+        request,
+        'budget/partials/_budget_matrix_save_response.html',
+        {
+            'saved_row': saved_row,
+            'saved_cell': saved_cell,
+            'related_cells': related_cells,
+            'total_cell': matrix['total_cells'][0],
+            'budget_table_type': budget_type,
+            'budget_range': _request_budget_range(request),
+            'budget_scope': budget_scope,
+            'selected_group_id': selected_group_id,
+            'selected_owner': selected_owner,
+            'analytics_currency': AnalyticsCurrency(
+                currency=currency,
+                currencies=currencies,
+            ),
+        },
+    )
+
+
 class BaseView:
     template_name = 'budget.html'
 
 
 class BudgetContextMixin:
-    """Mixin to provide user, months, and categories for budget views."""
+    """Mixin to provide scope and currency shared by budget tabs."""
 
     def get_budget_context(
         self,
@@ -607,27 +778,8 @@ class BudgetContextMixin:
                 request,
             )
         )
-        selected_group = _budget_group(
-            user,
-            budget_scope,
-            selected_group_id,
-        )
-        budget_repository = request.container.budget.budget_repository()
-        months = budget_repository.get_periods(
-            scope_users,
-            group=selected_group,
-        )
-        expense_categories = list(
-            get_categories(user, 'expense', users=scope_users),
-        )
-        income_categories = list(
-            get_categories(user, 'income', users=scope_users),
-        )
         return {
             'user': user,
-            'months': months,
-            'expense_categories': expense_categories,
-            'income_categories': income_categories,
             'scope_users': scope_users,
             'budget_scope': budget_scope,
             'budget_scope_choices': budget_scope_choices,
@@ -651,57 +803,40 @@ class BudgetView(
         analytics_currency = budget_context['analytics_currency']
         request = cast('RequestWithContainer', self.request)
         budget_service = request.container.budget.budget_service()
+        user = budget_context['user']
+        budget_scope = budget_context['budget_scope']
+        scope_users = budget_context['scope_users']
         selected_group = _budget_group(
-            budget_context['user'],
-            budget_context['budget_scope'],
+            user,
+            budget_scope,
             budget_context['selected_group_id'],
         )
-        data = budget_service.aggregate_budget_data(
-            user=budget_context['user'],
-            months=budget_context['months'],
-            expense_categories=budget_context['expense_categories'],
-            income_categories=budget_context['income_categories'],
-            currency=analytics_currency.currency,
-            users=budget_context['scope_users'],
-            group=selected_group,
-            family_scope=budget_context['budget_scope'] == 'family',
+        budget_tab = _budget_tab(request)
+        range_count = _matrix_range(request) if budget_tab != 'month' else None
+        min_month = date(
+            date.min.year,
+            range_count if range_count is not None else constants.TWELVE,
+            1,
         )
-        selected_month = _selected_month(request)
+        selected_month = _clamp_month(_selected_month(request), min_month)
         month_users, selected_owner, owner_choices = _resolve_owner_filter(
             request,
-            budget_context['user'],
-            budget_context['budget_scope'],
-            budget_context['scope_users'],
+            user,
+            budget_scope,
+            scope_users,
         )
-        month_budget = budget_service.get_month_budget(
-            user=budget_context['user'],
-            month=selected_month,
-            currency=analytics_currency.currency,
-            users=month_users,
-            group=selected_group,
-            family_scope=budget_context['budget_scope'] == 'family',
-        )
-        overall_progress = _overall_progress(month_budget)
         prev_month = _shift_month(selected_month, -1)
         next_month = _shift_month(selected_month, 1)
-        context.update(data)
-        context.update(context['chart_data'])
         context.update(
             {
                 'month': selected_month,
                 'selected_month': selected_month,
                 'prev_month': prev_month,
                 'next_month': next_month,
-                'prev_month_param': (
-                    prev_month.strftime('%Y-%m') if prev_month else ''
-                ),
-                'next_month_param': (
-                    next_month.strftime('%Y-%m') if next_month else ''
-                ),
-                'month_budget': month_budget,
-                'overall_progress': overall_progress,
-                'budget_tab': 'month',
-                'budget_scope': budget_context['budget_scope'],
+                'prev_month_param': _month_param(prev_month),
+                'next_month_param': _month_param(next_month),
+                'budget_tab': budget_tab,
+                'budget_scope': budget_scope,
                 'budget_scope_choices': budget_context['budget_scope_choices'],
                 'selected_group_id': budget_context['selected_group_id'],
                 'selected_owner': selected_owner,
@@ -709,119 +844,108 @@ class BudgetView(
                 'owner_choices': owner_choices,
                 'participants': owner_choices,
                 'show_owner_badges': (
-                    budget_context['budget_scope'] == 'family'
-                    and len(budget_context['scope_users']) > 1
+                    budget_scope == 'family' and len(scope_users) > 1
                 ),
                 'analytics_currency': analytics_currency,
             },
         )
+        if budget_tab == 'month':
+            month_budget = budget_service.get_month_budget(
+                user=user,
+                month=selected_month,
+                currency=analytics_currency.currency,
+                users=month_users,
+                group=selected_group,
+                family_scope=budget_scope == 'family',
+            )
+            overall_progress = _overall_progress(month_budget)
+            context.update(
+                {
+                    'month_budget': month_budget,
+                    'overall_progress': overall_progress,
+                    'current_plan_expense': month_budget['expense_plan'],
+                    'current_fact_expense': month_budget['expense_fact'],
+                    'current_plan_income': month_budget['income_plan'],
+                    'current_fact_income': month_budget['income_fact'],
+                },
+            )
+            return context
+        range_count = _matrix_range(request)
+        window_months = _calendar_window(selected_month, range_count)
+        window_prev_month = _shift_month(selected_month, -range_count)
+        window_next_month = _shift_month(selected_month, range_count)
         context.update(
             {
-                'current_plan_expense': month_budget['expense_plan'],
-                'current_fact_expense': month_budget['expense_fact'],
-                'current_plan_income': month_budget['income_plan'],
-                'current_fact_income': month_budget['income_fact'],
+                'budget_range': str(range_count),
+                'window_start': window_months[0],
+                'window_end': window_months[-1],
+                'window_prev_month_param': _month_param(window_prev_month),
+                'window_next_month_param': _month_param(window_next_month),
             },
         )
-        return context
-
-
-class ExpenseTableView(
-    LoginRequiredMixin,
-    BudgetContextMixin,
-    BaseView,
-    ListView[Budget],
-):
-    model = Budget
-    template_name = 'expense_table.html'
-
-    def get_template_names(self) -> list[str]:
-        if self.request.headers.get('HX-Request'):
-            return ['budget/partials/_budget_matrix.html']
-        return [self.template_name]
-
-    def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
-        context = super().get_context_data(**kwargs)
-        budget_context = self.get_budget_context()
-        analytics_currency = budget_context['analytics_currency']
-        request = cast('RequestWithContainer', self.request)
-        budget_service = request.container.budget.budget_service()
-        data = budget_service.aggregate_expense_table(
-            user=budget_context['user'],
-            months=budget_context['months'],
-            expense_categories=budget_context['expense_categories'],
+        if budget_tab == 'matrix':
+            table_type = _matrix_type(request)
+            matrix = budget_service.aggregate_budget_matrix(
+                user=user,
+                months=window_months,
+                type_value=table_type,
+                currency=analytics_currency.currency,
+                users=month_users,
+            )
+            context.update(
+                {
+                    'budget_table_type': table_type,
+                    'budget_matrix_months': matrix['months'],
+                    'budget_matrix_rows': matrix['rows'],
+                    'budget_matrix_total_cells': matrix['total_cells'],
+                },
+            )
+            return context
+        expense_categories = list(
+            get_categories(user, TransactionType.EXPENSE, users=month_users),
+        )
+        income_categories = list(
+            get_categories(user, TransactionType.INCOME, users=month_users),
+        )
+        trends = budget_service.aggregate_budget_trends(
+            user=user,
+            months=window_months,
+            expense_categories=expense_categories,
+            income_categories=income_categories,
             currency=analytics_currency.currency,
-            users=budget_context['scope_users'],
-        )
-        context.update(data)
-        context.update(
-            build_budget_matrix_context(
-                table_type='expense',
-                months=data['months'],
-                rows=data['expense_data'],
-                total_fact=data['total_fact_expense'],
-                total_plan=data['total_plan_expense'],
-                selected_range=self.request.GET.get('range', '6'),
-            ),
+            users=month_users,
         )
         context.update(
             {
-                'budget_scope': budget_context['budget_scope'],
-                'budget_scope_choices': budget_context['budget_scope_choices'],
-                'selected_group_id': budget_context['selected_group_id'],
-                'analytics_currency': analytics_currency,
+                'trend_rows': trends['months'],
+                'budget_matrix_months': window_months,
+                'trends_chart_data': {
+                    'labels': trends['labels'],
+                    'income': trends['income_percent'],
+                    'expense': trends['expense_percent'],
+                },
             },
         )
         return context
 
 
-class IncomeTableView(
-    LoginRequiredMixin,
-    BudgetContextMixin,
-    BaseView,
-    ListView[Budget],
-):
-    model = Budget
-    template_name = 'income_table.html'
+class BudgetMatrixRedirectView(LoginRequiredMixin, View):
+    matrix_type: str = TransactionType.EXPENSE
 
-    def get_template_names(self) -> list[str]:
-        if self.request.headers.get('HX-Request'):
-            return ['budget/partials/_budget_matrix.html']
-        return [self.template_name]
+    def get(self, request: Any) -> HttpResponseRedirect:
+        params = request.GET.copy()
+        params['tab'] = 'matrix'
+        params['type'] = str(self.matrix_type)
+        target = f'{reverse("budget:list")}?{params.urlencode()}'
+        return HttpResponseRedirect(target)
 
-    def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
-        context = super().get_context_data(**kwargs)
-        budget_context = self.get_budget_context()
-        analytics_currency = budget_context['analytics_currency']
-        request = cast('RequestWithContainer', self.request)
-        budget_service = request.container.budget.budget_service()
-        data = budget_service.aggregate_income_table(
-            user=budget_context['user'],
-            months=budget_context['months'],
-            income_categories=budget_context['income_categories'],
-            currency=analytics_currency.currency,
-            users=budget_context['scope_users'],
-        )
-        context.update(data)
-        context.update(
-            build_budget_matrix_context(
-                table_type='income',
-                months=data['months'],
-                rows=data['income_data'],
-                total_fact=data['total_fact_income'],
-                total_plan=data['total_plan_income'],
-                selected_range=self.request.GET.get('range', '6'),
-            ),
-        )
-        context.update(
-            {
-                'budget_scope': budget_context['budget_scope'],
-                'budget_scope_choices': budget_context['budget_scope_choices'],
-                'selected_group_id': budget_context['selected_group_id'],
-                'analytics_currency': analytics_currency,
-            },
-        )
-        return context
+
+class ExpenseTableView(BudgetMatrixRedirectView):
+    matrix_type = TransactionType.EXPENSE
+
+
+class IncomeTableView(BudgetMatrixRedirectView):
+    matrix_type = TransactionType.INCOME
 
 
 @extend_schema(

@@ -15,6 +15,8 @@ from hasta_la_vista_money.budget.services.budget import (
     AggregateIncomeApiDict,
     AggregateIncomeTableDict,
     BudgetLimitOverviewDict,
+    BudgetMatrixDict,
+    BudgetTrendsDict,
     MonthBudgetDict,
 )
 from hasta_la_vista_money.transactions.models import Category
@@ -71,6 +73,27 @@ class BudgetServiceProtocol(Protocol):
         group: Group | None = None,
         family_scope: bool = False,
     ) -> AggregateBudgetDataDict: ...
+
+    def aggregate_budget_matrix(
+        self,
+        user: User,
+        months: list[date],
+        *,
+        type_value: str,
+        currency: str,
+        users: Iterable[User] | None = None,
+    ) -> BudgetMatrixDict: ...
+
+    def aggregate_budget_trends(
+        self,
+        user: User,
+        months: list[date],
+        expense_categories: list[Category],
+        income_categories: list[Category],
+        *,
+        currency: str,
+        users: Iterable[User] | None = None,
+    ) -> BudgetTrendsDict: ...
 
     def aggregate_expense_table(
         self,

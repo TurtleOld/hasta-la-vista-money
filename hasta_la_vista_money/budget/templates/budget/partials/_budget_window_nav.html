@@ -1,0 +1,14 @@
+{% load i18n %}
+<nav class="budget-window-nav" aria-label="{% translate 'Навигация по окну месяцев' %}">
+    {% if window_prev_month_param %}
+        <a class="budget-month-btn" href="{% querystring month=window_prev_month_param %}" rel="prev" aria-label="{% translate 'Предыдущее окно месяцев' %}">←</a>
+    {% else %}
+        <span class="budget-month-btn is-disabled" aria-hidden="true">←</span>
+    {% endif %}
+    <span class="budget-window-range">{{ window_start|date:'F Y' }} — {{ window_end|date:'F Y' }}</span>
+    {% if window_next_month_param %}
+        <a class="budget-month-btn" href="{% querystring month=window_next_month_param %}" rel="next" aria-label="{% translate 'Следующее окно месяцев' %}">→</a>
+    {% else %}
+        <span class="budget-month-btn is-disabled" aria-hidden="true">→</span>
+    {% endif %}
+</nav>

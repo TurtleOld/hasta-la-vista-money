@@ -6,7 +6,7 @@ from json import dumps
 from typing import TYPE_CHECKING, Any, cast
 
 from django.core.exceptions import ValidationError as FormValidationError
-from django.shortcuts import get_object_or_404, render
+from django.shortcuts import get_object_or_404
 from drf_spectacular.openapi import AutoSchema
 from drf_spectacular.utils import (
     OpenApiResponse,
@@ -26,16 +26,14 @@ from hasta_la_vista_money.authentication.authentication import (
     CookieJWTAuthentication,
 )
 from hasta_la_vista_money.budget.models import Budget
-from hasta_la_vista_money.budget.presentation import build_budget_matrix_context
 from hasta_la_vista_money.budget.serializers import BudgetCurrencySerializer
-from hasta_la_vista_money.budget.services.budget import get_categories
 from hasta_la_vista_money.budget.views import (
-    _budget_group,
     _budget_group_for_write,
     _explicit_budget_group,
     _resolve_budget_scope,
     _validate_requested_budget_scope,
     parse_budget_month,
+    render_budget_matrix_save_response,
     render_month_budget_save_response,
 )
 from hasta_la_vista_money.core.decimal_fields import DecimalField
@@ -47,7 +45,7 @@ from hasta_la_vista_money.core.mixins import (
 from hasta_la_vista_money.finance_account.analytics_currency import (
     get_analytics_currency,
 )
-from hasta_la_vista_money.transactions.models import Category, TransactionType
+from hasta_la_vista_money.transactions.models import Category
 from hasta_la_vista_money.users.models import User
 
 if TYPE_CHECKING:
@@ -123,13 +121,6 @@ def _budget_validation_error_response(
     return Response(payload, status=status.HTTP_400_BAD_REQUEST)
 
 
-def _budget_range_from_request(request: Request) -> str:
-    range_value = request.query_params.get('range')
-    if range_value is None:
-        range_value = request.data.get('range')
-    return str(range_value or '6')
-
-
 def _requested_currency(request: Request, users: list[User]) -> str:
     """Posted currency, else the analytics one; a save never remembers it."""
     serializer = BudgetCurrencySerializer(data=request.data)
@@ -142,82 +133,6 @@ def _requested_currency(request: Request, users: list[User]) -> str:
             remember=False,
         ).currency,
     )
-
-
-def _render_budget_matrix(request: Request, table_type: str) -> Any:
-    request_with_container = cast('RequestWithContainer', request)
-    user = cast('User', request.user)
-    budget_scope, scope_users, budget_scope_choices, selected_group_id = (
-        _resolve_budget_scope(
-            user,
-            request,
-        )
-    )
-    selected_group = _budget_group(
-        user,
-        budget_scope,
-        selected_group_id,
-    )
-    months = (
-        request_with_container.container.budget.budget_repository().get_periods(
-            scope_users,
-            group=selected_group,
-        )
-    )
-    budget_service = request_with_container.container.budget.budget_service()
-    analytics_currency = get_analytics_currency(
-        cast('HttpRequest', request),
-        scope_users,
-    )
-
-    if table_type == TransactionType.EXPENSE:
-        categories = list(
-            get_categories(user, TransactionType.EXPENSE, users=scope_users),
-        )
-        data = budget_service.aggregate_expense_table(
-            user=user,
-            months=months,
-            expense_categories=categories,
-            currency=analytics_currency.currency,
-            users=scope_users,
-        )
-        context = build_budget_matrix_context(
-            table_type=TransactionType.EXPENSE,
-            months=data['months'],
-            rows=data['expense_data'],
-            total_fact=data['total_fact_expense'],
-            total_plan=data['total_plan_expense'],
-            selected_range=_budget_range_from_request(request),
-        )
-    else:
-        categories = list(
-            get_categories(user, TransactionType.INCOME, users=scope_users),
-        )
-        data = budget_service.aggregate_income_table(
-            user=user,
-            months=months,
-            income_categories=categories,
-            currency=analytics_currency.currency,
-            users=scope_users,
-        )
-        context = build_budget_matrix_context(
-            table_type=TransactionType.INCOME,
-            months=data['months'],
-            rows=data['income_data'],
-            total_fact=data['total_fact_income'],
-            total_plan=data['total_plan_income'],
-            selected_range=_budget_range_from_request(request),
-        )
-
-    context.update(
-        {
-            'budget_scope': budget_scope,
-            'budget_scope_choices': budget_scope_choices,
-            'selected_group_id': selected_group_id,
-            'analytics_currency': analytics_currency,
-        },
-    )
-    return render(request, 'budget/partials/_budget_matrix.html', context)
 
 
 @extend_schema(
@@ -343,19 +258,26 @@ class SavePlanningAPIView(APIView, UserAuthMixin, FormErrorHandlingMixin):
             category_lookup['user'] = user
         category = get_object_or_404(Category, **category_lookup)
         budget_user = category.user if budget_scope == 'family' else user
+        currency = _requested_currency(request, scope_users)
         try:
             budget = budget_service.upsert_category_budget(
                 user=budget_user,
                 category=category,
                 period=month,
-                currency=_requested_currency(request, scope_users),
+                currency=currency,
                 amount_limit=Decimal(str(amount)),
             )
         except FormValidationError as e:
             return _budget_validation_error_response(e)
 
         if _is_htmx_request(request):
-            return _render_budget_matrix(request, str(type_))
+            return render_budget_matrix_save_response(
+                request,
+                user=user,
+                saved_budget=budget,
+                budget_type=str(type_),
+                currency=currency,
+            )
 
         return Response(
             {'success': True, 'amount': str(budget.amount_limit)},

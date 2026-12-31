@@ -352,44 +352,39 @@ import { currentTourPage, isValidPage } from './tour-pages.mjs';
 
       budget: [
         tourStep({
+          element: '.budget-tabs',
+          title: 'budget-tabs-title',
+          description: 'budget-tabs-description',
+        }),
+        tourStep({
+          element: '.budget-month-nav',
+          title: 'budget-month-nav-title',
+          description: 'budget-month-nav-description',
+        }),
+        tourStep({
           element: '.budget-scope',
           title: 'budget-scope-title',
           description: 'budget-scope-description',
         }),
         tourStep({
-          element: '#budget-expense-table-btn',
-          title: 'budget-expense-table-title',
-          description: 'budget-expense-table-description',
+          element: '#budget-overall-form',
+          title: 'budget-overall-title',
+          description: 'budget-overall-description',
         }),
         tourStep({
-          element: '#budget-income-table-btn',
-          title: 'budget-income-table-title',
-          description: 'budget-income-table-description',
+          element: '#budget-summary',
+          title: 'budget-summary-title',
+          description: 'budget-summary-description',
+        }),
+        tourStep({
+          element: '.budget-tree-panel',
+          title: 'budget-categories-title',
+          description: 'budget-categories-description',
         }),
         tourStep({
           element: '#budget-reports-btn',
           title: 'budget-statistics-title',
           description: 'budget-statistics-description',
-        }),
-      ],
-
-      /* The matrices live on their own pages, so each one gets a tour of its
-         own instead of an unreachable step inside the overview. */
-      budget_expense: [
-        tourStep({
-          element: '#expense-budget-table',
-          title: 'budget-matrix-expense-title',
-          description: 'budget-matrix-expense-description',
-          side: 'top',
-        }),
-      ],
-
-      budget_income: [
-        tourStep({
-          element: '#income-budget-table',
-          title: 'budget-matrix-income-title',
-          description: 'budget-matrix-income-description',
-          side: 'top',
         }),
       ],
 

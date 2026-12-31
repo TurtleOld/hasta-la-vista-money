@@ -18,6 +18,32 @@
         return form.querySelector('[data-budget-amount-error]');
     }
 
+    function incomingConfirm(fragment) {
+        if (!fragment) return null;
+        if (typeof fragment.querySelector === 'function') {
+            const form = fragment.querySelector('form');
+            if (form && typeof form.getAttribute === 'function') {
+                return form.getAttribute('hx-confirm');
+            }
+        }
+        if (typeof fragment.getAttribute === 'function') {
+            return fragment.getAttribute('hx-confirm');
+        }
+        return null;
+    }
+
+    function syncHxConfirm(target, fragment) {
+        if (typeof target.setAttribute !== 'function') return;
+        const confirm = incomingConfirm(fragment);
+        if (confirm === null || confirm === undefined) {
+            if (typeof target.removeAttribute === 'function') {
+                target.removeAttribute('hx-confirm');
+            }
+            return;
+        }
+        target.setAttribute('hx-confirm', confirm);
+    }
+
     document.addEventListener('budget:amount-error', (event) => {
         const form = findBudgetForm(event.target);
         if (!form) return;
@@ -45,8 +71,23 @@
         if (!form) return;
 
         event.preventDefault();
-        if (typeof event.target.blur === 'function') {
-            event.target.blur();
+        if (typeof event.target.dispatchEvent === 'function') {
+            event.target.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+    });
+
+    document.addEventListener('htmx:oobBeforeSwap', (event) => {
+        const detail = event.detail;
+        if (!detail) return;
+        const target = detail.target;
+        const activeElement = document.activeElement;
+        if (!target || !activeElement) return;
+        const containsActive = target === activeElement ||
+            (typeof target.contains === 'function' &&
+                target.contains(activeElement));
+        if (containsActive) {
+            detail.shouldSwap = false;
+            syncHxConfirm(target, detail.fragment);
         }
     });
 
