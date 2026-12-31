@@ -176,7 +176,51 @@ class MonthWorkspaceViewTest(TestCase):
             '85 000.00 RUB',
         ):
             self.assertContains(response, amount)
+        self.assertContains(response, 'Итог месяца')
+        self.assertContains(response, 'По плану: 70 000.00 RUB')
+        self.assertNotContains(response, 'План доходов не задан')
+        self.assertRegex(
+            response.content.decode(),
+            r'(?s)id="budget-summary-free".*?'
+            r'budget-positive.*?85 000\.00 RUB',
+        )
         self.assertNotContains(response, 'Остаток: -')
+
+    def test_summary_month_total_without_income_plan_shows_neutral_meta(
+        self,
+    ) -> None:
+        month = date(2026, 2, 1)
+        Budget.objects.create(
+            user=self.user,
+            category=self.root,
+            period=month,
+            currency='RUB',
+            amount_limit=Decimal('20000.00'),
+        )
+        Budget.objects.create(
+            user=self.user,
+            period=month,
+            currency='RUB',
+            amount_limit=Decimal('30000.00'),
+        )
+        self._expense(self.root, '5000.00', month)
+
+        response = self.client.get(
+            reverse('budget:list'),
+            {'month': '2026-02'},
+        )
+
+        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+        self.assertContains(response, 'Итог месяца')
+        self.assertContains(response, '-5 000.00 RUB')
+        self.assertContains(response, 'План доходов не задан')
+        self.assertNotContains(response, 'По плану')
+        self.assertNotContains(response, '-30 000.00 RUB')
+        self.assertRegex(
+            response.content.decode(),
+            r'(?s)id="budget-summary-free".*?'
+            r'budget-negative.*?-5 000\.00 RUB',
+        )
 
     def test_unlimited_category_shows_neutral_state_without_negative(
         self,

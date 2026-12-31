@@ -544,68 +544,75 @@ msgstr "Overall ceiling"
 msgid "Потрачено"
 msgstr "Spent"
 
+# ── Аналитика чеков (#1252) ───────────────────────────────────────────────
 #: hasta_la_vista_money/budget/templates/budget/partials/_month_summary.html:37
-msgid "Свободно / Остаток"
-msgstr "Free / Remaining"
+#: hasta_la_vista_money/finance_account/templates/finance_account/_month_pulse.html:19
+#: hasta_la_vista_money/users/views/dashboard.py:139
+msgid "Итог месяца"
+msgstr "Monthly balance"
 
-#: hasta_la_vista_money/budget/templates/budget/partials/_month_summary.html:42
-msgid "По факту"
-msgstr "Actual"
+#: hasta_la_vista_money/budget/templates/budget/partials/_month_summary.html:43
+msgid "По плану"
+msgstr "Planned"
 
-#: hasta_la_vista_money/budget/views.py:118
+#: hasta_la_vista_money/budget/templates/budget/partials/_month_summary.html:45
+msgid "План доходов не задан"
+msgstr "Income plan not set"
+
+#: hasta_la_vista_money/budget/views.py:115
 #: hasta_la_vista_money/notifications/services/telegram_webhook_service.py:1019
 msgid "Семейная группа недоступна."
 msgstr "Family group is not available."
 
-#: hasta_la_vista_money/budget/views.py:127
+#: hasta_la_vista_money/budget/views.py:124
 msgid "Мой бюджет"
 msgstr "My budget"
 
-#: hasta_la_vista_money/budget/views.py:130
+#: hasta_la_vista_money/budget/views.py:127
 #: hasta_la_vista_money/finance_account/templates/finance_account/partials/_finances_toolbar.html:13
 #: hasta_la_vista_money/notifications/services/telegram_command_service.py:156
 #: hasta_la_vista_money/users/templates/users/dashboard.html:48
 msgid "Семья"
 msgstr "Family"
 
-#: hasta_la_vista_money/budget/views.py:188
+#: hasta_la_vista_money/budget/views.py:185
 msgid "Группа не найдена или недоступна."
 msgstr "Group was not found or is unavailable."
 
-#: hasta_la_vista_money/budget/views.py:209
+#: hasta_la_vista_money/budget/views.py:206
 msgid "Выберите семейную группу для общего лимита."
 msgstr "Select a family group for the overall limit."
 
-#: hasta_la_vista_money/budget/views.py:222
+#: hasta_la_vista_money/budget/views.py:219
 msgid "Неверный формат месяца. Ожидается ГГГГ-ММ или ГГГГ-ММ-ДД"
 msgstr "Invalid month format. Expected YYYY-MM or YYYY-MM-DD"
 
-#: hasta_la_vista_money/budget/views.py:242
+#: hasta_la_vista_money/budget/views.py:239
 msgid "Начало диапазона не может быть позже его окончания"
 msgstr "The start of the range cannot be later than its end"
 
-#: hasta_la_vista_money/budget/views.py:250
-#: hasta_la_vista_money/budget/views.py:299
+#: hasta_la_vista_money/budget/views.py:247
+#: hasta_la_vista_money/budget/views.py:296
 msgid "Слишком большой диапазон месяцев"
 msgstr "The month range is too large"
 
-#: hasta_la_vista_money/budget/views.py:271
+#: hasta_la_vista_money/budget/views.py:268
 msgid "Укажите начало и конец диапазона"
 msgstr "Both the start and end of the range are required"
 
-#: hasta_la_vista_money/budget/views.py:287
+#: hasta_la_vista_money/budget/views.py:284
 msgid "Недопустимое значение диапазона"
 msgstr "Invalid range value"
 
-#: hasta_la_vista_money/budget/views.py:293
+#: hasta_la_vista_money/budget/views.py:290
 msgid "Диапазон должен быть положительным числом месяцев"
 msgstr "Range must be a positive number of months"
 
-#: hasta_la_vista_money/budget/views.py:307
+#: hasta_la_vista_money/budget/views.py:304
 msgid "Диапазон месяцев выходит за минимально допустимую дату"
 msgstr "The month range goes beyond the minimum allowed date"
 
-#: hasta_la_vista_money/budget/views.py:447
+#: hasta_la_vista_money/budget/views.py:444
 #: hasta_la_vista_money/finance_account/templates/finance_account/account.html:178
 #: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_reconciliation.html:50
 #: hasta_la_vista_money/finance_account/templates/finance_account/partials/_finances_toolbar.html:5
@@ -613,7 +620,7 @@ msgstr "The month range goes beyond the minimum allowed date"
 msgid "Все"
 msgstr "All"
 
-#: hasta_la_vista_money/budget/views.py:448
+#: hasta_la_vista_money/budget/views.py:445
 msgid "Я"
 msgstr "Me"
 
@@ -4540,12 +4547,6 @@ msgstr "No transactions yet"
 #: hasta_la_vista_money/finance_account/templates/finance_account/_month_pulse.html:5
 msgid "Пульс"
 msgstr "Pulse"
-
-# ── Аналитика чеков (#1252) ───────────────────────────────────────────────
-#: hasta_la_vista_money/finance_account/templates/finance_account/_month_pulse.html:19
-#: hasta_la_vista_money/users/views/dashboard.py:139
-msgid "Итог месяца"
-msgstr "Monthly total"
 
 #: hasta_la_vista_money/finance_account/templates/finance_account/_month_pulse.html:28
 msgid "Общий лимит:"
@@ -13821,26 +13822,3 @@ msgstr "All other sessions have been ended."
 #: hasta_la_vista_money/users/views/sessions.py:102
 msgid "Других активных сессий не найдено."
 msgstr "No other active sessions found."
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-#, python-format
