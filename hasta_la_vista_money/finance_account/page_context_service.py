@@ -134,7 +134,6 @@ class AccountPageContextService:
         self,
         user: User,
         accounts: QuerySet[Account],
-        group_id: str | None = None,
         *,
         currency: str,
         balance_trend_period: str = '30d',
@@ -145,7 +144,6 @@ class AccountPageContextService:
         Args:
             user: User instance with prefetched groups.
             accounts: QuerySet of accounts to display.
-            group_id: Optional group ID for filtering.
             currency: Analytics currency of the balance trend.
             balance_trend_period: Period for balance trend ('7d', '30d', '12m').
             balance_trend_kind: Account kind of the sidebar balance trend
@@ -177,7 +175,6 @@ class AccountPageContextService:
             self._build_sums_context(
                 user,
                 currency=currency,
-                group_id=group_id,
             ),
         )
         context.update(
@@ -360,14 +357,15 @@ class AccountPageContextService:
         user: User,
         *,
         currency: str,
-        group_id: str | None = None,
     ) -> dict[str, Any]:
         """Build context with account balance statistics.
+
+        The hero totals every family group the user may read, independent of
+        the account-list group filter.
 
         Args:
             user: User instance.
             currency: Analytics currency shown first in every row.
-            group_id: Optional group ID for scoping summary debt.
 
         Returns:
             Dictionary with balance statistics.
@@ -378,7 +376,7 @@ class AccountPageContextService:
         )
 
         accounts_for_summary = self.account_repository.get_by_users(
-            readable_users(user, group_id or 'family'),
+            readable_users(user, constants.FAMILY_SCOPE),
         )
         total_credit_debt = compute_total_credit_debt(accounts_for_summary)
 
