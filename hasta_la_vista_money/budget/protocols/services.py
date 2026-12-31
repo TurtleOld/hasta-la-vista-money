@@ -2,10 +2,12 @@
 
 from collections.abc import Iterable
 from datetime import date
+from decimal import Decimal
 from typing import Protocol, runtime_checkable
 
 from django.contrib.auth.models import Group
 
+from hasta_la_vista_money.budget.models import Budget
 from hasta_la_vista_money.budget.services.budget import (
     AggregateBudgetDataDict,
     AggregateExpenseApiDict,
@@ -13,6 +15,7 @@ from hasta_la_vista_money.budget.services.budget import (
     AggregateIncomeApiDict,
     AggregateIncomeTableDict,
     BudgetLimitOverviewDict,
+    MonthBudgetDict,
 )
 from hasta_la_vista_money.transactions.models import Category
 from hasta_la_vista_money.users.models import User
@@ -21,6 +24,26 @@ from hasta_la_vista_money.users.models import User
 @runtime_checkable
 class BudgetServiceProtocol(Protocol):
     """Protocol for budget aggregation service."""
+
+    def get_month_budget(
+        self,
+        user: User,
+        month: date,
+        currency: str,
+        users: Iterable[User] | None = None,
+        group: Group | None = None,
+    ) -> MonthBudgetDict: ...
+
+    def upsert_category_budget(
+        self,
+        user: User,
+        category: Category,
+        period: date,
+        currency: str,
+        *,
+        amount_limit: Decimal,
+        alert_threshold: int | None = None,
+    ) -> Budget: ...
 
     def aggregate_budget_limit_overview(
         self,

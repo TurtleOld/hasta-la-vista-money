@@ -67,6 +67,7 @@ def _format_family_alert_html(
 def _notification_belongs_to_group(
     notification: Notification,
     member_ids: set[int],
+    group_id: int,
 ) -> bool:
     payload = notification.payload
     if not isinstance(payload, dict):
@@ -74,6 +75,9 @@ def _notification_belongs_to_group(
     if payload.get('is_family') is not True:
         return False
     if payload.get('is_critical') is not True:
+        return False
+    payload_group_id = payload.get('group_id')
+    if payload_group_id is not None and payload_group_id != group_id:
         return False
     raw_members = payload.get('family_member_ids')
     if not isinstance(raw_members, list) or not raw_members:
@@ -568,6 +572,7 @@ class FamilyTelegramChatService:
                 if not _notification_belongs_to_group(
                     notification,
                     member_ids,
+                    family_chat.group_id,
                 ):
                     continue
                 dedup_key = self._alert_dedup_key(notification)

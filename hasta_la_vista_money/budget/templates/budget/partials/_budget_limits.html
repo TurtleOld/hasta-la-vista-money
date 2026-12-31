@@ -50,7 +50,9 @@
                     <div class="budget-category-limit-main">
                         <div>
                             <strong>{{ item.category }}</strong>
-                            <span>{% translate 'Остаток' %}: {{ item.remaining|floatformat:0 }}</span>
+                            {% if item.remaining is not None %}
+                                <span>{% translate 'Остаток' %}: {{ item.remaining|floatformat:0 }}</span>
+                            {% endif %}
                         </div>
                         <div class="budget-category-limit-meta">
                             <span>{{ item.fact|floatformat:0 }} / {{ item.limit|floatformat:0 }}</span>

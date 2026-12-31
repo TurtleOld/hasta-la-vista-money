@@ -9,11 +9,13 @@ from django.utils.translation import gettext as _
 from django.views.generic import ListView
 from drf_spectacular.openapi import AutoSchema
 from drf_spectacular.utils import OpenApiResponse, extend_schema
+from rest_framework.exceptions import ValidationError as DRFValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.throttling import UserRateThrottle
 from rest_framework.views import APIView
 
+from hasta_la_vista_money import constants
 from hasta_la_vista_money.authentication.authentication import (
     CookieJWTAuthentication,
 )
@@ -36,6 +38,7 @@ from hasta_la_vista_money.users.services.groups import (
 )
 
 if TYPE_CHECKING:
+    from hasta_la_vista_money.budget.repositories import BudgetRepository
     from hasta_la_vista_money.core.types import RequestWithContainer
 
 
@@ -171,6 +174,116 @@ def _budget_group_for_write(
         return groups[0]
     raise ValidationError(
         _('Выберите семейную группу для общего лимита.'),
+    )
+
+
+def _parse_api_month(raw: str) -> date:
+    try:
+        value = date.fromisoformat(raw)
+    except ValueError:
+        try:
+            value = date.fromisoformat(f'{raw}-01')
+        except ValueError as error:
+            raise DRFValidationError(
+                detail=_(
+                    'Неверный формат месяца. Ожидается ГГГГ-ММ или ГГГГ-ММ-ДД',
+                ),
+                code='invalid_month_format',
+            ) from error
+    return value.replace(day=1)
+
+
+def _month_index(value: date) -> int:
+    return (value.year - 1) * constants.MONTHS_IN_YEAR + value.month - 1
+
+
+def _date_from_month_index(index: int) -> date:
+    year = index // constants.MONTHS_IN_YEAR + 1
+    month = index % constants.MONTHS_IN_YEAR + 1
+    return date(year, month, 1)
+
+
+def _months_between(start: date, end: date) -> list[date]:
+    if start > end:
+        raise DRFValidationError(
+            detail=_('Начало диапазона не может быть позже его окончания'),
+            code='invalid_month_range',
+        )
+    start_index = _month_index(start)
+    end_index = _month_index(end)
+    count = end_index - start_index + 1
+    if count > constants.BUDGET_API_MAX_MONTH_RANGE:
+        raise DRFValidationError(
+            detail=_('Слишком большой диапазон месяцев'),
+            code='month_range_too_large',
+        )
+    return [
+        _date_from_month_index(index)
+        for index in range(start_index, end_index + 1)
+    ]
+
+
+def _budget_api_months(
+    request: Any,
+    budget_repository: 'BudgetRepository',
+    scope_users: list[User],
+    selected_group: Group | None,
+) -> list[date]:
+    params = request.query_params
+    start_raw = params.get('start') or params.get('date_from')
+    end_raw = params.get('end') or params.get('date_to')
+    if start_raw or end_raw:
+        if not start_raw or not end_raw:
+            raise DRFValidationError(
+                detail=_('Укажите начало и конец диапазона'),
+                code='invalid_month_range',
+            )
+        return _months_between(
+            _parse_api_month(str(start_raw)),
+            _parse_api_month(str(end_raw)),
+        )
+    month_raw = params.get('month')
+    if month_raw:
+        month = _parse_api_month(str(month_raw))
+        range_raw = params.get('range')
+        if range_raw:
+            try:
+                range_count = int(str(range_raw))
+            except ValueError as error:
+                raise DRFValidationError(
+                    detail=_('Недопустимое значение диапазона'),
+                    code='invalid_range',
+                ) from error
+            if range_count < 1:
+                raise DRFValidationError(
+                    detail=_(
+                        'Диапазон должен быть положительным числом месяцев',
+                    ),
+                    code='invalid_range',
+                )
+            if range_count > constants.BUDGET_API_MAX_MONTH_RANGE:
+                raise DRFValidationError(
+                    detail=_('Слишком большой диапазон месяцев'),
+                    code='month_range_too_large',
+                )
+            month_index = _month_index(month)
+            start_index = month_index - range_count + 1
+            if start_index < 0:
+                raise DRFValidationError(
+                    detail=_(
+                        'Диапазон месяцев выходит за минимально допустимую '
+                        'дату',
+                    ),
+                    code='invalid_month_range',
+                )
+            return [
+                _date_from_month_index(index)
+                for index in range(start_index, month_index + 1)
+            ]
+        return [month]
+    return budget_repository.get_periods(
+        scope_users,
+        group=selected_group,
     )
 
 
@@ -453,9 +566,11 @@ class ExpenseBudgetAPIView(APIView):
         budget_repository = (
             request_with_container.container.budget.budget_repository()
         )
-        months = budget_repository.get_periods(
+        months = _budget_api_months(
+            request,
+            budget_repository,
             scope_users,
-            group=selected_group,
+            selected_group,
         )
         expense_categories = list(
             get_categories(user, 'expense', users=scope_users),
@@ -527,9 +642,11 @@ class IncomeBudgetAPIView(APIView):
         budget_repository = (
             request_with_container.container.budget.budget_repository()
         )
-        months = budget_repository.get_periods(
+        months = _budget_api_months(
+            request,
+            budget_repository,
             scope_users,
-            group=selected_group,
+            selected_group,
         )
         income_categories = list(
             get_categories(user, 'income', users=scope_users),

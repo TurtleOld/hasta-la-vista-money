@@ -277,6 +277,38 @@ class BudgetRepository:
             ),
         )
 
+    def zero_child_category_budgets(
+        self,
+        user: User,
+        category: Category,
+        period: date,
+        currency: str,
+    ) -> int:
+        return self._zero_budgets(
+            Budget.objects.filter(
+                user=user,
+                category__parent_category=category,
+                period=period.replace(day=1),
+                currency=currency,
+            ),
+        )
+
+    def zero_category_budgets(
+        self,
+        user: User,
+        category_ids: Iterable[int],
+        period: date,
+        currency: str,
+    ) -> int:
+        return self._zero_budgets(
+            Budget.objects.filter(
+                user=user,
+                category_id__in=list(category_ids),
+                period=period.replace(day=1),
+                currency=currency,
+            ).order_by('pk'),
+        )
+
     def zero_overall_budget_for_user(
         self,
         user: User,

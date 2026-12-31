@@ -942,6 +942,7 @@ TELEGRAM_FAMILY_ALERT_KINDS: Final[frozenset[str]] = frozenset(
     {'budget_limit', 'cashflow_gap'},
 )
 
+BUDGET_API_MAX_MONTH_RANGE: Final = 120
 BUDGET_BURN_RATE_START_DAY: Final = 5
 BUDGET_BURN_RATE_MIN_USED_PERCENT: Final = 50
 BUDGET_BURN_RATE_LEAD_PERCENT: Final = 25

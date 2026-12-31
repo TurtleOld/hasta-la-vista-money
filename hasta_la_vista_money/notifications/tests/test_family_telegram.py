@@ -497,6 +497,107 @@ class FamilyTelegramBindingAndViewsTest(FamilyTelegramBaseTestCase):
         self.assertEqual(resp.status_code, 403)
 
 
+class FamilyOverlappingGroupsAlertsTest(FamilyTelegramBaseTestCase):
+    def test_overlapping_groups_send_alert_only_to_matching_chat(
+        self,
+    ) -> None:
+        family_chat = self._connect_family_chat(send_family_alerts=True)
+        other_group = Group.objects.create(name='Вторая семья')
+        for user in (self.owner, self.outsider):
+            user.groups.add(other_group)
+            FamilyGroupMembership.objects.create(
+                group=other_group,
+                user=user,
+                role=FamilyGroupMembership.Role.OWNER,
+            )
+        other_chat = FamilyTelegramChat.objects.create(
+            group=other_group,
+            chat_id=-1007770001110,
+            chat_title='Вторая семья',
+            connected_by=self.owner,
+            send_family_alerts=True,
+            is_active=True,
+        )
+        current_month = timezone.localdate().replace(day=1)
+        for group in (self.group, other_group):
+            Budget.objects.create(
+                group=group,
+                period=current_month,
+                amount_limit=Decimal('1000.00'),
+                currency='RUB',
+                alert_threshold=80,
+            )
+        for owner, amount in (
+            (self.owner, '100.00'),
+            (self.viewer, '1000.00'),
+            (self.outsider, '500.00'),
+        ):
+            account = Account.objects.create(
+                user=owner,
+                name_account=f'{owner.username} RUB',
+                balance=Decimal('10000.00'),
+                currency='RUB',
+                type_account=constants.ACCOUNT_TYPE_DEBIT,
+            )
+            category = Category.objects.create(
+                user=owner,
+                name=f'{owner.username} food',
+                type=TransactionType.EXPENSE,
+            )
+            Transaction.objects.create(
+                user=owner,
+                account=account,
+                category=category,
+                type=TransactionType.EXPENSE,
+                amount=Decimal(amount),
+                date=timezone.now(),
+            )
+        NotificationPreference.objects.update_or_create(
+            user=self.owner,
+            defaults={
+                'include_family_critical': True,
+                'notify_budget': True,
+            },
+        )
+        evaluator = (
+            self.container.notifications.notification_evaluation_service()
+        )
+        evaluator.evaluate_user(
+            self.owner,
+            kinds=[Notification.Kind.BUDGET_LIMIT],
+        )
+        notifications = list(
+            Notification.objects.filter(
+                user=self.owner,
+                kind=Notification.Kind.BUDGET_LIMIT,
+                payload__is_family=True,
+            ),
+        )
+        self.assertEqual(len(notifications), 1)
+        self.assertEqual(
+            notifications[0].payload['group_id'],
+            self.group.pk,
+        )
+        self.assertEqual(
+            notifications[0].payload['family_member_ids'],
+            sorted([self.owner.pk, self.viewer.pk]),
+        )
+
+        sent = self.family_service.dispatch_family_alerts()
+
+        self.assertEqual(sent, 1)
+        self.assertEqual(len(self.bot.sent), 1)
+        self.assertEqual(
+            self.bot.sent[0]['chat_id'],
+            family_chat.chat_id,
+        )
+        self.assertFalse(
+            FamilyTelegramAlertLog.objects.filter(
+                family_chat=other_chat,
+            ).exists(),
+        )
+
+
 class FamilyTelegramCommandsAndAuthTest(FamilyTelegramBaseTestCase):
     def setUp(self) -> None:
         super().setUp()

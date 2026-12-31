@@ -8,6 +8,7 @@ from typing import Any
 from urllib.parse import urlencode
 
 from dateutil.relativedelta import relativedelta
+from django.contrib.auth.models import Group
 from django.core.cache import cache
 from django.db.models import Q, Sum
 from django.db.models.functions import TruncMonth
@@ -17,6 +18,12 @@ from typing_extensions import TypedDict
 
 from hasta_la_vista_money import constants
 from hasta_la_vista_money.budget.models import Budget
+from hasta_la_vista_money.budget.services.category_tree import (
+    ancestor_ids,
+    category_tree_maps,
+    drop_shadowed_category_budgets,
+    subtree_ids,
+)
 from hasta_la_vista_money.transactions.models import (
     Transaction,
     TransactionType,
@@ -530,6 +537,26 @@ def _member_choices(
     return choices
 
 
+def _category_tree_maps(
+    users: Iterable[User],
+) -> tuple[dict[int, int | None], dict[int, set[int]]]:
+    return category_tree_maps(users)
+
+
+def _subtree_ids(
+    category_id: int,
+    children_by_id: dict[int, set[int]],
+) -> set[int]:
+    return subtree_ids(category_id, children_by_id)
+
+
+def _drop_parent_budgets(
+    budgets: list[Budget],
+    children_by_id: dict[int, set[int]],
+) -> list[Budget]:
+    return drop_shadowed_category_budgets(budgets, children_by_id)
+
+
 def _planning_amounts_by_month(
     users: Iterable[User],
     period_start: date,
@@ -537,28 +564,32 @@ def _planning_amounts_by_month(
     currency: str,
 ) -> tuple[dict[date, float], dict[date, float]]:
     """Aggregate planned income and expense amounts by month."""
-    qs = (
+    users_list = list(users)
+    _parent_by_id, children_by_id = _category_tree_maps(users_list)
+    budgets = list(
         Budget.objects.filter(
-            user__in=list(users),
+            user__in=users_list,
             category__isnull=False,
+            amount_limit__gt=0,
             period__gte=period_start.replace(day=1),
             period__lte=period_end.replace(day=1),
             currency=currency,
-        )
-        .values('period', 'category__type')
-        .annotate(total=Sum('amount_limit'))
+        ).select_related('category'),
     )
 
-    income_by_month: dict[date, float] = {}
-    expense_by_month: dict[date, float] = {}
-    for row in qs:
-        month_date = row['period'].replace(day=1)
-        value = float(row['total'] or 0)
-        if row['category__type'] == TransactionType.INCOME:
-            income_by_month[month_date] = value
+    income_by_month: dict[date, float] = defaultdict(float)
+    expense_by_month: dict[date, float] = defaultdict(float)
+    for budget in _drop_parent_budgets(budgets, children_by_id):
+        category = budget.category
+        if category is None:
+            continue
+        month_date = budget.period.replace(day=1)
+        value = float(budget.amount_limit)
+        if category.type == TransactionType.INCOME:
+            income_by_month[month_date] += value
         else:
-            expense_by_month[month_date] = value
-    return income_by_month, expense_by_month
+            expense_by_month[month_date] += value
+    return dict(income_by_month), dict(expense_by_month)
 
 
 def _aggregate_amounts_by_month(
@@ -766,13 +797,24 @@ def _budgets_data(
     period_end: date,
     *,
     currency: str,
+    group: Group | None = None,
 ) -> list[BudgetDataDict]:
     """Build budget vs actual data for all budgets within the period."""
     users_list = list(users)
+    _parent_by_id, children_by_id = _category_tree_maps(users_list)
+    if group is not None:
+        owner_filter = Q(user__in=users_list, category__isnull=False) | Q(
+            group=group,
+            user__isnull=True,
+            category__isnull=True,
+        )
+    else:
+        owner_filter = Q(user__in=users_list)
     budgets = (
         Budget.objects.filter(
-            user__in=users_list,
+            owner_filter,
             currency=currency,
+            amount_limit__gt=0,
             period__gte=period_start.replace(day=1),
             period__lte=period_end.replace(day=1),
         )
@@ -784,7 +826,7 @@ def _budgets_data(
         .order_by('period', 'category__name')
     )
 
-    budget_list = list(budgets)
+    budget_list = _drop_parent_budgets(list(budgets), children_by_id)
     category_totals: dict[tuple[date, int | None], Decimal] = defaultdict(
         Decimal,
     )
@@ -816,7 +858,16 @@ def _budgets_data(
     result: list[BudgetDataDict] = []
     for budget in budget_list:
         if budget.category_id:
-            total = category_totals[(budget.period, budget.category_id)]
+            total = sum(
+                (
+                    category_totals[(budget.period, category_id)]
+                    for category_id in _subtree_ids(
+                        budget.category_id,
+                        children_by_id,
+                    )
+                ),
+                Decimal(0),
+            )
         else:
             total = month_totals[budget.period]
         actual = float(total or 0)
@@ -866,21 +917,24 @@ def _plan_fact_summary(
     """Aggregate budget plan vs actual totals for the period, by type."""
     users_list = list(users)
     start_dt, end_dt = _aware_period_bounds(period_start, period_end)
+    _parent_by_id, children_by_id = _category_tree_maps(users_list)
 
-    plan_totals = (
+    budgets = list(
         Budget.objects.filter(
             user__in=users_list,
             category__isnull=False,
+            amount_limit__gt=0,
             currency=currency,
             period__gte=period_start.replace(day=1),
             period__lte=period_end.replace(day=1),
-        )
-        .values('category__type')
-        .annotate(total=Sum('amount_limit'))
+        ).select_related('category'),
     )
-    plan_by_type = {
-        row['category__type']: float(row['total'] or 0) for row in plan_totals
-    }
+    plan_by_type: dict[str, float] = defaultdict(float)
+    for budget in _drop_parent_budgets(budgets, children_by_id):
+        category = budget.category
+        if category is None:
+            continue
+        plan_by_type[category.type] += float(budget.amount_limit)
 
     fact_totals = (
         Transaction.objects.without_adjustments()
@@ -920,25 +974,30 @@ def _plan_fact_top_deviations(
     """Top categories by absolute |fact - plan| deviation in the period."""
     users_list = list(users)
     start_dt, end_dt = _aware_period_bounds(period_start, period_end)
-
-    plan_rows = (
+    _parent_by_id, children_by_id = _category_tree_maps(users_list)
+    budgets = list(
         Budget.objects.filter(
             user__in=users_list,
             category__isnull=False,
+            amount_limit__gt=0,
             currency=currency,
             period__gte=period_start.replace(day=1),
             period__lte=period_end.replace(day=1),
-        )
-        .values('category_id', 'category__name', 'category__type')
-        .annotate(total=Sum('amount_limit'))
+        ).select_related('category'),
     )
-    plan_by_category: dict[tuple[int, str], tuple[str, float]] = {
-        (row['category_id'], row['category__type']): (
-            row['category__name'],
-            float(row['total'] or 0),
-        )
-        for row in plan_rows
-    }
+    plan_by_month: dict[tuple[date, int, str], tuple[str, float]] = {}
+    for budget in _drop_parent_budgets(budgets, children_by_id):
+        category = budget.category
+        category_id = budget.category_id
+        if category is None or category_id is None:
+            continue
+        key = (budget.period.replace(day=1), category_id, category.type)
+        name, existing = plan_by_month.get(key, (category.name, 0.0))
+        plan_by_month[key] = (name, existing + float(budget.amount_limit))
+
+    needed_ids: set[int] = set()
+    for _month, category_id, _planning_type in plan_by_month:
+        needed_ids |= _subtree_ids(category_id, children_by_id)
 
     fact_rows = (
         Transaction.objects.without_adjustments()
@@ -946,24 +1005,51 @@ def _plan_fact_top_deviations(
             user__in=users_list,
             account__currency=currency,
             type__in=(TransactionType.EXPENSE, TransactionType.INCOME),
-            category_id__in=[key[0] for key in plan_by_category],
+            category_id__in=needed_ids,
             date__gte=start_dt,
             date__lte=end_dt,
         )
-        .values('category_id', 'type')
+        .annotate(month=TruncMonth('date'))
+        .values('month', 'category_id', 'type')
         .annotate(total=Sum('amount'))
     )
-    fact_by_category = {
-        (row['category_id'], row['type']): float(row['total'] or 0)
+    fact_by_month_category = {
+        (
+            row['month'].date().replace(day=1),
+            row['category_id'],
+            row['type'],
+        ): float(row['total'] or 0)
         for row in fact_rows
     }
+    rolled_plan: dict[tuple[int, str], tuple[str, float]] = {}
+    rolled_fact: dict[tuple[int, str], float] = defaultdict(float)
+    for (month, category_id, planning_type), (
+        category_name,
+        plan_amount,
+    ) in plan_by_month.items():
+        rolled_key = (category_id, planning_type)
+        name, existing_plan = rolled_plan.get(
+            rolled_key,
+            (category_name, 0.0),
+        )
+        rolled_plan[rolled_key] = (name, existing_plan + plan_amount)
+        rolled_fact[rolled_key] += sum(
+            (
+                fact_by_month_category.get(
+                    (month, sub_id, planning_type),
+                    0.0,
+                )
+                for sub_id in _subtree_ids(category_id, children_by_id)
+            ),
+            0.0,
+        )
 
     result: list[PlanFactDeviationDict] = []
     for (category_id, planning_type), (
         category_name,
         plan_amount,
-    ) in plan_by_category.items():
-        fact_amount = fact_by_category.get((category_id, planning_type), 0.0)
+    ) in rolled_plan.items():
+        fact_amount = rolled_fact[(category_id, planning_type)]
         diff = fact_amount - plan_amount
         result.append(
             {
@@ -991,22 +1077,30 @@ def _plan_fact_engagement(
     """Motivating feedback: how many expense categories stayed within plan."""
     users_list = list(users)
     start_dt, end_dt = _aware_period_bounds(period_start, period_end)
-
-    plan_rows = (
+    _parent_by_id, children_by_id = _category_tree_maps(users_list)
+    budgets = list(
         Budget.objects.filter(
             user__in=users_list,
             category__isnull=False,
             category__type=TransactionType.EXPENSE,
+            amount_limit__gt=0,
             currency=currency,
             period__gte=period_start.replace(day=1),
             period__lte=period_end.replace(day=1),
-        )
-        .values('category_id')
-        .annotate(total=Sum('amount_limit'))
+        ).select_related('category'),
     )
-    plan_by_category = {
-        row['category_id']: float(row['total'] or 0) for row in plan_rows
-    }
+    plan_by_month: dict[tuple[date, int], float] = defaultdict(float)
+    for budget in _drop_parent_budgets(budgets, children_by_id):
+        category_id = budget.category_id
+        if category_id is None:
+            continue
+        plan_by_month[(budget.period.replace(day=1), category_id)] += float(
+            budget.amount_limit,
+        )
+
+    needed_ids: set[int] = set()
+    for _month, category_id in plan_by_month:
+        needed_ids |= _subtree_ids(category_id, children_by_id)
 
     fact_rows = (
         Transaction.objects.without_adjustments()
@@ -1014,27 +1108,42 @@ def _plan_fact_engagement(
             user__in=users_list,
             account__currency=currency,
             type=TransactionType.EXPENSE,
-            category_id__in=plan_by_category,
+            category_id__in=needed_ids,
             date__gte=start_dt,
             date__lte=end_dt,
         )
-        .values('category_id')
+        .annotate(month=TruncMonth('date'))
+        .values('month', 'category_id')
         .annotate(total=Sum('amount'))
     )
-    fact_by_category = {
-        row['category_id']: float(row['total'] or 0) for row in fact_rows
+    fact_by_month_category = {
+        (row['month'].date().replace(day=1), row['category_id']): float(
+            row['total'] or 0,
+        )
+        for row in fact_rows
     }
+    rolled_plan: dict[int, float] = defaultdict(float)
+    rolled_fact: dict[int, float] = defaultdict(float)
+    for (month, category_id), plan_amount in plan_by_month.items():
+        rolled_plan[category_id] += plan_amount
+        rolled_fact[category_id] += sum(
+            (
+                fact_by_month_category.get((month, sub_id), 0.0)
+                for sub_id in _subtree_ids(category_id, children_by_id)
+            ),
+            0.0,
+        )
 
     categories_within_plan = 0
     diff_total = 0.0
-    for category_id, plan_amount in plan_by_category.items():
-        fact_amount = fact_by_category.get(category_id, 0.0)
+    for category_id, plan_amount in rolled_plan.items():
+        fact_amount = rolled_fact[category_id]
         diff_total += fact_amount - plan_amount
         if fact_amount <= plan_amount:
             categories_within_plan += 1
 
     return {
-        'categories_with_plan': len(plan_by_category),
+        'categories_with_plan': len(rolled_plan),
         'categories_within_plan': categories_within_plan,
         'diff': diff_total,
         'abs_diff': abs(diff_total),
@@ -1061,17 +1170,23 @@ def _suggested_plan_categories(
     window_start = today.replace(day=1) - relativedelta(months=2)
     window_start_dt = _date_to_aware(window_start)
     window_end_dt = _date_to_aware(today, end_of_day=True)
+    parent_by_id, children_by_id = _category_tree_maps(users_list)
 
     planned_category_ids = set(
         Budget.objects.filter(
             user__in=users_list,
             category__isnull=False,
             category__type=TransactionType.EXPENSE,
+            amount_limit__gt=0,
             currency=currency,
             period__gte=period_start.replace(day=1),
             period__lte=period_end.replace(day=1),
         ).values_list('category_id', flat=True),
     )
+    covered_ids: set[int] = set()
+    for category_id in planned_category_ids:
+        covered_ids |= _subtree_ids(category_id, children_by_id)
+        covered_ids |= ancestor_ids(category_id, parent_by_id)
 
     fact_rows = (
         Transaction.objects.without_adjustments()
@@ -1080,10 +1195,11 @@ def _suggested_plan_categories(
             account__currency=currency,
             type=TransactionType.EXPENSE,
             category_id__isnull=False,
+            category__system_kind='',
             date__gte=window_start_dt,
             date__lte=window_end_dt,
         )
-        .exclude(category_id__in=planned_category_ids)
+        .exclude(category_id__in=covered_ids)
         .values('category_id', 'category__name')
         .annotate(total=Sum('amount'))
         .order_by('-total')[:limit]

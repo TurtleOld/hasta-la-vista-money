@@ -1,0 +1,693 @@
+"""Tests for the month budget tree aggregation and category save rules."""
+
+from datetime import date, datetime
+from decimal import Decimal
+from threading import Barrier, Thread
+
+from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group
+from django.db import close_old_connections, connection
+from django.test import TestCase, TransactionTestCase
+from django.test.utils import CaptureQueriesContext
+from django.urls import reverse
+from django.utils import timezone
+
+from config.containers import ApplicationContainer
+from hasta_la_vista_money.budget.models import Budget
+from hasta_la_vista_money.budget.services.budget import get_categories
+from hasta_la_vista_money.finance_account.models import Account
+from hasta_la_vista_money.transactions.models import (
+    Category,
+    SystemCategoryKind,
+    Transaction,
+    TransactionType,
+)
+from hasta_la_vista_money.users.models import FamilyGroupMembership
+
+User = get_user_model()
+
+
+class MonthBudgetServiceTestCase(TestCase):
+    def setUp(self) -> None:
+        self.user = User.objects.create_user(
+            username='month-budget-user',
+            password='pass',  # nosec B106: test-only password
+        )
+        self.container = ApplicationContainer()
+        self.service = self.container.budget.budget_service()
+        self.root = Category.objects.create(
+            user=self.user,
+            name='Food',
+            type=TransactionType.EXPENSE,
+        )
+        self.child = Category.objects.create(
+            user=self.user,
+            name='Cafe',
+            type=TransactionType.EXPENSE,
+            parent_category=self.root,
+        )
+        self.income = Category.objects.create(
+            user=self.user,
+            name='Salary',
+            type=TransactionType.INCOME,
+        )
+        self.account = Account.objects.create(
+            user=self.user,
+            name_account='Main',
+            currency='RUB',
+        )
+        self.month = date(2026, 12, 1)
+
+    def _expense(
+        self,
+        category: Category,
+        amount: str,
+        moment: datetime,
+    ) -> Transaction:
+        return Transaction.objects.create(
+            user=self.user,
+            account=self.account,
+            category=category,
+            type=TransactionType.EXPENSE,
+            amount=Decimal(amount),
+            date=moment,
+        )
+
+    def _june_moment(self, month: date, day: int = 10) -> datetime:
+        return datetime(
+            month.year,
+            month.month,
+            day,
+            12,
+            0,
+            tzinfo=timezone.get_current_timezone(),
+        )
+
+    def test_get_categories_excludes_system_category(self) -> None:
+        system_category = Category.objects.get(
+            user=self.user,
+            type=TransactionType.EXPENSE,
+            system_kind=SystemCategoryKind.BALANCE_ADJUSTMENT,
+        )
+        categories = list(get_categories(self.user, 'expense'))
+        self.assertNotIn(system_category, categories)
+        self.assertEqual(
+            [category.pk for category in categories],
+            [self.root.pk],
+        )
+
+    def test_month_budget_excludes_system_category_from_tree(self) -> None:
+        data = self.service.get_month_budget(
+            user=self.user,
+            month=self.month,
+            currency='RUB',
+        )
+        names = [node['name'] for node in data['expense_categories']]
+        self.assertEqual(names, ['Food'])
+        self.assertFalse(
+            any('Корректировка остатка' in name for name in names),
+        )
+
+    def test_root_budget_covers_child_spending_and_other_row(self) -> None:
+        Budget.objects.create(
+            user=self.user,
+            category=self.root,
+            period=self.month,
+            currency='RUB',
+            amount_limit=Decimal('1000.00'),
+        )
+        self._expense(self.root, '100.00', self._june_moment(self.month))
+        self._expense(self.child, '200.00', self._june_moment(self.month))
+
+        data = self.service.get_month_budget(
+            user=self.user,
+            month=self.month,
+            currency='RUB',
+        )
+
+        root = data['expense_categories'][0]
+        self.assertEqual(root['fact'], Decimal('300.00'))
+        self.assertEqual(root['direct_fact'], Decimal('100.00'))
+        self.assertEqual(root['limit'], Decimal('1000.00'))
+        self.assertEqual(root['status'], 'ok')
+        self.assertEqual(root['remaining'], Decimal('700.00'))
+        self.assertEqual(data['expense_fact'], Decimal('300.00'))
+        self.assertEqual(data['expense_plan'], Decimal('1000.00'))
+        child = root['children'][0]
+        self.assertEqual(child['category_id'], self.child.pk)
+        self.assertEqual(child['fact'], Decimal('200.00'))
+        self.assertEqual(child['limit'], Decimal('0.00'))
+        self.assertEqual(child['status'], 'empty')
+        self.assertIsNone(child['remaining'])
+        other = root['children'][1]
+        self.assertTrue(other['is_other'])
+        self.assertEqual(other['name'], 'Прочее в Food')
+        self.assertEqual(other['fact'], Decimal('100.00'))
+        self.assertEqual(other['limit'], Decimal('0.00'))
+        self.assertIsNone(other['remaining'])
+
+    def test_child_budgets_sum_without_double_count(self) -> None:
+        second_child = Category.objects.create(
+            user=self.user,
+            name='Shop',
+            type=TransactionType.EXPENSE,
+            parent_category=self.root,
+        )
+        Budget.objects.create(
+            user=self.user,
+            category=self.root,
+            period=self.month,
+            currency='RUB',
+            amount_limit=Decimal('9999.00'),
+        )
+        Budget.objects.create(
+            user=self.user,
+            category=self.child,
+            period=self.month,
+            currency='RUB',
+            amount_limit=Decimal('300.00'),
+        )
+        Budget.objects.create(
+            user=self.user,
+            category=second_child,
+            period=self.month,
+            currency='RUB',
+            amount_limit=Decimal('400.00'),
+        )
+        self._expense(self.root, '50.00', self._june_moment(self.month))
+        self._expense(self.child, '150.00', self._june_moment(self.month))
+
+        data = self.service.get_month_budget(
+            user=self.user,
+            month=self.month,
+            currency='RUB',
+        )
+
+        root = data['expense_categories'][0]
+        self.assertEqual(root['limit'], Decimal('700.00'))
+        self.assertEqual(root['fact'], Decimal('200.00'))
+        self.assertEqual(data['expense_plan'], Decimal('700.00'))
+        self.assertEqual(data['expense_fact'], Decimal('200.00'))
+        children = {node['category_id']: node for node in root['children']}
+        self.assertEqual(children[self.child.pk]['limit'], Decimal('300.00'))
+        self.assertEqual(children[second_child.pk]['limit'], Decimal('400.00'))
+
+    def test_empty_category_has_no_negative_remaining(self) -> None:
+        self._expense(self.child, '120.00', self._june_moment(self.month))
+
+        data = self.service.get_month_budget(
+            user=self.user,
+            month=self.month,
+            currency='RUB',
+        )
+
+        root = data['expense_categories'][0]
+        self.assertEqual(root['limit'], Decimal('0.00'))
+        self.assertEqual(root['status'], 'empty')
+        self.assertIsNone(root['remaining'])
+        self.assertEqual(root['percent'], 0.0)
+
+    def test_multilevel_tree_rolls_facts_and_limits(self) -> None:
+        stores = Category.objects.create(
+            user=self.user,
+            name='Stores',
+            type=TransactionType.EXPENSE,
+            parent_category=self.root,
+        )
+        groceries = Category.objects.create(
+            user=self.user,
+            name='Groceries',
+            type=TransactionType.EXPENSE,
+            parent_category=stores,
+        )
+        for category, amount in (
+            (self.root, '9999.00'),
+            (stores, '555.00'),
+            (groceries, '600.00'),
+        ):
+            Budget.objects.create(
+                user=self.user,
+                category=category,
+                period=self.month,
+                currency='RUB',
+                amount_limit=Decimal(amount),
+            )
+        self._expense(self.root, '50.00', self._june_moment(self.month))
+        self._expense(stores, '70.00', self._june_moment(self.month))
+        self._expense(groceries, '200.00', self._june_moment(self.month))
+
+        data = self.service.get_month_budget(
+            user=self.user,
+            month=self.month,
+            currency='RUB',
+        )
+
+        root = data['expense_categories'][0]
+        self.assertEqual(root['limit'], Decimal('600.00'))
+        self.assertEqual(root['fact'], Decimal('320.00'))
+        self.assertEqual(root['direct_fact'], Decimal('50.00'))
+        root_children = {child['name']: child for child in root['children']}
+        stores_node = root_children['Stores']
+        self.assertEqual(stores_node['limit'], Decimal('600.00'))
+        self.assertEqual(stores_node['fact'], Decimal('270.00'))
+        self.assertEqual(stores_node['direct_fact'], Decimal('70.00'))
+        groceries_node = stores_node['children'][0]
+        self.assertEqual(groceries_node['name'], 'Groceries')
+        self.assertEqual(groceries_node['fact'], Decimal('200.00'))
+        self.assertEqual(groceries_node['limit'], Decimal('600.00'))
+        self.assertEqual(
+            stores_node['children'][1]['name'],
+            'Прочее в Stores',
+        )
+        self.assertIn('Прочее в Food', root_children)
+
+    def test_avg_3m_uses_three_completed_months_before_selected(self) -> None:
+        for month_number, amount in (
+            (9, '100.00'),
+            (10, '200.00'),
+            (11, '300.00'),
+        ):
+            month = date(2026, month_number, 1)
+            self._expense(self.child, amount, self._june_moment(month))
+        self._expense(self.child, '500.00', self._june_moment(self.month))
+        self._expense(self.child, '999.00', self._june_moment(date(2026, 8, 1)))
+        self._expense(self.child, '777.00', self._june_moment(date(2027, 1, 1)))
+
+        data = self.service.get_month_budget(
+            user=self.user,
+            month=self.month,
+            currency='RUB',
+        )
+
+        root = data['expense_categories'][0]
+        self.assertEqual(root['avg_3m'], Decimal('200.00'))
+        self.assertEqual(root['children'][0]['avg_3m'], Decimal('200.00'))
+
+    def test_month_budget_query_count_does_not_grow_with_categories(
+        self,
+    ) -> None:
+        self._expense(self.child, '200.00', self._june_moment(self.month))
+        with CaptureQueriesContext(connection) as one_root_queries:
+            self.service.get_month_budget(
+                user=self.user,
+                month=self.month,
+                currency='RUB',
+            )
+
+        for index in range(4):
+            root = Category.objects.create(
+                user=self.user,
+                name=f'Root {index}',
+                type=TransactionType.EXPENSE,
+            )
+            child = Category.objects.create(
+                user=self.user,
+                name=f'Child {index}',
+                type=TransactionType.EXPENSE,
+                parent_category=root,
+            )
+            self._expense(child, '10.00', self._june_moment(self.month))
+
+        with CaptureQueriesContext(connection) as many_roots_queries:
+            self.service.get_month_budget(
+                user=self.user,
+                month=self.month,
+                currency='RUB',
+            )
+
+        self.assertEqual(
+            len(one_root_queries.captured_queries),
+            len(many_roots_queries.captured_queries),
+        )
+
+    def test_overall_limit_and_free_balance(self) -> None:
+        Budget.objects.create(
+            user=self.user,
+            category=self.income,
+            period=self.month,
+            currency='RUB',
+            amount_limit=Decimal('100000.00'),
+        )
+        Budget.objects.create(
+            user=self.user,
+            category=self.root,
+            period=self.month,
+            currency='RUB',
+            amount_limit=Decimal('20000.00'),
+        )
+        Budget.objects.create(
+            user=self.user,
+            period=self.month,
+            currency='RUB',
+            amount_limit=Decimal('30000.00'),
+        )
+        Transaction.objects.create(
+            user=self.user,
+            account=self.account,
+            category=self.income,
+            type=TransactionType.INCOME,
+            amount=Decimal('90000.00'),
+            date=self._june_moment(self.month),
+        )
+        self._expense(self.root, '5000.00', self._june_moment(self.month))
+
+        data = self.service.get_month_budget(
+            user=self.user,
+            month=self.month,
+            currency='RUB',
+        )
+
+        self.assertEqual(data['income_plan'], Decimal('100000.00'))
+        self.assertEqual(data['income_fact'], Decimal('90000.00'))
+        self.assertEqual(data['expense_plan'], Decimal('20000.00'))
+        self.assertEqual(data['expense_fact'], Decimal('5000.00'))
+        self.assertEqual(data['overall_limit'], Decimal('30000.00'))
+        self.assertEqual(data['effective_expense_plan'], Decimal('30000.00'))
+        self.assertEqual(data['free_balance_plan'], Decimal('70000.00'))
+        self.assertEqual(data['free_balance_fact'], Decimal('85000.00'))
+
+    def test_without_overall_limit_free_balance_uses_expense_plan(self) -> None:
+        Budget.objects.create(
+            user=self.user,
+            category=self.income,
+            period=self.month,
+            currency='RUB',
+            amount_limit=Decimal('100000.00'),
+        )
+        Budget.objects.create(
+            user=self.user,
+            category=self.root,
+            period=self.month,
+            currency='RUB',
+            amount_limit=Decimal('20000.00'),
+        )
+
+        data = self.service.get_month_budget(
+            user=self.user,
+            month=self.month,
+            currency='RUB',
+        )
+
+        self.assertIsNone(data['overall_limit'])
+        self.assertEqual(data['effective_expense_plan'], Decimal('20000.00'))
+        self.assertEqual(data['free_balance_plan'], Decimal('80000.00'))
+
+    def test_family_group_overall_limit_ignores_personal_ceiling(self) -> None:
+        member = User.objects.create_user(
+            username='month-budget-member',
+            password='pass',  # nosec B106: test-only password
+        )
+        group = Group.objects.create(name='Month budget family')
+        FamilyGroupMembership.objects.create(group=group, user=self.user)
+        FamilyGroupMembership.objects.create(group=group, user=member)
+        Budget.objects.create(
+            user=self.user,
+            period=self.month,
+            currency='RUB',
+            amount_limit=Decimal('11111.00'),
+        )
+        Budget.objects.create(
+            group=group,
+            period=self.month,
+            currency='RUB',
+            amount_limit=Decimal('22222.00'),
+        )
+
+        group_data = self.service.get_month_budget(
+            user=self.user,
+            month=self.month,
+            currency='RUB',
+            users=[self.user, member],
+            group=group,
+        )
+        personal_data = self.service.get_month_budget(
+            user=self.user,
+            month=self.month,
+            currency='RUB',
+        )
+
+        self.assertEqual(group_data['overall_limit'], Decimal('22222.00'))
+        self.assertEqual(personal_data['overall_limit'], Decimal('11111.00'))
+
+        ambiguous_data = self.service.get_month_budget(
+            user=self.user,
+            month=self.month,
+            currency='RUB',
+            users=[self.user, member],
+            group=None,
+        )
+        self.assertIsNone(ambiguous_data['overall_limit'])
+
+
+class CategoryTreeSaveRuleTestCase(TestCase):
+    def setUp(self) -> None:
+        self.user = User.objects.create_user(
+            username='tree-save-user',
+            password='pass',  # nosec B106: test-only password
+        )
+        self.client.force_login(self.user)
+        self.root = Category.objects.create(
+            user=self.user,
+            name='Food',
+            type=TransactionType.EXPENSE,
+        )
+        self.child = Category.objects.create(
+            user=self.user,
+            name='Cafe',
+            type=TransactionType.EXPENSE,
+            parent_category=self.root,
+        )
+        self.month = date(2026, 12, 1)
+
+    def _save_limit(self, category: Category, amount: str) -> None:
+        response = self.client.post(
+            reverse('budget:save_limit'),
+            {
+                'category_id': category.pk,
+                'month': self.month.isoformat(),
+                'amount_limit': amount,
+                'alert_threshold': '80',
+                'currency': 'RUB',
+            },
+            content_type='application/json',
+        )
+        self.assertEqual(response.status_code, 200)
+
+    def test_saving_child_budget_zeroes_parent_budget(self) -> None:
+        self._save_limit(self.root, '1000.00')
+        self._save_limit(self.child, '300.00')
+
+        parent_budget = Budget.objects.get(
+            user=self.user,
+            category=self.root,
+            period=self.month,
+            currency='RUB',
+        )
+        child_budget = Budget.objects.get(
+            user=self.user,
+            category=self.child,
+            period=self.month,
+            currency='RUB',
+        )
+        self.assertEqual(parent_budget.amount_limit, Decimal('0.00'))
+        self.assertEqual(child_budget.amount_limit, Decimal('300.00'))
+
+    def test_saving_parent_budget_zeroes_child_budgets(self) -> None:
+        self._save_limit(self.child, '300.00')
+        self._save_limit(self.root, '1000.00')
+
+        parent_budget = Budget.objects.get(
+            user=self.user,
+            category=self.root,
+            period=self.month,
+            currency='RUB',
+        )
+        child_budget = Budget.objects.get(
+            user=self.user,
+            category=self.child,
+            period=self.month,
+            currency='RUB',
+        )
+        self.assertEqual(parent_budget.amount_limit, Decimal('1000.00'))
+        self.assertEqual(child_budget.amount_limit, Decimal('0.00'))
+
+    def test_saving_zero_parent_keeps_child_budgets(self) -> None:
+        self._save_limit(self.child, '300.00')
+        self._save_limit(self.root, '0')
+
+        child_budget = Budget.objects.get(
+            user=self.user,
+            category=self.child,
+            period=self.month,
+            currency='RUB',
+        )
+        self.assertEqual(child_budget.amount_limit, Decimal('300.00'))
+
+    def test_saving_grandchild_zeroes_all_ancestors(self) -> None:
+        stores = Category.objects.create(
+            user=self.user,
+            name='Stores',
+            type=TransactionType.EXPENSE,
+            parent_category=self.root,
+        )
+        groceries = Category.objects.create(
+            user=self.user,
+            name='Groceries',
+            type=TransactionType.EXPENSE,
+            parent_category=stores,
+        )
+        self._save_limit(self.root, '1000.00')
+        self._save_limit(stores, '500.00')
+        self._save_limit(groceries, '200.00')
+
+        amounts = dict(
+            Budget.objects.filter(
+                user=self.user,
+                category__in=[self.root, stores, groceries],
+                period=self.month,
+                currency='RUB',
+            ).values_list('category_id', 'amount_limit'),
+        )
+        self.assertEqual(amounts[self.root.pk], Decimal('0.00'))
+        self.assertEqual(amounts[stores.pk], Decimal('0.00'))
+        self.assertEqual(amounts[groceries.pk], Decimal('200.00'))
+
+    def test_saving_root_zeroes_all_descendants(self) -> None:
+        stores = Category.objects.create(
+            user=self.user,
+            name='Stores',
+            type=TransactionType.EXPENSE,
+            parent_category=self.root,
+        )
+        groceries = Category.objects.create(
+            user=self.user,
+            name='Groceries',
+            type=TransactionType.EXPENSE,
+            parent_category=stores,
+        )
+        for category in (stores, groceries):
+            Budget.objects.create(
+                user=self.user,
+                category=category,
+                period=self.month,
+                currency='RUB',
+                amount_limit=Decimal('300.00'),
+            )
+
+        self._save_limit(self.root, '1000.00')
+
+        amounts = dict(
+            Budget.objects.filter(
+                user=self.user,
+                category__in=[self.root, stores, groceries],
+                period=self.month,
+                currency='RUB',
+            ).values_list('category_id', 'amount_limit'),
+        )
+        self.assertEqual(amounts[self.root.pk], Decimal('1000.00'))
+        self.assertEqual(amounts[stores.pk], Decimal('0.00'))
+        self.assertEqual(amounts[groceries.pk], Decimal('0.00'))
+
+    def test_budget_page_hides_remaining_for_unlimited_category(self) -> None:
+        account = Account.objects.create(
+            user=self.user,
+            name_account='Main',
+            currency='RUB',
+        )
+        Transaction.objects.create(
+            user=self.user,
+            account=account,
+            category=self.root,
+            type=TransactionType.EXPENSE,
+            amount=Decimal('500.00'),
+            date=datetime(
+                timezone.localdate().year,
+                timezone.localdate().month,
+                10,
+                12,
+                0,
+                tzinfo=timezone.get_current_timezone(),
+            ),
+        )
+
+        response = self.client.get(
+            reverse('budget:list'),
+            {'currency': 'RUB'},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        overview = response.context['budget_limit_overview']
+        item = next(
+            row
+            for row in overview['category_limits']
+            if row['category_id'] == self.root.pk
+        )
+        self.assertEqual(item['status'], 'empty')
+        self.assertIsNone(item['remaining'])
+        self.assertNotContains(response, 'Остаток: -')
+
+
+class ConcurrentCategoryBudgetSaveTest(TransactionTestCase):
+    def setUp(self) -> None:
+        self.user = User.objects.create_user(
+            username='concurrent-budget-user',
+            password='pass',  # nosec B106: test-only password
+        )
+        self.root = Category.objects.create(
+            user=self.user,
+            name='Food',
+            type=TransactionType.EXPENSE,
+        )
+        self.child = Category.objects.create(
+            user=self.user,
+            name='Cafe',
+            type=TransactionType.EXPENSE,
+            parent_category=self.root,
+        )
+        self.month = date(2026, 12, 1)
+
+    def test_parallel_parent_and_child_save_keeps_single_mode(self) -> None:
+        if connection.vendor != 'postgresql':
+            self.skipTest('PostgreSQL row locks are required')
+        barrier = Barrier(2)
+        errors: list[BaseException] = []
+
+        def worker(category_pk: int, amount: str) -> None:
+            close_old_connections()
+            try:
+                service = ApplicationContainer().budget.budget_service()
+                category = Category.objects.get(pk=category_pk)
+                barrier.wait(timeout=10)
+                service.upsert_category_budget(
+                    user=self.user,
+                    category=category,
+                    period=self.month,
+                    currency='RUB',
+                    amount_limit=Decimal(amount),
+                )
+            except BaseException as error:
+                errors.append(error)
+            finally:
+                connection.close()
+
+        threads = [
+            Thread(target=worker, args=(self.root.pk, '1000.00')),
+            Thread(target=worker, args=(self.child.pk, '300.00')),
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=15)
+
+        self.assertEqual(errors, [])
+        self.assertFalse(any(thread.is_alive() for thread in threads))
+        budgets = Budget.objects.filter(
+            user=self.user,
+            category__in=[self.root, self.child],
+            period=self.month,
+            currency='RUB',
+        )
+        positive = [
+            budget.category_id for budget in budgets if budget.amount_limit > 0
+        ]
+        self.assertEqual(len(positive), 1)
