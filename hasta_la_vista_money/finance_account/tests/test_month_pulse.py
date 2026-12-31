@@ -363,15 +363,13 @@ class MonthPulseViewTest(TestCase):
         budget_response = self.client.get(pulse['budget_url'])
 
         self.assertEqual(budget_response.status_code, 200)
-        overview = budget_response.context['budget_limit_overview']
-        monthly_limits = overview['monthly_limits']
-        self.assertTrue(monthly_limits)
+        month_budget = budget_response.context['month_budget']
         self.assertEqual(
-            monthly_limits[0]['period'],
+            month_budget['period'],
             self.period_start,
         )
         self.assertEqual(
-            monthly_limits[0]['limit'],
+            month_budget['overall_limit'],
             Decimal('30000.00'),
         )
 
