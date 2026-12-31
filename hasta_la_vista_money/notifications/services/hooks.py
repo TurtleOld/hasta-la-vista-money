@@ -60,6 +60,20 @@ def schedule_budget_rule_evaluation(user_id: int) -> None:
     schedule_rule_evaluation(user_id, Notification.Kind.BUDGET_LIMIT)
 
 
+def schedule_group_budget_rule_evaluation(group_id: int) -> None:
+    def dispatch_budget() -> None:
+        from hasta_la_vista_money.users.models import FamilyGroupMembership
+
+        member_ids = FamilyGroupMembership.objects.filter(
+            group_id=group_id,
+            user__is_active=True,
+        ).values_list('user_id', flat=True)
+        for member_id in sorted(set(member_ids)):
+            _dispatch_rule(member_id, Notification.Kind.BUDGET_LIMIT)
+
+    transaction.on_commit(dispatch_budget)
+
+
 def schedule_receipt_error_evaluation(user_id: int) -> None:
     schedule_rule_evaluation(user_id, Notification.Kind.RECEIPT_ERROR)
 

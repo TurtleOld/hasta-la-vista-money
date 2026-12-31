@@ -53,6 +53,7 @@ from hasta_la_vista_money.deposits.models import (
 )
 from hasta_la_vista_money.deposits.repositories import DepositRepository
 from hasta_la_vista_money.deposits.services import DepositService
+from hasta_la_vista_money.deposits.tests.helpers import freeze_today
 from hasta_la_vista_money.finance_account.models import (
     Account,
     Bank,
@@ -1309,6 +1310,10 @@ class DepositServiceIntegrationTests(TestCase):
 
 
 class AddFloatingRatePeriodServiceTests(TestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        freeze_today(self)
+
     def _open_floating_deposit(
         self,
         user: 'User',
@@ -3903,6 +3908,10 @@ class AuditEventTests(TestCase):
 class ConcurrentRatePeriodTests(TransactionTestCase):
     """Concurrent floating-rate period additions are serialized by term."""
 
+    def setUp(self) -> None:
+        super().setUp()
+        freeze_today(self)
+
     def test_concurrent_rate_period_additions_are_serialized(
         self,
     ) -> None:
@@ -4380,6 +4389,10 @@ class LockOrderingDeadlockTests(TransactionTestCase):
 
 
 class CorrectPayoutScheduleServiceTests(TestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        freeze_today(self)
+
     def _active_deposit(self, user: 'User') -> Deposit:
         service = ApplicationContainer().deposits.deposit_service()
         return cast(
@@ -5463,6 +5476,10 @@ class ForecastInputValidationTests(TestCase):
 
 
 class EarlyClosureAfterReversalTests(TestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        freeze_today(self)
+
     def test_reversed_payout_does_not_start_current_period(self) -> None:
         user = cast('User', UserFactory())
         service = ApplicationContainer().deposits.deposit_service()
@@ -5791,6 +5808,10 @@ class ForecastValidationEdgeTests(TestCase):
 
 
 class EarlyClosureTermOwnershipTests(TestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        freeze_today(self)
+
     def test_old_term_payout_does_not_start_new_term_current_period(
         self,
     ) -> None:
@@ -6062,6 +6083,10 @@ class ConfirmedPeriodTrimmingTests(TestCase):
 
 
 class EarlyClosureAccrualStartTests(TestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        freeze_today(self)
+
     def test_payout_before_accrual_date_does_not_start_current_period(
         self,
     ) -> None:
@@ -6173,6 +6198,10 @@ class ForecastFragmentBusinessDayTests(TestCase):
 
 
 class CorrectForecastAmountServiceTests(TestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        freeze_today(self)
+
     def _deposit_with_forecast(
         self,
         user: 'User',
@@ -7682,6 +7711,10 @@ class DepositCalendarWeekendOnlySwitchTests(TestCase):
 
 
 class DepositCalendarScheduleTests(TransactionTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        freeze_today(self)
+
     def test_correction_warms_by_the_new_schedule_outside_the_transaction(
         self,
     ) -> None:

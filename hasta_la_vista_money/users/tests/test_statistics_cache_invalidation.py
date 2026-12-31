@@ -5,7 +5,8 @@ from django.contrib.auth.models import Group
 from django.core.cache import cache
 from django.test import TestCase
 
-from hasta_la_vista_money.budget.models import Budget, Planning
+from config.containers import ApplicationContainer
+from hasta_la_vista_money.budget.models import Budget
 from hasta_la_vista_money.finance_account.models import Account
 from hasta_la_vista_money.receipts.models import ProductCategory
 from hasta_la_vista_money.receipts.repositories import ProductRepository
@@ -100,19 +101,34 @@ class StatisticsCacheInvalidationTest(TestCase):
 
         self.assertNotEqual(before, self._key(self.a))
 
-    def test_planning_change_resets_cache(self) -> None:
-        before = self._key(self.a)
+    def test_overall_budget_change_resets_owner_cache(self) -> None:
+        before = {u: self._key(u) for u in (self.a, self.b, self.outsider)}
 
         with self.captureOnCommitCallbacks(execute=True):
-            Planning.objects.create(
+            Budget.objects.create(
                 user=self.b,
-                category=self.category,
-                date=date(2026, 1, 1),
-                amount=Decimal('500.00'),
-                planning_type=TransactionType.EXPENSE,
+                category=None,
+                period=date(2026, 1, 1),
+                amount_limit=Decimal('500.00'),
             )
 
-        self.assertNotEqual(before, self._key(self.a))
+        self.assertNotEqual(before[self.a], self._key(self.a))
+        self.assertNotEqual(before[self.b], self._key(self.b))
+        self.assertEqual(before[self.outsider], self._key(self.outsider))
+
+    def test_group_budget_change_resets_group_members_cache(self) -> None:
+        before = {u: self._key(u) for u in (self.a, self.b, self.outsider)}
+
+        with self.captureOnCommitCallbacks(execute=True):
+            Budget.objects.create(
+                group=self.group,
+                period=date(2026, 1, 1),
+                amount_limit=Decimal('500.00'),
+            )
+
+        self.assertNotEqual(before[self.a], self._key(self.a))
+        self.assertNotEqual(before[self.b], self._key(self.b))
+        self.assertEqual(before[self.outsider], self._key(self.outsider))
 
     def test_removing_member_resets_cache_of_everyone(self) -> None:
         before = {u: self._key(u) for u in (self.a, self.b, self.outsider)}
@@ -123,6 +139,66 @@ class StatisticsCacheInvalidationTest(TestCase):
                 user=self.b,
             ).delete()
 
+        self.assertNotEqual(before[self.a], self._key(self.a))
+        self.assertNotEqual(before[self.b], self._key(self.b))
+        self.assertEqual(before[self.outsider], self._key(self.outsider))
+
+    def test_zero_personal_budget_resets_owner_cache_after_commit(
+        self,
+    ) -> None:
+        with self.captureOnCommitCallbacks(execute=True):
+            budget = Budget.objects.create(
+                user=self.b,
+                category=None,
+                period=date(2026, 1, 1),
+                amount_limit=Decimal('500.00'),
+            )
+        before = {u: self._key(u) for u in (self.a, self.b, self.outsider)}
+
+        with self.captureOnCommitCallbacks(execute=True):
+            updated = (
+                ApplicationContainer()
+                .budget.budget_repository()
+                .zero_overall_budget_for_user(
+                    self.b,
+                    date(2026, 1, 1),
+                    'RUB',
+                )
+            )
+
+        self.assertEqual(updated, 1)
+        budget.refresh_from_db()
+        self.assertEqual(budget.amount_limit, Decimal(0))
+        self.assertNotEqual(before[self.a], self._key(self.a))
+        self.assertNotEqual(before[self.b], self._key(self.b))
+        self.assertEqual(before[self.outsider], self._key(self.outsider))
+
+    def test_zero_group_budget_resets_group_members_cache_after_commit(
+        self,
+    ) -> None:
+        with self.captureOnCommitCallbacks(execute=True):
+            budget = Budget.objects.create(
+                group=self.group,
+                category=None,
+                period=date(2026, 1, 1),
+                amount_limit=Decimal('500.00'),
+            )
+        before = {u: self._key(u) for u in (self.a, self.b, self.outsider)}
+
+        with self.captureOnCommitCallbacks(execute=True):
+            updated = (
+                ApplicationContainer()
+                .budget.budget_repository()
+                .zero_overall_budget_for_group(
+                    self.group,
+                    date(2026, 1, 1),
+                    'RUB',
+                )
+            )
+
+        self.assertEqual(updated, 1)
+        budget.refresh_from_db()
+        self.assertEqual(budget.amount_limit, Decimal(0))
         self.assertNotEqual(before[self.a], self._key(self.a))
         self.assertNotEqual(before[self.b], self._key(self.b))
         self.assertEqual(before[self.outsider], self._key(self.outsider))

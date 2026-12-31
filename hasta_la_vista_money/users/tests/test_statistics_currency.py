@@ -7,7 +7,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from hasta_la_vista_money.budget.models import Budget, Planning
+from hasta_la_vista_money.budget.models import Budget
 from hasta_la_vista_money.finance_account.models import Account
 from hasta_la_vista_money.transactions.models import (
     Category,
@@ -72,14 +72,6 @@ class StatisticsCurrencyTest(TestCase):
                 category=category,
                 period=month,
                 amount_limit=Decimal(amount),
-                currency=currency,
-            )
-            Planning.objects.create(
-                user=self.user,
-                category=category,
-                date=month,
-                amount=Decimal(amount),
-                planning_type=TransactionType.EXPENSE,
                 currency=currency,
             )
 

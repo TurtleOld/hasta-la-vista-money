@@ -7,7 +7,7 @@ from django.test import TestCase
 from django.utils import timezone
 
 from config.containers import ApplicationContainer
-from hasta_la_vista_money.budget.models import Budget, DateList, Planning
+from hasta_la_vista_money.budget.models import Budget
 from hasta_la_vista_money.budget.services.budget import (
     BudgetDataError,
     get_categories,
@@ -58,12 +58,7 @@ class BudgetServicesTestCase(TestCase):
             name_account='Main',
         )
 
-        DateList.objects.create(user=self.user, date=date(2026, 1, 1))
-        DateList.objects.create(user=self.user, date=date(2026, 2, 1))
-
-        date_list_repository = self.container.budget.date_list_repository()
-        self.dates = list(date_list_repository.get_by_user_ordered(self.user))
-        self.months = [d.date for d in self.dates]
+        self.months = [date(2026, 1, 1), date(2026, 2, 1)]
         self.budget_service = self.container.budget.budget_service()
 
     def test_get_categories_expense(self) -> None:
@@ -269,12 +264,11 @@ class BudgetServicesTestCase(TestCase):
                 tzinfo=timezone.get_current_timezone(),
             ),
         )
-        Planning.objects.create(
+        Budget.objects.create(
             user=self.user,
             category=self.expense_category,
-            date=date(2026, 1, 1),
-            amount=Decimal('100.99'),
-            planning_type=TransactionType.EXPENSE,
+            period=date(2026, 1, 1),
+            amount_limit=Decimal('100.99'),
         )
 
         data = self.budget_service.aggregate_expense_table(
@@ -332,12 +326,11 @@ class BudgetServicesTestCase(TestCase):
                 tzinfo=timezone.get_current_timezone(),
             ),
         )
-        Planning.objects.create(
+        Budget.objects.create(
             user=member,
             category=member_category,
-            date=date(2026, 1, 1),
-            amount=Decimal('300.00'),
-            planning_type=TransactionType.EXPENSE,
+            period=date(2026, 1, 1),
+            amount_limit=Decimal('300.00'),
         )
 
         data = self.budget_service.aggregate_expense_table(
@@ -396,6 +389,84 @@ class BudgetServicesTestCase(TestCase):
         self.assertEqual(overview['current_month'], date(2026, 2, 1))
         self.assertEqual(overview['monthly_limits'][-1]['percent'], 45.0)
         self.assertEqual(overview['category_limits'][0]['status'], 'warning')
+
+    def test_family_scope_without_selected_group_hides_personal_limits(
+        self,
+    ) -> None:
+        Budget.objects.create(
+            user=self.user,
+            period=date(2026, 2, 1),
+            amount_limit=Decimal('1000.00'),
+            alert_threshold=80,
+        )
+
+        overview = self.budget_service.aggregate_budget_limit_overview(
+            user=self.user,
+            months=[date(2026, 2, 1)],
+            expense_categories=self.expense_categories,
+            currency='RUB',
+            users=[self.user],
+            family_scope=True,
+        )
+
+        self.assertEqual(
+            overview['monthly_limits'][0]['limit'],
+            Decimal(0),
+        )
+        self.assertEqual(overview['monthly_limits'][0]['status'], 'empty')
+
+    def test_group_limit_overview_does_not_sum_personal_limits(self) -> None:
+        group = Group.objects.create(name='No group ceiling family')
+        FamilyGroupMembership.objects.create(
+            group=group,
+            user=self.user,
+            role=FamilyGroupMembership.Role.OWNER,
+        )
+        Budget.objects.create(
+            user=self.user,
+            period=date(2026, 2, 1),
+            amount_limit=Decimal('1000.00'),
+            alert_threshold=80,
+        )
+
+        overview = self.budget_service.aggregate_budget_limit_overview(
+            user=self.user,
+            months=[date(2026, 2, 1)],
+            expense_categories=self.expense_categories,
+            currency='RUB',
+            users=[self.user],
+            group=group,
+        )
+
+        self.assertEqual(
+            overview['monthly_limits'][0]['limit'],
+            Decimal(0),
+        )
+        self.assertEqual(overview['monthly_limits'][0]['status'], 'empty')
+
+        Budget.objects.create(
+            group=group,
+            period=date(2026, 2, 1),
+            amount_limit=Decimal('5000.00'),
+            alert_threshold=90,
+        )
+        overview = self.budget_service.aggregate_budget_limit_overview(
+            user=self.user,
+            months=[date(2026, 2, 1)],
+            expense_categories=self.expense_categories,
+            currency='RUB',
+            users=[self.user],
+            group=group,
+        )
+
+        self.assertEqual(
+            overview['monthly_limits'][0]['limit'],
+            Decimal('5000.00'),
+        )
+        self.assertEqual(
+            overview['monthly_limits'][0]['alert_threshold'],
+            90,
+        )
 
     def test_aggregate_expense_table_error(self) -> None:
         with self.assertRaises(BudgetDataError):

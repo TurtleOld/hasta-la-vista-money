@@ -2,6 +2,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Any, ClassVar
 
+from django.contrib.auth.models import Group
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
@@ -13,7 +14,7 @@ from hasta_la_vista_money.finance_account.currencies import (
     currency_choices,
     get_default_currency,
 )
-from hasta_la_vista_money.transactions.models import Category, TransactionType
+from hasta_la_vista_money.transactions.models import Category
 from hasta_la_vista_money.users.models import User
 
 
@@ -27,211 +28,33 @@ def _currency_field() -> 'models.CharField[str, str]':
     )
 
 
-class DateListQuerySet(models.QuerySet['DateList']):
-    def for_user(self, user: User) -> 'models.QuerySet[DateList]':
-        """Filter date lists by user."""
-        return self.filter(user=user)
-
-    def for_date(self, target_date: date) -> 'models.QuerySet[DateList]':
-        """Filter date lists by date."""
-        return self.filter(date=target_date)
-
-
-class DateListManager(models.Manager['DateList']):
-    def get_queryset(self) -> DateListQuerySet:
-        return DateListQuerySet(self.model, using=self._db)
-
-    def for_user(self, user: User) -> DateListQuerySet:
-        return self.get_queryset().for_user(user)  # type: ignore[return-value]
-
-    def for_date(self, target_date: date) -> DateListQuerySet:
-        return self.get_queryset().for_date(target_date)  # type: ignore[return-value]
-
-
-class DateList(models.Model):
-    """
-    Stores a list of dates for a user, used for budget planning.
-    """
-
-    user: User = models.ForeignKey(  # type: ignore[assignment]
-        'users.User',
-        on_delete=models.CASCADE,
-        related_name='budget_date_lists',
-        verbose_name=_('Пользователь'),
-        help_text=_('Пользователь, для которого ведется список дат'),
-    )
-    date: date = models.DateField(  # type: ignore[assignment]
-        default=date.today,
-        verbose_name=_('Дата'),
-        help_text=_('Дата планирования'),
-        db_index=True,
-    )
-    created_at = models.DateTimeField(
-        auto_now_add=True,
-        null=True,
-        blank=True,
-        verbose_name=_('Дата создания'),
-        help_text=_('Когда запись была создана'),
-    )
-
-    objects = DateListManager()
-
-    class Meta:
-        verbose_name = _('Список дат')
-        verbose_name_plural = _('Списки дат')
-        ordering: ClassVar[list[str]] = ['-date']
-        indexes: ClassVar[list[models.Index]] = [
-            models.Index(fields=['user', 'date']),
-        ]
-
-    def __str__(self) -> str:
-        return f'{self.user} - {self.date}'
-
-
-class PlanningQuerySet(models.QuerySet['Planning']):
-    def expenses(self) -> 'models.QuerySet[Planning]':
-        """Filter only expense plans."""
-        return self.filter(planning_type=TransactionType.EXPENSE)
-
-    def incomes(self) -> 'models.QuerySet[Planning]':
-        """Filter only income plans."""
-        return self.filter(planning_type=TransactionType.INCOME)
-
-    def for_user(self, user: User) -> 'models.QuerySet[Planning]':
-        return self.filter(user=user)
-
-    def for_period(self, start: date, end: date) -> 'models.QuerySet[Planning]':
-        return self.filter(date__range=(start, end))
-
-    def with_related(self) -> 'models.QuerySet[Planning]':
-        """Optimize queries by joining related categories."""
-        return self.select_related('user', 'category')
-
-
-class PlanningManager(models.Manager['Planning']):
-    def get_queryset(self) -> PlanningQuerySet:
-        return PlanningQuerySet(self.model, using=self._db).with_related()  # type: ignore[return-value]
-
-    def expenses(self) -> PlanningQuerySet:
-        return self.get_queryset().expenses()  # type: ignore[return-value]
-
-    def incomes(self) -> PlanningQuerySet:
-        return self.get_queryset().incomes()  # type: ignore[return-value]
-
-    def for_user(self, user: User) -> PlanningQuerySet:
-        return self.get_queryset().for_user(user)  # type: ignore[return-value]
-
-    def for_period(self, start: date, end: date) -> PlanningQuerySet:
-        return self.get_queryset().for_period(start, end)  # type: ignore[return-value]
-
-
-class Planning(models.Model):
-    """
-    Stores a planned budget item (expense or income) for a user and category.
-    """
-
-    user: User = models.ForeignKey(  # type: ignore[assignment]
-        'users.User',
-        on_delete=models.CASCADE,
-        related_name='plannings',
-        verbose_name=_('Пользователь'),
-        help_text=_('Пользователь, для которого ведется планирование'),
-        db_index=True,
-    )
-    category: Category = models.ForeignKey(  # type: ignore[assignment]
-        'transactions.Category',
-        on_delete=models.CASCADE,
-        related_name='plannings',
-        verbose_name=_('Категория'),
-        help_text=_('Категория операции'),
-    )
-    date: date = models.DateField(  # type: ignore[assignment]
-        default=date.today,
-        verbose_name=_('Дата'),
-        help_text=_('Дата планирования'),
-        db_index=True,
-    )
-    amount: Decimal = models.DecimalField(  # type: ignore[assignment]
-        max_digits=12,
-        decimal_places=2,
-        default=0,
-        verbose_name=_('Сумма'),
-        help_text=_('Планируемая сумма'),
-    )
-    currency: str = _currency_field()  # type: ignore[assignment]
-    planning_type: str = models.CharField(  # type: ignore[assignment]
-        max_length=10,
-        choices=TransactionType.choices,
-        default=TransactionType.EXPENSE,
-        verbose_name=_('Тип'),
-        help_text=_('Тип планирования: расход или доход'),
-        db_index=True,
-    )
-    created_at = models.DateTimeField(
-        auto_now_add=True,
-        null=True,
-        blank=True,
-        verbose_name=_('Дата создания'),
-        help_text=_('Когда запись была создана'),
-    )
-
-    objects = PlanningManager()
-
-    class Meta:
-        verbose_name = _('Планирование')
-        verbose_name_plural = _('Планирования')
-        ordering: ClassVar[list[str]] = ['-date']
-        constraints: ClassVar[list[models.BaseConstraint]] = [
-            models.UniqueConstraint(
-                fields=[
-                    'user',
-                    'category',
-                    'date',
-                    'planning_type',
-                    'currency',
-                ],
-                name='unique_planning_per_user_category_date_type',
-            ),
-        ]
-        indexes: ClassVar[list[models.Index]] = [
-            models.Index(fields=['user', 'date', 'planning_type']),
-        ]
-
-    def clean(self) -> None:
-        if self.category_id and self.category.type != self.planning_type:
-            raise ValidationError(
-                {
-                    'category': _(
-                        'Тип категории не совпадает с типом планирования.',
-                    ),
-                },
-            )
-
-    def __str__(self) -> str:
-        return (
-            f'{self.user} - {self.date} - {self.planning_type} - {self.amount}'
-        )
-
-    def is_expense(self) -> bool:
-        """Return True if this planning is for an expense."""
-        return self.planning_type == TransactionType.EXPENSE
-
-    def is_income(self) -> bool:
-        """Return True if this planning is for an income."""
-        return self.planning_type == TransactionType.INCOME
-
-
 class Budget(models.Model):
     """
-    Stores a monthly expense limit for the whole budget or one category.
+    Stores a monthly budget for a category or the whole budget.
+
+    A category record holds both expense limits and income plans. An overall
+    record (``category`` is ``None``) belongs either to a user or to a family
+    group, never to both.
     """
 
-    user: User = models.ForeignKey(  # type: ignore[assignment]
+    user: User | None = models.ForeignKey(  # type: ignore[assignment]
         'users.User',
         on_delete=models.CASCADE,
         related_name='budgets',
+        null=True,
+        blank=True,
         verbose_name=_('Пользователь'),
         help_text=_('Пользователь, для которого задан бюджет'),
+        db_index=True,
+    )
+    group: Group | None = models.ForeignKey(  # type: ignore[assignment]
+        Group,
+        on_delete=models.CASCADE,
+        related_name='family_budgets',
+        null=True,
+        blank=True,
+        verbose_name=_('Группа'),
+        help_text=_('Группа, для которой задан семейный общий лимит'),
         db_index=True,
     )
     category: Category | None = models.ForeignKey(  # type: ignore[assignment]
@@ -239,7 +62,7 @@ class Budget(models.Model):
         on_delete=models.CASCADE,
         related_name='budgets',
         verbose_name=_('Категория'),
-        help_text=_('Категория расходов; пусто для общего лимита'),
+        help_text=_('Категория; пусто для общего лимита'),
         null=True,
         blank=True,
     )
@@ -289,35 +112,74 @@ class Budget(models.Model):
         constraints: ClassVar[list[models.BaseConstraint]] = [
             models.UniqueConstraint(
                 fields=['user', 'period', 'currency'],
-                condition=Q(category__isnull=True),
+                condition=Q(category__isnull=True, group__isnull=True),
                 name='unique_overall_budget_per_user_period',
+            ),
+            models.UniqueConstraint(
+                fields=['group', 'period', 'currency'],
+                condition=Q(category__isnull=True, group__isnull=False),
+                name='unique_overall_budget_per_group_period',
             ),
             models.UniqueConstraint(
                 fields=['user', 'category', 'period', 'currency'],
                 condition=Q(category__isnull=False),
                 name='unique_category_budget_per_user_period',
             ),
+            models.CheckConstraint(
+                condition=Q(category__isnull=True)
+                | Q(user__isnull=False, group__isnull=True),
+                name='budget_category_budget_has_user',
+            ),
+            models.CheckConstraint(
+                condition=Q(category__isnull=False)
+                | Q(user__isnull=False, group__isnull=True)
+                | Q(user__isnull=True, group__isnull=False),
+                name='budget_overall_budget_single_owner',
+            ),
         ]
         indexes: ClassVar[list[models.Index]] = [
             models.Index(fields=['user', 'period']),
             models.Index(fields=['user', 'category', 'period']),
+            models.Index(fields=['group', 'period']),
         ]
 
     def clean(self) -> None:
         if self.period.day != 1:
             self.period = self.period.replace(day=1)
         category = self.category
-        if category is not None and category.type != TransactionType.EXPENSE:
+        if category is not None:
+            if category.system_kind != '':
+                raise ValidationError(
+                    {
+                        'category': _(
+                            'Нельзя задать бюджет для системной категории.',
+                        ),
+                    },
+                )
+            if self.user_id is None or category.user_id != self.user_id:
+                raise ValidationError(
+                    {
+                        'category': _(
+                            'Категория должна принадлежать пользователю.',
+                        ),
+                    },
+                )
+            if self.group_id is not None:
+                raise ValidationError(
+                    {
+                        'group': _(
+                            'Категорийный бюджет '
+                            'не может быть задан на группу.',
+                        ),
+                    },
+                )
+        elif (self.user_id is None) == (self.group_id is None):
             raise ValidationError(
                 {
-                    'category': _(
-                        'Бюджетный лимит можно задать только для расходов.',
+                    'group': _(
+                        'Общий бюджет задаётся либо пользователю, либо группе.',
                     ),
                 },
-            )
-        if category is not None and category.user_id != self.user_id:
-            raise ValidationError(
-                {'category': _('Категория должна принадлежать пользователю.')},
             )
 
     def save(self, *args: Any, **kwargs: Any) -> None:
@@ -326,4 +188,7 @@ class Budget(models.Model):
 
     def __str__(self) -> str:
         category = self.category.name if self.category else _('Общий лимит')
-        return f'{self.user} - {self.period} - {category} - {self.amount_limit}'
+        owner: object = self.user
+        if self.group_id is not None:
+            owner = self.group
+        return f'{owner} - {self.period} - {category} - {self.amount_limit}'

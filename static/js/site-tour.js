@@ -371,11 +371,6 @@ import { currentTourPage, isValidPage } from './tour-pages.mjs';
           title: 'budget-statistics-title',
           description: 'budget-statistics-description',
         }),
-        tourStep({
-          element: '#budget-add-months-btn',
-          title: 'budget-months-title',
-          description: 'budget-months-description',
-        }),
       ],
 
       /* The matrices live on their own pages, so each one gets a tour of its

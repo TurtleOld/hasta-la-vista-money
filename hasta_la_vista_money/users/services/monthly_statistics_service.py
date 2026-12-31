@@ -9,14 +9,14 @@ from urllib.parse import urlencode
 
 from dateutil.relativedelta import relativedelta
 from django.core.cache import cache
-from django.db.models import Sum
+from django.db.models import Q, Sum
 from django.db.models.functions import TruncMonth
 from django.utils import timezone
 from django.utils.translation import gettext
 from typing_extensions import TypedDict
 
 from hasta_la_vista_money import constants
-from hasta_la_vista_money.budget.models import Budget, Planning
+from hasta_la_vista_money.budget.models import Budget
 from hasta_la_vista_money.transactions.models import (
     Transaction,
     TransactionType,
@@ -90,7 +90,7 @@ class PlanFactTotalsDict(TypedDict):
 
     Attributes:
         fact: Actual total amount for the period.
-        plan: Total planned amount (from Planning) for the period.
+        plan: Total planned amount for the period.
         diff: fact minus plan.
     """
 
@@ -132,7 +132,7 @@ class PlanFactEngagementDict(TypedDict):
     """Motivating feedback row for the Plan/Fact tab.
 
     Attributes:
-        categories_with_plan: Number of expense categories with a Planning
+        categories_with_plan: Number of expense categories with a budget
             entry in the period (Y).
         categories_within_plan: Of those, the number where fact <= plan (X).
         diff: fact minus plan, summed over the planned categories only
@@ -537,24 +537,24 @@ def _planning_amounts_by_month(
     currency: str,
 ) -> tuple[dict[date, float], dict[date, float]]:
     """Aggregate planned income and expense amounts by month."""
-    plans = Planning.objects.filter(
-        user__in=list(users),
-        date__range=(period_start, period_end),
-        currency=currency,
-    )
     qs = (
-        plans.select_related(None)
-        .annotate(month=TruncMonth('date'))
-        .values('month', 'planning_type')
-        .annotate(total=Sum('amount'))
+        Budget.objects.filter(
+            user__in=list(users),
+            category__isnull=False,
+            period__gte=period_start.replace(day=1),
+            period__lte=period_end.replace(day=1),
+            currency=currency,
+        )
+        .values('period', 'category__type')
+        .annotate(total=Sum('amount_limit'))
     )
 
     income_by_month: dict[date, float] = {}
     expense_by_month: dict[date, float] = {}
     for row in qs:
-        month_date = row['month'].replace(day=1)
+        month_date = row['period'].replace(day=1)
         value = float(row['total'] or 0)
-        if row['planning_type'] == TransactionType.INCOME:
+        if row['category__type'] == TransactionType.INCOME:
             income_by_month[month_date] = value
         else:
             expense_by_month[month_date] = value
@@ -776,6 +776,10 @@ def _budgets_data(
             period__gte=period_start.replace(day=1),
             period__lte=period_end.replace(day=1),
         )
+        .filter(
+            Q(category__isnull=True)
+            | Q(category__type=TransactionType.EXPENSE),
+        )
         .select_related('category')
         .order_by('period', 'category__name')
     )
@@ -859,21 +863,23 @@ def _plan_fact_summary(
     *,
     currency: str,
 ) -> PlanFactSummaryDict:
-    """Aggregate Planning vs actual totals for the period, by type."""
+    """Aggregate budget plan vs actual totals for the period, by type."""
     users_list = list(users)
     start_dt, end_dt = _aware_period_bounds(period_start, period_end)
 
     plan_totals = (
-        Planning.objects.filter(
+        Budget.objects.filter(
             user__in=users_list,
+            category__isnull=False,
             currency=currency,
-            date__range=(period_start, period_end),
+            period__gte=period_start.replace(day=1),
+            period__lte=period_end.replace(day=1),
         )
-        .values('planning_type')
-        .annotate(total=Sum('amount'))
+        .values('category__type')
+        .annotate(total=Sum('amount_limit'))
     )
     plan_by_type = {
-        row['planning_type']: float(row['total'] or 0) for row in plan_totals
+        row['category__type']: float(row['total'] or 0) for row in plan_totals
     }
 
     fact_totals = (
@@ -916,16 +922,18 @@ def _plan_fact_top_deviations(
     start_dt, end_dt = _aware_period_bounds(period_start, period_end)
 
     plan_rows = (
-        Planning.objects.filter(
+        Budget.objects.filter(
             user__in=users_list,
+            category__isnull=False,
             currency=currency,
-            date__range=(period_start, period_end),
+            period__gte=period_start.replace(day=1),
+            period__lte=period_end.replace(day=1),
         )
-        .values('category_id', 'category__name', 'planning_type')
-        .annotate(total=Sum('amount'))
+        .values('category_id', 'category__name', 'category__type')
+        .annotate(total=Sum('amount_limit'))
     )
     plan_by_category: dict[tuple[int, str], tuple[str, float]] = {
-        (row['category_id'], row['planning_type']): (
+        (row['category_id'], row['category__type']): (
             row['category__name'],
             float(row['total'] or 0),
         )
@@ -985,14 +993,16 @@ def _plan_fact_engagement(
     start_dt, end_dt = _aware_period_bounds(period_start, period_end)
 
     plan_rows = (
-        Planning.objects.filter(
+        Budget.objects.filter(
             user__in=users_list,
+            category__isnull=False,
+            category__type=TransactionType.EXPENSE,
             currency=currency,
-            planning_type=TransactionType.EXPENSE,
-            date__range=(period_start, period_end),
+            period__gte=period_start.replace(day=1),
+            period__lte=period_end.replace(day=1),
         )
         .values('category_id')
-        .annotate(total=Sum('amount'))
+        .annotate(total=Sum('amount_limit'))
     )
     plan_by_category = {
         row['category_id']: float(row['total'] or 0) for row in plan_rows
@@ -1042,7 +1052,7 @@ def _suggested_plan_categories(
 ) -> list[SuggestedPlanCategoryDict]:
     """Top expense categories worth planning, from a fixed 3-month window.
 
-    Only categories with no Planning entry in the statistics period are
+    Only categories with no budget entry in the statistics period are
     considered, regardless of how period_start/period_end are set — the
     3-month spending window used to compute the suggested amount is
     always the last 3 calendar months relative to today.
@@ -1053,11 +1063,13 @@ def _suggested_plan_categories(
     window_end_dt = _date_to_aware(today, end_of_day=True)
 
     planned_category_ids = set(
-        Planning.objects.filter(
+        Budget.objects.filter(
             user__in=users_list,
+            category__isnull=False,
+            category__type=TransactionType.EXPENSE,
             currency=currency,
-            planning_type=TransactionType.EXPENSE,
-            date__range=(period_start, period_end),
+            period__gte=period_start.replace(day=1),
+            period__lte=period_end.replace(day=1),
         ).values_list('category_id', flat=True),
     )
 

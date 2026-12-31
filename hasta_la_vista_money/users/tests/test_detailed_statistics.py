@@ -19,7 +19,7 @@ from django.urls import NoReverseMatch, reverse
 from django.utils import timezone
 
 from config.containers import ApplicationContainer
-from hasta_la_vista_money.budget.models import Planning
+from hasta_la_vista_money.budget.models import Budget
 from hasta_la_vista_money.constants import (
     RECEIPT_OPERATION_PURCHASE,
     RECEIPT_OPERATION_RETURN,
@@ -458,19 +458,17 @@ class GetUserDetailedStatisticsServiceTest(TestCase):
             type=TransactionType.INCOME,
         )
 
-        Planning.objects.create(
+        Budget.objects.create(
             user=self.user,
             category=expense_category,
-            date=date(2026, 1, 1),
-            amount=Decimal('1000.00'),
-            planning_type=TransactionType.EXPENSE,
+            period=date(2026, 1, 1),
+            amount_limit=Decimal('1000.00'),
         )
-        Planning.objects.create(
+        Budget.objects.create(
             user=self.user,
             category=income_category,
-            date=date(2026, 1, 1),
-            amount=Decimal('500.00'),
-            planning_type=TransactionType.INCOME,
+            period=date(2026, 1, 1),
+            amount_limit=Decimal('500.00'),
         )
         Transaction.objects.create(
             user=self.user,
@@ -548,12 +546,11 @@ class GetUserDetailedStatisticsServiceTest(TestCase):
                 name=f'Engagement category {index}',
                 type=TransactionType.EXPENSE,
             )
-            Planning.objects.create(
+            Budget.objects.create(
                 user=self.user,
                 category=category,
-                date=period_start,
-                amount=plan_amount,
-                planning_type=TransactionType.EXPENSE,
+                period=period_start,
+                amount_limit=plan_amount,
             )
             if fact_amount:
                 Transaction.objects.create(
@@ -698,12 +695,11 @@ class GetUserDetailedStatisticsServiceTest(TestCase):
             amount=Decimal('700.00'),
             date=datetime.combine(recent_month, time(12, 0), tzinfo=UTC),
         )
-        Planning.objects.create(
+        Budget.objects.create(
             user=self.user,
             category=planned_category,
-            date=today,
-            amount=Decimal('700.00'),
-            planning_type=TransactionType.EXPENSE,
+            period=today,
+            amount_limit=Decimal('700.00'),
         )
 
         container = ApplicationContainer()

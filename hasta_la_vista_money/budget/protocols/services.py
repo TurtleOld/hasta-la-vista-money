@@ -4,6 +4,8 @@ from collections.abc import Iterable
 from datetime import date
 from typing import Protocol, runtime_checkable
 
+from django.contrib.auth.models import Group
+
 from hasta_la_vista_money.budget.services.budget import (
     AggregateBudgetDataDict,
     AggregateExpenseApiDict,
@@ -28,6 +30,8 @@ class BudgetServiceProtocol(Protocol):
         *,
         currency: str,
         users: Iterable[User] | None = None,
+        group: Group | None = None,
+        family_scope: bool = False,
     ) -> BudgetLimitOverviewDict: ...
 
     def aggregate_budget_data(
@@ -39,6 +43,8 @@ class BudgetServiceProtocol(Protocol):
         *,
         currency: str,
         users: Iterable[User] | None = None,
+        group: Group | None = None,
+        family_scope: bool = False,
     ) -> AggregateBudgetDataDict: ...
 
     def aggregate_expense_table(

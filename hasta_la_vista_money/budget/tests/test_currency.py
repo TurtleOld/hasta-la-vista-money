@@ -15,7 +15,7 @@ from rest_framework.test import APIRequestFactory, force_authenticate
 from config.containers import ApplicationContainer
 from core.test_helpers import setup_container_for_request
 from hasta_la_vista_money import constants
-from hasta_la_vista_money.budget.models import Budget, DateList, Planning
+from hasta_la_vista_money.budget.models import Budget
 from hasta_la_vista_money.budget.views import (
     ExpenseBudgetAPIView,
     IncomeBudgetAPIView,
@@ -52,7 +52,6 @@ class BudgetCurrencyTest(TestCase):
             name_account='USD',
             currency='USD',
         )
-        DateList.objects.create(user=self.user, date=MONTH)
 
     def _expense(self, account: Account, amount: str) -> None:
         Transaction.objects.create(
@@ -77,12 +76,12 @@ class BudgetCurrencyTest(TestCase):
         self._limit('RUB', '1000')
         self._expense(self.rub, '100')
         self._expense(self.usd, '50')
-        Planning.objects.create(
+        Budget.objects.create(
             user=self.user,
             category=self.category,
-            date=MONTH,
+            period=MONTH,
             currency='USD',
-            amount=Decimal(70),
+            amount_limit=Decimal(70),
         )
 
         service = ApplicationContainer().budget.budget_service()
@@ -102,7 +101,10 @@ class BudgetCurrencyTest(TestCase):
         self.assertEqual(overview['category_limits'][0]['fact'], Decimal(100))
         self.assertEqual(overview['category_limits'][0]['limit'], 1000)
         self.assertEqual(table['expense_data'][0]['fact'], [Decimal(100)])
-        self.assertEqual(table['expense_data'][0]['plan'], [Decimal(0)])
+        self.assertEqual(
+            table['expense_data'][0]['plan'],
+            [Decimal(1000)],
+        )
 
     def test_rub_and_usd_limits_coexist_same_currency_conflicts(self) -> None:
         self._limit('RUB', '1000')
@@ -114,8 +116,15 @@ class BudgetCurrencyTest(TestCase):
     def test_budget_page_shows_only_limits_in_analytics_currency(
         self,
     ) -> None:
-        self._limit('RUB', '1111')
-        self._limit('USD', '2222')
+        current_month = timezone.localdate().replace(day=1)
+        for currency, amount in (('RUB', '1111'), ('USD', '2222')):
+            Budget.objects.create(
+                user=self.user,
+                period=current_month,
+                category=self.category,
+                currency=currency,
+                amount_limit=Decimal(amount),
+            )
         self.client.force_login(self.user)
 
         response = self.client.get(reverse('budget:list'), {'currency': 'USD'})
@@ -127,6 +136,7 @@ class BudgetCurrencyTest(TestCase):
         self.assertNotContains(response, 'value="1111,00"')
 
     def test_limit_form_lets_user_change_currency(self) -> None:
+        self._limit('RUB', '1000')
         self.client.force_login(self.user)
 
         response = self.client.get(reverse('budget:list'), {'currency': 'USD'})
@@ -180,16 +190,25 @@ class BudgetCurrencyTest(TestCase):
             ['Неизвестная валюта.'],
         )
 
-    def test_add_months_creates_plans_in_analytics_currency(self) -> None:
+    def test_save_planning_defaults_to_analytics_currency(self) -> None:
         self.client.force_login(self.user)
         self.client.get(reverse('budget:list'), {'currency': 'USD'})
 
-        response = self.client.post(reverse('budget:generate_date'))
+        response = self.client.post(
+            reverse('budget:save_planning'),
+            {
+                'category_id': self.category.pk,
+                'month': MONTH.isoformat(),
+                'type': TransactionType.EXPENSE,
+                'amount': 100,
+            },
+            content_type='application/json',
+        )
 
         self.assertEqual(response.status_code, constants.SUCCESS_CODE)
         self.assertEqual(
-            set(Planning.objects.values_list('currency', flat=True)),
-            {'USD'},
+            Budget.objects.get(category=self.category).currency,
+            'USD',
         )
 
     def test_save_does_not_remember_currency(self) -> None:

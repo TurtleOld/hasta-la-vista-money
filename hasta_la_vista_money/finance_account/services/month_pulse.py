@@ -3,7 +3,7 @@
 from collections.abc import Iterable
 from datetime import date
 from decimal import Decimal
-from typing import TypedDict
+from typing import TYPE_CHECKING, TypedDict
 from urllib.parse import urlencode
 
 from django.urls import reverse
@@ -13,10 +13,15 @@ from hasta_la_vista_money.budget.protocols.services import (
     BudgetServiceProtocol,
 )
 from hasta_la_vista_money.budget.services.budget import get_categories
+from hasta_la_vista_money.core.ids import positive_int
 from hasta_la_vista_money.users.models import User
 from hasta_la_vista_money.users.services.dashboard_kpis import (
     get_dashboard_month_kpis,
 )
+from hasta_la_vista_money.users.services.groups import readable_groups
+
+if TYPE_CHECKING:
+    from django.contrib.auth.models import Group
 
 
 class MonthPulseDict(TypedDict):
@@ -39,6 +44,7 @@ class MonthPulseDict(TypedDict):
     budget_bar_value: int
     budget_over: bool
     budget_url: str
+    budget_group_selected: bool
 
 
 def _budget_url(currency: str, group_id: str | None) -> str:
@@ -71,12 +77,17 @@ class MonthPulseService:
         expense_categories = list(
             get_categories(user, 'expense', users=users_list),
         )
+        group: Group | None = None
+        group_pk = positive_int(group_id) if group_id else None
+        if group_pk is not None:
+            group = readable_groups(user).filter(pk=group_pk).first()
         overview = self.budget_service.aggregate_budget_limit_overview(
             user=user,
             months=[kpis['period_start']],
             expense_categories=expense_categories,
             currency=currency,
             users=users_list,
+            group=group,
         )
         progress = overview['monthly_limits'][0]
         limit = progress['limit']
@@ -127,4 +138,5 @@ class MonthPulseService:
             'budget_bar_value': budget_bar_value,
             'budget_over': budget_over,
             'budget_url': _budget_url(currency, group_id),
+            'budget_group_selected': group is not None,
         }

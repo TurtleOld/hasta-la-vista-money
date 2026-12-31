@@ -25,6 +25,7 @@ from hasta_la_vista_money.deposits.models import (
     DepositPrincipalEvent,
     DepositTerm,
 )
+from hasta_la_vista_money.deposits.tests.helpers import freeze_today
 from hasta_la_vista_money.finance_account.models import Account, Bank
 from hasta_la_vista_money.users.factories import UserFactory
 from hasta_la_vista_money.users.models import FamilyGroupMembership
@@ -1653,6 +1654,8 @@ class DepositReversePermissionViewTests(TestCase):
 
 class EarlyClosureFractionalAmountTests(TestCase):
     def setUp(self) -> None:
+        super().setUp()
+        freeze_today(self)
         self.user = cast('User', UserFactory())
         self.client.force_login(self.user)
         service = ApplicationContainer().deposits.deposit_service()

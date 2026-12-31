@@ -60,12 +60,6 @@
                             <p class="budget-kicker">{% translate 'Динамика' %}</p>
                             <h2 class="budget-panel-title">{% translate 'Выполнение плана по месяцам' %}</h2>
                         </div>
-                        <form id="generate-dates-form" class="budget-generate-form" hx-post="{% url 'budget:generate_date' %}" hx-swap="none">
-                            {% csrf_token %}
-                            <input type="hidden" name="scope" value="{{ budget_scope }}">
-                            {% if selected_group_id %}<input type="hidden" name="group_id" value="{{ selected_group_id }}">{% endif %}
-                            <button id="budget-add-months-btn" type="submit" class="budget-button budget-button-primary">{% translate 'Добавить месяцы' %}</button>
-                        </form>
                     </div>
                     <div class="budget-chart-shell">
                         <canvas id="planExecutionChart" height="120"></canvas>

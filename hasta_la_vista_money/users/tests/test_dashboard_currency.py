@@ -10,7 +10,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from hasta_la_vista_money import constants
-from hasta_la_vista_money.budget.models import Budget, Planning
+from hasta_la_vista_money.budget.models import Budget
 from hasta_la_vista_money.finance_account.models import Account
 from hasta_la_vista_money.transactions.models import (
     Category,
@@ -43,12 +43,11 @@ class DashboardDataCurrencyTest(TestCase):
                 amount=Decimal(amount),
                 date=timezone.now(),
             )
-            Planning.objects.create(
+            Budget.objects.create(
                 user=self.user,
                 category=category,
-                date=timezone.localdate().replace(day=1),
-                amount=Decimal(amount) * 10,
-                planning_type=TransactionType.EXPENSE,
+                period=timezone.localdate().replace(day=1),
+                amount_limit=Decimal(amount) * 10,
                 currency=currency,
             )
 
