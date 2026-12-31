@@ -1,0 +1,35 @@
+{% load i18n comma %}
+
+<form
+    id="budget-row-form-{{ item.category_id }}"
+    class="budget-limit-form"
+    hx-history="false"
+    hx-post="{% url 'budget:save_limit' %}"
+    hx-trigger="change delay:250ms"
+    hx-include="closest form"
+    hx-target="#budget-row-metrics-{{ item.category_id }}"
+    hx-swap="outerHTML"
+    {% if oob %}hx-swap-oob="true"{% endif %}
+>
+    {% csrf_token %}
+    <input type="hidden" name="month" value="{{ selected_month|date:'Y-m-d' }}">
+    <input type="hidden" name="category_id" value="{{ item.category_id }}">
+    <input type="hidden" name="scope" value="{{ budget_scope }}">
+    {% if selected_group_id %}<input type="hidden" name="group_id" value="{{ selected_group_id }}">{% endif %}
+    <input type="hidden" name="owner" value="{{ selected_owner }}">
+    <input type="hidden" name="currency" value="{{ analytics_currency.currency }}">
+    <input type="hidden" name="alert_threshold" value="{{ item.alert_threshold }}">
+    <label class="budget-limit-field">
+        <span>{% if is_income %}{% translate 'План дохода' %}{% else %}{% translate 'Бюджет категории' %}{% endif %}</span>
+        <input
+            id="budget-row-input-{{ item.category_id }}"
+            type="text"
+            inputmode="decimal"
+            name="amount_limit"
+            value="{% if item.own_limit %}{{ item.own_limit|comma }}{% endif %}"
+            placeholder="{% if item.has_child_limits %}{% translate 'Сумма подкатегорий' %}{% else %}0{% endif %}"
+            autocomplete="off"
+        >
+        <span data-budget-amount-error role="alert" class="budget-field-error"></span>
+    </label>
+</form>

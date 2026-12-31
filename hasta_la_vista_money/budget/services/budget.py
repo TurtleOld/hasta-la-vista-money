@@ -95,15 +95,19 @@ class MonthBudgetCategoryDict(TypedDict):
     """Category node of the selected month budget tree."""
 
     category_id: int | None
+    parent_id: int | None
     name: str
     owner_id: int | None
     owner_username: str | None
     fact: Decimal
     direct_fact: Decimal
     limit: Decimal
+    own_limit: Decimal
+    has_child_limits: bool
     avg_3m: Decimal
     remaining: Decimal | None
     percent: float
+    progress_width: float
     status: str
     alert_threshold: int
     is_other: bool
@@ -120,6 +124,7 @@ class MonthBudgetDict(TypedDict):
     expense_plan: Decimal
     expense_fact: Decimal
     overall_limit: Decimal | None
+    overall_alert_threshold: int
     effective_expense_plan: Decimal
     free_balance_plan: Decimal
     free_balance_fact: Decimal
@@ -477,7 +482,8 @@ class BudgetService:
                 (node['limit'] for node in child_nodes),
                 Decimal(0),
             )
-            limit = child_limits if child_limits > 0 else own_limit
+            has_child_limits = child_limits > 0
+            limit = child_limits if has_child_limits else own_limit
             threshold = (
                 budget.alert_threshold
                 if budget is not None
@@ -497,15 +503,21 @@ class BudgetService:
                     status = 'warning'
                 else:
                     status = 'ok'
+                progress_width = min(
+                    percent,
+                    float(constants.ONE_HUNDRED),
+                )
             else:
                 percent = 0.0
                 remaining = None
                 status = 'empty'
+                progress_width = 0.0
             children = list(child_nodes)
             if child_nodes and direct_fact > 0:
                 children.append(
                     {
                         'category_id': None,
+                        'parent_id': category.pk,
                         'name': _('Прочее в %(category)s')
                         % {'category': category.name},
                         'owner_id': category.user_id,
@@ -513,9 +525,12 @@ class BudgetService:
                         'fact': direct_fact,
                         'direct_fact': direct_fact,
                         'limit': Decimal(0),
+                        'own_limit': Decimal(0),
+                        'has_child_limits': False,
                         'avg_3m': _average_3m(direct_3m),
                         'remaining': None,
                         'percent': 0.0,
+                        'progress_width': 0.0,
                         'status': 'empty',
                         'alert_threshold': constants.EIGHTY,
                         'is_other': True,
@@ -524,15 +539,19 @@ class BudgetService:
                 )
             node: MonthBudgetCategoryDict = {
                 'category_id': category.pk,
+                'parent_id': category.parent_category_id,
                 'name': category.name,
                 'owner_id': category.user_id,
                 'owner_username': category.user.username,
                 'fact': fact,
                 'direct_fact': direct_fact,
                 'limit': limit,
+                'own_limit': own_limit,
+                'has_child_limits': has_child_limits,
                 'avg_3m': _average_3m(total_3m),
                 'remaining': remaining,
                 'percent': percent,
+                'progress_width': progress_width,
                 'status': status,
                 'alert_threshold': threshold,
                 'is_other': False,
@@ -549,6 +568,8 @@ class BudgetService:
         currency: str,
         users: Iterable[User] | None = None,
         group: Group | None = None,
+        *,
+        family_scope: bool = False,
     ) -> MonthBudgetDict:
         """Build a month budget tree with facts, plans and 3-month average."""
         if user is None:
@@ -589,10 +610,12 @@ class BudgetService:
         ):
             if budget.category_id is not None:
                 budgets[budget.category_id] = budget
-        family_scope = group is not None or any(
-            member.pk != user.pk for member in scope_users
+        is_family_scope = (
+            family_scope
+            or group is not None
+            or any(member.pk != user.pk for member in scope_users)
         )
-        if family_scope:
+        if is_family_scope:
             overall = (
                 self.budget_repository.get_overall_budget_for_group(
                     group,
@@ -612,6 +635,9 @@ class BudgetService:
             overall.amount_limit
             if overall is not None and overall.amount_limit > 0
             else None
+        )
+        overall_alert_threshold = (
+            overall.alert_threshold if overall is not None else constants.EIGHTY
         )
         start, end = _month_bounds(normalized_month)
         facts = self._tree_facts(
@@ -670,6 +696,7 @@ class BudgetService:
             'expense_plan': expense_plan,
             'expense_fact': expense_fact,
             'overall_limit': overall_limit,
+            'overall_alert_threshold': overall_alert_threshold,
             'effective_expense_plan': effective_expense_plan,
             'free_balance_plan': income_plan - effective_expense_plan,
             'free_balance_fact': income_fact - expense_fact,

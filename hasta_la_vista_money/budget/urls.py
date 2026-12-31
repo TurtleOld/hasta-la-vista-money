@@ -25,4 +25,9 @@ urlpatterns = [
         SaveBudgetLimitAPIView.as_view(),
         name='save_limit',
     ),
+    path(
+        'save-budget/',
+        SaveBudgetLimitAPIView.as_view(),
+        name='save_budget',
+    ),
 ]

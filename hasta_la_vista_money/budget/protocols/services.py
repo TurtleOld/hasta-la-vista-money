@@ -32,6 +32,8 @@ class BudgetServiceProtocol(Protocol):
         currency: str,
         users: Iterable[User] | None = None,
         group: Group | None = None,
+        *,
+        family_scope: bool = False,
     ) -> MonthBudgetDict: ...
 
     def upsert_category_budget(

@@ -79,6 +79,7 @@ OWN_ONLY_SURFACES = frozenset(
         'authentication:token',
         'authentication:token_refresh',
         'authentication:token_session',
+        'budget:save_budget',
         'budget:save_limit',
         'budget:save_planning',
         'deposits:add-rate-period',

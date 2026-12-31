@@ -1,6 +1,7 @@
 {
   "scripts": {
     "build:js": "node esbuild.config.mjs",
+    "test": "npm run test:js",
     "watch:js": "node esbuild.config.mjs --watch",
     "test:js": "node --test tests/js/**/*.test.mjs",
     "lint:js": "eslint \"static/js/app.js\" \"static/js/service-worker.js\" \"static/js/swipe-list.js\" \"static/js/**/*.mjs\" \"static/js/pages/**/*.js\" \"tests/js/**/*.mjs\" esbuild.config.mjs eslint.config.mjs",

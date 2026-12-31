@@ -559,12 +559,9 @@ class BudgetViewsTest(TestCase):
                 currency='RUB',
             ).exists(),
         )
-        self.assertContains(
-            response,
-            f'name="group_id" value="{group_a.pk}"',
-        )
-        self.assertContains(response, '30000')
-        self.assertNotContains(response, '50000')
+        self.assertContains(response, 'hx-swap-oob="true"')
+        self.assertContains(response, '30 000.00 RUB')
+        self.assertNotContains(response, '50 000.00')
 
     def test_budget_view_ignores_invalid_or_foreign_group_id(self) -> None:
         other_user = User.objects.create_user(
@@ -763,15 +760,13 @@ class BudgetViewsTest(TestCase):
                             HTTP_HX_REQUEST='true',
                         )
                         self.assertEqual(response.status_code, 200)
-                        self.assertContains(response, 'inputmode="decimal"')
-                        self.assertContains(
-                            response,
-                            'data-budget-amount-error',
-                        )
                     self.assertEqual(
                         Budget.objects.get(category=category).amount_limit,
                         expected,
                     )
+        page = self.client.get(reverse('budget:list'))
+        self.assertContains(page, 'inputmode="decimal"')
+        self.assertContains(page, 'data-budget-amount-error')
 
     def test_invalid_budget_amount_displays_field_error_without_saving(
         self,
@@ -915,7 +910,8 @@ class BudgetViewsTest(TestCase):
                 amount_limit=2000,
             ).exists(),
         )
-        self.assertContains(response, 'value="2000,00"')
+        self.assertContains(response, '2 000.00 RUB')
+        self.assertContains(response, 'hx-swap-oob="true"')
 
     def test_budget_view_no_dates(self) -> None:
         self.client.logout()

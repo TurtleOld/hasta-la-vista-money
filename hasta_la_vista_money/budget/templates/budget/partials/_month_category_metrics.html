@@ -1,0 +1,36 @@
+{% load i18n comma %}
+
+{% if item.is_other %}
+    <div id="budget-row-metrics-other-{{ item.parent_id }}" class="budget-category-metrics" data-category-id="" data-parent-id="{{ item.parent_id }}" data-amount="0"{% if oob %} hx-swap-oob="true"{% endif %}>
+        <div class="budget-category-figures">
+            <span class="budget-category-fact">{{ item.fact|comma }} {{ analytics_currency.currency }}</span>
+        </div>
+    </div>
+{% else %}
+    <div id="budget-row-metrics-{{ item.category_id }}" class="budget-category-metrics" data-category-id="{{ item.category_id }}" data-amount="{{ item.limit }}"{% if oob %} hx-swap-oob="true"{% endif %}>
+        <div class="budget-category-figures">
+            <span class="budget-category-fact">{{ item.fact|comma }} {{ analytics_currency.currency }}</span>
+            {% if item.limit > 0 %}
+                <span class="budget-category-limit">/ {{ item.limit|comma }} {{ analytics_currency.currency }}</span>
+                {% if item.remaining is not None %}
+                    <span class="budget-category-remaining{% if item.remaining < 0 %} budget-negative{% endif %}">
+                        {% translate 'Остаток' %}: {{ item.remaining|comma }} {{ analytics_currency.currency }}
+                    </span>
+                {% endif %}
+            {% else %}
+                <span class="budget-category-no-limit">{% translate 'Не задан' %}</span>
+            {% endif %}
+        </div>
+        {% if not is_income %}
+            {% if item.limit > 0 %}
+                <div class="budget-progress budget-progress-{{ item.status }}">
+                    <progress value="{{ item.progress_width|floatformat:0 }}" max="100"></progress>
+                    <span>{{ item.percent|floatformat:0 }}%</span>
+                </div>
+            {% endif %}
+            <span class="budget-avg-hint">
+                {% translate 'Среднее за 3 мес.' %}: {{ item.avg_3m|comma }} {{ analytics_currency.currency }}
+            </span>
+        {% endif %}
+    </div>
+{% endif %}

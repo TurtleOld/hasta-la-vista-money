@@ -2,6 +2,7 @@ const GROUPING_SPACE = ' ';
 const GROUPING_SPACES = /[ \u00a0\u202f]/g;
 const MONEY_PATTERN = /^([+-]?)(\d*)(?:([.,])(\d*))?$/;
 const INPUT_SELECTOR = 'input[inputmode="decimal"]';
+const MOUNTED_DOCUMENTS = new WeakSet();
 
 function stripSpaces(text) {
   return text.replace(GROUPING_SPACES, '');
@@ -53,6 +54,8 @@ export function initThousandsInputs(root) {
 }
 
 export function mountThousandsInputs(doc = document) {
+  if (MOUNTED_DOCUMENTS.has(doc)) return;
+  MOUNTED_DOCUMENTS.add(doc);
   const refresh = () => initThousandsInputs(doc);
 
   doc.addEventListener('input', (event) => {

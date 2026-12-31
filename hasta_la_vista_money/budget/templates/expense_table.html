@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% load i18n %}
+{% load i18n static word_hash %}
 
 {% block title %}{% translate 'Таблица расходов' %}{% endblock %}
 
@@ -20,4 +20,8 @@
         {% include 'budget/partials/_budget_matrix.html' %}
     </div>
 </div>
+{% endblock %}
+
+{% block extra_js %}
+<script nonce="{{ request.csp_nonce }}" src="{% static 'js/dist/pages/budget.js' %}?v={% word_hash %}"></script>
 {% endblock %}
