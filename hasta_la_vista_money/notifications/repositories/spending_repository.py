@@ -2,7 +2,7 @@ from collections.abc import Iterable
 from datetime import date, datetime
 from typing import TYPE_CHECKING
 
-from django.db.models import QuerySet
+from django.db.models import Q, QuerySet
 
 from hasta_la_vista_money.budget.models import Budget
 from hasta_la_vista_money.transactions.models import (
@@ -24,6 +24,10 @@ class SpendingRuleRepository:
             Budget.objects.filter(
                 user__in=list(users),
                 period__in=list(periods),
+            )
+            .filter(
+                Q(category__isnull=True)
+                | Q(category__type=TransactionType.EXPENSE),
             )
             .select_related('category', 'user')
             .order_by('pk')

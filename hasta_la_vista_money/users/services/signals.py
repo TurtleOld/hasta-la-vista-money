@@ -12,7 +12,7 @@ from django.dispatch import receiver
 from django.http import HttpRequest
 
 from config.containers import ApplicationContainer
-from hasta_la_vista_money.budget.models import Budget, Planning
+from hasta_la_vista_money.budget.models import Budget
 from hasta_la_vista_money.finance_account.models import (
     Account,
     TransferMoneyLog,
@@ -96,18 +96,13 @@ def invalidate_cache_on_budget_change(
     **kwargs: object,
 ) -> None:
     del sender, kwargs
-    _invalidate_on_commit(instance.user_id)
-
-
-@receiver(post_save, sender='budget.Planning')
-@receiver(post_delete, sender='budget.Planning')
-def invalidate_cache_on_planning_change(
-    sender: type[Model],
-    instance: Planning,
-    **kwargs: object,
-) -> None:
-    del sender, kwargs
-    _invalidate_on_commit(instance.user_id)
+    if instance.user_id is not None:
+        _invalidate_on_commit(instance.user_id)
+    elif instance.group_id is not None:
+        group_id = instance.group_id
+        transaction.on_commit(
+            lambda: invalidate_group_statistics_cache(group_id),
+        )
 
 
 @receiver(post_save, sender='users.FamilyGroupMembership')

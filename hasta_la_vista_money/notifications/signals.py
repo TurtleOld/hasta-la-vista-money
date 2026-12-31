@@ -5,6 +5,7 @@ from django.dispatch import receiver
 from hasta_la_vista_money.budget.models import Budget
 from hasta_la_vista_money.notifications.services.hooks import (
     schedule_budget_rule_evaluation,
+    schedule_group_budget_rule_evaluation,
 )
 from hasta_la_vista_money.transactions.models import Transaction
 
@@ -28,4 +29,7 @@ def schedule_budget_limit_on_budget(
     **kwargs: object,
 ) -> None:
     del sender, kwargs
-    schedule_budget_rule_evaluation(instance.user_id)
+    if instance.user_id is not None:
+        schedule_budget_rule_evaluation(instance.user_id)
+    elif instance.group_id is not None:
+        schedule_group_budget_rule_evaluation(instance.group_id)

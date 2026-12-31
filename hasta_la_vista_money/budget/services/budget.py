@@ -12,6 +12,7 @@ from datetime import date, datetime, time
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
+from django.contrib.auth.models import Group
 from django.db.models import QuerySet, Sum
 from django.db.models.functions import TruncMonth
 from django.utils import timezone
@@ -19,10 +20,7 @@ from django.utils.translation import gettext as _
 from typing_extensions import TypedDict
 
 from hasta_la_vista_money import constants
-from hasta_la_vista_money.budget.repositories import (
-    BudgetRepository,
-    PlanningRepository,
-)
+from hasta_la_vista_money.budget.repositories import BudgetRepository
 from hasta_la_vista_money.transactions.models import Category, TransactionType
 from hasta_la_vista_money.transactions.repositories import TransactionRepository
 from hasta_la_vista_money.users.models import User
@@ -200,6 +198,7 @@ def _build_budget_progress(
     category: str,
     category_id: int | None,
     fact: Decimal,
+    *,
     limit: Decimal,
     alert_threshold: int,
 ) -> BudgetProgressDict:
@@ -237,11 +236,9 @@ class BudgetService:
     def __init__(
         self,
         transaction_repository: TransactionRepository,
-        planning_repository: PlanningRepository,
         budget_repository: BudgetRepository,
     ) -> None:
         self.transaction_repository = transaction_repository
-        self.planning_repository = planning_repository
         self.budget_repository = budget_repository
 
     def _get_fact_map_decimal(
@@ -304,6 +301,8 @@ class BudgetService:
         *,
         currency: str,
         users: Iterable[User] | None = None,
+        group: Group | None = None,
+        family_scope: bool = False,
     ) -> BudgetLimitOverviewDict:
         """Aggregate monthly and category expense-limit progress."""
         if not months:
@@ -322,6 +321,19 @@ class BudgetService:
             users=users,
         )
         scope_users = _scope_users(user, users)
+        use_group_limits = family_scope or group is not None
+        group_overall_by_period: dict[date, Budget] = {}
+        if group is not None:
+            group_overall_by_period = {
+                budget.period: budget
+                for budget in self.budget_repository.filter(
+                    group=group,
+                    user__isnull=True,
+                    category__isnull=True,
+                    period__in=months,
+                    currency=currency,
+                )
+            }
         budgets = self.budget_repository.filter(
             user__in=scope_users,
             period__in=months,
@@ -336,6 +348,8 @@ class BudgetService:
         )
         for budget in budgets:
             if budget.category_id is None:
+                if use_group_limits:
+                    continue
                 monthly_limit_by_period[budget.period] += budget.amount_limit
                 monthly_threshold_by_period[budget.period] = max(
                     monthly_threshold_by_period[budget.period],
@@ -349,14 +363,29 @@ class BudgetService:
                 (fact_map[cat.pk][month] for cat in expense_categories),
                 Decimal(0),
             )
+            if use_group_limits:
+                group_budget = group_overall_by_period.get(month)
+                limit = (
+                    group_budget.amount_limit
+                    if group_budget is not None
+                    else Decimal(0)
+                )
+                threshold = (
+                    group_budget.alert_threshold
+                    if group_budget is not None
+                    else constants.EIGHTY
+                )
+            else:
+                limit = monthly_limit_by_period[month]
+                threshold = monthly_threshold_by_period[month]
             monthly_limits.append(
                 _build_budget_progress(
                     period=month,
                     category=_('Общий лимит'),
                     category_id=None,
                     fact=fact,
-                    limit=monthly_limit_by_period[month],
-                    alert_threshold=monthly_threshold_by_period[month],
+                    limit=limit,
+                    alert_threshold=threshold,
                 ),
             )
 
@@ -406,20 +435,21 @@ class BudgetService:
         users: Iterable[User] | None = None,
     ) -> dict[int, dict[date, Decimal]]:
         scope_users = _scope_users(user, users)
-        plans = self.planning_repository.filter(
+        plans = self.budget_repository.filter(
             user__in=scope_users,
-            date__in=months,
-            planning_type=type_value,
-            currency=currency,
+            period__in=months,
             category__in=categories,
-        ).values('category_id', 'date', 'amount')
+            category__type=type_value,
+            currency=currency,
+        ).values('category_id', 'period', 'amount_limit')
 
         plan_map: dict[int, dict[date, Decimal]] = defaultdict(
             lambda: defaultdict(lambda: Decimal(0)),
         )
         for row in plans:
-            amount = row['amount']
-            plan_map[row['category_id']][row['date']] = (
+            amount = row['amount_limit']
+            period = row['period'].replace(day=1)
+            plan_map[row['category_id']][period] = (
                 Decimal(str(amount)) if amount else Decimal(0)
             )
         return plan_map
@@ -433,6 +463,8 @@ class BudgetService:
         *,
         currency: str,
         users: Iterable[User] | None = None,
+        group: Group | None = None,
+        family_scope: bool = False,
     ) -> AggregateBudgetDataDict:
         """Aggregate all budget data for the dashboard context."""
         _validate_budget_inputs(
@@ -528,6 +560,8 @@ class BudgetService:
                 expense_categories=expense_categories,
                 currency=currency,
                 users=users,
+                group=group,
+                family_scope=family_scope,
             ),
             'months': months,
             'expense_data': expense_data,

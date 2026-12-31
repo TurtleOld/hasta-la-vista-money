@@ -7,12 +7,17 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.test import Client, TestCase
 from django.urls import resolve, reverse
+from django.utils import timezone
 
 from hasta_la_vista_money import constants
 from hasta_la_vista_money.budget.apps import BudgetConfig
-from hasta_la_vista_money.budget.models import Budget, DateList, Planning
+from hasta_la_vista_money.budget.models import Budget
 from hasta_la_vista_money.budget.presentation import build_budget_matrix_context
-from hasta_la_vista_money.transactions.models import Category, TransactionType
+from hasta_la_vista_money.transactions.models import (
+    Category,
+    SystemCategoryKind,
+    TransactionType,
+)
 from hasta_la_vista_money.users.models import FamilyGroupMembership
 
 User = get_user_model()
@@ -30,18 +35,10 @@ class BudgetModelTest(TestCase):
             password='pass',  # nosec B106: test-only password
         )
         self.date = date(2024, 1, 1)
-        self.datelist = DateList.objects.create(user=self.user, date=self.date)
         self.category = Category.objects.create(
             user=self.user,
             name='Test Category',
             type=TransactionType.EXPENSE,
-        )
-        self.planning = Planning.objects.create(
-            user=self.user,
-            date=self.date,
-            planning_type=TransactionType.EXPENSE,
-            category=self.category,
-            amount=100,
         )
         self.budget = Budget.objects.create(
             user=self.user,
@@ -51,13 +48,6 @@ class BudgetModelTest(TestCase):
             alert_threshold=75,
         )
 
-    def test_datelist_str(self) -> None:
-        self.assertEqual(str(self.datelist), f'{self.user} - {self.date}')
-
-    def test_planning_str(self) -> None:
-        self.assertIn(str(self.user), str(self.planning))
-        self.assertIn(str(self.date), str(self.planning))
-
     def test_budget_str(self) -> None:
         self.assertIn(str(self.user), str(self.budget))
         self.assertIn(str(self.date), str(self.budget))
@@ -66,14 +56,6 @@ class BudgetModelTest(TestCase):
 class BudgetUrlsTest(TestCase):
     def test_urls_resolve(self) -> None:
         self.assertEqual(resolve('/budget/').view_name, 'budget:list')
-        self.assertEqual(
-            resolve('/budget/generate-date/').view_name,
-            'budget:generate_date',
-        )
-        self.assertEqual(
-            resolve('/budget/change-planning/').view_name,
-            'budget:change_planning',
-        )
         self.assertEqual(
             resolve('/budget/save-planning/').view_name,
             'budget:save_planning',
@@ -158,7 +140,6 @@ class BudgetViewsTest(TestCase):
         )
         self.client.force_login(self.user)
         self.date = date(2024, 1, 1)
-        DateList.objects.create(user=self.user, date=self.date)
 
     def test_budget_view_get(self) -> None:
         response = self.client.get(reverse('budget:list'))
@@ -194,6 +175,40 @@ class BudgetViewsTest(TestCase):
         self.assertNotContains(response, '?scope=family')
         self.assertFalse(Group.objects.exists())
 
+    def test_first_budget_form_creates_current_month_budget(self) -> None:
+        current_month = timezone.localdate().replace(day=1)
+
+        page = self.client.get(reverse('budget:list'))
+
+        self.assertEqual(page.status_code, constants.SUCCESS_CODE)
+        self.assertContains(
+            page,
+            f'name="month" value="{current_month.isoformat()}"',
+        )
+        self.assertContains(page, 'name="amount_limit"')
+        self.assertFalse(Budget.objects.exists())
+
+        response = self.client.post(
+            reverse('budget:save_limit'),
+            {
+                'category_id': '',
+                'month': current_month.isoformat(),
+                'amount_limit': '1500',
+                'alert_threshold': '80',
+                'scope': 'my',
+            },
+            HTTP_HX_REQUEST='true',
+        )
+
+        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+        saved = Budget.objects.get(
+            user=self.user,
+            category__isnull=True,
+            period=current_month,
+            currency='RUB',
+        )
+        self.assertEqual(saved.amount_limit, Decimal('1500.00'))
+
     def test_budget_view_group_id_narrows_scope_to_group(self) -> None:
         member_a = User.objects.create_user(
             username='budget-group-a',
@@ -225,7 +240,6 @@ class BudgetViewsTest(TestCase):
             currency='RUB',
             amount_limit=Decimal('20000.00'),
         )
-        DateList.objects.create(user=member_b, date=self.date)
 
         response = self.client.get(
             reverse('budget:list'),
@@ -238,7 +252,7 @@ class BudgetViewsTest(TestCase):
         ]
         self.assertEqual(
             monthly_limits[0]['limit'],
-            Decimal('30000.00'),
+            Decimal(0),
         )
         self.assertContains(
             response,
@@ -248,6 +262,206 @@ class BudgetViewsTest(TestCase):
             response,
             f'name="group_id" value="{group_a.pk}"',
         )
+
+    def test_budget_view_group_limit_uses_group_budget(self) -> None:
+        group = Group.objects.create(name='Group with ceiling')
+        FamilyGroupMembership.objects.create(
+            group=group,
+            user=self.user,
+            role=FamilyGroupMembership.Role.OWNER,
+        )
+        Budget.objects.create(
+            user=self.user,
+            category=None,
+            period=self.date,
+            currency='RUB',
+            amount_limit=Decimal('30000.00'),
+        )
+        Budget.objects.create(
+            group=group,
+            category=None,
+            period=self.date,
+            currency='RUB',
+            amount_limit=Decimal('25000.00'),
+        )
+
+        response = self.client.get(
+            reverse('budget:list'),
+            {'group_id': str(group.pk)},
+        )
+
+        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+        monthly_limits = response.context['budget_limit_overview'][
+            'monthly_limits'
+        ]
+        self.assertEqual(
+            monthly_limits[0]['limit'],
+            Decimal('25000.00'),
+        )
+
+    def test_budget_view_family_scope_ambiguous_group_hides_family_limit(
+        self,
+    ) -> None:
+        for index in range(2):
+            group = Group.objects.create(name=f'Read ambiguous {index}')
+            FamilyGroupMembership.objects.create(
+                group=group,
+                user=self.user,
+                role=FamilyGroupMembership.Role.OWNER,
+            )
+        Budget.objects.create(
+            user=self.user,
+            category=None,
+            period=self.date,
+            currency='RUB',
+            amount_limit=Decimal('30000.00'),
+        )
+
+        response = self.client.get(
+            reverse('budget:list'),
+            {'scope': 'family'},
+        )
+
+        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+        self.assertEqual(response.context['budget_scope'], 'family')
+        monthly_limits = response.context['budget_limit_overview'][
+            'monthly_limits'
+        ]
+        item = next(
+            limit for limit in monthly_limits if limit['period'] == self.date
+        )
+        self.assertEqual(item['limit'], Decimal(0))
+        self.assertEqual(item['status'], 'empty')
+
+    def test_save_limit_family_scope_without_accessible_group_rejected(
+        self,
+    ) -> None:
+        other_user = User.objects.create_user(
+            username='family-owner-other',
+            password='pass',  # nosec B106: test-only password
+        )
+        group = Group.objects.create(name='Lost access family')
+        membership = FamilyGroupMembership.objects.create(
+            group=group,
+            user=self.user,
+            role=FamilyGroupMembership.Role.OWNER,
+        )
+        FamilyGroupMembership.objects.create(
+            group=group,
+            user=other_user,
+            role=FamilyGroupMembership.Role.OWNER,
+        )
+        membership.delete()
+
+        response = self.client.post(
+            reverse('budget:save_limit'),
+            {
+                'month': self.date.isoformat(),
+                'amount_limit': '30000.00',
+                'alert_threshold': '80',
+                'category_id': '',
+                'scope': 'family',
+                'currency': 'RUB',
+            },
+            content_type='application/json',
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(Budget.objects.exists())
+
+    def test_save_limit_family_requires_single_group_when_unselected(
+        self,
+    ) -> None:
+        for index in range(2):
+            group = Group.objects.create(name=f'Ambiguous family {index}')
+            FamilyGroupMembership.objects.create(
+                group=group,
+                user=self.user,
+                role=FamilyGroupMembership.Role.OWNER,
+            )
+
+        response = self.client.post(
+            reverse('budget:save_limit'),
+            {
+                'month': self.date.isoformat(),
+                'amount_limit': '30000.00',
+                'alert_threshold': '80',
+                'category_id': '',
+                'scope': 'family',
+                'currency': 'RUB',
+            },
+            content_type='application/json',
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(Budget.objects.exists())
+
+    def test_save_limit_family_rejects_invalid_or_foreign_group_id(
+        self,
+    ) -> None:
+        own_group = Group.objects.create(name='Own family')
+        FamilyGroupMembership.objects.create(
+            group=own_group,
+            user=self.user,
+            role=FamilyGroupMembership.Role.OWNER,
+        )
+        other_user = User.objects.create_user(
+            username='foreign-limit-user',
+            password='pass',  # nosec B106: test-only password
+        )
+        foreign_group = Group.objects.create(name='Foreign limit family')
+        FamilyGroupMembership.objects.create(
+            group=foreign_group,
+            user=other_user,
+            role=FamilyGroupMembership.Role.OWNER,
+        )
+
+        for raw_group_id in ('abc', '0', str(foreign_group.pk)):
+            with self.subTest(raw_group_id=raw_group_id):
+                response = self.client.post(
+                    reverse('budget:save_limit'),
+                    {
+                        'month': self.date.isoformat(),
+                        'amount_limit': '30000.00',
+                        'alert_threshold': '80',
+                        'category_id': '',
+                        'scope': 'family',
+                        'group_id': raw_group_id,
+                        'currency': 'RUB',
+                    },
+                    content_type='application/json',
+                )
+                self.assertEqual(response.status_code, 400)
+                self.assertFalse(Budget.objects.exists())
+
+    def test_save_limit_family_single_group_saves_group_budget(
+        self,
+    ) -> None:
+        group = Group.objects.create(name='Only family')
+        FamilyGroupMembership.objects.create(
+            group=group,
+            user=self.user,
+            role=FamilyGroupMembership.Role.OWNER,
+        )
+
+        response = self.client.post(
+            reverse('budget:save_limit'),
+            {
+                'month': self.date.isoformat(),
+                'amount_limit': '30000.00',
+                'alert_threshold': '80',
+                'category_id': '',
+                'scope': 'family',
+                'currency': 'RUB',
+            },
+            content_type='application/json',
+        )
+
+        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+        saved = Budget.objects.get(category__isnull=True)
+        self.assertEqual(saved.group, group)
+        self.assertIsNone(saved.user_id)
+        self.assertEqual(saved.amount_limit, Decimal('30000.00'))
 
     def test_save_limit_htmx_keeps_selected_group_scope(self) -> None:
         member_a = User.objects.create_user(
@@ -273,7 +487,6 @@ class BudgetViewsTest(TestCase):
             currency='RUB',
             amount_limit=Decimal('20000.00'),
         )
-        DateList.objects.create(user=member_b, date=self.date)
 
         response = self.client.post(
             reverse('budget:save_limit'),
@@ -291,12 +504,21 @@ class BudgetViewsTest(TestCase):
 
         self.assertEqual(response.status_code, constants.SUCCESS_CODE)
         saved_limit = Budget.objects.get(
-            user=self.user,
+            group=group_a,
+            user__isnull=True,
             category=None,
             period=self.date,
             currency='RUB',
         )
         self.assertEqual(saved_limit.amount_limit, Decimal('30000.00'))
+        self.assertFalse(
+            Budget.objects.filter(
+                user=self.user,
+                category=None,
+                period=self.date,
+                currency='RUB',
+            ).exists(),
+        )
         self.assertContains(
             response,
             f'name="group_id" value="{group_a.pk}"',
@@ -359,15 +581,47 @@ class BudgetViewsTest(TestCase):
         self.assertContains(response, 'data-budget-range="all"', count=0)
         self.assertContains(response, 'range=all')
 
-    def test_generate_date_list_view(self) -> None:
+    def test_save_planning_rejects_system_category(self) -> None:
+        system_category = Category.objects.get(
+            user=self.user,
+            type=TransactionType.EXPENSE,
+            system_kind=SystemCategoryKind.BALANCE_ADJUSTMENT,
+        )
+
         response = self.client.post(
-            reverse('budget:generate_date'),
-            {'type': 'expense'},
+            reverse('budget:save_planning'),
+            {
+                'category_id': system_category.pk,
+                'month': self.date.isoformat(),
+                'type': 'expense',
+                'amount': '100',
+            },
             content_type='application/json',
         )
-        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
-        self.assertIn('success', response.json())
-        self.assertIn('redirect_url', response.json())
+
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(Budget.objects.exists())
+
+    def test_save_limit_rejects_system_category(self) -> None:
+        system_category = Category.objects.get(
+            user=self.user,
+            type=TransactionType.EXPENSE,
+            system_kind=SystemCategoryKind.BALANCE_ADJUSTMENT,
+        )
+
+        response = self.client.post(
+            reverse('budget:save_limit'),
+            {
+                'category_id': system_category.pk,
+                'month': self.date.isoformat(),
+                'amount_limit': '100',
+                'alert_threshold': '80',
+            },
+            content_type='application/json',
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(Budget.objects.exists())
 
     def test_save_planning_post(self) -> None:
         category = Category.objects.create(
@@ -388,6 +642,11 @@ class BudgetViewsTest(TestCase):
         self.assertEqual(response.status_code, constants.SUCCESS_CODE)
         self.assertIn('success', response.json())
         self.assertIn('amount', response.json())
+        saved = Budget.objects.get(category=category)
+        self.assertEqual(saved.amount_limit, Decimal('123.00'))
+        self.assertEqual(saved.period, self.date)
+        self.assertEqual(saved.user, self.user)
+        self.assertEqual(saved.currency, 'RUB')
 
     def test_budget_amount_forms_accept_localized_values(self) -> None:
         category = Category.objects.create(
@@ -424,10 +683,6 @@ class BudgetViewsTest(TestCase):
                             'data-budget-amount-error',
                         )
                     self.assertEqual(
-                        Planning.objects.get(category=category).amount,
-                        expected,
-                    )
-                    self.assertEqual(
                         Budget.objects.get(category=category).amount_limit,
                         expected,
                     )
@@ -435,27 +690,31 @@ class BudgetViewsTest(TestCase):
     def test_invalid_budget_amount_displays_field_error_without_saving(
         self,
     ) -> None:
-        category = Category.objects.create(
+        plan_category = Category.objects.create(
             user=self.user,
             name='Food',
             type=TransactionType.EXPENSE,
         )
-        plan = Planning.objects.create(
+        limit_category = Category.objects.create(
             user=self.user,
-            category=category,
-            date=self.date,
-            planning_type=TransactionType.EXPENSE,
-            amount=Decimal('15.10'),
+            name='Transport',
+            type=TransactionType.EXPENSE,
+        )
+        plan = Budget.objects.create(
+            user=self.user,
+            category=plan_category,
+            period=self.date,
+            amount_limit=Decimal('15.10'),
         )
         limit = Budget.objects.create(
             user=self.user,
-            category=category,
+            category=limit_category,
             period=self.date,
             amount_limit=Decimal('20.20'),
         )
-        for field, endpoint in (
-            ('amount', 'save_planning'),
-            ('amount_limit', 'save_limit'),
+        for field, endpoint, category in (
+            ('amount', 'save_planning', plan_category),
+            ('amount_limit', 'save_limit', limit_category),
         ):
             for language, invalid_message in (
                 ('ru-RU', 'Введите число.'),
@@ -487,7 +746,7 @@ class BudgetViewsTest(TestCase):
                         )
                         plan.refresh_from_db()
                         limit.refresh_from_db()
-                        self.assertEqual(plan.amount, Decimal('15.10'))
+                        self.assertEqual(plan.amount_limit, Decimal('15.10'))
                         self.assertEqual(limit.amount_limit, Decimal('20.20'))
 
     def test_save_planning_family_scope_uses_category_owner(self) -> None:
@@ -521,13 +780,10 @@ class BudgetViewsTest(TestCase):
         )
 
         self.assertEqual(response.status_code, constants.SUCCESS_CODE)
-        self.assertTrue(
-            Planning.objects.filter(
-                user=member,
-                category=category,
-                amount=321,
-            ).exists(),
-        )
+        saved = Budget.objects.get(category=category)
+        self.assertEqual(saved.user, member)
+        self.assertEqual(saved.amount_limit, Decimal('321.00'))
+        self.assertEqual(saved.period, self.date)
 
     def test_save_budget_limit_post(self) -> None:
         category = Category.objects.create(
@@ -553,9 +809,6 @@ class BudgetViewsTest(TestCase):
         )
 
     def test_save_overall_budget_limit_htmx_uses_month_start(self) -> None:
-        self.user.budget_date_lists.all().delete()
-        DateList.objects.create(user=self.user, date=date(2024, 5, 24))
-
         response = self.client.post(
             reverse('budget:save_limit'),
             {
@@ -577,15 +830,6 @@ class BudgetViewsTest(TestCase):
             ).exists(),
         )
         self.assertContains(response, 'value="2000,00"')
-
-    def test_change_planning_post(self) -> None:
-        response = self.client.post(
-            reverse('budget:change_planning'),
-            {'planning': 100},
-            content_type='application/json',
-        )
-        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
-        self.assertIn('planning_value', response.json())
 
     def test_budget_view_no_dates(self) -> None:
         self.client.logout()

@@ -1,8 +1,9 @@
 from datetime import date
-from decimal import Decimal
 from typing import TYPE_CHECKING, Any, TypedDict, cast
 
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.contrib.auth.models import Group
+from django.core.exceptions import ValidationError
 from django.shortcuts import get_object_or_404
 from django.utils.translation import gettext as _
 from django.views.generic import ListView
@@ -16,7 +17,7 @@ from rest_framework.views import APIView
 from hasta_la_vista_money.authentication.authentication import (
     CookieJWTAuthentication,
 )
-from hasta_la_vista_money.budget.models import Planning
+from hasta_la_vista_money.budget.models import Budget
 from hasta_la_vista_money.budget.presentation import build_budget_matrix_context
 from hasta_la_vista_money.budget.services.budget import (
     get_categories,
@@ -30,6 +31,7 @@ from hasta_la_vista_money.transactions.models import Category
 from hasta_la_vista_money.users.models import User
 from hasta_la_vista_money.users.services.groups import (
     get_family_groups,
+    readable_groups,
     readable_users,
 )
 
@@ -60,6 +62,26 @@ def _normalize_budget_scope(value: str | None) -> str:
     return 'my'
 
 
+def _requested_budget_scope(request: Any) -> str:
+    raw_scope = request.GET.get('scope')
+    request_data = getattr(request, 'data', None)
+    request_data_get = getattr(request_data, 'get', None)
+    if raw_scope is None and callable(request_data_get):
+        raw_scope = request_data_get('scope')
+    return _normalize_budget_scope(raw_scope)
+
+
+def _validate_requested_budget_scope(
+    request: Any,
+    budget_scope: str,
+) -> None:
+    if (
+        _requested_budget_scope(request) == 'family'
+        and budget_scope != 'family'
+    ):
+        raise ValidationError(_('Семейная группа недоступна.'))
+
+
 def _scope_choices(
     user: User,
     request: Any,
@@ -73,15 +95,83 @@ def _scope_choices(
     return choices
 
 
-def _selected_group_pk(request: Any) -> int | None:
+def _raw_group_id(request: Any) -> Any:
     raw_group_id = request.GET.get('group_id')
     request_data = getattr(request, 'data', None)
     request_data_get = getattr(request_data, 'get', None)
     if raw_group_id is None and callable(request_data_get):
         raw_group_id = request_data_get('group_id')
+    return raw_group_id
+
+
+def _selected_group_pk(request: Any) -> int | None:
+    raw_group_id = _raw_group_id(request)
     if raw_group_id is None:
         return None
     return positive_int(str(raw_group_id))
+
+
+def _selected_group(
+    user: User,
+    selected_group_id: str | None,
+) -> Group | None:
+    if selected_group_id is None:
+        return None
+    group_pk = positive_int(selected_group_id)
+    if group_pk is None:
+        return None
+    return readable_groups(user).filter(pk=group_pk).first()
+
+
+def _budget_group(
+    user: User,
+    budget_scope: str,
+    selected_group_id: str | None,
+) -> Group | None:
+    group = _selected_group(user, selected_group_id)
+    if group is not None:
+        return group
+    if budget_scope == 'family':
+        groups = list(readable_groups(user))
+        if len(groups) == 1:
+            return groups[0]
+    return None
+
+
+def _explicit_budget_group(user: User, request: Any) -> Group | None:
+    raw_group_id = _raw_group_id(request)
+    if raw_group_id is None or raw_group_id == '':
+        return None
+    group_pk = positive_int(str(raw_group_id))
+    group = (
+        readable_groups(user).filter(pk=group_pk).first()
+        if group_pk is not None
+        else None
+    )
+    if group is None:
+        raise ValidationError(_('Группа не найдена или недоступна.'))
+    return group
+
+
+def _budget_group_for_write(
+    user: User,
+    budget_scope: str,
+    request: Any,
+) -> Group | None:
+    group = _explicit_budget_group(user, request)
+    if group is not None:
+        return group
+    is_family_request = (
+        budget_scope == 'family' or _requested_budget_scope(request) == 'family'
+    )
+    if not is_family_request:
+        return None
+    groups = list(readable_groups(user))
+    if len(groups) == 1:
+        return groups[0]
+    raise ValidationError(
+        _('Выберите семейную группу для общего лимита.'),
+    )
 
 
 def _resolve_budget_scope(
@@ -90,12 +180,7 @@ def _resolve_budget_scope(
 ) -> tuple[str, list[User], list[BudgetScopeChoiceDict], str | None]:
     choices = _scope_choices(user, request)
     allowed_scopes = {choice['value'] for choice in choices}
-    raw_scope = request.GET.get('scope')
-    request_data = getattr(request, 'data', None)
-    request_data_get = getattr(request_data, 'get', None)
-    if raw_scope is None and callable(request_data_get):
-        raw_scope = request_data_get('scope')
-    scope = _normalize_budget_scope(raw_scope)
+    scope = _requested_budget_scope(request)
     if scope not in allowed_scopes:
         scope = 'my'
     group_pk = _selected_group_pk(request)
@@ -129,12 +214,16 @@ class BudgetContextMixin:
                 request,
             )
         )
-        date_list_repository = request.container.budget.date_list_repository()
-        dates = date_list_repository.filter(user__in=scope_users).values_list(
-            'date',
-            flat=True,
+        selected_group = _budget_group(
+            user,
+            budget_scope,
+            selected_group_id,
         )
-        months = sorted({month.replace(day=1) for month in dates})
+        budget_repository = request.container.budget.budget_repository()
+        months = budget_repository.get_periods(
+            scope_users,
+            group=selected_group,
+        )
         expense_categories = list(
             get_categories(user, 'expense', users=scope_users),
         )
@@ -158,9 +247,9 @@ class BudgetView(
     LoginRequiredMixin,
     BudgetContextMixin,
     BaseView,
-    ListView[Planning],
+    ListView[Budget],
 ):
-    model = Planning
+    model = Budget
     template_name = 'budget.html'
 
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
@@ -169,6 +258,11 @@ class BudgetView(
         analytics_currency = budget_context['analytics_currency']
         request = cast('RequestWithContainer', self.request)
         budget_service = request.container.budget.budget_service()
+        selected_group = _budget_group(
+            budget_context['user'],
+            budget_context['budget_scope'],
+            budget_context['selected_group_id'],
+        )
         data = budget_service.aggregate_budget_data(
             user=budget_context['user'],
             months=budget_context['months'],
@@ -176,6 +270,8 @@ class BudgetView(
             income_categories=budget_context['income_categories'],
             currency=analytics_currency.currency,
             users=budget_context['scope_users'],
+            group=selected_group,
+            family_scope=budget_context['budget_scope'] == 'family',
         )
         context.update(data)
         context.update(context['chart_data'])
@@ -210,9 +306,9 @@ class ExpenseTableView(
     LoginRequiredMixin,
     BudgetContextMixin,
     BaseView,
-    ListView[Planning],
+    ListView[Budget],
 ):
-    model = Planning
+    model = Budget
     template_name = 'expense_table.html'
 
     def get_template_names(self) -> list[str]:
@@ -259,9 +355,9 @@ class IncomeTableView(
     LoginRequiredMixin,
     BudgetContextMixin,
     BaseView,
-    ListView[Planning],
+    ListView[Budget],
 ):
-    model = Planning
+    model = Budget
     template_name = 'income_table.html'
 
     def get_template_names(self) -> list[str]:
@@ -304,12 +400,6 @@ class IncomeTableView(
         return context
 
 
-class PlanningExpenseDict(TypedDict):
-    category_id: int
-    date: date
-    amount: Decimal
-
-
 @extend_schema(
     tags=['budget'],
     summary='Данные расходов для бюджета',
@@ -349,18 +439,24 @@ class ExpenseBudgetAPIView(APIView):
     def get(self, request: Any, *args: Any, **kwargs: Any) -> Response:
         user = request.user
         request_with_container = cast('RequestWithContainer', request)
-        _budget_scope, scope_users, _choices, _group_id = _resolve_budget_scope(
+        budget_scope, scope_users, _choices, selected_group_id = (
+            _resolve_budget_scope(
+                user,
+                request,
+            )
+        )
+        selected_group = _budget_group(
             user,
-            request,
+            budget_scope,
+            selected_group_id,
         )
-        date_list_repository = (
-            request_with_container.container.budget.date_list_repository()
+        budget_repository = (
+            request_with_container.container.budget.budget_repository()
         )
-        dates = date_list_repository.filter(user__in=scope_users).values_list(
-            'date',
-            flat=True,
+        months = budget_repository.get_periods(
+            scope_users,
+            group=selected_group,
         )
-        months = sorted({month.replace(day=1) for month in dates})
         expense_categories = list(
             get_categories(user, 'expense', users=scope_users),
         )
@@ -417,18 +513,24 @@ class IncomeBudgetAPIView(APIView):
     def get(self, request: Any, *args: Any, **kwargs: Any) -> Response:
         user = request.user
         request_with_container = cast('RequestWithContainer', request)
-        _budget_scope, scope_users, _choices, _group_id = _resolve_budget_scope(
+        budget_scope, scope_users, _choices, selected_group_id = (
+            _resolve_budget_scope(
+                user,
+                request,
+            )
+        )
+        selected_group = _budget_group(
             user,
-            request,
+            budget_scope,
+            selected_group_id,
         )
-        date_list_repository = (
-            request_with_container.container.budget.date_list_repository()
+        budget_repository = (
+            request_with_container.container.budget.budget_repository()
         )
-        dates = date_list_repository.filter(user__in=scope_users).values_list(
-            'date',
-            flat=True,
+        months = budget_repository.get_periods(
+            scope_users,
+            group=selected_group,
         )
-        months = sorted({month.replace(day=1) for month in dates})
         income_categories = list(
             get_categories(user, 'income', users=scope_users),
         )

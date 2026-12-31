@@ -1,0 +1,393 @@
+from datetime import date
+from decimal import Decimal
+
+from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group
+from django.core.exceptions import ValidationError
+from django.test import TestCase
+from django.utils import timezone
+
+from config.containers import ApplicationContainer
+from hasta_la_vista_money.budget.models import Budget
+from hasta_la_vista_money.budget.services.budget import BudgetService
+from hasta_la_vista_money.transactions.models import (
+    Category,
+    SystemCategoryKind,
+    TransactionType,
+)
+
+User = get_user_model()
+
+
+class BudgetRepositoryTestCase(TestCase):
+    def setUp(self) -> None:
+        self.user = User.objects.create_user(username='budget-repo-user')
+        self.other_user = User.objects.create_user(
+            username='budget-repo-other',
+        )
+        self.group = Group.objects.create(name='Budget repo family')
+        self.period = date(2026, 2, 1)
+        self.category = Category.objects.create(
+            user=self.user,
+            name='Food',
+            type=TransactionType.EXPENSE,
+        )
+        self.container = ApplicationContainer()
+        self.repository = self.container.budget.budget_repository()
+
+    def test_container_wires_unified_budget_service(self) -> None:
+        service = self.container.budget.budget_service()
+
+        self.assertIsInstance(service, BudgetService)
+        self.assertFalse(hasattr(self.container.budget, 'planning_repository'))
+        self.assertFalse(
+            hasattr(self.container.budget, 'date_list_repository'),
+        )
+
+    def test_upsert_category_budget_creates_and_updates(self) -> None:
+        created = self.repository.upsert_category_budget(
+            user=self.user,
+            category=self.category,
+            period=self.period,
+            currency='RUB',
+            amount_limit=Decimal('500.00'),
+            alert_threshold=75,
+        )
+
+        self.assertEqual(created.amount_limit, Decimal('500.00'))
+        self.assertEqual(created.alert_threshold, 75)
+        self.assertEqual(
+            self.repository.get_category_budget(
+                self.user,
+                self.category,
+                self.period,
+                'RUB',
+            ),
+            created,
+        )
+
+        updated = self.repository.upsert_category_budget(
+            user=self.user,
+            category=self.category,
+            period=date(2026, 2, 15),
+            currency='RUB',
+            amount_limit=Decimal('700.00'),
+        )
+
+        self.assertEqual(updated.pk, created.pk)
+        self.assertEqual(updated.amount_limit, Decimal('700.00'))
+        self.assertEqual(updated.alert_threshold, 75)
+        self.assertEqual(Budget.objects.count(), 1)
+
+    def test_category_budget_different_currency_is_separate(self) -> None:
+        rub = self.repository.upsert_category_budget(
+            user=self.user,
+            category=self.category,
+            period=self.period,
+            currency='RUB',
+            amount_limit=Decimal('500.00'),
+        )
+        usd = self.repository.upsert_category_budget(
+            user=self.user,
+            category=self.category,
+            period=self.period,
+            currency='USD',
+            amount_limit=Decimal('10.00'),
+        )
+
+        self.assertNotEqual(rub.pk, usd.pk)
+        self.assertEqual(Budget.objects.count(), 2)
+
+    def test_upsert_overall_budget_for_user(self) -> None:
+        created = self.repository.upsert_overall_budget_for_user(
+            user=self.user,
+            period=self.period,
+            currency='RUB',
+            amount_limit=Decimal('30000.00'),
+            alert_threshold=85,
+        )
+        updated = self.repository.upsert_overall_budget_for_user(
+            user=self.user,
+            period=self.period,
+            currency='RUB',
+            amount_limit=Decimal('40000.00'),
+        )
+
+        self.assertEqual(created.pk, updated.pk)
+        self.assertIsNone(updated.category_id)
+        self.assertIsNone(updated.group_id)
+        self.assertEqual(updated.amount_limit, Decimal('40000.00'))
+        self.assertEqual(updated.alert_threshold, 85)
+        self.assertEqual(
+            self.repository.get_overall_budget_for_user(
+                self.user,
+                self.period,
+                'RUB',
+            ),
+            updated,
+        )
+
+    def test_upsert_overall_budget_for_group(self) -> None:
+        created = self.repository.upsert_overall_budget_for_group(
+            group=self.group,
+            period=self.period,
+            currency='RUB',
+            amount_limit=Decimal('50000.00'),
+            alert_threshold=80,
+        )
+        updated = self.repository.upsert_overall_budget_for_group(
+            group=self.group,
+            period=self.period,
+            currency='RUB',
+            amount_limit=Decimal('60000.00'),
+        )
+
+        self.assertEqual(created.pk, updated.pk)
+        self.assertIsNone(updated.user_id)
+        self.assertIsNone(updated.category_id)
+        self.assertEqual(updated.group_id, self.group.pk)
+        self.assertEqual(updated.amount_limit, Decimal('60000.00'))
+        self.assertEqual(updated.alert_threshold, 80)
+        self.assertEqual(
+            self.repository.get_overall_budget_for_group(
+                self.group,
+                self.period,
+                'RUB',
+            ),
+            updated,
+        )
+
+    def test_user_and_group_overall_budgets_are_independent(self) -> None:
+        self.repository.upsert_overall_budget_for_user(
+            user=self.user,
+            period=self.period,
+            currency='RUB',
+            amount_limit=Decimal('30000.00'),
+        )
+        self.repository.upsert_overall_budget_for_group(
+            group=self.group,
+            period=self.period,
+            currency='RUB',
+            amount_limit=Decimal('50000.00'),
+        )
+
+        self.assertEqual(
+            self.repository.get_overall_budget_for_user(
+                self.user,
+                self.period,
+                'RUB',
+            ).amount_limit,
+            Decimal('30000.00'),
+        )
+        self.assertEqual(
+            self.repository.get_overall_budget_for_group(
+                self.group,
+                self.period,
+                'RUB',
+            ).amount_limit,
+            Decimal('50000.00'),
+        )
+
+    def test_delete_category_budget(self) -> None:
+        self.repository.upsert_category_budget(
+            user=self.user,
+            category=self.category,
+            period=self.period,
+            currency='RUB',
+            amount_limit=Decimal('500.00'),
+        )
+
+        deleted = self.repository.delete_category_budget(
+            self.user,
+            self.category,
+            self.period,
+            'RUB',
+        )
+
+        self.assertEqual(deleted, 1)
+        self.assertIsNone(
+            self.repository.get_category_budget(
+                self.user,
+                self.category,
+                self.period,
+                'RUB',
+            ),
+        )
+
+    def test_zero_budget_methods_keep_records(self) -> None:
+        category_budget = self.repository.upsert_category_budget(
+            user=self.user,
+            category=self.category,
+            period=self.period,
+            currency='RUB',
+            amount_limit=Decimal('500.00'),
+        )
+        user_budget = self.repository.upsert_overall_budget_for_user(
+            user=self.user,
+            period=self.period,
+            currency='RUB',
+            amount_limit=Decimal('30000.00'),
+        )
+        group_budget = self.repository.upsert_overall_budget_for_group(
+            group=self.group,
+            period=self.period,
+            currency='RUB',
+            amount_limit=Decimal('50000.00'),
+        )
+
+        self.assertEqual(
+            self.repository.zero_category_budget(
+                self.user,
+                self.category,
+                self.period,
+                'RUB',
+            ),
+            1,
+        )
+        self.assertEqual(
+            self.repository.zero_overall_budget_for_user(
+                self.user,
+                self.period,
+                'RUB',
+            ),
+            1,
+        )
+        self.assertEqual(
+            self.repository.zero_overall_budget_for_group(
+                self.group,
+                self.period,
+                'RUB',
+            ),
+            1,
+        )
+
+        for budget in (category_budget, user_budget, group_budget):
+            budget.refresh_from_db()
+            self.assertEqual(budget.amount_limit, Decimal(0))
+
+    def test_upsert_category_budget_rejects_system_category(self) -> None:
+        system_category = Category.objects.get(
+            user=self.user,
+            type=TransactionType.EXPENSE,
+            system_kind=SystemCategoryKind.BALANCE_ADJUSTMENT,
+        )
+
+        with self.assertRaises(ValidationError):
+            self.repository.upsert_category_budget(
+                user=self.user,
+                category=system_category,
+                period=self.period,
+                currency='RUB',
+                amount_limit=Decimal('500.00'),
+            )
+
+        self.assertFalse(Budget.objects.exists())
+
+    def test_upsert_category_budget_rejects_foreign_category(self) -> None:
+        foreign_category = Category.objects.create(
+            user=self.other_user,
+            name='Foreign budget category',
+            type=TransactionType.EXPENSE,
+        )
+
+        with self.assertRaises(ValidationError):
+            self.repository.upsert_category_budget(
+                user=self.user,
+                category=foreign_category,
+                period=self.period,
+                currency='RUB',
+                amount_limit=Decimal('500.00'),
+            )
+
+        self.assertFalse(Budget.objects.exists())
+
+    def test_delete_overall_budgets(self) -> None:
+        self.repository.upsert_overall_budget_for_user(
+            user=self.user,
+            period=self.period,
+            currency='RUB',
+            amount_limit=Decimal('30000.00'),
+        )
+        self.repository.upsert_overall_budget_for_group(
+            group=self.group,
+            period=self.period,
+            currency='RUB',
+            amount_limit=Decimal('50000.00'),
+        )
+
+        self.assertEqual(
+            self.repository.delete_overall_budget_for_user(
+                self.user,
+                self.period,
+                'RUB',
+            ),
+            1,
+        )
+        self.assertIsNone(
+            self.repository.get_overall_budget_for_user(
+                self.user,
+                self.period,
+                'RUB',
+            ),
+        )
+        self.assertIsNotNone(
+            self.repository.get_overall_budget_for_group(
+                self.group,
+                self.period,
+                'RUB',
+            ),
+        )
+        self.assertEqual(
+            self.repository.delete_overall_budget_for_group(
+                self.group,
+                self.period,
+                'RUB',
+            ),
+            1,
+        )
+
+    def test_get_periods_includes_current_month_without_budget(self) -> None:
+        current_month = timezone.localdate().replace(day=1)
+
+        self.assertEqual(
+            self.repository.get_periods([self.user]),
+            [current_month],
+        )
+        self.assertFalse(Budget.objects.exists())
+
+    def test_get_periods_returns_sorted_user_and_group_periods(self) -> None:
+        current_month = timezone.localdate().replace(day=1)
+        later = date(2026, 3, 1)
+        earlier = date(2026, 1, 1)
+        self.repository.upsert_category_budget(
+            user=self.user,
+            category=self.category,
+            period=later,
+            currency='RUB',
+            amount_limit=Decimal('100.00'),
+        )
+        self.repository.upsert_overall_budget_for_user(
+            user=self.user,
+            period=earlier,
+            currency='RUB',
+            amount_limit=Decimal('200.00'),
+        )
+        self.repository.upsert_overall_budget_for_group(
+            group=self.group,
+            period=self.period,
+            currency='RUB',
+            amount_limit=Decimal('300.00'),
+        )
+
+        self.assertEqual(
+            self.repository.get_periods([self.user], group=self.group),
+            sorted({earlier, self.period, later, current_month}),
+        )
+        self.assertEqual(
+            self.repository.get_periods([self.user]),
+            sorted({earlier, later, current_month}),
+        )
+        self.assertEqual(
+            self.repository.get_periods([self.other_user]),
+            [current_month],
+        )

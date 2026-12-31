@@ -11,7 +11,7 @@ from django.urls import reverse
 from django.utils import formats, timezone
 
 from hasta_la_vista_money import constants
-from hasta_la_vista_money.budget.models import Budget, DateList
+from hasta_la_vista_money.budget.models import Budget
 from hasta_la_vista_money.deposits.models import (
     Deposit,
     DepositCapitalizationEvent,
@@ -305,8 +305,6 @@ class MonthPulseViewTest(TestCase):
             currency='RUB',
             amount_limit=Decimal('20000.00'),
         )
-        DateList.objects.create(user=self.user, date=self.period_start)
-        DateList.objects.create(user=member_b, date=self.period_start)
 
         response = self.client.get(
             self.url,

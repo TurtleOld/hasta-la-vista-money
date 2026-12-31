@@ -8,7 +8,6 @@ from django.test import TestCase
 from django.utils import timezone
 
 from config.containers import ApplicationContainer
-from hasta_la_vista_money.budget.models import DateList
 from hasta_la_vista_money.finance_account.models import Account
 from hasta_la_vista_money.finance_account.services.balance_history_service import (  # noqa: E501
     BalanceHistoryService,
@@ -90,10 +89,8 @@ class BalanceAdjustmentAnalyticsTest(TestCase):
 
     def test_budget_fact_ignores_adjustments(self) -> None:
         month = self.now.date().replace(day=1)
-        DateList.objects.create(user=self.user, date=month)
         container = ApplicationContainer()
-        date_lists = container.budget.date_list_repository()
-        months = [row.date for row in date_lists.get_by_user_ordered(self.user)]
+        months = [month]
 
         data = container.budget.budget_service().aggregate_expense_table(
             user=self.user,

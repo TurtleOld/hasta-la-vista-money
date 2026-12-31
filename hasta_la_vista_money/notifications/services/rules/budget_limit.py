@@ -169,11 +169,9 @@ class BudgetLimitRule:
                 if budget.period == overall_period:
                     grouped[(budget.period, budget.currency)].append(budget)
                 continue
-            label = (
-                f'{budget.user.username}: {category.name}'
-                if include_owner
-                else category.name
-            )
+            label = category.name
+            if include_owner and budget.user is not None:
+                label = f'{budget.user.username}: {category.name}'
             category_groups.append(
                 _BudgetGroup(
                     period=budget.period,
