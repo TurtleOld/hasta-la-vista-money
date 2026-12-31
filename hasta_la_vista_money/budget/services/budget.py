@@ -191,6 +191,38 @@ class MonthBudgetDict(TypedDict):
     income_categories: list[MonthBudgetCategoryDict]
 
 
+class AutofillEntryDict(TypedDict):
+    """One category budget proposed by an autofill source."""
+
+    category_id: int
+    name: str
+    type: str
+    amount_limit: Decimal
+    alert_threshold: int
+
+
+class BudgetAutofillPreviewDict(TypedDict):
+    """What an autofill run would change and the totals it would produce."""
+
+    month: date
+    currency: str
+    source: str
+    mode: str
+    categories_count: int
+    expense_count: int
+    income_count: int
+    expense_total: Decimal
+    income_total: Decimal
+    overall_limit: Decimal | None
+    overall_alert_threshold: int | None
+    overall_target: str | None
+    overall_applied: bool
+    reset_categories_count: int
+    overall_reset: bool
+    entries: list[AutofillEntryDict]
+    source_empty: bool
+
+
 class AggregateBudgetDataDict(TypedDict):
     """Aggregated budget data."""
 
@@ -288,6 +320,17 @@ def _average_3m(total: Decimal) -> Decimal:
         Decimal('0.01'),
         rounding=ROUND_HALF_UP,
     )
+
+
+def _round_autofill_amount(amount: Decimal) -> Decimal:
+    if amount <= constants.ZERO:
+        return Decimal('0.00')
+    step = constants.BUDGET_AUTOFILL_ROUND_STEP
+    rounded = (amount / step).quantize(
+        Decimal(constants.ONE),
+        rounding=ROUND_HALF_UP,
+    ) * step
+    return rounded.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
 
 
 def _month_bounds(month: date) -> tuple[datetime, datetime]:
@@ -556,6 +599,765 @@ class BudgetService:
                     )
         return budget
 
+    def _overall_budget(
+        self,
+        *,
+        user: User,
+        is_family: bool,
+        group: Group | None,
+        period: date,
+        currency: str,
+    ) -> Budget | None:
+        if is_family:
+            if group is None:
+                return None
+            return self.budget_repository.get_overall_budget_for_group(
+                group,
+                period,
+                currency,
+            )
+        return self.budget_repository.get_overall_budget_for_user(
+            user,
+            period,
+            currency,
+        )
+
+    def _previous_month_source(
+        self,
+        *,
+        user: User,
+        month: date,
+        currency: str,
+        scope_users: list[User],
+        group: Group | None,
+        is_family: bool,
+    ) -> tuple[list[AutofillEntryDict], Budget | None]:
+        previous_month = (month - relativedelta(months=1)).replace(day=1)
+        _parent_by_id, children_by_id = category_tree_maps(scope_users)
+        budgets = [
+            budget
+            for budget in self.budget_repository.filter(
+                user__in=scope_users,
+                period=previous_month,
+                currency=currency,
+                category__isnull=False,
+                amount_limit__gt=constants.ZERO,
+            )
+            if budget.category is not None
+            and budget.category.system_kind == ''
+            and budget.category.user_id == budget.user_id
+            and budget.category.type
+            in (TransactionType.EXPENSE, TransactionType.INCOME)
+        ]
+        effective = drop_shadowed_category_budgets(budgets, children_by_id)
+        entries: list[AutofillEntryDict] = []
+        for budget in sorted(
+            effective,
+            key=lambda item: (
+                item.category.name if item.category else '',
+                item.category_id or 0,
+            ),
+        ):
+            category = budget.category
+            if category is None or budget.category_id is None:
+                continue
+            entries.append(
+                {
+                    'category_id': budget.category_id,
+                    'name': category.name,
+                    'type': category.type,
+                    'amount_limit': budget.amount_limit,
+                    'alert_threshold': budget.alert_threshold,
+                },
+            )
+        overall = self._overall_budget(
+            user=user,
+            is_family=is_family,
+            group=group,
+            period=previous_month,
+            currency=currency,
+        )
+        if overall is not None and overall.amount_limit <= constants.ZERO:
+            overall = None
+        return entries, overall
+
+    def _collect_avg_entries(
+        self,
+        category_id: int,
+        category_by_id: dict[int, Category],
+        children_by_id: dict[int, set[int]],
+        totals: dict[int, Decimal],
+    ) -> tuple[list[AutofillEntryDict], bool]:
+        child_entries: list[AutofillEntryDict] = []
+        has_child_activity = False
+        for child_id in sorted(children_by_id.get(category_id, set())):
+            if child_id not in category_by_id:
+                continue
+            nested_entries, nested_activity = self._collect_avg_entries(
+                child_id,
+                category_by_id,
+                children_by_id,
+                totals,
+            )
+            child_entries.extend(nested_entries)
+            has_child_activity = has_child_activity or nested_activity
+        if has_child_activity:
+            return child_entries, True
+        raw_total = totals.get(category_id, Decimal(0))
+        if raw_total <= constants.ZERO:
+            return [], False
+        category = category_by_id[category_id]
+        amount = _round_autofill_amount(
+            raw_total / Decimal(constants.THREE),
+        )
+        if amount <= constants.ZERO:
+            return [], True
+        return (
+            [
+                {
+                    'category_id': category.pk,
+                    'name': category.name,
+                    'type': category.type,
+                    'amount_limit': amount,
+                    'alert_threshold': constants.EIGHTY,
+                },
+            ],
+            True,
+        )
+
+    def _avg_3m_source(
+        self,
+        *,
+        month: date,
+        currency: str,
+        scope_users: list[User],
+    ) -> tuple[list[AutofillEntryDict], Budget | None]:
+        categories = list(
+            Category.objects.filter(
+                user__in=scope_users,
+                type__in=(TransactionType.EXPENSE, TransactionType.INCOME),
+                system_kind='',
+            ).order_by('pk'),
+        )
+        category_by_id = {category.pk: category for category in categories}
+        if not category_by_id:
+            return [], None
+        if month < constants.BUDGET_AUTOFILL_MIN_MONTH_AVG_3M:
+            return [], None
+        start, end = _avg_3m_bounds(month)
+        rows = (
+            self.transaction_repository.filter_analytical(
+                user__in=scope_users,
+                account__currency=currency,
+                category_id__in=list(category_by_id),
+                date__gte=start,
+                date__lte=end,
+            )
+            .values('category_id', 'type')
+            .annotate(total=Sum('amount'))
+        )
+        totals: dict[int, Decimal] = defaultdict(lambda: Decimal(0))
+        for row in rows:
+            category = category_by_id.get(row['category_id'])
+            if category is None or category.type != row['type']:
+                continue
+            totals[row['category_id']] += Decimal(str(row['total'] or 0))
+        _parent_by_id, children_by_id = category_tree_maps_from_categories(
+            categories,
+        )
+        roots = [
+            category
+            for category in categories
+            if category.parent_category_id is None
+            or category.parent_category_id not in category_by_id
+        ]
+        entries: list[AutofillEntryDict] = []
+        for root in roots:
+            root_entries, _root_activity = self._collect_avg_entries(
+                root.pk,
+                category_by_id,
+                children_by_id,
+                totals,
+            )
+            entries.extend(root_entries)
+        entries.sort(key=lambda entry: (entry['name'], entry['category_id']))
+        return entries, None
+
+    def _existing_target_category_ids(
+        self,
+        scope_users: list[User],
+        month: date,
+        currency: str,
+    ) -> set[int]:
+        return set(
+            self.budget_repository.filter(
+                user__in=scope_users,
+                period=month,
+                currency=currency,
+                category__isnull=False,
+                amount_limit__gt=constants.ZERO,
+            ).values_list('category_id', flat=True),
+        )
+
+    def _filter_empty_only_entries(
+        self,
+        entries: list[AutofillEntryDict],
+        target_category_ids: set[int],
+        scope_users: list[User],
+    ) -> list[AutofillEntryDict]:
+        if not entries:
+            return []
+        parent_by_id, children_by_id = category_tree_maps(scope_users)
+        occupied = set(target_category_ids)
+        accepted: list[AutofillEntryDict] = []
+        for entry in entries:
+            category_id = entry['category_id']
+            if category_id in occupied:
+                continue
+            conflicts = (
+                ancestor_ids(category_id, parent_by_id)
+                | subtree_ids(category_id, children_by_id)
+            ) - {category_id}
+            if conflicts & occupied:
+                continue
+            accepted.append(entry)
+            occupied.add(category_id)
+        return accepted
+
+    def _autofill_targets(
+        self,
+        *,
+        user: User,
+        month: date,
+        currency: str,
+        source: str,
+        mode: str,
+        scope_users: list[User],
+        group: Group | None,
+        is_family: bool,
+    ) -> tuple[list[AutofillEntryDict], Decimal | None, int | None, bool]:
+        if source == constants.BUDGET_AUTOFILL_SOURCE_PREVIOUS_MONTH:
+            source_entries, source_overall = self._previous_month_source(
+                user=user,
+                month=month,
+                currency=currency,
+                scope_users=scope_users,
+                group=group,
+                is_family=is_family,
+            )
+        else:
+            source_entries, source_overall = self._avg_3m_source(
+                month=month,
+                currency=currency,
+                scope_users=scope_users,
+            )
+        source_overall_limit = (
+            source_overall.amount_limit
+            if source_overall is not None
+            and source_overall.amount_limit > constants.ZERO
+            else None
+        )
+        source_empty = not source_entries and source_overall_limit is None
+        if mode == constants.BUDGET_AUTOFILL_MODE_EMPTY_ONLY:
+            entries = self._filter_empty_only_entries(
+                source_entries,
+                self._existing_target_category_ids(
+                    scope_users,
+                    month,
+                    currency,
+                ),
+                scope_users,
+            )
+            overall_limit = source_overall_limit
+            overall_threshold = (
+                source_overall.alert_threshold
+                if overall_limit is not None and source_overall is not None
+                else None
+            )
+            if overall_limit is not None:
+                target_overall = self._overall_budget(
+                    user=user,
+                    is_family=is_family,
+                    group=group,
+                    period=month,
+                    currency=currency,
+                )
+                if (
+                    target_overall is not None
+                    and target_overall.amount_limit > constants.ZERO
+                ):
+                    overall_limit = None
+                    overall_threshold = None
+            return entries, overall_limit, overall_threshold, source_empty
+        if source_empty:
+            return [], None, None, source_empty
+        overall_threshold = (
+            source_overall.alert_threshold
+            if source_overall_limit is not None and source_overall is not None
+            else None
+        )
+        return (
+            list(source_entries),
+            source_overall_limit,
+            overall_threshold,
+            source_empty,
+        )
+
+    def _existing_category_totals(
+        self,
+        scope_users: list[User],
+        month: date,
+        currency: str,
+    ) -> tuple[Decimal, Decimal]:
+        categories = list(
+            Category.objects.filter(
+                user__in=scope_users,
+                type__in=(TransactionType.EXPENSE, TransactionType.INCOME),
+                system_kind='',
+            ).only('id', 'parent_category_id', 'type'),
+        )
+        category_by_id = {category.pk: category for category in categories}
+        if not category_by_id:
+            return Decimal(0), Decimal(0)
+        _parent_by_id, children_by_id = category_tree_maps_from_categories(
+            categories,
+        )
+        budgets = [
+            budget
+            for budget in self.budget_repository.filter(
+                user__in=scope_users,
+                category_id__in=list(category_by_id),
+                period=month,
+                currency=currency,
+                amount_limit__gt=constants.ZERO,
+            )
+            if budget.category_id in category_by_id
+        ]
+        effective = drop_shadowed_category_budgets(budgets, children_by_id)
+        expense_total = Decimal(0)
+        income_total = Decimal(0)
+        for budget in effective:
+            category_id = budget.category_id
+            if category_id is None:
+                continue
+            category = category_by_id.get(category_id)
+            if category is None:
+                continue
+            if category.type == TransactionType.EXPENSE:
+                expense_total += budget.amount_limit
+            else:
+                income_total += budget.amount_limit
+        return expense_total, income_total
+
+    def _replace_all_reset_info(
+        self,
+        *,
+        user: User,
+        month: date,
+        currency: str,
+        scope_users: list[User],
+        group: Group | None,
+        is_family: bool,
+        entries: list[AutofillEntryDict],
+        overall_limit: Decimal | None,
+        source_empty: bool,
+    ) -> tuple[int, bool]:
+        if source_empty:
+            return 0, False
+        accepted_ids = {entry['category_id'] for entry in entries}
+        existing_category_ids = list(
+            self.budget_repository.filter(
+                user__in=scope_users,
+                period=month,
+                currency=currency,
+                category__isnull=False,
+                amount_limit__gt=constants.ZERO,
+            ).values_list('category_id', flat=True),
+        )
+        reset_count = sum(
+            1
+            for category_id in existing_category_ids
+            if category_id not in accepted_ids
+        )
+        existing_overall = self._overall_budget(
+            user=user,
+            is_family=is_family,
+            group=group,
+            period=month,
+            currency=currency,
+        )
+        overall_reset = (
+            overall_limit is None
+            and existing_overall is not None
+            and existing_overall.amount_limit > constants.ZERO
+        )
+        return reset_count, overall_reset
+
+    def _build_autofill_plan(
+        self,
+        *,
+        user: User,
+        month: date,
+        currency: str,
+        source: str,
+        mode: str,
+        scope_users: list[User],
+        group: Group | None,
+        is_family: bool,
+    ) -> BudgetAutofillPreviewDict:
+        if user is None:
+            raise BudgetDataError('User is required.')
+        if month is None:
+            raise BudgetDataError('Month is required.')
+        if source not in constants.BUDGET_AUTOFILL_SOURCES:
+            raise BudgetDataError('Invalid autofill source.')
+        if mode not in constants.BUDGET_AUTOFILL_MODES:
+            raise BudgetDataError('Invalid autofill mode.')
+        if is_family and group is None:
+            raise BudgetDataError(_('Семейная группа недоступна.'))
+        normalized_month = month.replace(day=1)
+        entries, overall_limit, overall_threshold, source_empty = (
+            self._autofill_targets(
+                user=user,
+                month=normalized_month,
+                currency=currency,
+                source=source,
+                mode=mode,
+                scope_users=scope_users,
+                group=group,
+                is_family=is_family,
+            )
+        )
+        expense_entries = [
+            entry
+            for entry in entries
+            if entry['type'] == TransactionType.EXPENSE
+        ]
+        income_entries = [
+            entry
+            for entry in entries
+            if entry['type'] == TransactionType.INCOME
+        ]
+        added_expense = sum(
+            (entry['amount_limit'] for entry in expense_entries),
+            Decimal(0),
+        )
+        added_income = sum(
+            (entry['amount_limit'] for entry in income_entries),
+            Decimal(0),
+        )
+        existing_expense, existing_income = self._existing_category_totals(
+            scope_users,
+            normalized_month,
+            currency,
+        )
+        if mode == constants.BUDGET_AUTOFILL_MODE_EMPTY_ONLY:
+            expense_total = existing_expense + added_expense
+            income_total = existing_income + added_income
+        elif source_empty:
+            expense_total = existing_expense
+            income_total = existing_income
+        else:
+            expense_total = added_expense
+            income_total = added_income
+        reset_categories_count = 0
+        overall_reset = False
+        if mode == constants.BUDGET_AUTOFILL_MODE_REPLACE_ALL:
+            reset_categories_count, overall_reset = (
+                self._replace_all_reset_info(
+                    user=user,
+                    month=normalized_month,
+                    currency=currency,
+                    scope_users=scope_users,
+                    group=group,
+                    is_family=is_family,
+                    entries=entries,
+                    overall_limit=overall_limit,
+                    source_empty=source_empty,
+                )
+            )
+        overall_target = None
+        if overall_limit is not None:
+            overall_target = 'group' if is_family else 'user'
+        return {
+            'month': normalized_month,
+            'currency': currency,
+            'source': source,
+            'mode': mode,
+            'categories_count': len(entries),
+            'expense_count': len(expense_entries),
+            'income_count': len(income_entries),
+            'expense_total': expense_total,
+            'income_total': income_total,
+            'overall_limit': overall_limit,
+            'overall_alert_threshold': overall_threshold,
+            'overall_target': overall_target,
+            'overall_applied': overall_limit is not None,
+            'reset_categories_count': reset_categories_count,
+            'overall_reset': overall_reset,
+            'entries': entries,
+            'source_empty': source_empty,
+        }
+
+    def _reset_replace_all_budgets(
+        self,
+        *,
+        plan: BudgetAutofillPreviewDict,
+        user: User,
+        month: date,
+        currency: str,
+        scope_users: list[User],
+        group: Group | None,
+        is_family: bool,
+    ) -> None:
+        accepted_ids = {entry['category_id'] for entry in plan['entries']}
+        existing = list(
+            self.budget_repository.filter(
+                user__in=scope_users,
+                period=month,
+                currency=currency,
+                category__isnull=False,
+                amount_limit__gt=constants.ZERO,
+            ),
+        )
+        for budget in existing:
+            if (
+                budget.category_id in accepted_ids
+                or budget.user is None
+                or budget.category_id is None
+            ):
+                continue
+            self.budget_repository.zero_category_budgets(
+                user=budget.user,
+                category_ids=[budget.category_id],
+                period=month,
+                currency=currency,
+            )
+        if plan['overall_limit'] is not None:
+            return
+        if is_family and group is not None:
+            self.budget_repository.zero_overall_budget_for_group(
+                group,
+                month,
+                currency,
+            )
+            return
+        self.budget_repository.zero_overall_budget_for_user(
+            user,
+            month,
+            currency,
+        )
+
+    def _write_autofill_overall(
+        self,
+        *,
+        plan: BudgetAutofillPreviewDict,
+        user: User,
+        month: date,
+        currency: str,
+        group: Group | None,
+        is_family: bool,
+    ) -> bool:
+        overall_limit = plan['overall_limit']
+        if overall_limit is None:
+            return False
+        threshold = plan['overall_alert_threshold'] or constants.EIGHTY
+        is_empty_only = (
+            plan['mode'] == constants.BUDGET_AUTOFILL_MODE_EMPTY_ONLY
+        )
+        if is_family and group is not None:
+            if is_empty_only:
+                return (
+                    self.budget_repository.upsert_overall_budget_for_group_if_empty(
+                        group=group,
+                        period=month,
+                        currency=currency,
+                        amount_limit=overall_limit,
+                        alert_threshold=threshold,
+                    )
+                    is not None
+                )
+            self.budget_repository.upsert_overall_budget_for_group(
+                group=group,
+                period=month,
+                currency=currency,
+                amount_limit=overall_limit,
+                alert_threshold=threshold,
+            )
+            return True
+        if is_empty_only:
+            return (
+                self.budget_repository.upsert_overall_budget_for_user_if_empty(
+                    user=user,
+                    period=month,
+                    currency=currency,
+                    amount_limit=overall_limit,
+                    alert_threshold=threshold,
+                )
+                is not None
+            )
+        self.budget_repository.upsert_overall_budget_for_user(
+            user=user,
+            period=month,
+            currency=currency,
+            amount_limit=overall_limit,
+            alert_threshold=threshold,
+        )
+        return True
+
+    def _apply_autofill_plan(
+        self,
+        *,
+        plan: BudgetAutofillPreviewDict,
+        user: User,
+        month: date,
+        currency: str,
+        scope_users: list[User],
+        group: Group | None,
+        is_family: bool,
+    ) -> bool:
+        if plan['mode'] == constants.BUDGET_AUTOFILL_MODE_REPLACE_ALL:
+            self._reset_replace_all_budgets(
+                plan=plan,
+                user=user,
+                month=month,
+                currency=currency,
+                scope_users=scope_users,
+                group=group,
+                is_family=is_family,
+            )
+        accepted_ids = {entry['category_id'] for entry in plan['entries']}
+        category_by_id = {
+            category.pk: category
+            for category in Category.objects.select_related('user').filter(
+                pk__in=accepted_ids,
+            )
+        }
+        for entry in plan['entries']:
+            category = category_by_id.get(entry['category_id'])
+            if category is None:
+                continue
+            self.budget_repository.upsert_category_budget(
+                user=category.user,
+                category=category,
+                period=month,
+                currency=currency,
+                amount_limit=entry['amount_limit'],
+                alert_threshold=entry['alert_threshold'],
+            )
+        return self._write_autofill_overall(
+            plan=plan,
+            user=user,
+            month=month,
+            currency=currency,
+            group=group,
+            is_family=is_family,
+        )
+
+    def preview_autofill(
+        self,
+        user: User,
+        month: date,
+        currency: str,
+        *,
+        source: str,
+        mode: str = constants.BUDGET_AUTOFILL_MODE_EMPTY_ONLY,
+        users: Iterable[User] | None = None,
+        group: Group | None = None,
+        family_scope: bool = False,
+    ) -> BudgetAutofillPreviewDict:
+        """Preview an autofill plan without writing anything."""
+        scope_users = _scope_users(user, users)
+        is_family = (
+            family_scope
+            or group is not None
+            or any(member.pk != user.pk for member in scope_users)
+        )
+        return self._build_autofill_plan(
+            user=user,
+            month=month,
+            currency=currency,
+            source=source,
+            mode=mode,
+            scope_users=scope_users,
+            group=group,
+            is_family=is_family,
+        )
+
+    def apply_autofill(
+        self,
+        user: User,
+        month: date,
+        currency: str,
+        *,
+        source: str,
+        mode: str = constants.BUDGET_AUTOFILL_MODE_EMPTY_ONLY,
+        users: Iterable[User] | None = None,
+        group: Group | None = None,
+        family_scope: bool = False,
+    ) -> BudgetAutofillPreviewDict:
+        """Apply an autofill plan atomically and return the applied plan."""
+        scope_users = _scope_users(user, users)
+        is_family = (
+            family_scope
+            or group is not None
+            or any(member.pk != user.pk for member in scope_users)
+        )
+        normalized_month = month.replace(day=1)
+        with transaction.atomic():
+            list(
+                Category.objects.select_for_update()
+                .filter(user__in=scope_users)
+                .order_by('pk')
+                .values_list('pk', flat=True),
+            )
+            list(
+                self.budget_repository.filter(
+                    user__in=scope_users,
+                    period=normalized_month,
+                    currency=currency,
+                )
+                .select_for_update(of=('self',))
+                .order_by('pk')
+                .values_list('pk', flat=True),
+            )
+            if is_family and group is not None:
+                list(
+                    self.budget_repository.filter(
+                        group=group,
+                        user__isnull=True,
+                        category__isnull=True,
+                        period=normalized_month,
+                        currency=currency,
+                    )
+                    .select_for_update(of=('self',))
+                    .order_by('pk')
+                    .values_list('pk', flat=True),
+                )
+            plan = self._build_autofill_plan(
+                user=user,
+                month=normalized_month,
+                currency=currency,
+                source=source,
+                mode=mode,
+                scope_users=scope_users,
+                group=group,
+                is_family=is_family,
+            )
+            if not plan['source_empty']:
+                plan['overall_applied'] = self._apply_autofill_plan(
+                    plan=plan,
+                    user=user,
+                    month=normalized_month,
+                    currency=currency,
+                    scope_users=scope_users,
+                    group=group,
+                    is_family=is_family,
+                )
+            else:
+                plan['overall_applied'] = False
+        return plan
+
     def _tree_facts(
         self,
         scope_users: list[User],
@@ -785,14 +1587,16 @@ class BudgetService:
             end=end,
             currency=currency,
         )
-        avg_start, avg_end = _avg_3m_bounds(normalized_month)
-        avg_totals = self._tree_facts(
-            scope_users,
-            category_by_id,
-            start=avg_start,
-            end=avg_end,
-            currency=currency,
-        )
+        avg_totals: dict[int, Decimal] = {}
+        if normalized_month >= constants.BUDGET_AUTOFILL_MIN_MONTH_AVG_3M:
+            avg_start, avg_end = _avg_3m_bounds(normalized_month)
+            avg_totals = self._tree_facts(
+                scope_users,
+                category_by_id,
+                start=avg_start,
+                end=avg_end,
+                currency=currency,
+            )
         expense_categories = self._build_month_tree(
             expense_roots,
             children_by_parent,

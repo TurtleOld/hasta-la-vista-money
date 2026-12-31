@@ -6,6 +6,7 @@ from decimal import Decimal
 
 from django.contrib.auth.models import Group
 from django.core.exceptions import ValidationError
+from django.db import IntegrityError, transaction
 from django.db.models import Q, QuerySet
 from django.db.models.functions import TruncMonth
 from django.utils import timezone
@@ -197,6 +198,68 @@ class BudgetRepository:
         )
         return budget
 
+    def _upsert_overall_budget_if_empty(
+        self,
+        queryset: QuerySet[Budget],
+        create_kwargs: dict[str, object],
+        *,
+        amount_limit: Decimal,
+        alert_threshold: int | None,
+    ) -> Budget | None:
+        update_kwargs: dict[str, object] = {
+            'amount_limit': amount_limit,
+            'updated_at': timezone.now(),
+        }
+        if alert_threshold is not None:
+            update_kwargs['alert_threshold'] = alert_threshold
+        updated = queryset.filter(amount_limit=Decimal(0)).update(
+            **update_kwargs,
+        )
+        if updated:
+            return queryset.first()
+        if queryset.exists():
+            return None
+        payload = dict(create_kwargs)
+        payload['amount_limit'] = amount_limit
+        if alert_threshold is not None:
+            payload['alert_threshold'] = alert_threshold
+        try:
+            with transaction.atomic():
+                return Budget.objects.create(**payload)
+        except IntegrityError:
+            if queryset.exists():
+                return None
+            raise
+
+    def upsert_overall_budget_for_user_if_empty(
+        self,
+        user: User,
+        period: date,
+        currency: str,
+        *,
+        amount_limit: Decimal,
+        alert_threshold: int | None = None,
+    ) -> Budget | None:
+        normalized = period.replace(day=1)
+        return self._upsert_overall_budget_if_empty(
+            Budget.objects.filter(
+                user=user,
+                group__isnull=True,
+                category__isnull=True,
+                period=normalized,
+                currency=currency,
+            ),
+            {
+                'user': user,
+                'group': None,
+                'category': None,
+                'period': normalized,
+                'currency': currency,
+            },
+            amount_limit=amount_limit,
+            alert_threshold=alert_threshold,
+        )
+
     def get_overall_budget_for_group(
         self,
         group: Group,
@@ -252,6 +315,35 @@ class BudgetRepository:
             defaults=defaults,
         )
         return budget
+
+    def upsert_overall_budget_for_group_if_empty(
+        self,
+        group: Group,
+        period: date,
+        currency: str,
+        *,
+        amount_limit: Decimal,
+        alert_threshold: int | None = None,
+    ) -> Budget | None:
+        normalized = period.replace(day=1)
+        return self._upsert_overall_budget_if_empty(
+            Budget.objects.filter(
+                group=group,
+                user__isnull=True,
+                category__isnull=True,
+                period=normalized,
+                currency=currency,
+            ),
+            {
+                'user': None,
+                'group': group,
+                'category': None,
+                'period': normalized,
+                'currency': currency,
+            },
+            amount_limit=amount_limit,
+            alert_threshold=alert_threshold,
+        )
 
     @staticmethod
     def _zero_budgets(queryset: QuerySet[Budget]) -> int:

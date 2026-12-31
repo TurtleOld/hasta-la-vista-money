@@ -1,0 +1,118 @@
+{% load i18n comma %}
+
+<div id="budget-month-workspace">
+    {% if autofill_notice %}
+        <p id="budget-autofill-result" class="budget-notice" role="status">{{ autofill_notice }}</p>
+    {% endif %}
+    <form
+        id="budget-overall-form"
+        class="budget-limit-form budget-overall-form"
+        hx-history="false"
+        hx-post="{% url 'budget:save_limit' %}"
+        hx-trigger="change delay:250ms"
+        hx-include="closest form"
+        hx-target="#budget-overall-status"
+        hx-swap="outerHTML"
+    >
+        {% csrf_token %}
+        <input type="hidden" name="month" value="{{ selected_month|date:'Y-m-d' }}">
+        <input type="hidden" name="category_id" value="">
+        <input type="hidden" name="scope" value="{{ budget_scope }}">
+        {% if selected_group_id %}<input type="hidden" name="group_id" value="{{ selected_group_id }}">{% endif %}
+        <input type="hidden" name="owner" value="{{ selected_owner }}">
+        <input type="hidden" name="currency" value="{{ analytics_currency.currency }}">
+        <input type="hidden" name="alert_threshold" value="{{ overall_progress.alert_threshold }}">
+        <label class="budget-limit-field">
+            <span>{% translate 'Общий потолок расходов' %}</span>
+            <input
+                id="budget-overall-input"
+                type="text"
+                inputmode="decimal"
+                name="amount_limit"
+                value="{% if overall_progress.limit %}{{ overall_progress.limit|comma }}{% endif %}"
+                placeholder="0"
+                autocomplete="off"
+            >
+            <span data-budget-amount-error role="alert" class="budget-field-error"></span>
+        </label>
+        {% include 'budget/partials/_overall_status.html' %}
+    </form>
+
+    {% include 'budget/partials/_month_summary.html' %}
+
+    {% if show_autofill_hint %}
+        <section class="budget-autofill-hint" aria-labelledby="budget-autofill-hint-title">
+            <div class="budget-autofill-hint-text">
+                <h2 id="budget-autofill-hint-title" class="budget-panel-title">{% translate 'Бюджет на этот месяц ещё не заполнен' %}</h2>
+                <p>{% translate 'Заполните его в один клик по прошлому месяцу или по среднему факту за 3 завершённых месяца.' %}</p>
+            </div>
+            {% if can_autofill %}
+                <div class="budget-autofill-hint-actions">
+                    <button
+                        type="button"
+                        class="budget-button budget-button-primary"
+                        hx-get="{% url 'budget:autofill_preview' %}?month={{ selected_month|date:'Y-m-d' }}&source=previous_month&mode=empty_only&scope={{ budget_scope }}{% if selected_group_id %}&group_id={{ selected_group_id }}{% endif %}&owner={{ selected_owner }}&currency={{ analytics_currency.currency }}"
+                        hx-target="#budget-autofill-dialog"
+                        hx-swap="innerHTML"
+                        hx-history="false"
+                    >{% translate 'Заполнить как в прошлом месяце' %}</button>
+                    <button
+                        type="button"
+                        class="budget-button budget-button-secondary"
+                        hx-get="{% url 'budget:autofill_preview' %}?month={{ selected_month|date:'Y-m-d' }}&source=avg_3m&mode=empty_only&scope={{ budget_scope }}{% if selected_group_id %}&group_id={{ selected_group_id }}{% endif %}&owner={{ selected_owner }}&currency={{ analytics_currency.currency }}"
+                        hx-target="#budget-autofill-dialog"
+                        hx-swap="innerHTML"
+                        hx-history="false"
+                    >{% translate 'Заполнить по среднему за 3 мес.' %}</button>
+                </div>
+            {% else %}
+                <p class="budget-autofill-group-required">{% translate 'Выберите семейную группу, чтобы заполнить бюджет.' %}</p>
+            {% endif %}
+        </section>
+    {% endif %}
+
+    <main class="budget-workspace">
+        <section class="budget-panel budget-tree-panel">
+            <div class="budget-panel-head">
+                <div>
+                    <p class="budget-kicker">{% translate 'Расходы' %}</p>
+                    <h2 class="budget-panel-title">{% translate 'Категории расходов' %}</h2>
+                </div>
+                <span class="budget-panel-totals">
+                    {{ month_budget.expense_fact|comma }} / {{ month_budget.expense_plan|comma }} {{ analytics_currency.currency }}
+                </span>
+            </div>
+            <div class="budget-tree-list">
+                {% for item in month_budget.expense_categories %}
+                    {% include 'budget/partials/_month_category_node.html' with item=item is_income=False %}
+                {% empty %}
+                    <div class="budget-empty">{% translate 'Создайте категории расходов, чтобы настроить бюджет.' %}</div>
+                {% endfor %}
+            </div>
+        </section>
+
+        <section class="budget-panel budget-income-panel">
+            <details class="budget-income-details">
+                <summary class="budget-panel-head budget-income-summary">
+                    <div>
+                        <p class="budget-kicker">{% translate 'Доходы' %}</p>
+                        <h2 class="budget-panel-title">{% translate 'План доходов' %}</h2>
+                    </div>
+                    <span class="budget-panel-totals">
+                        {{ month_budget.income_fact|comma }} / {{ month_budget.income_plan|comma }} {{ analytics_currency.currency }}
+                    </span>
+                </summary>
+                <div class="budget-tree-list budget-income-list">
+                    {% for item in month_budget.income_categories %}
+                        {% include 'budget/partials/_month_category_node.html' with item=item is_income=True %}
+                    {% empty %}
+                        <div class="budget-empty">{% translate 'Создайте категории доходов, чтобы задать планы.' %}</div>
+                    {% endfor %}
+                </div>
+            </details>
+        </section>
+    </main>
+</div>
+{% if clear_autofill_dialog %}
+    <div id="budget-autofill-dialog" hx-swap-oob="true"></div>
+{% endif %}

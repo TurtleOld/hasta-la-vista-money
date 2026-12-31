@@ -14,6 +14,7 @@ from hasta_la_vista_money.budget.services.budget import (
     AggregateExpenseTableDict,
     AggregateIncomeApiDict,
     AggregateIncomeTableDict,
+    BudgetAutofillPreviewDict,
     BudgetLimitOverviewDict,
     BudgetMatrixDict,
     BudgetTrendsDict,
@@ -48,6 +49,32 @@ class BudgetServiceProtocol(Protocol):
         amount_limit: Decimal,
         alert_threshold: int | None = None,
     ) -> Budget: ...
+
+    def preview_autofill(
+        self,
+        user: User,
+        month: date,
+        currency: str,
+        *,
+        source: str,
+        mode: str = ...,
+        users: Iterable[User] | None = None,
+        group: Group | None = None,
+        family_scope: bool = False,
+    ) -> BudgetAutofillPreviewDict: ...
+
+    def apply_autofill(
+        self,
+        user: User,
+        month: date,
+        currency: str,
+        *,
+        source: str,
+        mode: str = ...,
+        users: Iterable[User] | None = None,
+        group: Group | None = None,
+        family_scope: bool = False,
+    ) -> BudgetAutofillPreviewDict: ...
 
     def aggregate_budget_limit_overview(
         self,

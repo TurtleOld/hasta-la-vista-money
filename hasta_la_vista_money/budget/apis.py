@@ -1,12 +1,16 @@
 """DRF API views for budget app."""
 
+from collections.abc import Mapping
 from datetime import date
 from decimal import Decimal
 from json import dumps
 from typing import TYPE_CHECKING, Any, cast
 
+from django.contrib.auth.models import Group
 from django.core.exceptions import ValidationError as FormValidationError
-from django.shortcuts import get_object_or_404
+from django.http import Http404, HttpResponse
+from django.shortcuts import get_object_or_404, render
+from django.utils.translation import gettext as _
 from drf_spectacular.openapi import AutoSchema
 from drf_spectacular.utils import (
     OpenApiResponse,
@@ -14,7 +18,7 @@ from drf_spectacular.utils import (
 )
 from rest_framework import status
 from rest_framework.authentication import SessionAuthentication
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
@@ -27,6 +31,10 @@ from hasta_la_vista_money.authentication.authentication import (
 )
 from hasta_la_vista_money.budget.models import Budget
 from hasta_la_vista_money.budget.serializers import BudgetCurrencySerializer
+from hasta_la_vista_money.budget.services.budget import (
+    BudgetAutofillPreviewDict,
+    BudgetDataError,
+)
 from hasta_la_vista_money.budget.views import (
     _budget_group_for_write,
     _explicit_budget_group,
@@ -34,6 +42,7 @@ from hasta_la_vista_money.budget.views import (
     _validate_requested_budget_scope,
     parse_budget_month,
     render_budget_matrix_save_response,
+    render_month_autofill_response,
     render_month_budget_save_response,
 )
 from hasta_la_vista_money.core.decimal_fields import DecimalField
@@ -47,6 +56,10 @@ from hasta_la_vista_money.finance_account.analytics_currency import (
 )
 from hasta_la_vista_money.transactions.models import Category
 from hasta_la_vista_money.users.models import User
+from hasta_la_vista_money.users.services.groups import (
+    readable_groups,
+    readable_users,
+)
 
 if TYPE_CHECKING:
     from django.http import HttpRequest
@@ -133,6 +146,170 @@ def _requested_currency(request: Request, users: list[User]) -> str:
             remember=False,
         ).currency,
     )
+
+
+def _autofill_param(request: Request, name: str) -> Any:
+    if getattr(request, 'method', 'GET') != 'GET':
+        data = request.data
+        if not isinstance(data, Mapping):
+            raise ValidationError(
+                detail=_('Некорректный формат данных запроса.'),
+                code='invalid_request_data',
+            )
+        if name in data:
+            return data.get(name)
+    return request.query_params.get(name)
+
+
+def _autofill_request_params(request: Request) -> tuple[date, str, str]:
+    month = parse_budget_month(_autofill_param(request, 'month'))
+    if month is None:
+        raise ValidationError(
+            detail=_(
+                'Некорректный формат месяца. '
+                'Ожидается ISO-формат (YYYY-MM или YYYY-MM-DD).',
+            ),
+            code='invalid_month_format',
+        )
+    source = str(
+        _autofill_param(request, 'source')
+        or constants.BUDGET_AUTOFILL_SOURCE_PREVIOUS_MONTH,
+    )
+    if source not in constants.BUDGET_AUTOFILL_SOURCES:
+        raise ValidationError(
+            detail=_('Некорректный источник заполнения.'),
+            code='invalid_autofill_source',
+        )
+    mode = str(
+        _autofill_param(request, 'mode')
+        or constants.BUDGET_AUTOFILL_MODE_EMPTY_ONLY,
+    )
+    if mode not in constants.BUDGET_AUTOFILL_MODES:
+        raise ValidationError(
+            detail=_('Некорректный режим заполнения.'),
+            code='invalid_autofill_mode',
+        )
+    min_month = (
+        constants.BUDGET_AUTOFILL_MIN_MONTH_PREVIOUS
+        if source == constants.BUDGET_AUTOFILL_SOURCE_PREVIOUS_MONTH
+        else constants.BUDGET_AUTOFILL_MIN_MONTH_AVG_3M
+    )
+    if month < min_month:
+        raise ValidationError(
+            detail=_('Некорректный месяц для выбранного источника.'),
+            code='invalid_autofill_month_range',
+        )
+    return month, source, mode
+
+
+def _autofill_scope(
+    user: User,
+    request: Request,
+) -> tuple[str, list[User], Group | None, str | None]:
+    raw_scope = str(_autofill_param(request, 'scope') or 'my').strip()
+    if raw_scope not in {'my', constants.FAMILY_SCOPE}:
+        raise ValidationError(
+            detail=_('Некорректная область бюджета.'),
+            code='invalid_scope',
+        )
+    raw_group_id = _autofill_param(request, 'group_id')
+    group_pk = None
+    if raw_group_id not in (None, ''):
+        group_pk = positive_int(str(raw_group_id))
+        if group_pk is None:
+            raise ValidationError(
+                detail=_('Некорректное значение group_id.'),
+                code='invalid_group_id',
+            )
+    if raw_scope == 'my':
+        if group_pk is not None:
+            raise ValidationError(
+                detail=_('Группа не разрешена для личного бюджета.'),
+                code='invalid_group_id',
+            )
+        return 'my', [user], None, None
+    groups = list(readable_groups(user))
+    if group_pk is not None:
+        group = next((item for item in groups if item.pk == group_pk), None)
+        if group is None:
+            raise Http404(_('Группа не найдена или недоступна.'))
+        users = readable_users(user, str(group.pk)) or [user]
+        return constants.FAMILY_SCOPE, users, group, str(group.pk)
+    if not groups:
+        raise PermissionDenied(_('Семейная группа недоступна.'))
+    if len(groups) > 1:
+        raise ValidationError(
+            detail=_('Выберите семейную группу.'),
+            code='family_group_required',
+        )
+    group = groups[0]
+    users = readable_users(user, str(group.pk)) or [user]
+    return constants.FAMILY_SCOPE, users, group, str(group.pk)
+
+
+def _autofill_currency(request: Request, users: list[User]) -> str:
+    raw = _autofill_param(request, 'currency')
+    serializer = BudgetCurrencySerializer(
+        data={'currency': raw} if raw is not None else {},
+    )
+    serializer.is_valid(raise_exception=True)
+    return str(
+        serializer.validated_data.get('currency')
+        or get_analytics_currency(
+            cast('HttpRequest', request),
+            users,
+            remember=False,
+        ).currency,
+    )
+
+
+def _autofill_preview_payload(
+    preview: BudgetAutofillPreviewDict,
+) -> dict[str, Any]:
+    return {
+        'month': preview['month'].isoformat(),
+        'currency': preview['currency'],
+        'source': preview['source'],
+        'mode': preview['mode'],
+        'categories_count': preview['categories_count'],
+        'expense_count': preview['expense_count'],
+        'income_count': preview['income_count'],
+        'expense_total': str(preview['expense_total']),
+        'income_total': str(preview['income_total']),
+        'overall_limit': (
+            str(preview['overall_limit'])
+            if preview['overall_limit'] is not None
+            else None
+        ),
+        'overall_alert_threshold': preview['overall_alert_threshold'],
+        'overall_target': preview['overall_target'],
+        'overall_applied': preview['overall_applied'],
+        'reset_categories_count': preview['reset_categories_count'],
+        'overall_reset': preview['overall_reset'],
+        'source_empty': preview['source_empty'],
+        'entries': [
+            {
+                'category_id': entry['category_id'],
+                'name': entry['name'],
+                'type': entry['type'],
+                'amount_limit': str(entry['amount_limit']),
+                'alert_threshold': entry['alert_threshold'],
+            }
+            for entry in preview['entries']
+        ],
+    }
+
+
+def _autofill_notice(preview: BudgetAutofillPreviewDict) -> str:
+    if preview['source_empty']:
+        return _('В источнике нет данных для заполнения.')
+    if preview['categories_count'] == 0 and not preview['overall_applied']:
+        return _('Все бюджеты уже заполнены.')
+    if preview['categories_count'] > 0:
+        return _('Заполнено категорий: %(count)d.') % {
+            'count': preview['categories_count'],
+        }
+    return _('Общий потолок заполнен.')
 
 
 @extend_schema(
@@ -467,3 +644,156 @@ class SaveBudgetLimitAPIView(APIView, UserAuthMixin, FormErrorHandlingMixin):
             amount_limit=amount_limit,
             alert_threshold=alert_threshold,
         )
+
+
+@extend_schema(
+    tags=['budget'],
+    summary='Предпросмотр быстрого заполнения месяца',
+    description=(
+        'Возвращает количество категорий и итоговые суммы заполнения месяца'
+    ),
+    responses={
+        200: OpenApiResponse(description='Предпросмотр заполнения'),
+        400: OpenApiResponse(description='Неверные параметры запроса'),
+    },
+)
+class AutofillPreviewAPIView(APIView, UserAuthMixin, FormErrorHandlingMixin):
+    """HTMX/JSON preview of a month autofill plan."""
+
+    schema = AutoSchema()
+    authentication_classes = (CookieJWTAuthentication, SessionAuthentication)
+    permission_classes = (IsAuthenticated,)
+    throttle_classes = (UserRateThrottle,)
+
+    def get(
+        self,
+        request: Request,
+        *args: Any,
+        **kwargs: Any,
+    ) -> Response | Any:
+        if str(_autofill_param(request, 'close') or '') == '1':
+            return HttpResponse()
+        user = cast('User', request.user)
+        month, source, mode = _autofill_request_params(request)
+        budget_scope, scope_users, group, group_id = _autofill_scope(
+            user,
+            request,
+        )
+        currency = _autofill_currency(request, scope_users)
+        container = cast('RequestWithContainer', request).container
+        service = cast(
+            'BudgetServiceProtocol',
+            container.budget.budget_service(),
+        )
+        try:
+            preview = service.preview_autofill(
+                user=user,
+                month=month,
+                currency=currency,
+                source=source,
+                mode=mode,
+                users=scope_users,
+                group=group,
+                family_scope=budget_scope == constants.FAMILY_SCOPE,
+            )
+        except BudgetDataError as error:
+            raise ValidationError(
+                detail=str(error),
+                code='invalid_autofill',
+            ) from error
+        if _is_htmx_request(request):
+            return render(
+                request,
+                'budget/partials/_autofill_dialog.html',
+                {
+                    'preview': preview,
+                    'month': month,
+                    'source': source,
+                    'mode': mode,
+                    'scope': budget_scope,
+                    'group_id': group_id or '',
+                    'owner': str(_autofill_param(request, 'owner') or ''),
+                    'currency': currency,
+                    'can_apply': (
+                        not preview['source_empty']
+                        and (
+                            preview['categories_count'] > 0
+                            or preview['overall_limit'] is not None
+                        )
+                    ),
+                },
+            )
+        return Response(
+            _autofill_preview_payload(preview),
+            status=status.HTTP_200_OK,
+        )
+
+
+@extend_schema(
+    tags=['budget'],
+    summary='Применить быстрое заполнение месяца',
+    description=('Заполняет бюджеты выбранного месяца по источнику и режиму'),
+    responses={
+        200: OpenApiResponse(description='Заполнение применено'),
+        400: OpenApiResponse(description='Неверные параметры запроса'),
+    },
+)
+class AutofillApplyAPIView(APIView, UserAuthMixin, FormErrorHandlingMixin):
+    """Apply a month autofill plan and return the refreshed month."""
+
+    schema = AutoSchema()
+    authentication_classes = (CookieJWTAuthentication, SessionAuthentication)
+    permission_classes = (IsAuthenticated,)
+    throttle_classes = (UserRateThrottle,)
+
+    def post(
+        self,
+        request: Request,
+        *args: Any,
+        **kwargs: Any,
+    ) -> Response | Any:
+        user = cast('User', request.user)
+        month, source, mode = _autofill_request_params(request)
+        budget_scope, scope_users, group, group_id = _autofill_scope(
+            user,
+            request,
+        )
+        currency = _autofill_currency(request, scope_users)
+        container = cast('RequestWithContainer', request).container
+        service = cast(
+            'BudgetServiceProtocol',
+            container.budget.budget_service(),
+        )
+        try:
+            result = service.apply_autofill(
+                user=user,
+                month=month,
+                currency=currency,
+                source=source,
+                mode=mode,
+                users=scope_users,
+                group=group,
+                family_scope=budget_scope == constants.FAMILY_SCOPE,
+            )
+        except BudgetDataError as error:
+            raise ValidationError(
+                detail=str(error),
+                code='invalid_autofill',
+            ) from error
+        notice = _autofill_notice(result)
+        if _is_htmx_request(request):
+            return render_month_autofill_response(
+                request,
+                user=user,
+                selected_month=month,
+                budget_scope=budget_scope,
+                scope_users=scope_users,
+                selected_group=group,
+                selected_group_id=group_id,
+                currency=currency,
+                notice=notice,
+            )
+        payload = _autofill_preview_payload(result)
+        payload['message'] = notice
+        payload['success'] = not result['source_empty']
+        return Response(payload, status=status.HTTP_200_OK)
