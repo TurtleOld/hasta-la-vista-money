@@ -462,6 +462,60 @@ class MonthWorkspaceViewTest(TestCase):
         self.assertEqual(child_budget.amount_limit, Decimal('600.00'))
         self.assertEqual(parent_budget.amount_limit, Decimal('0.00'))
 
+    def test_save_limit_htmx_switches_child_limits_badge_oob(self) -> None:
+        month = date(2026, 2, 1)
+        Budget.objects.create(
+            user=self.user,
+            category=self.root,
+            period=month,
+            currency='RUB',
+            amount_limit=Decimal('1000.00'),
+        )
+        badge_id = f'budget-row-child-badge-{self.root.pk}'
+        badge_oob = rf'<span[^>]*id="{badge_id}"[^>]*hx-swap-oob="true"[^>]*>'
+
+        child_response = self.client.post(
+            reverse('budget:save_limit'),
+            {
+                'month': month.isoformat(),
+                'category_id': str(self.child.pk),
+                'amount_limit': '600',
+                'alert_threshold': '80',
+                'currency': 'RUB',
+                'scope': 'my',
+            },
+            HTTP_HX_REQUEST='true',
+        )
+
+        self.assertEqual(
+            child_response.status_code,
+            constants.SUCCESS_CODE,
+        )
+        self.assertRegex(child_response.content.decode(), badge_oob)
+        self.assertContains(child_response, 'budget-child-limits-badge')
+        self.assertContains(child_response, 'Сумма подкатегорий')
+
+        parent_response = self.client.post(
+            reverse('budget:save_limit'),
+            {
+                'month': month.isoformat(),
+                'category_id': str(self.root.pk),
+                'amount_limit': '900',
+                'alert_threshold': '80',
+                'currency': 'RUB',
+                'scope': 'my',
+            },
+            HTTP_HX_REQUEST='true',
+        )
+
+        self.assertEqual(
+            parent_response.status_code,
+            constants.SUCCESS_CODE,
+        )
+        self.assertRegex(parent_response.content.decode(), badge_oob)
+        self.assertNotContains(parent_response, 'budget-child-limits-badge')
+        self.assertNotContains(parent_response, 'Сумма подкатегорий')
+
     def test_save_overall_limit_htmx_updates_group_ceiling_and_summary_oob(
         self,
     ) -> None:

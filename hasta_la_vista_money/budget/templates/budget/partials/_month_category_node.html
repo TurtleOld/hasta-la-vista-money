@@ -16,8 +16,8 @@
             {% if show_owner_badges and item.owner_username %}
                 <span class="budget-owner-badge">{{ item.owner_username }}</span>
             {% endif %}
-            {% if item.has_child_limits %}
-                <span class="budget-child-limits-badge">{% translate 'Сумма подкатегорий' %}</span>
+            {% if not item.is_other %}
+                {% include 'budget/partials/_month_child_badge.html' with item=item oob=False %}
             {% endif %}
         </div>
         {% include 'budget/partials/_month_category_metrics.html' %}
