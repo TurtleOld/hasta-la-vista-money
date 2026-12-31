@@ -52,6 +52,9 @@ class FakeElement {
 globalThis.Element = FakeElement;
 globalThis.document = {
   activeElement: null,
+  getElementById() {
+    return null;
+  },
   addEventListener(name, handler) {
     const handlers = documentHandlers.get(name) || [];
     handlers.push(handler);
@@ -102,7 +105,7 @@ function makeForm(id, confirm = null) {
 }
 
 function makeArticle(forms) {
-  const article = new FakeElement();
+  const article = new FakeElement({ '.budget-category-row': true });
   article.querySelector = (selector) =>
     selector === 'form' ? (forms[0] ?? null) : null;
   article.querySelectorAll = (selector) =>
@@ -206,6 +209,137 @@ test('OOB swap proceeds when active element is outside target', () => {
 
   assert.equal(detail.shouldSwap, true);
   globalThis.document.activeElement = null;
+});
+
+test('OOB swap of expense list proceeds with focused dirty input', () => {
+  const { input } = makeBudgetForm();
+  const list = new FakeElement();
+  list.setAttribute('id', 'budget-expense-list');
+  list.contains = (node) => node === input;
+  list.querySelector = (selector) =>
+    selector === 'input[data-budget-dirty="1"]' ? input : null;
+  globalThis.document.activeElement = input;
+  emit('input', { target: input });
+  const detail = { shouldSwap: true, target: list, fragment: {} };
+
+  emit('htmx:oobBeforeSwap', { detail });
+
+  assert.equal(detail.shouldSwap, true);
+  globalThis.document.activeElement = null;
+});
+
+test('OOB swap of expense list keeps dirty input in another category', () => {
+  const formA = makeBudgetForm();
+  const formB = makeBudgetForm();
+  formA.form.setAttribute('id', 'budget-row-form-1');
+  formB.form.setAttribute('id', 'budget-row-form-2');
+  formA.input.setAttribute('id', 'budget-row-input-1');
+  formB.input.setAttribute('id', 'budget-row-input-2');
+  formB.input.value = '500';
+  formB.input.dataset.budgetSubmittedRev = '0';
+  emit('input', { target: formB.input });
+  assert.equal(formB.input.dataset.budgetDirty, '1');
+
+  const list = new FakeElement();
+  list.id = 'budget-expense-list';
+  list.setAttribute('id', 'budget-expense-list');
+  list.contains = (node) => node === formB.input;
+  list.querySelectorAll = (selector) =>
+    selector === 'input[data-budget-dirty="1"]' ? [formB.input] : [];
+  globalThis.document.activeElement = formB.input;
+
+  const incomingA = makeBudgetForm();
+  const incomingB = makeBudgetForm();
+  incomingA.input.setAttribute('id', 'budget-row-input-1');
+  incomingB.input.setAttribute('id', 'budget-row-input-2');
+  incomingA.input.value = '';
+  incomingB.input.value = '';
+  const fragment = {
+    querySelector(selector) {
+      if (selector === '#budget-row-input-2') return incomingB.input;
+      if (selector === '#budget-row-input-1') return incomingA.input;
+      return null;
+    },
+  };
+  const detail = { shouldSwap: true, target: list, fragment };
+
+  emit('htmx:oobBeforeSwap', { detail });
+
+  assert.equal(detail.shouldSwap, true);
+  assert.equal(incomingB.input.value, '500');
+  assert.equal(incomingB.input.dataset.budgetDirty, '1');
+  assert.equal(incomingB.input.dataset.budgetEditRev, '1');
+  assert.equal(incomingB.input.dataset.budgetSubmittedRev, '0');
+  assert.equal(incomingA.input.value, '');
+  assert.equal(incomingA.input.dataset.budgetDirty, undefined);
+  globalThis.document.activeElement = null;
+});
+
+test('OOB swap of expense list resends pending change for dirty input', () => {
+  const formB = makeBudgetForm();
+  formB.form.setAttribute('id', 'budget-row-form-2');
+  formB.input.setAttribute('id', 'budget-row-input-2');
+  formB.input.value = '700';
+  formB.input.dataset.budgetSubmittedRev = '0';
+  emit('input', { target: formB.input });
+  emit('change', { target: formB.input });
+  assert.equal(formB.input.dataset.budgetPendingChange, '1');
+
+  const oldList = new FakeElement();
+  oldList.id = 'budget-expense-list';
+  oldList.querySelectorAll = (selector) =>
+    selector === 'input[data-budget-dirty="1"]' ? [formB.input] : [];
+  globalThis.document.activeElement = new FakeElement();
+
+  const incomingB = makeBudgetForm();
+  incomingB.input.setAttribute('id', 'budget-row-input-2');
+  const fragment = {
+    querySelector: (selector) =>
+      selector === '#budget-row-input-2' ? incomingB.input : null,
+  };
+  emit('htmx:oobBeforeSwap', {
+    detail: { shouldSwap: true, target: oldList, fragment },
+  });
+  assert.equal(incomingB.input.dataset.budgetResend, '1');
+
+  const newList = new FakeElement();
+  newList.id = 'budget-expense-list';
+  newList.querySelectorAll = (selector) =>
+    selector === 'input[data-budget-resend="1"]' ? [incomingB.input] : [];
+  globalThis.document.getElementById = (id) =>
+    id === 'budget-expense-list' ? newList : null;
+
+  emit('htmx:oobAfterSwap', {
+    detail: { shouldSwap: true, target: oldList, fragment: {} },
+  });
+  assert.equal(incomingB.input.dispatchedEvents.length, 0);
+  assert.equal(incomingB.input.dataset.budgetResend, '1');
+
+  emit('htmx:afterSettle', { detail: { target: oldList } });
+
+  assert.equal(incomingB.input.dataset.budgetResend, undefined);
+  assert.equal(incomingB.input.dispatchedEvents.length, 1);
+  assert.equal(incomingB.input.dispatchedEvents[0].type, 'change');
+  assert.equal(incomingB.input.dispatchedEvents[0].bubbles, true);
+  globalThis.document.getElementById = () => null;
+});
+
+test('focusout on carried dirty field dispatches change once', () => {
+  const form = makeBudgetForm();
+  form.input.setAttribute('id', 'budget-row-input-2');
+  form.input.value = '500';
+  form.input.dataset.budgetDirty = '1';
+  form.input.dataset.budgetEditRev = '1';
+
+  emit('focusout', { target: form.input });
+
+  assert.equal(form.input.dispatchedEvents.length, 1);
+  assert.equal(form.input.dispatchedEvents[0].type, 'change');
+  assert.equal(form.input.dispatchedEvents[0].bubbles, true);
+  assert.equal(form.input.dataset.budgetPendingChange, '1');
+
+  emit('focusout', { target: form.input });
+  assert.equal(form.input.dispatchedEvents.length, 1);
 });
 
 test('cancelled OOB swap syncs hx-confirm on nested form inside article', () => {

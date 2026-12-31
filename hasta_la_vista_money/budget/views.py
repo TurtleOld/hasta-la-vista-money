@@ -523,6 +523,23 @@ def _overall_progress(
     }
 
 
+def _split_empty_expense_categories(
+    categories: list[MonthBudgetCategoryDict],
+) -> tuple[list[MonthBudgetCategoryDict], list[MonthBudgetCategoryDict]]:
+    if len(categories) <= constants.BUDGET_EMPTY_CATEGORY_COLLAPSE_MIN:
+        return categories, []
+    active: list[MonthBudgetCategoryDict] = []
+    empty: list[MonthBudgetCategoryDict] = []
+    for node in categories:
+        if node['limit'] > constants.ZERO or node['fact'] > constants.ZERO:
+            active.append(node)
+        else:
+            empty.append(node)
+    if not active or not empty:
+        return categories, []
+    return active, empty
+
+
 def month_workspace_context(
     request: Any,
     *,
@@ -539,6 +556,7 @@ def month_workspace_context(
     notice: str | None = None,
     clear_autofill_dialog: bool = False,
     can_autofill: bool = True,
+    refresh_overall_form: bool = False,
 ) -> dict[str, Any]:
     request_with_container = cast('RequestWithContainer', request)
     service = request_with_container.container.budget.budget_service()
@@ -551,6 +569,9 @@ def month_workspace_context(
         family_scope=budget_scope == 'family',
     )
     overall_progress = _overall_progress(month_budget)
+    expense_active, expense_empty = _split_empty_expense_categories(
+        month_budget['expense_categories'],
+    )
     has_any_plan = (
         month_budget['expense_plan'] > constants.ZERO
         or month_budget['income_plan'] > constants.ZERO
@@ -558,6 +579,8 @@ def month_workspace_context(
     )
     return {
         'month_budget': month_budget,
+        'expense_categories_active': expense_active,
+        'expense_categories_empty': expense_empty,
         'overall_progress': overall_progress,
         'selected_month': selected_month,
         'month': selected_month,
@@ -573,6 +596,7 @@ def month_workspace_context(
         'can_autofill': can_autofill,
         'autofill_notice': notice,
         'clear_autofill_dialog': clear_autofill_dialog,
+        'refresh_overall_form': refresh_overall_form,
         'current_plan_expense': month_budget['expense_plan'],
         'current_fact_expense': month_budget['expense_fact'],
         'current_plan_income': month_budget['income_plan'],
@@ -620,6 +644,7 @@ def render_month_autofill_response(
         owner_choices=owner_choices,
         notice=notice,
         clear_autofill_dialog=True,
+        refresh_overall_form=True,
     )
     return render(
         request,
@@ -628,12 +653,36 @@ def render_month_autofill_response(
     )
 
 
+def _should_refresh_expense_list(
+    month_budget: MonthBudgetDict,
+    *,
+    saved_kind: str,
+    previous_expense_active: bool | None,
+    root_node: MonthBudgetCategoryDict,
+) -> bool:
+    if saved_kind != 'expense' or previous_expense_active is None:
+        return False
+    if len(month_budget['expense_categories']) <= (
+        constants.BUDGET_EMPTY_CATEGORY_COLLAPSE_MIN
+    ):
+        return False
+    current_active = (
+        root_node['limit'] > constants.ZERO
+        or root_node['fact'] > constants.ZERO
+    )
+    previous_active = (
+        previous_expense_active or root_node['fact'] > constants.ZERO
+    )
+    return previous_active != current_active
+
+
 def render_month_budget_save_response(
     request: Any,
     *,
     user: User,
     saved_budget: Budget,
     currency: str,
+    previous_expense_active: bool | None = None,
 ) -> Any:
     request_with_container = cast('RequestWithContainer', request)
     budget_scope, scope_users, _choices, selected_group_id = (
@@ -670,8 +719,14 @@ def render_month_budget_save_response(
         family_scope=budget_scope == 'family',
     )
     overall_progress = _overall_progress(month_budget)
+    expense_active, expense_empty = _split_empty_expense_categories(
+        month_budget['expense_categories'],
+    )
     context: dict[str, Any] = {
         'month_budget': month_budget,
+        'expense_categories_active': expense_active,
+        'expense_categories_empty': expense_empty,
+        'oob_expense_list': False,
         'overall_progress': overall_progress,
         'analytics_currency': analytics_currency,
         'selected_month': selected_month,
@@ -725,6 +780,12 @@ def render_month_budget_save_response(
 
             branch_root = ancestors[-1] if ancestors else saved_node
             collect_sibling_nodes([branch_root])
+            context['oob_expense_list'] = _should_refresh_expense_list(
+                month_budget,
+                saved_kind=saved_kind,
+                previous_expense_active=previous_expense_active,
+                root_node=branch_root,
+            )
             context.update(
                 {
                     'saved_node': saved_node,

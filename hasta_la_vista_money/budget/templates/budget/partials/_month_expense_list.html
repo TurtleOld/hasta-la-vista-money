@@ -1,0 +1,24 @@
+{% load i18n %}
+
+<div id="budget-expense-list" class="budget-tree-list"{% if oob %} hx-swap-oob="true"{% endif %}>
+    {% if expense_categories_active %}
+        {% include 'budget/partials/_month_list_header.html' with is_income=False %}
+        {% for item in expense_categories_active %}
+            {% include 'budget/partials/_month_category_node.html' with item=item is_income=False %}
+        {% endfor %}
+        {% if expense_categories_empty %}
+            <details class="budget-empty-categories">
+                <summary class="budget-empty-categories-toggle">
+                    {% blocktranslate count counter=expense_categories_empty|length %}Ещё {{ counter }} категория без бюджета{% plural %}Ещё {{ counter }} категорий без бюджета{% endblocktranslate %}
+                </summary>
+                <div class="budget-empty-categories-list">
+                    {% for item in expense_categories_empty %}
+                        {% include 'budget/partials/_month_category_node.html' with item=item is_income=False %}
+                    {% endfor %}
+                </div>
+            </details>
+        {% endif %}
+    {% else %}
+        <div class="budget-empty">{% translate 'Создайте категории расходов, чтобы настроить бюджет.' %}</div>
+    {% endif %}
+</div>

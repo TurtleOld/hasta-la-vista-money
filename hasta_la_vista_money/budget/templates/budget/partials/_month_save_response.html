@@ -22,3 +22,6 @@
     {% include 'budget/partials/_overall_status.html' with oob=True %}
 {% endif %}
 {% include 'budget/partials/_month_summary.html' with oob=True %}
+{% if oob_expense_list %}
+    {% include 'budget/partials/_month_expense_list.html' with oob=True %}
+{% endif %}

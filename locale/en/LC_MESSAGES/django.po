@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Hasta La Vista Money\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-31 16:55+0300\n"
+"POT-Creation-Date: 2026-12-31 21:43+0300\n"
 "PO-Revision-Date: 2026-12-05 11:06+0300\n"
 "Last-Translator: \n"
 "Language-Team: English\n"
@@ -150,7 +150,7 @@ msgid "Группа не найдена или недоступна."
 msgstr "Group was not found or is unavailable."
 
 #: hasta_la_vista_money/budget/apis.py:239
-#: hasta_la_vista_money/budget/services/budget.py:1007
+#: hasta_la_vista_money/budget/services/budget.py:1018
 #: hasta_la_vista_money/budget/views.py:122
 #: hasta_la_vista_money/notifications/services/telegram_webhook_service.py:1019
 msgid "Семейная группа недоступна."
@@ -160,22 +160,22 @@ msgstr "Family group is not available."
 msgid "Выберите семейную группу."
 msgstr "Select a family group."
 
-#: hasta_la_vista_money/budget/apis.py:304
+#: hasta_la_vista_money/budget/apis.py:305
 #: hasta_la_vista_money/budget/templates/budget/partials/_autofill_dialog.html:59
 msgid "В источнике нет данных для заполнения."
 msgstr "The source has no data to fill."
 
-#: hasta_la_vista_money/budget/apis.py:306
+#: hasta_la_vista_money/budget/apis.py:307
 #: hasta_la_vista_money/budget/templates/budget/partials/_autofill_dialog.html:61
 msgid "Все бюджеты уже заполнены."
 msgstr "All budgets are already filled."
 
-#: hasta_la_vista_money/budget/apis.py:308
+#: hasta_la_vista_money/budget/apis.py:309
 #, python-format
 msgid "Заполнено категорий: %(count)d."
 msgstr "Categories filled: %(count)d."
 
-#: hasta_la_vista_money/budget/apis.py:311
+#: hasta_la_vista_money/budget/apis.py:312
 msgid "Общий потолок заполнен."
 msgstr "Overall ceiling filled."
 
@@ -206,7 +206,7 @@ msgid "Пользователь, для которого задан бюджет
 msgstr "User this budget is set for"
 
 #: hasta_la_vista_money/budget/models.py:56
-#: hasta_la_vista_money/budget/templates/budget.html:57
+#: hasta_la_vista_money/budget/templates/budget/partials/_scope_nav.html:4
 #: hasta_la_vista_money/templates/partials/_site_tour_texts.html:73
 #: hasta_la_vista_money/users/forms.py:309
 #: hasta_la_vista_money/users/forms.py:437
@@ -219,6 +219,7 @@ msgstr "Group this family overall limit is set for"
 
 #: hasta_la_vista_money/budget/models.py:64
 #: hasta_la_vista_money/budget/templates/budget/partials/_budget_matrix.html:31
+#: hasta_la_vista_money/budget/templates/budget/partials/_month_list_header.html:4
 #: hasta_la_vista_money/finance_account/templates/finance_account/account.html:220
 #: hasta_la_vista_money/finance_account/templates/finance_account/bank_statement_reconciliation.html:171
 #: hasta_la_vista_money/finance_account/templates/finance_account/create.html:102
@@ -304,7 +305,7 @@ msgstr "Date updated"
 #: hasta_la_vista_money/templates/_mobile_menu.html:30
 #: hasta_la_vista_money/templates/header.html:54
 #: hasta_la_vista_money/templates/partials/_site_tour_texts.html:19
-#: hasta_la_vista_money/users/services/summary_statistics_service.py:625
+#: hasta_la_vista_money/users/services/summary_statistics_service.py:626
 msgid "Бюджет"
 msgstr "Budget"
 
@@ -331,10 +332,10 @@ msgid "Общий бюджет задаётся либо пользовател�
 msgstr "An overall budget is set either for a user or for a group."
 
 #: hasta_la_vista_money/budget/models.py:190
-#: hasta_la_vista_money/budget/services/budget.py:1772
+#: hasta_la_vista_money/budget/services/budget.py:1802
 #: hasta_la_vista_money/notifications/services/rules/budget_limit.py:283
 #: hasta_la_vista_money/notifications/services/telegram_command_service.py:524
-#: hasta_la_vista_money/users/services/monthly_statistics_service.py:886
+#: hasta_la_vista_money/users/services/monthly_statistics_service.py:890
 msgid "Общий лимит"
 msgstr "Overall limit"
 
@@ -342,7 +343,7 @@ msgstr "Overall limit"
 msgid "Неизвестная валюта."
 msgstr "Unknown currency."
 
-#: hasta_la_vista_money/budget/services/budget.py:1443
+#: hasta_la_vista_money/budget/services/budget.py:1469
 #, python-format
 msgid "Прочее в %(category)s"
 msgstr "Other in %(category)s"
@@ -384,8 +385,8 @@ msgid "Следующий месяц"
 msgstr "Next month"
 
 #: hasta_la_vista_money/budget/templates/budget.html:44
-#: hasta_la_vista_money/budget/templates/budget.html:74
-#: hasta_la_vista_money/budget/templates/budget/partials/_month_workspace.html:69
+#: hasta_la_vista_money/budget/templates/budget/partials/_month_workspace.html:36
+#: hasta_la_vista_money/budget/templates/budget/partials/_scope_nav.html:19
 msgid "Выберите семейную группу, чтобы заполнить бюджет."
 msgstr "Select a family group to fill the budget."
 
@@ -419,25 +420,6 @@ msgstr "By month"
 #: hasta_la_vista_money/budget/templates/budget/partials/_budget_trends.html:5
 msgid "Динамика"
 msgstr "Trends"
-
-#: hasta_la_vista_money/budget/templates/budget.html:55
-msgid "Область бюджета"
-msgstr "Budget scope"
-
-#: hasta_la_vista_money/budget/templates/budget.html:58
-msgid "Выберите, чьи операции учитывать в бюджете"
-msgstr "Choose whose transactions to include in the budget"
-
-#: hasta_la_vista_money/budget/templates/budget.html:67
-#: hasta_la_vista_money/notifications/models.py:577
-#: hasta_la_vista_money/notifications/models.py:631
-msgid "Семейная группа"
-msgstr "Family group"
-
-#: hasta_la_vista_money/budget/templates/budget.html:80
-#: hasta_la_vista_money/users/templates/users/statistics.html:57
-msgid "Участник"
-msgstr "Member"
 
 #: hasta_la_vista_money/budget/templates/budget/partials/_autofill_dialog.html:22
 #: hasta_la_vista_money/loan/templates/loan/components/_loan_results.html:274
@@ -482,7 +464,7 @@ msgstr "Categories to fill"
 #: hasta_la_vista_money/budget/templates/budget/partials/_budget_matrix.html:12
 #: hasta_la_vista_money/budget/templates/budget/partials/_budget_trends.html:28
 #: hasta_la_vista_money/budget/templates/budget/partials/_month_summary.html:12
-#: hasta_la_vista_money/budget/templates/budget/partials/_month_workspace.html:78
+#: hasta_la_vista_money/budget/templates/budget/partials/_month_workspace.html:45
 #: hasta_la_vista_money/finance_account/templates/finance_account/_month_pulse.html:15
 #: hasta_la_vista_money/finance_account/templates/finance_account/categories.html:46
 #: hasta_la_vista_money/finance_account/templates/finance_account/finances.html:18
@@ -501,7 +483,7 @@ msgstr "Expenses"
 #: hasta_la_vista_money/budget/templates/budget/partials/_budget_matrix.html:15
 #: hasta_la_vista_money/budget/templates/budget/partials/_budget_trends.html:27
 #: hasta_la_vista_money/budget/templates/budget/partials/_month_summary.html:5
-#: hasta_la_vista_money/budget/templates/budget/partials/_month_workspace.html:98
+#: hasta_la_vista_money/budget/templates/budget/partials/_month_workspace.html:80
 #: hasta_la_vista_money/finance_account/templates/finance_account/_month_pulse.html:11
 #: hasta_la_vista_money/finance_account/templates/finance_account/categories.html:61
 #: hasta_la_vista_money/finance_account/templates/finance_account/finances.html:18
@@ -517,7 +499,6 @@ msgid "Доходы"
 msgstr "Income"
 
 #: hasta_la_vista_money/budget/templates/budget/partials/_autofill_dialog.html:75
-#: hasta_la_vista_money/budget/templates/budget/partials/_month_summary.html:19
 msgid "Общий потолок"
 msgstr "Overall ceiling"
 
@@ -593,10 +574,12 @@ msgid "Итого"
 msgstr "Total"
 
 #: hasta_la_vista_money/budget/templates/budget/partials/_budget_matrix_plan_form.html:12
+#: hasta_la_vista_money/budget/templates/budget/partials/_month_limit_form.html:13
 msgid "Сохранение обнулит планы подкатегорий за этот месяц. Продолжить?"
 msgstr "Saving will reset subcategory plans for this month. Continue?"
 
 #: hasta_la_vista_money/budget/templates/budget/partials/_budget_matrix_plan_form.html:14
+#: hasta_la_vista_money/budget/templates/budget/partials/_month_limit_form.html:15
 msgid ""
 "Сохранение обнулит общий план родительской категории за этот месяц. "
 "Продолжить?"
@@ -605,7 +588,7 @@ msgstr ""
 
 #: hasta_la_vista_money/budget/templates/budget/partials/_budget_matrix_plan_form.html:34
 #: hasta_la_vista_money/budget/templates/budget/partials/_month_child_badge.html:3
-#: hasta_la_vista_money/budget/templates/budget/partials/_month_limit_form.html:30
+#: hasta_la_vista_money/budget/templates/budget/partials/_month_limit_form.html:35
 msgid "Сумма подкатегорий"
 msgstr "Subcategories total"
 
@@ -673,22 +656,36 @@ msgstr "Balance"
 msgid "Не задан"
 msgstr "Not set"
 
-#: hasta_la_vista_money/budget/templates/budget/partials/_month_category_metrics.html:32
+#: hasta_la_vista_money/budget/templates/budget/partials/_month_category_metrics.html:33
 msgid "Среднее за 3 мес."
 msgstr "3-month average"
 
-#: hasta_la_vista_money/budget/templates/budget/partials/_month_limit_form.html:23
+#: hasta_la_vista_money/budget/templates/budget/partials/_month_limit_form.html:28
+#: hasta_la_vista_money/budget/templates/budget/partials/_month_list_header.html:6
 msgid "План дохода"
 msgstr "Income plan"
 
-#: hasta_la_vista_money/budget/templates/budget/partials/_month_limit_form.html:23
+#: hasta_la_vista_money/budget/templates/budget/partials/_month_limit_form.html:28
+#: hasta_la_vista_money/budget/templates/budget/partials/_month_list_header.html:6
 msgid "Бюджет категории"
 msgstr "Category budget"
+
+#: hasta_la_vista_money/budget/templates/budget/partials/_month_list_header.html:5
+msgid "Факт / план"
+msgstr "Actual / plan"
 
 #: hasta_la_vista_money/budget/templates/budget/partials/_month_summary.html:8
 #: hasta_la_vista_money/budget/templates/budget/partials/_month_summary.html:15
 msgid "План"
 msgstr "Planned"
+
+#: hasta_la_vista_money/budget/templates/budget/partials/_month_summary.html:19
+msgid "Семейный потолок"
+msgstr "Family cap"
+
+#: hasta_la_vista_money/budget/templates/budget/partials/_month_summary.html:19
+msgid "Мой потолок"
+msgstr "My cap"
 
 #: hasta_la_vista_money/budget/templates/budget/partials/_month_summary.html:23
 #: hasta_la_vista_money/budget/templates/budget/partials/_month_summary.html:32
@@ -710,45 +707,70 @@ msgstr "Planned"
 msgid "План доходов не задан"
 msgstr "Income plan not set"
 
-#: hasta_la_vista_money/budget/templates/budget/partials/_month_workspace.html:26
-#: hasta_la_vista_money/templates/partials/_site_tour_texts.html:75
-msgid "Общий потолок расходов"
-msgstr "Overall expense ceiling"
-
-#: hasta_la_vista_money/budget/templates/budget/partials/_month_workspace.html:46
+#: hasta_la_vista_money/budget/templates/budget/partials/_month_workspace.html:13
 msgid "Бюджет на этот месяц ещё не заполнен"
 msgstr "This month's budget is not filled yet"
 
-#: hasta_la_vista_money/budget/templates/budget/partials/_month_workspace.html:47
+#: hasta_la_vista_money/budget/templates/budget/partials/_month_workspace.html:14
 msgid ""
 "Заполните его в один клик по прошлому месяцу или по среднему факту за 3 "
 "завершённых месяца."
 msgstr "Fill it in one click from last month or from the 3-month average."
 
-#: hasta_la_vista_money/budget/templates/budget/partials/_month_workspace.html:58
+#: hasta_la_vista_money/budget/templates/budget/partials/_month_workspace.html:25
 msgid "Заполнить как в прошлом месяце"
 msgstr "Fill like last month"
 
-#: hasta_la_vista_money/budget/templates/budget/partials/_month_workspace.html:66
+#: hasta_la_vista_money/budget/templates/budget/partials/_month_workspace.html:33
 msgid "Заполнить по среднему за 3 мес."
 msgstr "Fill by 3-month average"
 
-#: hasta_la_vista_money/budget/templates/budget/partials/_month_workspace.html:79
+#: hasta_la_vista_money/budget/templates/budget/partials/_month_workspace.html:46
 msgid "Категории расходов"
 msgstr "Expense categories"
 
-#: hasta_la_vista_money/budget/templates/budget/partials/_month_workspace.html:89
+#: hasta_la_vista_money/budget/templates/budget/partials/_month_workspace.html:61
+#, python-format
+msgid "Ещё %(counter)s категория без бюджета"
+msgid_plural "Ещё %(counter)s категорий без бюджета"
+msgstr[0] "%(counter)s more category without a budget"
+msgstr[1] "%(counter)s more categories without a budget"
+
+#: hasta_la_vista_money/budget/templates/budget/partials/_month_workspace.html:71
 msgid "Создайте категории расходов, чтобы настроить бюджет."
 msgstr "Create expense categories to set up a budget."
 
-#: hasta_la_vista_money/budget/templates/budget/partials/_month_workspace.html:99
+#: hasta_la_vista_money/budget/templates/budget/partials/_month_workspace.html:81
 #: hasta_la_vista_money/users/templates/users/statistics.html:261
 msgid "План доходов"
 msgstr "Planned income"
 
-#: hasta_la_vista_money/budget/templates/budget/partials/_month_workspace.html:109
+#: hasta_la_vista_money/budget/templates/budget/partials/_month_workspace.html:94
 msgid "Создайте категории доходов, чтобы задать планы."
 msgstr "Create income categories to set an income plan."
+
+#: hasta_la_vista_money/budget/templates/budget/partials/_overall_limit_form.html:22
+msgid "Семейный потолок расходов"
+msgstr "Family spending cap"
+
+#: hasta_la_vista_money/budget/templates/budget/partials/_overall_limit_form.html:22
+msgid "Мой потолок расходов"
+msgstr "My spending cap"
+
+#: hasta_la_vista_money/budget/templates/budget/partials/_scope_nav.html:3
+msgid "Область бюджета"
+msgstr "Budget scope"
+
+#: hasta_la_vista_money/budget/templates/budget/partials/_scope_nav.html:12
+#: hasta_la_vista_money/notifications/models.py:577
+#: hasta_la_vista_money/notifications/models.py:631
+msgid "Семейная группа"
+msgstr "Family group"
+
+#: hasta_la_vista_money/budget/templates/budget/partials/_scope_nav.html:25
+#: hasta_la_vista_money/users/templates/users/statistics.html:57
+msgid "Участник"
+msgstr "Member"
 
 #: hasta_la_vista_money/budget/views.py:131
 msgid "Мой бюджет"
@@ -1103,8 +1125,8 @@ msgstr "Debit account"
 
 #: hasta_la_vista_money/constants.py:314
 #: hasta_la_vista_money/notifications/services/rules/credit_card_grace.py:99
-#: hasta_la_vista_money/users/services/summary_statistics_service.py:599
-#: hasta_la_vista_money/users/services/summary_statistics_service.py:665
+#: hasta_la_vista_money/users/services/summary_statistics_service.py:600
+#: hasta_la_vista_money/users/services/summary_statistics_service.py:666
 #: hasta_la_vista_money/users/templates/users/statistics.html:851
 msgid "Кредитная карта"
 msgstr "Credit card"
@@ -11852,6 +11874,10 @@ msgstr ""
 msgid "Чьи операции учитываются в бюджете"
 msgstr "Whose operations the budget counts"
 
+#: hasta_la_vista_money/templates/partials/_site_tour_texts.html:75
+msgid "Общий потолок расходов"
+msgstr "Overall expense ceiling"
+
 #: hasta_la_vista_money/templates/partials/_site_tour_texts.html:76
 msgid ""
 "Максимальная сумма всех расходов месяца. В семейном режиме потолок один на "
@@ -12791,25 +12817,25 @@ msgstr "The statement row has already been closed."
 msgid "Сумма перевода должна совпадать с суммой строки выписки."
 msgstr "The transfer amount must match the statement row amount."
 
-#: hasta_la_vista_money/users/services/summary_statistics_service.py:478
+#: hasta_la_vista_money/users/services/summary_statistics_service.py:479
 #: hasta_la_vista_money/users/views/dashboard.py:132
 msgid "Расходы за месяц"
 msgstr "Monthly expenses"
 
-#: hasta_la_vista_money/users/services/summary_statistics_service.py:483
+#: hasta_la_vista_money/users/services/summary_statistics_service.py:484
 #: hasta_la_vista_money/users/views/dashboard.py:125
 msgid "Доходы за месяц"
 msgstr "Monthly income"
 
-#: hasta_la_vista_money/users/services/summary_statistics_service.py:488
+#: hasta_la_vista_money/users/services/summary_statistics_service.py:489
 msgid "Сбережения за месяц"
 msgstr "Monthly savings"
 
-#: hasta_la_vista_money/users/services/summary_statistics_service.py:695
+#: hasta_la_vista_money/users/services/summary_statistics_service.py:696
 msgid "Расходы выше доходов"
 msgstr "Expenses exceed income"
 
-#: hasta_la_vista_money/users/services/summary_statistics_service.py:696
+#: hasta_la_vista_money/users/services/summary_statistics_service.py:697
 #, python-format
 msgid "Превышение за месяц: %(amount).2f ₽"
 msgstr "Monthly shortfall: %(amount).2f ₽"

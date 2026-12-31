@@ -1,0 +1,35 @@
+{% load i18n %}
+
+<nav class="budget-scope" aria-label="{% translate 'Область бюджета' %}">
+    <div class="budget-scope-block">
+        <p class="budget-kicker">{% translate 'Группа' %}</p>
+        <div class="budget-scope-chips">
+            {% for choice in budget_scope_choices %}
+                <a class="budget-scope-chip {% if choice.value == budget_scope %}is-active{% endif %}" href="{% querystring scope=choice.value owner=None group_id=None %}">{{ choice.label }}</a>
+            {% endfor %}
+        </div>
+    </div>
+    {% if budget_scope == 'family' and family_groups|length > 1 %}
+        <div class="budget-scope-block">
+            <p class="budget-kicker">{% translate 'Семейная группа' %}</p>
+            <div class="budget-scope-chips">
+                {% for family_group in family_groups %}
+                    <a class="budget-scope-chip {% if family_group.selected %}is-active{% endif %}" href="{% querystring group_id=family_group.id owner=None %}">{{ family_group.name }}</a>
+                {% endfor %}
+            </div>
+            {% if not can_autofill %}
+                <p class="budget-autofill-group-required">{% translate 'Выберите семейную группу, чтобы заполнить бюджет.' %}</p>
+            {% endif %}
+        </div>
+    {% endif %}
+    {% if owner_choices %}
+        <div class="budget-scope-block">
+            <p class="budget-kicker">{% translate 'Участник' %}</p>
+            <div class="budget-scope-chips">
+                {% for participant in owner_choices %}
+                    <a class="budget-scope-chip {% if participant.value == selected_owner %}is-active{% endif %}" href="{% querystring owner=participant.value %}">{{ participant.label }}</a>
+                {% endfor %}
+            </div>
+        </div>
+    {% endif %}
+</nav>

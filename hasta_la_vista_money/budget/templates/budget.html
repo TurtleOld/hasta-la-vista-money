@@ -52,40 +52,12 @@
             </nav>
         </div>
 
-        <nav class="budget-scope" aria-label="{% translate 'Область бюджета' %}">
-            <div class="budget-scope-head">
-                <p class="budget-kicker">{% translate 'Группа' %}</p>
-                <span>{% translate 'Выберите, чьи операции учитывать в бюджете' %}</span>
-            </div>
-            <div class="budget-scope-chips">
-                {% for choice in budget_scope_choices %}
-                    <a class="budget-scope-chip {% if choice.value == budget_scope %}is-active{% endif %}" href="{% querystring scope=choice.value owner=None group_id=None %}">{{ choice.label }}</a>
-                {% endfor %}
-            </div>
-            {% if budget_scope == 'family' and family_groups|length > 1 %}
-                <div class="budget-participants">
-                    <p class="budget-kicker">{% translate 'Семейная группа' %}</p>
-                    <div class="budget-scope-chips">
-                        {% for family_group in family_groups %}
-                            <a class="budget-scope-chip {% if family_group.selected %}is-active{% endif %}" href="{% querystring group_id=family_group.id owner=None %}">{{ family_group.name }}</a>
-                        {% endfor %}
-                    </div>
-                    {% if not can_autofill %}
-                        <p class="budget-autofill-group-required">{% translate 'Выберите семейную группу, чтобы заполнить бюджет.' %}</p>
-                    {% endif %}
-                </div>
+        <section class="budget-hero{% if budget_tab != 'month' %} budget-hero-solo{% endif %}">
+            {% include 'budget/partials/_scope_nav.html' %}
+            {% if budget_tab == 'month' %}
+                {% include 'budget/partials/_overall_limit_form.html' %}
             {% endif %}
-            {% if owner_choices %}
-                <div class="budget-participants">
-                    <p class="budget-kicker">{% translate 'Участник' %}</p>
-                    <div class="budget-scope-chips">
-                        {% for participant in owner_choices %}
-                            <a class="budget-scope-chip {% if participant.value == selected_owner %}is-active{% endif %}" href="{% querystring owner=participant.value %}">{{ participant.label }}</a>
-                        {% endfor %}
-                    </div>
-                </div>
-            {% endif %}
-        </nav>
+        </section>
 
         {% if budget_tab == 'month' %}
             {% include 'budget/partials/_month_workspace.html' %}

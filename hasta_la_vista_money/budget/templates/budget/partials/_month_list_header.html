@@ -1,0 +1,7 @@
+{% load i18n %}
+
+<div class="budget-tree-list-header" aria-hidden="true">
+    <span>{% translate 'Категория' %}</span>
+    <span>{% translate 'Факт / план' %}</span>
+    <span>{% if is_income %}{% translate 'План дохода' %}{% else %}{% translate 'Бюджет категории' %}{% endif %}</span>
+</div>
