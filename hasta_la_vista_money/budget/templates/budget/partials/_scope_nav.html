@@ -1,14 +1,16 @@
 {% load i18n %}
 
 <nav class="budget-scope" aria-label="{% translate 'Область бюджета' %}">
-    <p class="budget-kicker">{% translate 'Группа' %}</p>
-    <div class="budget-scope-chips">
-        {% for choice in budget_scope_choices %}
-            <a class="budget-scope-chip {% if choice.value == budget_scope %}is-active{% endif %}" href="{% querystring scope=choice.value owner=None group_id=None %}">{{ choice.label }}</a>
-        {% endfor %}
+    <div class="budget-scope-block">
+        <p class="budget-kicker">{% translate 'Группа' %}</p>
+        <div class="budget-scope-chips">
+            {% for choice in budget_scope_choices %}
+                <a class="budget-scope-chip {% if choice.value == budget_scope %}is-active{% endif %}" href="{% querystring scope=choice.value owner=None group_id=None %}">{{ choice.label }}</a>
+            {% endfor %}
+        </div>
     </div>
     {% if budget_scope == 'family' and family_groups|length > 1 %}
-        <div class="budget-participants">
+        <div class="budget-scope-block">
             <p class="budget-kicker">{% translate 'Семейная группа' %}</p>
             <div class="budget-scope-chips">
                 {% for family_group in family_groups %}
@@ -21,7 +23,7 @@
         </div>
     {% endif %}
     {% if owner_choices %}
-        <div class="budget-participants">
+        <div class="budget-scope-block">
             <p class="budget-kicker">{% translate 'Участник' %}</p>
             <div class="budget-scope-chips">
                 {% for participant in owner_choices %}

@@ -102,9 +102,9 @@
 
 .budget-scope {
   align-items: flex-start;
-  flex-direction: column;
-  gap: 0.65rem;
-  justify-content: center;
+  flex-wrap: wrap;
+  gap: 1.5rem;
+  justify-content: flex-start;
   min-width: 0;
 }
 
@@ -263,16 +263,12 @@
   color: var(--budget-text);
 }
 
-.budget-participants {
+.budget-scope-block {
+  align-items: flex-start;
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.65rem;
-  align-items: center;
-  margin-top: 0;
-}
-
-.budget-participants .budget-kicker {
-  margin: 0;
+  flex-direction: column;
+  gap: 0.45rem;
+  min-width: 0;
 }
 
 .budget-limit-form.budget-overall-form {
