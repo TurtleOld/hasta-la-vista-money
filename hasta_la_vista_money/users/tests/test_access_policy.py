@@ -219,6 +219,7 @@ OWN_ONLY_SURFACES = frozenset(
         'users:groups:delete_user',
         'users:groups:join',
         'users:groups:register_by_invite',
+        'users:groups:rename',
         'users:list_users',
         'users:login',
         'users:password',

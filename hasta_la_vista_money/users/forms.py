@@ -12,6 +12,7 @@ from django_stubs_ext.db.models import TypedModelMeta
 from hasta_la_vista_money import constants
 from hasta_la_vista_money.users.models import FamilyGroupMembership, User
 from hasta_la_vista_money.users.services.groups import (
+    group_name_max_length,
     owned_group_ids,
     remove_user_from_group,
 )
@@ -288,6 +289,60 @@ class GroupCreateForm(ModelForm[Group]):
                 'required': _('Пожалуйста, введите название группы.'),
             },
         }
+
+
+class GroupRenameForm(forms.Form):
+    """Form for renaming family groups owned by the user."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        current_user = kwargs.pop('current_user', None)
+        super().__init__(*args, **kwargs)
+        if isinstance(current_user, User):
+            group_field = self.fields['group']
+            if isinstance(group_field, forms.ModelChoiceField):
+                group_field.queryset = Group.objects.filter(
+                    id__in=owned_group_ids(current_user),
+                ).order_by('name')
+
+    group = forms.ModelChoiceField(
+        queryset=Group.objects.none(),
+        label=_('Группа'),
+        widget=forms.Select(attrs={'class': FORM_CONTROL_CLASS}),
+        help_text=_('Выберите группу для переименования.'),
+        error_messages={
+            'required': _('Пожалуйста, выберите группу.'),
+        },
+    )
+    name = forms.CharField(
+        max_length=group_name_max_length(),
+        label=_('Новое название группы'),
+        widget=forms.TextInput(
+            attrs={
+                'class': FORM_CONTROL_CLASS,
+                'placeholder': _('Новое название группы'),
+            },
+        ),
+        help_text=_('Введите новое уникальное название группы.'),
+        error_messages={
+            'required': _('Пожалуйста, введите название группы.'),
+        },
+    )
+
+    def clean_name(self) -> str:
+        name = str(self.cleaned_data['name']).strip()
+        if not name:
+            raise forms.ValidationError(
+                _('Пожалуйста, введите название группы.'),
+            )
+        duplicates = Group.objects.filter(name=name)
+        group = self.cleaned_data.get('group')
+        if isinstance(group, Group):
+            duplicates = duplicates.exclude(pk=group.pk)
+        if duplicates.exists():
+            raise forms.ValidationError(
+                _('Группа с таким названием уже существует.'),
+            )
+        return name
 
 
 class GroupDeleteForm(forms.Form):

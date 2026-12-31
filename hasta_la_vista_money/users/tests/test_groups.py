@@ -1,11 +1,14 @@
 from datetime import timedelta
 from decimal import Decimal
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.contrib.messages.middleware import MessageMiddleware
 from django.contrib.sessions.middleware import SessionMiddleware
+from django.core.exceptions import ValidationError
+from django.db import IntegrityError
 from django.http import HttpRequest, HttpResponse
 from django.test import Client, RequestFactory, TestCase
 from django.urls import reverse
@@ -20,6 +23,7 @@ from hasta_la_vista_money.users.forms import (
     DeleteUserFromGroupForm,
     GroupCreateForm,
     GroupDeleteForm,
+    GroupRenameForm,
     RegisterByInviteForm,
 )
 from hasta_la_vista_money.users.models import (
@@ -36,6 +40,7 @@ from hasta_la_vista_money.users.services.groups import (
     get_user_groups,
     readable_users,
     remove_user_from_group,
+    rename_group,
     user_can_manage_group,
 )
 from hasta_la_vista_money.users.services.registration import (
@@ -395,6 +400,147 @@ class DirectGroupMembershipTest(TestCase):
 
         self.assertIn(self.group, self.owner.groups.all())
         self.assertTrue(user_can_manage_group(self.owner, self.group))
+
+
+class GroupRenameTest(TestCase):
+    """Renaming a family group is owner-only and validated."""
+
+    def setUp(self) -> None:
+        self.owner: UserType = User.objects.create_user(
+            username='rename-owner',
+            password='testpass123',  # nosec B106: test-only password
+        )
+        self.viewer: UserType = User.objects.create_user(
+            username='rename-viewer',
+            password='testpass123',  # nosec B106: test-only password
+        )
+        self.stranger: UserType = User.objects.create_user(
+            username='rename-stranger',
+            password='testpass123',  # nosec B106: test-only password
+        )
+        form = GroupCreateForm(data={'name': 'Family'})
+        form.current_user = self.owner
+        self.assertTrue(form.is_valid())
+        self.group: Group = create_group(form)
+        invite = get_or_create_family_invite(self.group, self.owner)
+        accept_family_invite(self.viewer, invite.token)
+
+    def _post_rename(
+        self,
+        who: UserType,
+        name: str,
+        group: Group | None = None,
+    ) -> Any:
+        self.client.force_login(who)
+        return self.client.post(
+            reverse('users:groups:rename'),
+            {'group': (group or self.group).pk, 'name': name},
+        )
+
+    def test_owner_gets_rename_form(self) -> None:
+        self.client.force_login(self.owner)
+
+        response = self.client.get(reverse('users:groups:rename'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, self.group.name)
+
+    def test_owner_renames_group_via_ui(self) -> None:
+        response = self._post_rename(self.owner, '  New family  ')
+
+        self.assertRedirects(
+            response,
+            reverse('users:profile', kwargs={'pk': self.owner.pk}),
+        )
+        self.group.refresh_from_db()
+        self.assertEqual(self.group.name, 'New family')
+
+    def test_stranger_cannot_rename_group(self) -> None:
+        response = self._post_rename(self.stranger, 'Hacked')
+
+        self.assertEqual(response.status_code, 403)
+        self.group.refresh_from_db()
+        self.assertEqual(self.group.name, 'Family')
+
+    def test_viewer_cannot_rename_group(self) -> None:
+        response = self._post_rename(self.viewer, 'Hacked')
+
+        self.assertEqual(response.status_code, 403)
+        self.group.refresh_from_db()
+        self.assertEqual(self.group.name, 'Family')
+
+    def test_rename_rejects_blank_name(self) -> None:
+        for name in ('', '   '):
+            with self.subTest(name=name):
+                response = self._post_rename(self.owner, name)
+                self.assertEqual(response.status_code, 200)
+                self.assertContains(
+                    response,
+                    'Пожалуйста, введите название группы.',
+                )
+                self.group.refresh_from_db()
+                self.assertEqual(self.group.name, 'Family')
+
+    def test_rename_rejects_duplicate_name(self) -> None:
+        Group.objects.create(name='Existing family')
+
+        response = self._post_rename(self.owner, 'Existing family')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(
+            response,
+            'Группа с таким названием уже существует.',
+        )
+        self.group.refresh_from_db()
+        self.assertEqual(self.group.name, 'Family')
+
+    def test_rename_allows_keeping_current_name(self) -> None:
+        response = self._post_rename(self.owner, 'Family')
+
+        self.assertRedirects(
+            response,
+            reverse('users:profile', kwargs={'pk': self.owner.pk}),
+        )
+        self.group.refresh_from_db()
+        self.assertEqual(self.group.name, 'Family')
+
+    def test_rename_rejects_name_longer_than_group_field(self) -> None:
+        max_length = cast('int', Group._meta.get_field('name').max_length)
+
+        response = self._post_rename(self.owner, 'x' * (max_length + 1))
+
+        self.assertEqual(response.status_code, 200)
+        self.group.refresh_from_db()
+        self.assertEqual(self.group.name, 'Family')
+
+    def test_rename_form_lists_only_owned_groups(self) -> None:
+        other_owner: UserType = User.objects.create_user(
+            username='rename-other-owner',
+            password='testpass123',  # nosec B106: test-only password
+        )
+        other_form = GroupCreateForm(data={'name': 'Other family'})
+        other_form.current_user = other_owner
+        self.assertTrue(other_form.is_valid())
+        other_group = create_group(other_form)
+
+        form = GroupRenameForm(current_user=self.owner)
+        groups = form.fields['group'].queryset  # type: ignore[attr-defined]
+
+        self.assertIn(self.group, groups)
+        self.assertNotIn(other_group, groups)
+
+    def test_service_maps_unique_conflict_to_validation_error(self) -> None:
+        with (
+            patch.object(
+                Group,
+                'save',
+                side_effect=IntegrityError('duplicate key'),
+            ),
+            self.assertRaises(ValidationError) as caught,
+        ):
+            rename_group(self.group, 'Race family')
+
+        self.assertIn('уже существует', str(caught.exception))
 
 
 class InviteExpiryTest(TestCase):

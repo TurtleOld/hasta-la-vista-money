@@ -1,0 +1,16 @@
+{% extends 'base.html' %}
+{% load i18n %}
+{% block title %}{% translate "Переименовать группу" %}{% endblock %}
+{% block content %}
+<div class="mx-auto mt-4 max-w-3xl px-4" hx-history="false">
+    <h2 class="text-2xl font-bold text-gray-900 dark:text-white">{% translate "Переименовать группу" %}</h2>
+    <form method="post" class="mt-4">
+        {% csrf_token %}
+        {% include 'forms/_form.html' with form=form %}
+        <div class="mt-4 flex flex-wrap gap-2">
+            <button type="submit" class="inline-flex items-center justify-center rounded-full bg-green-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-green-700 focus:outline-none focus:ring-2 focus:ring-green-500/40">{% translate "Сохранить название" %}</button>
+            <a href="{% url 'users:profile' pk=request.user.pk %}" class="inline-flex items-center justify-center rounded-full bg-gray-200 px-4 py-2 text-sm font-semibold text-gray-900 shadow-sm transition hover:bg-gray-300 focus:outline-none focus:ring-2 focus:ring-gray-400/40 dark:bg-gray-700 dark:text-white dark:hover:bg-gray-600">{% translate "Отмена" %}</a>
+        </div>
+    </form>
+</div>
+{% endblock %}

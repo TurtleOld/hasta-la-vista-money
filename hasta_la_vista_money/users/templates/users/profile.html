@@ -141,6 +141,10 @@
                                                 <span>{% translate 'Создать группу' %}</span>
                                             </a>
                                             {% if has_owned_family_groups %}
+                                                <a class="profile-action-link" href="{% url 'users:groups:rename' %}">
+                                                    {% include 'partials/_icon.html' with icon='pencil' %}
+                                                    <span>{% translate 'Переименовать группу' %}</span>
+                                                </a>
                                                 <a class="profile-action-link profile-action-link-danger" href="{% url 'users:groups:delete' %}">
                                                     {% include 'partials/_icon.html' with icon='trash' %}
                                                     <span>{% translate 'Удалить группу' %}</span>

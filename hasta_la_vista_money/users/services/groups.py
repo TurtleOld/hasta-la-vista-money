@@ -3,6 +3,8 @@ from typing import Any, cast
 
 from django.contrib import messages
 from django.contrib.auth.models import Group
+from django.core.exceptions import ValidationError
+from django.db import IntegrityError, transaction
 from django.db.models import QuerySet
 from django.forms import ModelForm
 from django.http import HttpRequest
@@ -88,6 +90,41 @@ def delete_group(form: ModelForm[Group]) -> None:
         form: Validated group form with 'group' in cleaned_data.
     """
     form.cleaned_data['group'].delete()
+
+
+def group_name_max_length() -> int | None:
+    """Maximum length accepted by ``auth.Group.name``."""
+    field = Group._meta.get_field('name')  # noqa: SLF001
+    max_length = getattr(field, 'max_length', None)
+    return max_length if isinstance(max_length, int) else None
+
+
+def rename_group(group: Group, new_name: str) -> Group:
+    """Rename a group, rejecting empty, long or duplicate names."""
+    name = new_name.strip()
+    if not name:
+        raise ValidationError(_('Пожалуйста, введите название группы.'))
+    if group.name == name:
+        return group
+    max_length = group_name_max_length()
+    if max_length is not None and len(name) > max_length:
+        raise ValidationError(
+            _('Название группы не должно превышать %(limit)d символов.')
+            % {'limit': max_length},
+        )
+    if Group.objects.filter(name=name).exclude(pk=group.pk).exists():
+        raise ValidationError(
+            _('Группа с таким названием уже существует.'),
+        )
+    try:
+        with transaction.atomic():
+            group.name = name
+            group.save(update_fields=['name'])
+    except IntegrityError as exc:
+        raise ValidationError(
+            _('Группа с таким названием уже существует.'),
+        ) from exc
+    return group
 
 
 def owned_group_ids(user: User) -> QuerySet[FamilyGroupMembership, int]:

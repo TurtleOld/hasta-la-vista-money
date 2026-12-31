@@ -1,7 +1,10 @@
+from typing import Any
+
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.contrib.auth.models import Group
 from django.contrib.messages.views import SuccessMessageMixin
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.http import (
     HttpRequest,
     HttpResponse,
@@ -12,10 +15,12 @@ from django.utils.translation import gettext_lazy as _
 from django.views import View
 from django.views.generic.edit import FormView
 
+from hasta_la_vista_money.core.ids import positive_int
 from hasta_la_vista_money.users.forms import (
     DeleteUserFromGroupForm,
     GroupCreateForm,
     GroupDeleteForm,
+    GroupRenameForm,
 )
 from hasta_la_vista_money.users.models import User
 from hasta_la_vista_money.users.services.groups import (
@@ -24,6 +29,7 @@ from hasta_la_vista_money.users.services.groups import (
     delete_group,
     get_active_family_invite,
     remove_user_from_group,
+    rename_group,
     user_can_manage_group,
 )
 
@@ -78,6 +84,66 @@ class GroupDeleteView(
         ):
             raise PermissionDenied
         delete_group(form)  # type: ignore[arg-type]
+        return super().form_valid(form)
+
+    def get_success_url(self) -> str:
+        return str(
+            reverse_lazy(
+                'users:profile',
+                kwargs={'pk': self.request.user.pk or 0},
+            ),
+        )
+
+
+class GroupRenameView(
+    LoginRequiredMixin,
+    SuccessMessageMixin[GroupRenameForm],
+    FormView[GroupRenameForm],
+):
+    template_name = 'users/group_rename.html'
+    form_class = GroupRenameForm
+    success_message = _('Группа успешно переименована.')
+
+    def get_form_kwargs(self) -> dict[str, object]:
+        kwargs = super().get_form_kwargs()
+        kwargs['current_user'] = self.request.user
+        return kwargs
+
+    def _requested_group(self, request: HttpRequest) -> Group | None:
+        raw_group_id = request.POST.get('group')
+        if not raw_group_id:
+            return None
+        group_id = positive_int(raw_group_id)
+        if group_id is None:
+            return None
+        return Group.objects.filter(pk=group_id).first()
+
+    def post(
+        self,
+        request: HttpRequest,
+        *args: Any,
+        **kwargs: Any,
+    ) -> HttpResponse:
+        user = request.user
+        if not isinstance(user, User):
+            raise PermissionDenied
+        group = self._requested_group(request)
+        if group is not None and not user_can_manage_group(user, group):
+            raise PermissionDenied
+        return super().post(request, *args, **kwargs)
+
+    def form_valid(self, form: GroupRenameForm) -> HttpResponse:
+        user = self.request.user
+        if not isinstance(user, User):
+            raise PermissionDenied
+        group = form.cleaned_data['group']
+        if not user_can_manage_group(user, group):
+            raise PermissionDenied
+        try:
+            rename_group(group, form.cleaned_data['name'])
+        except ValidationError as exc:
+            form.add_error('name', exc)
+            return self.form_invalid(form)
         return super().form_valid(form)
 
     def get_success_url(self) -> str:
