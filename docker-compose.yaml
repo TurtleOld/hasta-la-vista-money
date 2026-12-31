@@ -68,6 +68,42 @@ services:
       - default
     restart: "no"
 
+  frontend-builder:
+    image: node:20-alpine
+    working_dir: /app
+    volumes:
+      - ./:/app
+      - node_modules_data:/app/node_modules
+      - theme_node_modules_data:/app/theme/static_src/node_modules
+    command:
+      - sh
+      - -c
+      - |
+        set -eu
+        ensure_deps() {
+          cd "/app/$$1"
+          hash="$$(sha256sum package-lock.json | awk '{print $$1}')"
+          if [ -f node_modules/.lock-hash ] && [ "$$(cat node_modules/.lock-hash)" = "$$hash" ]; then
+            echo ">> deps up to date: $$1"
+          else
+            echo ">> installing deps: $$1"
+            npm ci --no-audit --no-fund
+            echo "$$hash" > node_modules/.lock-hash
+          fi
+        }
+        ensure_deps .
+        npm run build:js
+        ensure_deps theme/static_src
+        npm run build
+        cd /app
+        chown -R 1000:1000 static/js/dist
+        chmod -R u+rwX,go+rX static/js/dist
+        chown 1000:1000 static/css/styles.min.css
+        chmod u+rw,go+r static/css/styles.min.css
+    networks:
+      - default
+    restart: "no"
+
   volume-permissions:
     image: alpine:3.22
     command:
@@ -110,6 +146,8 @@ services:
       migrator:
         condition: service_completed_successfully
       volume-permissions:
+        condition: service_completed_successfully
+      frontend-builder:
         condition: service_completed_successfully
       embeddings:
         condition: service_started
@@ -203,6 +241,8 @@ volumes:
   redis_data:
   media_data:
   embeddings_data:
+  node_modules_data:
+  theme_node_modules_data:
 
 networks:
   default:
