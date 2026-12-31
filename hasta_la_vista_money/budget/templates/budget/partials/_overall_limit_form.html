@@ -19,18 +19,21 @@
     <input type="hidden" name="owner" value="{{ selected_owner }}">
     <input type="hidden" name="currency" value="{{ analytics_currency.currency }}">
     <input type="hidden" name="alert_threshold" value="{{ overall_progress.alert_threshold }}">
-    <label class="budget-limit-field">
-        <span>{% if budget_scope == 'family' %}{% translate 'Семейный потолок расходов' %}{% else %}{% translate 'Мой потолок расходов' %}{% endif %}</span>
-        <input
-            id="budget-overall-input"
-            type="text"
-            inputmode="decimal"
-            name="amount_limit"
-            value="{% if overall_progress.limit %}{{ overall_progress.limit|comma }}{% endif %}"
-            placeholder="0"
-            autocomplete="off"
-        >
-        <span data-budget-amount-error role="alert" class="budget-field-error"></span>
-    </label>
-    {% include 'budget/partials/_overall_status.html' %}
+    <p class="budget-kicker budget-overall-title" id="budget-overall-title">{% if budget_scope == 'family' %}{% translate 'Семейный потолок расходов' %}{% else %}{% translate 'Мой потолок расходов' %}{% endif %}</p>
+    <div class="budget-overall-row">
+        <label class="budget-limit-field budget-overall-field">
+            <input
+                id="budget-overall-input"
+                aria-labelledby="budget-overall-title"
+                type="text"
+                inputmode="decimal"
+                name="amount_limit"
+                value="{% if overall_progress.limit %}{{ overall_progress.limit|comma }}{% endif %}"
+                placeholder="0"
+                autocomplete="off"
+            >
+            <span data-budget-amount-error role="alert" class="budget-field-error"></span>
+        </label>
+        {% include 'budget/partials/_overall_status.html' %}
+    </div>
 </form>

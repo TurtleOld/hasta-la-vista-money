@@ -206,7 +206,7 @@ msgid "Пользователь, для которого задан бюджет
 msgstr "User this budget is set for"
 
 #: hasta_la_vista_money/budget/models.py:56
-#: hasta_la_vista_money/budget/templates/budget/partials/_scope_nav.html:5
+#: hasta_la_vista_money/budget/templates/budget/partials/_scope_nav.html:4
 #: hasta_la_vista_money/templates/partials/_site_tour_texts.html:73
 #: hasta_la_vista_money/users/forms.py:309
 #: hasta_la_vista_money/users/forms.py:437
@@ -386,7 +386,7 @@ msgstr "Next month"
 
 #: hasta_la_vista_money/budget/templates/budget.html:44
 #: hasta_la_vista_money/budget/templates/budget/partials/_month_workspace.html:36
-#: hasta_la_vista_money/budget/templates/budget/partials/_scope_nav.html:22
+#: hasta_la_vista_money/budget/templates/budget/partials/_scope_nav.html:19
 msgid "Выберите семейную группу, чтобы заполнить бюджет."
 msgstr "Select a family group to fill the budget."
 
@@ -749,11 +749,11 @@ msgstr "Planned income"
 msgid "Создайте категории доходов, чтобы задать планы."
 msgstr "Create income categories to set an income plan."
 
-#: hasta_la_vista_money/budget/templates/budget/partials/_overall_limit_form.html:23
+#: hasta_la_vista_money/budget/templates/budget/partials/_overall_limit_form.html:22
 msgid "Семейный потолок расходов"
 msgstr "Family spending cap"
 
-#: hasta_la_vista_money/budget/templates/budget/partials/_overall_limit_form.html:23
+#: hasta_la_vista_money/budget/templates/budget/partials/_overall_limit_form.html:22
 msgid "Мой потолок расходов"
 msgstr "My spending cap"
 
@@ -761,17 +761,13 @@ msgstr "My spending cap"
 msgid "Область бюджета"
 msgstr "Budget scope"
 
-#: hasta_la_vista_money/budget/templates/budget/partials/_scope_nav.html:6
-msgid "Выберите, чьи операции учитывать в бюджете"
-msgstr "Choose whose transactions to include in the budget"
-
-#: hasta_la_vista_money/budget/templates/budget/partials/_scope_nav.html:15
+#: hasta_la_vista_money/budget/templates/budget/partials/_scope_nav.html:12
 #: hasta_la_vista_money/notifications/models.py:577
 #: hasta_la_vista_money/notifications/models.py:631
 msgid "Семейная группа"
 msgstr "Family group"
 
-#: hasta_la_vista_money/budget/templates/budget/partials/_scope_nav.html:28
+#: hasta_la_vista_money/budget/templates/budget/partials/_scope_nav.html:25
 #: hasta_la_vista_money/users/templates/users/statistics.html:57
 msgid "Участник"
 msgstr "Member"

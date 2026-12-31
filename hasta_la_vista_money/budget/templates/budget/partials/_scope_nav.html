@@ -1,10 +1,7 @@
 {% load i18n %}
 
 <nav class="budget-scope" aria-label="{% translate 'Область бюджета' %}">
-    <div class="budget-scope-head">
-        <p class="budget-kicker">{% translate 'Группа' %}</p>
-        <span>{% translate 'Выберите, чьи операции учитывать в бюджете' %}</span>
-    </div>
+    <p class="budget-kicker">{% translate 'Группа' %}</p>
     <div class="budget-scope-chips">
         {% for choice in budget_scope_choices %}
             <a class="budget-scope-chip {% if choice.value == budget_scope %}is-active{% endif %}" href="{% querystring scope=choice.value owner=None group_id=None %}">{{ choice.label }}</a>

@@ -76,7 +76,7 @@
 }
 
 .budget-hero {
-  align-items: start;
+  align-items: center;
   background: color-mix(in oklab, var(--budget-surface) 72%, transparent);
   border: 1px solid var(--budget-border);
   border-radius: 1.25rem;
@@ -93,6 +93,13 @@
   max-width: 46rem;
 }
 
+.budget-hero > .budget-overall-form {
+  align-content: center;
+  align-self: stretch;
+  border-left: 1px solid var(--budget-border);
+  padding-left: 1.5rem;
+}
+
 .budget-scope {
   align-items: flex-start;
   flex-direction: column;
@@ -103,13 +110,6 @@
 
 .budget-scope .budget-kicker {
   margin: 0;
-}
-
-.budget-scope-head span {
-  color: var(--budget-muted);
-  display: block;
-  font-size: 0.82rem;
-  margin-top: 0.2rem;
 }
 
 .budget-scope-chips {
@@ -268,7 +268,7 @@
   flex-wrap: wrap;
   gap: 0.65rem;
   align-items: center;
-  margin-top: 0.75rem;
+  margin-top: 0;
 }
 
 .budget-participants .budget-kicker {
@@ -276,12 +276,38 @@
 }
 
 .budget-limit-form.budget-overall-form {
-  align-items: start;
+  align-items: center;
   display: grid;
-  gap: 1rem;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  gap: 0.65rem;
+  grid-template-columns: minmax(0, 1fr);
   margin: 0;
   min-width: 0;
+}
+
+.budget-overall-title {
+  margin: 0;
+}
+
+.budget-overall-row {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem 1rem;
+  min-width: 0;
+}
+
+.budget-overall-field {
+  flex: 0 1 10rem;
+  min-width: 0;
+}
+
+.budget-overall-row .budget-overall-status {
+  flex: 1 1 8rem;
+  min-width: 0;
+}
+
+.budget-overall-status .budget-progress {
+  margin-top: 0;
 }
 
 .budget-limit-field {
@@ -302,6 +328,10 @@
   color: var(--budget-negative);
   font-size: 0.78rem;
   min-height: 1rem;
+}
+
+.budget-overall-form .budget-field-error {
+  min-height: 0;
 }
 
 .budget-overall-status {
@@ -1279,6 +1309,13 @@
   .budget-hero,
   .budget-limit-form.budget-overall-form {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .budget-hero > .budget-overall-form {
+    border-left: 0;
+    border-top: 1px solid var(--budget-border);
+    padding-left: 0;
+    padding-top: 0.85rem;
   }
 
   .budget-toolbar,
