@@ -1,87 +1,55 @@
-{% load i18n %}
-
-<div
-    id="{{ budget_table_id }}"
-    class="budget-matrix-panel"
->
-    <div class="budget-matrix-toolbar">
+{% load i18n comma %}
+<section id="budget-matrix" class="budget-panel budget-matrix-panel" hx-history="false">
+    <div class="budget-panel-head budget-matrix-head">
         <div>
-            <p class="budget-kicker">{% translate 'План и факт' %}</p>
-            <h2 class="budget-panel-title">
-                {% if budget_table_type == 'expense' %}{% translate 'Расходы по категориям' %}{% else %}{% translate 'Доходы по категориям' %}{% endif %}
-            </h2>
+            <p class="budget-kicker">{% translate 'По месяцам' %}</p>
+            <h2 class="budget-panel-title">{% translate 'План и факт по категориям' %}</h2>
         </div>
-        <div class="budget-segment" aria-label="{% translate 'Период таблицы' %}">
-            <button type="button" class="{% if budget_visible_range == '6' %}is-active{% endif %}" hx-get="{% url budget_table_url_name %}?scope={{ budget_scope }}{% if selected_group_id %}&group_id={{ selected_group_id }}{% endif %}&range=6" hx-target="#{{ budget_table_id }}" hx-swap="outerHTML">{% translate '6 мес.' %}</button>
-            <button type="button" class="{% if budget_visible_range == '12' %}is-active{% endif %}" hx-get="{% url budget_table_url_name %}?scope={{ budget_scope }}{% if selected_group_id %}&group_id={{ selected_group_id }}{% endif %}&range=12" hx-target="#{{ budget_table_id }}" hx-swap="outerHTML">{% translate '12 мес.' %}</button>
-            <button type="button" class="{% if budget_visible_range == 'all' %}is-active{% endif %}" hx-get="{% url budget_table_url_name %}?scope={{ budget_scope }}{% if selected_group_id %}&group_id={{ selected_group_id }}{% endif %}&range=all" hx-target="#{{ budget_table_id }}" hx-swap="outerHTML">{% translate 'Все' %}</button>
+        <div class="budget-matrix-toolbar">
+            <div class="budget-segment" role="group" aria-label="{% translate 'Тип бюджета' %}">
+                <a class="budget-segment-item {% if budget_table_type == 'expense' %}is-active{% endif %}"
+                   href="{% querystring tab='matrix' type='expense' %}"
+                   {% if budget_table_type == 'expense' %}aria-current="true"{% endif %}>{% translate 'Расходы' %}</a>
+                <a class="budget-segment-item {% if budget_table_type == 'income' %}is-active{% endif %}"
+                   href="{% querystring tab='matrix' type='income' %}"
+                   {% if budget_table_type == 'income' %}aria-current="true"{% endif %}>{% translate 'Доходы' %}</a>
+            </div>
+            <div class="budget-segment" role="group" aria-label="{% translate 'Окно месяцев' %}">
+                <a class="budget-segment-item {% if budget_range == '6' %}is-active{% endif %}"
+                   href="{% querystring range='6' %}"
+                   {% if budget_range == '6' %}aria-current="true"{% endif %}>6</a>
+                <a class="budget-segment-item {% if budget_range == '12' %}is-active{% endif %}"
+                   href="{% querystring range='12' %}"
+                   {% if budget_range == '12' %}aria-current="true"{% endif %}>12</a>
+            </div>
+            {% include 'budget/partials/_budget_window_nav.html' %}
         </div>
     </div>
-
-    {% if budget_rows and budget_months %}
-        <div class="budget-table-scroll-container">
-            <table class="budget-table">
-                <thead>
-                    <tr>
-                        <th class="budget-table-header-category" rowspan="2">{% translate 'Категория' %}</th>
-                        {% for column in budget_month_columns %}
-                            <th class="budget-table-header-month" colspan="3" data-budget-month-index="{{ column.index }}" {% if not column.is_visible_default %}hidden{% endif %}>{{ column.month|date:'F Y' }}</th>
-                        {% endfor %}
-                    </tr>
-                    <tr>
-                        {% for column in budget_month_columns %}
-                            <th class="budget-table-header-fact" data-budget-month-index="{{ column.index }}" {% if not column.is_visible_default %}hidden{% endif %}>{% translate 'Факт' %}</th>
-                            <th class="budget-table-header-plan" data-budget-month-index="{{ column.index }}" {% if not column.is_visible_default %}hidden{% endif %}>{% translate 'План' %}</th>
-                            <th class="budget-table-header-progress" data-budget-month-index="{{ column.index }}" {% if not column.is_visible_default %}hidden{% endif %}>{% translate 'Прогресс' %}</th>
-                        {% endfor %}
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for row in budget_rows %}
-                        <tr>
-                            <td class="budget-table-cell-category">{{ row.category }}</td>
-                            {% for cell in row.cells %}
-                                <td class="budget-table-cell-fact" data-budget-month-index="{{ cell.index }}" {% if not cell.is_visible_default %}hidden{% endif %}>{{ cell.fact|floatformat:0 }}</td>
-                                <td class="budget-table-cell-plan" data-budget-month-index="{{ cell.index }}" {% if not cell.is_visible_default %}hidden{% endif %}>
-                                    <form hx-history="false" class="budget-plan-form">
-                                        {% csrf_token %}
-                                        <input type="hidden" name="category_id" value="{{ row.category_id }}">
-                                        <input type="hidden" name="month" value="{{ cell.month|date:'Y-m-d' }}">
-                                        <input type="hidden" name="type" value="{{ budget_table_type }}">
-                                        <input type="hidden" name="range" value="{{ budget_visible_range }}">
-                                        <input type="hidden" name="scope" value="{{ budget_scope }}">
-                                        {% if selected_group_id %}<input type="hidden" name="group_id" value="{{ selected_group_id }}">{% endif %}
-                                        <input type="hidden" name="currency" value="{{ analytics_currency.currency }}">
-                                        <input class="budget-table-input" type="text" inputmode="decimal" name="amount" value="{% if cell.plan %}{{ cell.plan|floatformat:2 }}{% endif %}" placeholder="0" hx-post="{% url 'budget:save_planning' %}" hx-trigger="change delay:250ms" hx-include="closest form" hx-target="#{{ budget_table_id }}" hx-swap="outerHTML">
-                                        <span data-budget-amount-error role="alert" class="text-sm text-red-600 dark:text-red-400"></span>
-                                    </form>
-                                </td>
-                                <td class="budget-table-cell-progress" data-budget-month-index="{{ cell.index }}" {% if not cell.is_visible_default %}hidden{% endif %}>
-                                    <div class="budget-progress budget-progress-{{ cell.status }}">
-                                        <progress value="{{ cell.progress_width|floatformat:0 }}" max="100"></progress>
-                                        <span>{{ cell.percent_label }}</span>
-                                    </div>
-                                </td>
-                            {% endfor %}
-                        </tr>
+    <div class="budget-table-scroll-container">
+        <div class="budget-matrix{% if budget_range == '12' %} is-12{% endif %}" role="table" aria-label="{% translate 'Бюджет по месяцам' %}">
+            <div class="budget-matrix-head-row" role="row">
+                <div class="budget-matrix-category" role="columnheader">{% translate 'Категория' %}</div>
+                {% for column in budget_matrix_months %}
+                    <div class="budget-matrix-month-head" role="columnheader">{{ column|date:'F Y' }}</div>
+                {% endfor %}
+            </div>
+            {% for row in budget_matrix_rows %}
+                {% include 'budget/partials/_budget_matrix_row.html' with row=row depth=0 %}
+            {% empty %}
+                <div class="budget-empty">{% translate 'Создайте категории, чтобы настроить бюджет.' %}</div>
+            {% endfor %}
+            {% if budget_matrix_rows %}
+                <div class="budget-matrix-row budget-matrix-total-row" role="row">
+                    <div class="budget-matrix-category" role="cell"><strong>{% translate 'Итого' %}</strong></div>
+                    {% for cell in budget_matrix_total_cells %}
+                        <div class="budget-matrix-cell" role="cell">
+                            <div class="budget-matrix-cell-fact">{{ cell.fact|comma }} {{ analytics_currency.currency }}</div>
+                            {% include 'budget/partials/_budget_matrix_total_plan.html' with cell=cell oob=False %}
+                            {% include 'budget/partials/_budget_progress_cell.html' with progress_id_prefix='budget-matrix-total-progress' cell=cell oob=False %}
+                        </div>
                     {% endfor %}
-                    <tr class="budget-table-total-row">
-                        <td class="budget-table-total-label">{% translate 'Итого' %}</td>
-                        {% for cell in budget_total_cells %}
-                            <td class="budget-table-total-cell" data-budget-month-index="{{ cell.index }}" {% if not cell.is_visible_default %}hidden{% endif %}>{{ cell.fact|floatformat:0 }}</td>
-                            <td class="budget-table-total-cell" data-budget-month-index="{{ cell.index }}" {% if not cell.is_visible_default %}hidden{% endif %}>{{ cell.plan|floatformat:0 }}</td>
-                            <td class="budget-table-total-cell" data-budget-month-index="{{ cell.index }}" {% if not cell.is_visible_default %}hidden{% endif %}>
-                                <div class="budget-progress budget-progress-{{ cell.status }}">
-                                    <progress value="{{ cell.progress_width|floatformat:0 }}" max="100"></progress>
-                                    <span>{{ cell.percent_label }}</span>
-                                </div>
-                            </td>
-                        {% endfor %}
-                    </tr>
-                </tbody>
-            </table>
+                </div>
+            {% endif %}
         </div>
-    {% else %}
-        <div class="budget-empty">{% translate 'Нет данных для отображения. Создайте категории, чтобы начать планирование.' %}</div>
-    {% endif %}
-</div>
+    </div>
+</section>

@@ -66,8 +66,8 @@ test('operations list has its own tour instead of the removed expense/income pag
 
 test('budget and loan tours are bound to their own screens', () => {
   assert.equal(currentTourPage('/budget/'), 'budget');
-  assert.equal(currentTourPage('/budget/expenses/'), 'budget_expense');
-  assert.equal(currentTourPage('/budget/incomes/'), 'budget_income');
+  assert.equal(currentTourPage('/budget/?tab=matrix'), 'budget');
+  assert.equal(currentTourPage('/budget/?tab=trends'), 'budget');
   assert.equal(currentTourPage('/loan/'), 'loan');
   for (const pathname of [
     '/budget/generate-date/',
@@ -111,8 +111,6 @@ test('every returned page name is whitelisted', () => {
     '/receipts/create/',
     '/receipts/analytics/',
     '/budget/',
-    '/budget/expenses/',
-    '/budget/incomes/',
     '/finance/',
     '/expense/',
     '/income/',
@@ -134,5 +132,7 @@ test('every returned page name is whitelisted', () => {
   assert.ok(VALID_PAGES.has('finances'));
   assert.ok(!VALID_PAGES.has('expense'));
   assert.ok(!VALID_PAGES.has('income'));
+  assert.ok(!VALID_PAGES.has('budget_expense'));
+  assert.ok(!VALID_PAGES.has('budget_income'));
   assert.ok(!VALID_PAGES.has('reports'));
 });

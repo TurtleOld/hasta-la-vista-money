@@ -1,0 +1,2 @@
+{% load comma %}
+<div id="budget-matrix-total-plan-{{ cell.month|date:'Y-m' }}" class="budget-matrix-cell-fact budget-matrix-total-plan"{% if oob %} hx-swap-oob="true"{% endif %}>{{ cell.plan|comma }} {{ analytics_currency.currency }}</div>

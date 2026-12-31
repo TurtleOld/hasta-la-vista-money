@@ -34,12 +34,16 @@
         {% endif %}
     </article>
     <article id="budget-summary-free" class="budget-summary-cell budget-summary-card">
-        <p class="budget-label">{% translate 'Свободно / Остаток' %}</p>
-        <strong class="budget-amount {% if month_budget.free_balance_plan < 0 %}budget-negative{% else %}budget-positive{% endif %}">
-            {{ month_budget.free_balance_plan|comma }} {{ analytics_currency.currency }}
+        <p class="budget-label">{% translate 'Итог месяца' %}</p>
+        <strong class="budget-amount {% if month_budget.free_balance_fact < 0 %}budget-negative{% else %}budget-positive{% endif %}">
+            {{ month_budget.free_balance_fact|comma }} {{ analytics_currency.currency }}
         </strong>
         <p class="budget-summary-meta">
-            {% translate 'По факту' %}: {{ month_budget.free_balance_fact|comma }} {{ analytics_currency.currency }}
+            {% if month_budget.income_plan > 0 %}
+                {% translate 'По плану' %}: {{ month_budget.free_balance_plan|comma }} {{ analytics_currency.currency }}
+            {% else %}
+                {% translate 'План доходов не задан' %}
+            {% endif %}
         </p>
     </article>
 </section>

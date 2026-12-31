@@ -1,0 +1,28 @@
+{% load i18n comma %}
+<div class="budget-matrix-row{% if depth > 0 %} is-child{% endif %}" role="row" data-category-id="{{ row.category_id }}">
+    <div class="budget-matrix-category budget-matrix-depth-{{ depth }}" role="cell">
+        <strong>{{ row.name }}</strong>
+        {% if show_owner_badges and row.owner_username %}
+            <span class="budget-owner-badge">{{ row.owner_username }}</span>
+        {% endif %}
+    </div>
+    {% for cell in row.cells %}
+        <div class="budget-matrix-cell" role="cell">
+            <div class="budget-matrix-cell-fact">{{ cell.fact|comma }} {{ analytics_currency.currency }}</div>
+            {% include 'budget/partials/_budget_matrix_plan_form.html' with row=row cell=cell oob=False %}
+            {% include 'budget/partials/_budget_progress_cell.html' with progress_id_prefix=row.progress_prefix cell=cell oob=False %}
+        </div>
+    {% endfor %}
+</div>
+{% if row.children %}
+    <details class="budget-matrix-children">
+        <summary class="budget-matrix-children-toggle">
+            {% translate 'Подкатегории' %} ({{ row.children|length }})
+        </summary>
+        <div class="budget-matrix-children-list">
+            {% for child in row.children %}
+                {% include 'budget/partials/_budget_matrix_row.html' with row=child depth=depth|add:1 %}
+            {% endfor %}
+        </div>
+    </details>
+{% endif %}

@@ -4,7 +4,7 @@
 {% block title %}{% translate 'Бюджет' %}{% endblock %}
 
 {% block content %}
-<div class="budget-app">
+<div class="budget-app" hx-history="false">
     <div class="budget-wrap">
         <header class="budget-header">
             <div>
@@ -21,21 +21,21 @@
         <div class="budget-toolbar">
             <nav class="budget-month-nav" aria-label="{% translate 'Навигация по месяцам' %}">
                 {% if prev_month %}
-                    <a class="budget-month-btn" href="{% querystring month=prev_month_param tab='month' %}" rel="prev" aria-label="{% translate 'Предыдущий месяц' %}">←</a>
+                    <a class="budget-month-btn" href="{% querystring month=prev_month_param %}" rel="prev" aria-label="{% translate 'Предыдущий месяц' %}">←</a>
                 {% else %}
                     <span class="budget-month-btn is-disabled" aria-hidden="true">←</span>
                 {% endif %}
                 <span class="budget-month-title">{{ selected_month|date:'F Y' }}</span>
                 {% if next_month %}
-                    <a class="budget-month-btn" href="{% querystring month=next_month_param tab='month' %}" rel="next" aria-label="{% translate 'Следующий месяц' %}">→</a>
+                    <a class="budget-month-btn" href="{% querystring month=next_month_param %}" rel="next" aria-label="{% translate 'Следующий месяц' %}">→</a>
                 {% else %}
                     <span class="budget-month-btn is-disabled" aria-hidden="true">→</span>
                 {% endif %}
             </nav>
             <nav class="budget-tabs" aria-label="{% translate 'Разделы бюджета' %}">
-                <a class="budget-tab {% if budget_tab == 'month' %}is-active{% endif %}" href="{% querystring tab='month' %}">{% translate 'Месяц' %}</a>
-                <a class="budget-tab {% if budget_tab == 'matrix' %}is-active{% endif %}" href="{% querystring tab='matrix' %}">{% translate 'По месяцам' %}</a>
-                <a class="budget-tab {% if budget_tab == 'trends' %}is-active{% endif %}" href="{% querystring tab='trends' %}">{% translate 'Динамика' %}</a>
+                <a class="budget-tab {% if budget_tab == 'month' %}is-active{% endif %}" href="{% querystring tab='month' %}"{% if budget_tab == 'month' %} aria-current="page"{% endif %}>{% translate 'Месяц' %}</a>
+                <a class="budget-tab {% if budget_tab == 'matrix' %}is-active{% endif %}" href="{% querystring tab='matrix' %}"{% if budget_tab == 'matrix' %} aria-current="page"{% endif %}>{% translate 'По месяцам' %}</a>
+                <a class="budget-tab {% if budget_tab == 'trends' %}is-active{% endif %}" href="{% querystring tab='trends' %}"{% if budget_tab == 'trends' %} aria-current="page"{% endif %}>{% translate 'Динамика' %}</a>
             </nav>
         </div>
 
@@ -61,6 +61,7 @@
             {% endif %}
         </nav>
 
+        {% if budget_tab == 'month' %}
         <form
             id="budget-overall-form"
             class="budget-limit-form budget-overall-form"
@@ -138,10 +139,16 @@
                 </details>
             </section>
         </main>
+        {% elif budget_tab == 'matrix' %}
+            {% include 'budget/partials/_budget_matrix.html' %}
+        {% elif budget_tab == 'trends' %}
+            {% include 'budget/partials/_budget_trends.html' %}
+        {% endif %}
     </div>
 </div>
 {% endblock %}
 
 {% block extra_js %}
+<script nonce="{{ request.csp_nonce }}" src="{% static 'js/chart.umd.min.js' %}?v={% word_hash %}"></script>
 <script nonce="{{ request.csp_nonce }}" src="{% static 'js/dist/pages/budget.js' %}?v={% word_hash %}"></script>
 {% endblock %}

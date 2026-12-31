@@ -616,10 +616,10 @@ class CategoryTreeSaveRuleTestCase(TestCase):
         )
 
         self.assertEqual(response.status_code, 200)
-        overview = response.context['budget_limit_overview']
+        month_budget = response.context['month_budget']
         item = next(
             row
-            for row in overview['category_limits']
+            for row in month_budget['expense_categories']
             if row['category_id'] == self.root.pk
         )
         self.assertEqual(item['status'], 'empty')

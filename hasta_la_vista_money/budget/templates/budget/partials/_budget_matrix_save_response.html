@@ -1,0 +1,10 @@
+{% load i18n %}
+{% if saved_row and saved_cell %}
+    {% include 'budget/partials/_budget_progress_cell.html' with progress_id_prefix=saved_row.progress_prefix cell=saved_cell oob=False %}
+    {% for related in related_cells %}
+        {% include 'budget/partials/_budget_matrix_plan_form.html' with row=related.row cell=related.cell oob=True %}
+        {% include 'budget/partials/_budget_progress_cell.html' with progress_id_prefix=related.row.progress_prefix cell=related.cell oob=True %}
+    {% endfor %}
+    {% include 'budget/partials/_budget_matrix_total_plan.html' with cell=total_cell oob=True %}
+    {% include 'budget/partials/_budget_progress_cell.html' with progress_id_prefix='budget-matrix-total-progress' cell=total_cell oob=True %}
+{% endif %}

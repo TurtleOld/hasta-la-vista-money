@@ -1,0 +1,7 @@
+{% load i18n %}
+<div id="{{ progress_id_prefix }}-{{ cell.month|date:'Y-m' }}" class="budget-matrix-progress-cell"{% if oob %} hx-swap-oob="true"{% endif %}>
+    <div class="budget-progress budget-progress-{{ cell.status }}" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{% if cell.percent is not None %}{{ cell.percent|floatformat:0 }}{% else %}0{% endif %}">
+        <progress value="{{ cell.progress_width|floatformat:0 }}" max="100"></progress>
+        <span>{% if cell.percent is not None %}{{ cell.percent|floatformat:0 }}%{% else %}—{% endif %}</span>
+    </div>
+</div>

@@ -1,0 +1,38 @@
+{% load i18n comma %}
+<form
+    id="budget-matrix-plan-{{ row.category_id }}-{{ cell.month|date:'Y-m' }}"
+    class="budget-plan-form budget-matrix-plan-form"
+    hx-history="false"
+    hx-post="{% url 'budget:save_planning' %}"
+    hx-trigger="change delay:250ms"
+    hx-include="closest form"
+    hx-target="#{{ row.progress_prefix }}-{{ cell.month|date:'Y-m' }}"
+    hx-swap="outerHTML"
+    {% if cell.has_child_limits %}
+        hx-confirm="{% trans 'Сохранение обнулит планы подкатегорий за этот месяц. Продолжить?' %}"
+    {% elif cell.has_ancestor_plan %}
+        hx-confirm="{% trans 'Сохранение обнулит общий план родительской категории за этот месяц. Продолжить?' %}"
+    {% endif %}
+    {% if oob %}hx-swap-oob="true"{% endif %}
+>
+    {% csrf_token %}
+    <input type="hidden" name="category_id" value="{{ row.category_id }}">
+    <input type="hidden" name="month" value="{{ cell.month|date:'Y-m-d' }}">
+    <input type="hidden" name="type" value="{{ budget_table_type }}">
+    <input type="hidden" name="range" value="{{ budget_range }}">
+    <input type="hidden" name="scope" value="{{ budget_scope }}">
+    {% if selected_group_id %}<input type="hidden" name="group_id" value="{{ selected_group_id }}">{% endif %}
+    <input type="hidden" name="owner" value="{{ selected_owner }}">
+    <input type="hidden" name="currency" value="{{ analytics_currency.currency }}">
+    <input
+        id="budget-matrix-plan-input-{{ row.category_id }}-{{ cell.month|date:'Y-m' }}"
+        class="budget-table-input budget-matrix-input"
+        type="text"
+        inputmode="decimal"
+        name="amount"
+        value="{% if cell.own_plan %}{{ cell.own_plan|comma }}{% endif %}"
+        placeholder="{% if cell.has_child_limits %}{% translate 'Сумма подкатегорий' %}{% else %}0{% endif %}"
+        autocomplete="off"
+    >
+    <span data-budget-amount-error role="alert" class="budget-field-error"></span>
+</form>
