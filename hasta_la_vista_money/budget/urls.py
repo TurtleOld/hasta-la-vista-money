@@ -1,6 +1,8 @@
 from django.urls import path
 
 from hasta_la_vista_money.budget.apis import (
+    AutofillApplyAPIView,
+    AutofillPreviewAPIView,
     SaveBudgetLimitAPIView,
     SavePlanningAPIView,
 )
@@ -23,5 +25,15 @@ urlpatterns = [
         'save-budget/',
         SaveBudgetLimitAPIView.as_view(),
         name='save_budget',
+    ),
+    path(
+        'autofill/preview/',
+        AutofillPreviewAPIView.as_view(),
+        name='autofill_preview',
+    ),
+    path(
+        'autofill/',
+        AutofillApplyAPIView.as_view(),
+        name='autofill',
     ),
 ]

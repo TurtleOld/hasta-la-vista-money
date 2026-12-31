@@ -1,7 +1,7 @@
 """Application-wide constants grouped by domain."""
 
 import re
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, Final
 
@@ -944,6 +944,21 @@ TELEGRAM_FAMILY_ALERT_KINDS: Final[frozenset[str]] = frozenset(
 )
 
 BUDGET_API_MAX_MONTH_RANGE: Final = 120
+BUDGET_AUTOFILL_SOURCE_PREVIOUS_MONTH: Final = 'previous_month'
+BUDGET_AUTOFILL_SOURCE_AVG_3M: Final = 'avg_3m'
+BUDGET_AUTOFILL_SOURCES: Final = (
+    BUDGET_AUTOFILL_SOURCE_PREVIOUS_MONTH,
+    BUDGET_AUTOFILL_SOURCE_AVG_3M,
+)
+BUDGET_AUTOFILL_MODE_EMPTY_ONLY: Final = 'empty_only'
+BUDGET_AUTOFILL_MODE_REPLACE_ALL: Final = 'replace_all'
+BUDGET_AUTOFILL_MODES: Final = (
+    BUDGET_AUTOFILL_MODE_EMPTY_ONLY,
+    BUDGET_AUTOFILL_MODE_REPLACE_ALL,
+)
+BUDGET_AUTOFILL_ROUND_STEP: Final = Decimal(100)
+BUDGET_AUTOFILL_MIN_MONTH_PREVIOUS: Final = date(1, 2, 1)
+BUDGET_AUTOFILL_MIN_MONTH_AVG_3M: Final = date(1, 4, 1)
 BUDGET_BURN_RATE_START_DAY: Final = 5
 BUDGET_BURN_RATE_MIN_USED_PERCENT: Final = 50
 BUDGET_BURN_RATE_LEAD_PERCENT: Final = 25

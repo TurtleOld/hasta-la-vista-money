@@ -74,12 +74,19 @@ class MatrixRelatedDict(TypedDict):
     cell: BudgetMatrixCellDict
 
 
+class BudgetGroupChoiceDict(TypedDict):
+    id: int
+    name: str
+    selected: bool
+
+
 class BudgetPageContextDict(TypedDict):
     user: User
     scope_users: list[User]
     budget_scope: str
     budget_scope_choices: list[BudgetScopeChoiceDict]
     selected_group_id: str | None
+    family_groups: list[BudgetGroupChoiceDict]
     analytics_currency: AnalyticsCurrency
 
 
@@ -516,6 +523,111 @@ def _overall_progress(
     }
 
 
+def month_workspace_context(
+    request: Any,
+    *,
+    user: User,
+    selected_month: date,
+    analytics_currency: AnalyticsCurrency,
+    budget_scope: str,
+    scope_users: list[User],
+    month_users: list[User],
+    selected_group: Group | None,
+    selected_group_id: str | None,
+    selected_owner: str,
+    owner_choices: list[BudgetOwnerChoiceDict],
+    notice: str | None = None,
+    clear_autofill_dialog: bool = False,
+    can_autofill: bool = True,
+) -> dict[str, Any]:
+    request_with_container = cast('RequestWithContainer', request)
+    service = request_with_container.container.budget.budget_service()
+    month_budget = service.get_month_budget(
+        user=user,
+        month=selected_month,
+        currency=analytics_currency.currency,
+        users=month_users,
+        group=selected_group,
+        family_scope=budget_scope == 'family',
+    )
+    overall_progress = _overall_progress(month_budget)
+    has_any_plan = (
+        month_budget['expense_plan'] > constants.ZERO
+        or month_budget['income_plan'] > constants.ZERO
+        or month_budget['overall_limit'] is not None
+    )
+    return {
+        'month_budget': month_budget,
+        'overall_progress': overall_progress,
+        'selected_month': selected_month,
+        'month': selected_month,
+        'budget_scope': budget_scope,
+        'selected_group_id': selected_group_id,
+        'selected_owner': selected_owner,
+        'owner_choices': owner_choices,
+        'show_owner_badges': (
+            budget_scope == 'family' and len(scope_users) > 1
+        ),
+        'analytics_currency': analytics_currency,
+        'show_autofill_hint': not has_any_plan,
+        'can_autofill': can_autofill,
+        'autofill_notice': notice,
+        'clear_autofill_dialog': clear_autofill_dialog,
+        'current_plan_expense': month_budget['expense_plan'],
+        'current_fact_expense': month_budget['expense_fact'],
+        'current_plan_income': month_budget['income_plan'],
+        'current_fact_income': month_budget['income_fact'],
+    }
+
+
+def render_month_autofill_response(
+    request: Any,
+    *,
+    user: User,
+    selected_month: date,
+    budget_scope: str,
+    scope_users: list[User],
+    selected_group: Group | None,
+    selected_group_id: str | None,
+    currency: str,
+    notice: str | None = None,
+) -> Any:
+    month_users, selected_owner, owner_choices = _resolve_owner_filter(
+        request,
+        user,
+        budget_scope,
+        scope_users,
+    )
+    currencies = get_analytics_currency(
+        cast('HttpRequest', request),
+        scope_users,
+        remember=False,
+    ).currencies
+    context = month_workspace_context(
+        request,
+        user=user,
+        selected_month=selected_month,
+        analytics_currency=AnalyticsCurrency(
+            currency=currency,
+            currencies=currencies,
+        ),
+        budget_scope=budget_scope,
+        scope_users=scope_users,
+        month_users=month_users,
+        selected_group=selected_group,
+        selected_group_id=selected_group_id,
+        selected_owner=selected_owner,
+        owner_choices=owner_choices,
+        notice=notice,
+        clear_autofill_dialog=True,
+    )
+    return render(
+        request,
+        'budget/partials/_month_workspace.html',
+        context,
+    )
+
+
 def render_month_budget_save_response(
     request: Any,
     *,
@@ -775,12 +887,21 @@ class BudgetContextMixin:
                 request,
             )
         )
+        family_groups: list[BudgetGroupChoiceDict] = [
+            {
+                'id': group.pk,
+                'name': group.name,
+                'selected': str(group.pk) == selected_group_id,
+            }
+            for group in readable_groups(user)
+        ]
         return {
             'user': user,
             'scope_users': scope_users,
             'budget_scope': budget_scope,
             'budget_scope_choices': budget_scope_choices,
             'selected_group_id': selected_group_id,
+            'family_groups': family_groups,
             'analytics_currency': get_analytics_currency(request, scope_users),
         }
 
@@ -824,6 +945,12 @@ class BudgetView(
         )
         prev_month = _shift_month(selected_month, -1)
         next_month = _shift_month(selected_month, 1)
+        family_groups = budget_context['family_groups']
+        can_autofill = not (
+            budget_scope == 'family'
+            and len(family_groups) > 1
+            and not budget_context['selected_group_id']
+        )
         context.update(
             {
                 'month': selected_month,
@@ -836,6 +963,8 @@ class BudgetView(
                 'budget_scope': budget_scope,
                 'budget_scope_choices': budget_context['budget_scope_choices'],
                 'selected_group_id': budget_context['selected_group_id'],
+                'family_groups': family_groups,
+                'can_autofill': can_autofill,
                 'selected_owner': selected_owner,
                 'owner': selected_owner,
                 'owner_choices': owner_choices,
@@ -847,24 +976,21 @@ class BudgetView(
             },
         )
         if budget_tab == 'month':
-            month_budget = budget_service.get_month_budget(
-                user=user,
-                month=selected_month,
-                currency=analytics_currency.currency,
-                users=month_users,
-                group=selected_group,
-                family_scope=budget_scope == 'family',
-            )
-            overall_progress = _overall_progress(month_budget)
             context.update(
-                {
-                    'month_budget': month_budget,
-                    'overall_progress': overall_progress,
-                    'current_plan_expense': month_budget['expense_plan'],
-                    'current_fact_expense': month_budget['expense_fact'],
-                    'current_plan_income': month_budget['income_plan'],
-                    'current_fact_income': month_budget['income_fact'],
-                },
+                month_workspace_context(
+                    request=request,
+                    user=user,
+                    selected_month=selected_month,
+                    analytics_currency=analytics_currency,
+                    budget_scope=budget_scope,
+                    scope_users=scope_users,
+                    month_users=month_users,
+                    selected_group=selected_group,
+                    selected_group_id=budget_context['selected_group_id'],
+                    selected_owner=selected_owner,
+                    owner_choices=owner_choices,
+                    can_autofill=can_autofill,
+                ),
             )
             return context
         range_count = _matrix_range(request)

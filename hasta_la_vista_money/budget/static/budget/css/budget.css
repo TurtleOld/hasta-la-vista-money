@@ -935,6 +935,198 @@
   text-align: center;
 }
 
+.budget-month-actions {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.budget-notice {
+  background: color-mix(in oklab, var(--budget-accent) 8%, var(--budget-surface));
+  border: 1px solid color-mix(in oklab, var(--budget-accent) 25%, var(--budget-border));
+  border-radius: 1rem;
+  color: var(--budget-text);
+  font-weight: 700;
+  margin: 0 0 1rem;
+  padding: 0.75rem 1rem;
+}
+
+.budget-autofill-hint {
+  align-items: center;
+  background: var(--budget-surface);
+  border: 1px solid var(--budget-border);
+  border-radius: 1.25rem;
+  box-shadow: var(--budget-shadow-soft);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.25rem;
+  justify-content: space-between;
+  margin-bottom: 1.5rem;
+  padding: 1.25rem 1.5rem;
+}
+
+.budget-autofill-hint-text p {
+  color: var(--budget-muted);
+  margin: 0.35rem 0 0;
+}
+
+.budget-autofill-hint-actions {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.budget-autofill-group-required,
+.budget-autofill-reset {
+  color: var(--budget-muted);
+  font-size: 0.82rem;
+  margin: 0;
+}
+
+.budget-dialog-backdrop {
+  align-items: center;
+  background: rgba(0, 0, 0, 0.55);
+  display: flex;
+  inset: 0;
+  justify-content: center;
+  padding: 1rem;
+  position: fixed;
+  z-index: 50;
+}
+
+.budget-dialog {
+  background: var(--budget-surface);
+  border: 1px solid var(--budget-border);
+  border-radius: 1.25rem;
+  box-shadow: var(--budget-shadow-panel);
+  color: var(--budget-text);
+  display: grid;
+  gap: 1rem;
+  max-height: calc(100vh - 2rem);
+  max-width: 32rem;
+  overflow: auto;
+  padding: 1.25rem;
+  width: 100%;
+}
+
+.budget-dialog-head {
+  align-items: flex-start;
+  display: flex;
+  gap: 1rem;
+  justify-content: space-between;
+}
+
+.budget-dialog-lead {
+  color: var(--budget-muted);
+  font-family: var(--font-family-mono);
+  font-size: 0.8rem;
+  margin: 0.35rem 0 0;
+}
+
+.budget-dialog-close {
+  align-items: center;
+  background: var(--budget-surface-2);
+  border: 1px solid var(--budget-border);
+  border-radius: 999px;
+  color: var(--budget-text);
+  cursor: pointer;
+  display: inline-flex;
+  font-size: 1.2rem;
+  height: 2.25rem;
+  justify-content: center;
+  line-height: 1;
+  width: 2.25rem;
+}
+
+.budget-dialog-fields {
+  display: grid;
+  gap: 0.85rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.budget-dialog-field {
+  display: grid;
+  gap: 0.3rem;
+}
+
+.budget-dialog-field > span {
+  color: var(--budget-muted);
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.budget-dialog-field select {
+  background: var(--budget-surface);
+  border: 1px solid var(--budget-border);
+  border-radius: 0.7rem;
+  color: var(--budget-text);
+  min-height: 2.5rem;
+  padding: 0.4rem 0.55rem;
+}
+
+.budget-autofill-preview {
+  background: var(--budget-surface-2);
+  border: 1px solid var(--budget-border);
+  border-radius: 1rem;
+  display: grid;
+  gap: 0.75rem;
+  padding: 1rem;
+}
+
+.budget-autofill-summary,
+.budget-autofill-empty {
+  margin: 0;
+}
+
+.budget-autofill-summary {
+  font-weight: 800;
+}
+
+.budget-autofill-empty {
+  color: var(--budget-muted);
+}
+
+.budget-autofill-totals {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+}
+
+.budget-autofill-totals > div {
+  align-items: center;
+  display: flex;
+  gap: 1rem;
+  justify-content: space-between;
+}
+
+.budget-autofill-totals dt {
+  color: var(--budget-muted);
+  font-size: 0.8rem;
+}
+
+.budget-autofill-totals dd {
+  font-family: var(--font-family-mono);
+  font-weight: 700;
+  margin: 0;
+}
+
+.budget-dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  justify-content: flex-end;
+}
+
+.budget-dialog button[disabled],
+.budget-button[disabled] {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
 @media (max-width: 1100px) {
   .budget-summary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -965,9 +1157,31 @@
   }
 
   .budget-actions .budget-button,
-  .budget-generate-form .budget-button {
+  .budget-generate-form .budget-button,
+  .budget-month-actions .budget-button,
+  .budget-autofill-hint-actions .budget-button {
     justify-content: center;
     width: 100%;
+  }
+
+  .budget-month-actions,
+  .budget-autofill-hint,
+  .budget-dialog-fields {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .budget-dialog-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .budget-autofill-hint-actions,
+  .budget-dialog-actions {
+    justify-content: stretch;
+  }
+
+  .budget-dialog-actions .budget-button {
+    flex: 1;
   }
 
   .budget-summary,

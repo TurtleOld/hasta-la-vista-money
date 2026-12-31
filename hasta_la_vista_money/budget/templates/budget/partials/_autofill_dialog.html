@@ -1,0 +1,122 @@
+{% load i18n comma %}
+
+<div class="budget-dialog-backdrop">
+    <section
+        id="budget-autofill-dialog-content"
+        class="budget-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="budget-autofill-title"
+    >
+        <div class="budget-dialog-head">
+            <div>
+                <h2 id="budget-autofill-title" class="budget-panel-title">{% translate 'Заполнить бюджет' %}</h2>
+                <p class="budget-dialog-lead">{{ month|date:'F Y' }} · {{ currency }}</p>
+            </div>
+            <button
+                type="button"
+                class="budget-dialog-close"
+                hx-get="{% url 'budget:autofill_preview' %}?close=1"
+                hx-target="#budget-autofill-dialog"
+                hx-swap="innerHTML"
+                aria-label="{% translate 'Закрыть' %}"
+            >×</button>
+        </div>
+        <form
+            id="budget-autofill-form"
+            class="budget-dialog-form"
+            hx-get="{% url 'budget:autofill_preview' %}"
+            hx-target="#budget-autofill-dialog"
+            hx-swap="innerHTML"
+            hx-trigger="change, submit"
+            hx-disabled-elt="#budget-autofill-apply-button"
+            hx-history="false"
+        >
+            <input type="hidden" name="month" value="{{ month|date:'Y-m-d' }}">
+            <input type="hidden" name="scope" value="{{ scope }}">
+            {% if group_id %}<input type="hidden" name="group_id" value="{{ group_id }}">{% endif %}
+            {% if owner %}<input type="hidden" name="owner" value="{{ owner }}">{% endif %}
+            <input type="hidden" name="currency" value="{{ currency }}">
+            <div class="budget-dialog-fields">
+                <label class="budget-dialog-field">
+                    <span>{% translate 'Источник' %}</span>
+                    <select name="source">
+                        <option value="previous_month"{% if source == 'previous_month' %} selected{% endif %}>{% translate 'Как в прошлом месяце' %}</option>
+                        <option value="avg_3m"{% if source == 'avg_3m' %} selected{% endif %}>{% translate 'По среднему за 3 мес.' %}</option>
+                    </select>
+                </label>
+                <label class="budget-dialog-field">
+                    <span>{% translate 'Режим' %}</span>
+                    <select name="mode">
+                        <option value="empty_only"{% if mode == 'empty_only' %} selected{% endif %}>{% translate 'Только пустые категории' %}</option>
+                        <option value="replace_all"{% if mode == 'replace_all' %} selected{% endif %}>{% translate 'Заменить все' %}</option>
+                    </select>
+                </label>
+            </div>
+        </form>
+        <div id="budget-autofill-preview" class="budget-autofill-preview" aria-live="polite">
+            {% if preview.source_empty %}
+                <p class="budget-autofill-empty">{% translate 'В источнике нет данных для заполнения.' %}</p>
+            {% elif preview.categories_count == 0 and preview.overall_limit is None %}
+                <p class="budget-autofill-empty">{% translate 'Все бюджеты уже заполнены.' %}</p>
+            {% else %}
+                <p class="budget-autofill-summary">{% translate 'Будет заполнено категорий' %}: {{ preview.categories_count }}</p>
+                <dl class="budget-autofill-totals">
+                    <div>
+                        <dt>{% translate 'Расходы' %}</dt>
+                        <dd>{{ preview.expense_total|comma }} {{ preview.currency }}</dd>
+                    </div>
+                    <div>
+                        <dt>{% translate 'Доходы' %}</dt>
+                        <dd>{{ preview.income_total|comma }} {{ preview.currency }}</dd>
+                    </div>
+                    {% if preview.overall_limit is not None %}
+                        <div>
+                            <dt>{% translate 'Общий потолок' %}</dt>
+                            <dd>{{ preview.overall_limit|comma }} {{ preview.currency }}</dd>
+                        </div>
+                    {% endif %}
+                </dl>
+                {% if preview.mode == 'replace_all' and preview.reset_categories_count %}
+                    <p class="budget-autofill-reset">{% translate 'Будет сброшено строк' %}: {{ preview.reset_categories_count }}</p>
+                {% endif %}
+                {% if preview.mode == 'replace_all' and preview.overall_reset %}
+                    <p class="budget-autofill-reset">{% translate 'Общий потолок будет сброшен.' %}</p>
+                {% endif %}
+            {% endif %}
+        </div>
+        <form
+            id="budget-autofill-apply-form"
+            class="budget-dialog-actions"
+            hx-history="false"
+        >
+            {% csrf_token %}
+            <input type="hidden" name="month" value="{{ preview.month|date:'Y-m-d' }}">
+            <input type="hidden" name="source" value="{{ preview.source }}">
+            <input type="hidden" name="mode" value="{{ preview.mode }}">
+            <input type="hidden" name="scope" value="{{ scope }}">
+            {% if group_id %}<input type="hidden" name="group_id" value="{{ group_id }}">{% endif %}
+            {% if owner %}<input type="hidden" name="owner" value="{{ owner }}">{% endif %}
+            <input type="hidden" name="currency" value="{{ preview.currency }}">
+            <button
+                type="button"
+                class="budget-button budget-button-secondary"
+                hx-get="{% url 'budget:autofill_preview' %}?close=1"
+                hx-target="#budget-autofill-dialog"
+                hx-swap="innerHTML"
+            >{% translate 'Отмена' %}</button>
+            <button
+                id="budget-autofill-apply-button"
+                type="button"
+                class="budget-button budget-button-primary"
+                hx-post="{% url 'budget:autofill' %}"
+                hx-include="closest form"
+                hx-target="#budget-month-workspace"
+                hx-swap="outerHTML"
+                hx-disabled-elt="this"
+                hx-history="false"
+                {% if not can_apply %}disabled{% endif %}
+            >{% translate 'Заполнить' %}</button>
+        </form>
+    </section>
+</div>
