@@ -1,6 +1,7 @@
 .PHONY: lint format pre-commit pre-commit-install pre-commit-update \
         transprepare transcompile shell install install-prod migrate \
         docker-build docker-build-prod docker-test-prod docker-up \
+        docker-build-front \
         gettext staticfiles start secretkey test test-js coverage \
         export-api-schema \
         help check build-js watch-js build-front
@@ -55,7 +56,12 @@ docker-test-prod:
 	@docker run --rm -p 8001:8001 hasta-la-vista-money:prod
 
 docker-up:
+	@mkdir -p node_modules theme/static_src/node_modules
 	@([ -f ./.env ] && docker compose --env-file ./.env up -d) || docker compose up -d
+
+docker-build-front:
+	@mkdir -p node_modules theme/static_src/node_modules
+	@docker compose run --rm frontend-builder
 
 gettext:
 	@echo "Install gettext manually on Windows; apt only for Linux." && uv run python -c "print('For Windows: choco install gettext (or use MSYS2)')"
@@ -103,4 +109,4 @@ check:
 	@uv run mypy . && uv run pyright
 
 help:
-	@uv run python -c "print('Targets:\\n  install / install-prod\\n  pre-commit-install / pre-commit / pre-commit-update\\n  format / lint / check\\n  migrate / staticfiles / start\\n  build-js / watch-js / build-front\\n  test / test-js / coverage\\n  export-api-schema\\n  docker-build / docker-build-prod / docker-test-prod / docker-up\\n  secretkey (idempotent)\\n\\nJS scripts:\\n  npm run lint:js\\n  npm run format:js\\n  npm run format:js:check')"
+	@uv run python -c "print('Targets:\\n  install / install-prod\\n  pre-commit-install / pre-commit / pre-commit-update\\n  format / lint / check\\n  migrate / staticfiles / start\\n  build-js / watch-js / build-front\\n  test / test-js / coverage\\n  export-api-schema\\n  docker-build / docker-build-prod / docker-test-prod / docker-up\\n  docker-build-front\\n  secretkey (idempotent)\\n\\nJS scripts:\\n  npm run lint:js\\n  npm run format:js\\n  npm run format:js:check')"
