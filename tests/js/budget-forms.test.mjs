@@ -66,7 +66,7 @@ function emit(name, event) {
 }
 
 function makeBudgetForm() {
-  const form = new FakeElement({ [BUDGET_FORM_SELECTOR]: true });
+  const form = new FakeElement({ [BUDGET_FORM_SELECTOR]: true, form: true });
   const input = new FakeElement();
   const error = new FakeElement();
   input.selectors = { [BUDGET_FORM_SELECTOR]: form };
@@ -78,6 +78,24 @@ function makeBudgetForm() {
   form.querySelector = (selector) =>
     selector === '[data-budget-amount-error]' ? error : null;
   return { form, input, error };
+}
+
+function makeForm(id, confirm = null) {
+  const form = new FakeElement({ [BUDGET_FORM_SELECTOR]: true, form: true });
+  form.setAttribute('id', id);
+  if (confirm !== null) form.setAttribute('hx-confirm', confirm);
+  return form;
+}
+
+function makeArticle(forms) {
+  const article = new FakeElement();
+  article.querySelector = (selector) =>
+    selector === 'form' ? (forms[0] ?? null) : null;
+  article.querySelectorAll = (selector) =>
+    selector === 'form[id]'
+      ? forms.filter((form) => form.getAttribute('id'))
+      : [];
+  return article;
 }
 
 test('amount error event shows message and marks field invalid', () => {
@@ -173,6 +191,71 @@ test('OOB swap proceeds when active element is outside target', () => {
   emit('htmx:oobBeforeSwap', { detail });
 
   assert.equal(detail.shouldSwap, true);
+  globalThis.document.activeElement = null;
+});
+
+test('cancelled OOB swap syncs hx-confirm on nested form inside article', () => {
+  const form = makeForm('budget-row-form-1');
+  const input = new FakeElement();
+  const article = makeArticle([form]);
+  article.contains = (node) => node === input;
+  globalThis.document.activeElement = input;
+  const incomingArticle = makeArticle([
+    makeForm('budget-row-form-1', 'Обнулить подкатегории?'),
+  ]);
+  const detail = {
+    shouldSwap: true,
+    target: article,
+    fragment: incomingArticle,
+  };
+
+  emit('htmx:oobBeforeSwap', { detail });
+
+  assert.equal(detail.shouldSwap, false);
+  assert.equal(form.attributes.get('hx-confirm'), 'Обнулить подкатегории?');
+  assert.equal(article.attributes.has('hx-confirm'), false);
+
+  const plainArticle = makeArticle([makeForm('budget-row-form-1')]);
+  const nextDetail = {
+    shouldSwap: true,
+    target: article,
+    fragment: plainArticle,
+  };
+
+  emit('htmx:oobBeforeSwap', { detail: nextDetail });
+
+  assert.equal(nextDetail.shouldSwap, false);
+  assert.equal(form.attributes.has('hx-confirm'), false);
+  assert.equal(article.attributes.has('hx-confirm'), false);
+  globalThis.document.activeElement = null;
+});
+
+test('cancelled OOB swap syncs hx-confirm for every nested form in article', () => {
+  const parentForm = makeForm('budget-row-form-1');
+  const childForm = makeForm('budget-row-form-2', 'Старое подтверждение');
+  const input = new FakeElement();
+  const article = makeArticle([parentForm, childForm]);
+  article.contains = (node) => node === input;
+  globalThis.document.activeElement = input;
+  const incomingArticle = makeArticle([
+    makeForm('budget-row-form-2'),
+    makeForm('budget-row-form-1', 'Обнулить подкатегории?'),
+  ]);
+  const detail = {
+    shouldSwap: true,
+    target: article,
+    fragment: incomingArticle,
+  };
+
+  emit('htmx:oobBeforeSwap', { detail });
+
+  assert.equal(detail.shouldSwap, false);
+  assert.equal(
+    parentForm.attributes.get('hx-confirm'),
+    'Обнулить подкатегории?',
+  );
+  assert.equal(childForm.attributes.has('hx-confirm'), false);
+  assert.equal(article.attributes.has('hx-confirm'), false);
   globalThis.document.activeElement = null;
 });
 

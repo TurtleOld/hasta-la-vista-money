@@ -10,6 +10,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
+from config.containers import ApplicationContainer
 from hasta_la_vista_money.budget.models import Budget
 from hasta_la_vista_money.finance_account.models import Account
 from hasta_la_vista_money.transactions.models import (
@@ -19,11 +20,15 @@ from hasta_la_vista_money.transactions.models import (
 )
 from hasta_la_vista_money.users.models import FamilyGroupMembership
 from hasta_la_vista_money.users.services.monthly_statistics_service import (
+    StatisticsFilters,
     _budgets_data,
     _plan_fact_engagement,
     _plan_fact_summary,
     _plan_fact_top_deviations,
     _suggested_plan_categories,
+)
+from hasta_la_vista_money.users.services.summary_statistics_service import (
+    get_user_detailed_statistics,
 )
 
 User = get_user_model()
@@ -449,3 +454,75 @@ class StatisticsGroupCeilingViewTestCase(TestCase):
     def test_personal_mode_keeps_personal_ceiling(self) -> None:
         limits = self._overall_limits('my')
         self.assertEqual(limits, [10000.0])
+
+    def test_family_mode_without_group_hides_personal_ceiling(self) -> None:
+        limits = self._overall_limits('family')
+        self.assertEqual(limits, [])
+
+    def test_group_scope_family_with_single_member_hides_ceiling(
+        self,
+    ) -> None:
+        solo = User.objects.create_user(
+            username='stats-family-solo',
+            password='pass',  # nosec B106: test-only password
+        )
+        Account.objects.create(
+            user=solo,
+            name_account='solo RUB',
+            currency='RUB',
+        )
+        Budget.objects.create(
+            user=solo,
+            period=self.month,
+            currency='RUB',
+            amount_limit=Decimal('7000.00'),
+        )
+        self.client.force_login(solo)
+
+        response = self.client.get(
+            reverse('users:statistics'),
+            {
+                'period': 'month',
+                'group_id': 'family',
+                'currency': 'RUB',
+                'tab': 'budgets',
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        limits = [
+            row['amount_limit']
+            for row in response.context['budgets_data']
+            if row['category_name'] == 'Общий лимит'
+        ]
+        self.assertEqual(limits, [])
+
+    def test_family_mode_with_group_uses_only_group_ceiling(self) -> None:
+        stats = get_user_detailed_statistics(
+            self.user,
+            container=ApplicationContainer(),
+            stats_filter=StatisticsFilters(
+                period='month',
+                member='family',
+                group_id=str(self.group.pk),
+                currency='RUB',
+            ),
+        )
+        limits = [
+            row['amount_limit']
+            for row in stats['budgets_data']
+            if row['category_name'] == 'Общий лимит'
+        ]
+        self.assertEqual(limits, [50000.0])
+
+    def test_multiple_users_without_group_hide_personal_ceiling(self) -> None:
+        rows = _budgets_data(
+            [self.user, self.member],
+            self.month,
+            self.month,
+            currency='RUB',
+        )
+        self.assertEqual(
+            [row for row in rows if row['category_name'] == 'Общий лимит'],
+            [],
+        )

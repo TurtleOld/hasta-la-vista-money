@@ -26,6 +26,7 @@ from hasta_la_vista_money.constants import (
     RECEIPT_OPERATION_PURCHASE,
     RECEIPT_OPERATION_RETURN,
 )
+from hasta_la_vista_money.core.ids import positive_int
 from hasta_la_vista_money.core.timezones import local_date
 from hasta_la_vista_money.finance_account.bank_constants import (
     BANK_RAIFFEISENBANK,
@@ -1552,10 +1553,10 @@ def _resolve_statistics_group(
     user: User,
     stats_filter: StatisticsFilters,
 ) -> Group | None:
-    group_id = stats_filter.group_id
-    if not group_id or not group_id.isascii() or not group_id.isdigit():
+    group_pk = positive_int(stats_filter.group_id or '')
+    if group_pk is None:
         return None
-    return readable_groups(user).filter(pk=int(group_id)).first()
+    return readable_groups(user).filter(pk=group_pk).first()
 
 
 def _build_statistics_aggregates(
@@ -1576,12 +1577,21 @@ def _build_statistics_aggregates(
         stats_filter,
     )
     currency = stats_filter.currency
+    family_scope = (
+        stats_filter.member
+        in {
+            constants.FAMILY_SCOPE,
+            f'{constants.GROUP_SCOPE_PREFIX}{constants.FAMILY_SCOPE}',
+        }
+        or stats_filter.group_id == constants.FAMILY_SCOPE
+    )
     budgets_data = _budgets_data(
         users,
         period_start,
         period_end,
         currency=currency,
         group=group,
+        family_scope=family_scope,
     )
     plan_fact_summary = _plan_fact_summary(
         users,

@@ -18,30 +18,64 @@
         return form.querySelector('[data-budget-amount-error]');
     }
 
-    function incomingConfirm(fragment) {
-        if (!fragment) return null;
-        if (typeof fragment.querySelector === 'function') {
-            const form = fragment.querySelector('form');
-            if (form && typeof form.getAttribute === 'function') {
-                return form.getAttribute('hx-confirm');
-            }
+    function formOf(element) {
+        if (!element) return null;
+        if (typeof element.matches === 'function' && element.matches('form')) {
+            return element;
         }
-        if (typeof fragment.getAttribute === 'function') {
-            return fragment.getAttribute('hx-confirm');
+        if (typeof element.querySelector === 'function') {
+            return element.querySelector('form');
         }
         return null;
     }
 
-    function syncHxConfirm(target, fragment) {
-        if (typeof target.setAttribute !== 'function') return;
-        const confirm = incomingConfirm(fragment);
+    function formId(form) {
+        if (!form || typeof form.getAttribute !== 'function') return null;
+        return form.getAttribute('id');
+    }
+
+    function syncFormConfirm(targetForm, incomingForm) {
+        if (!targetForm || typeof targetForm.setAttribute !== 'function') {
+            return;
+        }
+        const confirm =
+            incomingForm && typeof incomingForm.getAttribute === 'function'
+                ? incomingForm.getAttribute('hx-confirm')
+                : null;
         if (confirm === null || confirm === undefined) {
-            if (typeof target.removeAttribute === 'function') {
-                target.removeAttribute('hx-confirm');
+            if (typeof targetForm.removeAttribute === 'function') {
+                targetForm.removeAttribute('hx-confirm');
             }
             return;
         }
-        target.setAttribute('hx-confirm', confirm);
+        targetForm.setAttribute('hx-confirm', confirm);
+    }
+
+    function targetFormsById(target) {
+        const forms = new Map();
+        if (!target || typeof target.querySelectorAll !== 'function') {
+            return forms;
+        }
+        for (const form of target.querySelectorAll('form[id]')) {
+            const id = formId(form);
+            if (id && !forms.has(id)) forms.set(id, form);
+        }
+        return forms;
+    }
+
+    function syncHxConfirm(target, incoming) {
+        if (!target || !incoming) return;
+        if (typeof target.matches === 'function' && target.matches('form')) {
+            syncFormConfirm(target, formOf(incoming));
+            return;
+        }
+        if (typeof incoming.querySelectorAll !== 'function') return;
+        const targets = targetFormsById(target);
+        for (const incomingForm of incoming.querySelectorAll('form[id]')) {
+            const id = formId(incomingForm);
+            const targetForm = id ? targets.get(id) : null;
+            if (targetForm) syncFormConfirm(targetForm, incomingForm);
+        }
     }
 
     document.addEventListener('budget:amount-error', (event) => {

@@ -700,14 +700,11 @@ def render_month_budget_save_response(
                 parent_node, _parent_kind = parent_entry
                 ancestors.append(parent_node)
                 parent_id = parent_node['parent_id']
-            child_nodes: list[MonthBudgetCategoryDict] = []
-            if saved_budget.amount_limit > constants.ZERO:
-                child_nodes = [
-                    child
-                    for child in saved_node['children']
-                    if not child['is_other']
-                    and child['category_id'] is not None
-                ]
+            child_nodes: list[MonthBudgetCategoryDict] = [
+                child
+                for child in saved_node['children']
+                if not child['is_other'] and child['category_id'] is not None
+            ]
             context.update(
                 {
                     'saved_node': saved_node,
