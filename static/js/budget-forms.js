@@ -18,30 +18,104 @@
         return form.querySelector('[data-budget-amount-error]');
     }
 
-    function incomingConfirm(fragment) {
-        if (!fragment) return null;
-        if (typeof fragment.querySelector === 'function') {
-            const form = fragment.querySelector('form');
-            if (form && typeof form.getAttribute === 'function') {
-                return form.getAttribute('hx-confirm');
-            }
+    function formOf(element) {
+        if (!element) return null;
+        if (typeof element.matches === 'function' && element.matches('form')) {
+            return element;
         }
-        if (typeof fragment.getAttribute === 'function') {
-            return fragment.getAttribute('hx-confirm');
+        if (typeof element.querySelector === 'function') {
+            return element.querySelector('form');
         }
         return null;
     }
 
-    function syncHxConfirm(target, fragment) {
-        if (typeof target.setAttribute !== 'function') return;
-        const confirm = incomingConfirm(fragment);
+    function hasDirtyInput(target) {
+        if (!target || typeof target.querySelector !== 'function') {
+            return false;
+        }
+        return target.querySelector('input[data-budget-dirty="1"]') !== null;
+    }
+
+    function formInputs(form) {
+        if (!form || typeof form.querySelectorAll !== 'function') {
+            return [];
+        }
+        return form.querySelectorAll('input');
+    }
+
+    function requestForm(event) {
+        const detail = event.detail;
+        const elt = (detail && detail.elt) || event.target;
+        return findBudgetForm(elt);
+    }
+
+    function snapshotSubmittedRevisions(form) {
+        for (const input of formInputs(form)) {
+            if (input.dataset) {
+                input.dataset.budgetSubmittedRev =
+                    input.dataset.budgetEditRev || '';
+            }
+        }
+    }
+
+    function clearFormDirty(form) {
+        for (const input of formInputs(form)) {
+            if (!input.dataset) continue;
+            const currentRev = input.dataset.budgetEditRev || '';
+            const submittedRev = input.dataset.budgetSubmittedRev || '';
+            if (currentRev === submittedRev) {
+                delete input.dataset.budgetDirty;
+            }
+        }
+    }
+
+    function formId(form) {
+        if (!form || typeof form.getAttribute !== 'function') return null;
+        return form.getAttribute('id');
+    }
+
+    function syncFormConfirm(targetForm, incomingForm) {
+        if (!targetForm || typeof targetForm.setAttribute !== 'function') {
+            return;
+        }
+        const confirm =
+            incomingForm && typeof incomingForm.getAttribute === 'function'
+                ? incomingForm.getAttribute('hx-confirm')
+                : null;
         if (confirm === null || confirm === undefined) {
-            if (typeof target.removeAttribute === 'function') {
-                target.removeAttribute('hx-confirm');
+            if (typeof targetForm.removeAttribute === 'function') {
+                targetForm.removeAttribute('hx-confirm');
             }
             return;
         }
-        target.setAttribute('hx-confirm', confirm);
+        targetForm.setAttribute('hx-confirm', confirm);
+    }
+
+    function targetFormsById(target) {
+        const forms = new Map();
+        if (!target || typeof target.querySelectorAll !== 'function') {
+            return forms;
+        }
+        for (const form of target.querySelectorAll('form[id]')) {
+            const id = formId(form);
+            if (id && !forms.has(id)) forms.set(id, form);
+        }
+        return forms;
+    }
+
+    function syncHxConfirm(target, incoming) {
+        if (!target || !incoming) return;
+        if (typeof target.matches === 'function' && target.matches('form')) {
+            syncFormConfirm(target, formOf(incoming));
+            return;
+        }
+        if (typeof incoming.querySelectorAll !== 'function') return;
+        const targets = targetFormsById(target);
+        for (const incomingForm of incoming.querySelectorAll('form[id]')) {
+            const id = formId(incomingForm);
+            const targetForm = id ? targets.get(id) : null;
+            if (targetForm) syncFormConfirm(targetForm, incomingForm);
+        }
     }
 
     document.addEventListener('budget:amount-error', (event) => {
@@ -58,6 +132,12 @@
         const form = findBudgetForm(event.target);
         if (!form) return;
 
+        if (event.target.dataset) {
+            const editRev =
+                (Number(event.target.dataset.budgetEditRev) || 0) + 1;
+            event.target.dataset.budgetEditRev = String(editRev);
+            event.target.dataset.budgetDirty = '1';
+        }
         if (typeof event.target.removeAttribute === 'function') {
             event.target.removeAttribute('aria-invalid');
         }
@@ -76,19 +156,31 @@
         }
     });
 
+    document.addEventListener('htmx:beforeRequest', (event) => {
+        snapshotSubmittedRevisions(requestForm(event));
+    });
+
+    document.addEventListener('htmx:afterRequest', (event) => {
+        const detail = event.detail;
+        if (!detail || detail.successful !== true) return;
+        clearFormDirty(requestForm(event));
+    });
+
     document.addEventListener('htmx:oobBeforeSwap', (event) => {
         const detail = event.detail;
         if (!detail) return;
         const target = detail.target;
+        if (!target) return;
         const activeElement = document.activeElement;
-        if (!target || !activeElement) return;
-        const containsActive = target === activeElement ||
-            (typeof target.contains === 'function' &&
-                target.contains(activeElement));
-        if (containsActive) {
-            detail.shouldSwap = false;
-            syncHxConfirm(target, detail.fragment);
-        }
+        const containsActive = Boolean(
+            activeElement &&
+            (target === activeElement ||
+                (typeof target.contains === 'function' &&
+                    target.contains(activeElement))),
+        );
+        if (!containsActive && !hasDirtyInput(target)) return;
+        detail.shouldSwap = false;
+        syncHxConfirm(target, detail.fragment);
     });
 
     document.addEventListener('submit', (event) => {

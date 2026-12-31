@@ -9,6 +9,11 @@
     hx-include="closest form"
     hx-target="#budget-row-metrics-{{ item.category_id }}"
     hx-swap="outerHTML"
+    {% if item.has_child_limits %}
+        hx-confirm="{% trans 'Сохранение обнулит планы подкатегорий за этот месяц. Продолжить?' %}"
+    {% elif item.has_ancestor_plan %}
+        hx-confirm="{% trans 'Сохранение обнулит общий план родительской категории за этот месяц. Продолжить?' %}"
+    {% endif %}
     {% if oob %}hx-swap-oob="true"{% endif %}
 >
     {% csrf_token %}

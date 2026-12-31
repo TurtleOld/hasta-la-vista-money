@@ -1,5 +1,6 @@
 """Tests for the selected-month budget workspace."""
 
+import re
 from datetime import date, datetime
 from decimal import Decimal
 
@@ -440,6 +441,187 @@ class MonthWorkspaceViewTest(TestCase):
         self.assertContains(response, '40 000.00 RUB')
         self.assertContains(response, '50 000.00 RUB')
         self.assertContains(response, f'value="{self.income.pk}"')
+
+    def _month_limit_form_tag(
+        self,
+        content: str,
+        category: Category,
+    ) -> str:
+        match = re.search(
+            rf'<form[^>]*id="budget-row-form-{category.pk}"[^>]*>',
+            content,
+        )
+        if match is None:
+            self.fail(f'limit form for category {category.pk} not found')
+        return match.group(0)
+
+    def test_month_limit_form_confirms_limit_level_switch(self) -> None:
+        month = date(2026, 2, 1)
+        other = Category.objects.create(
+            user=self.user,
+            name='Transport',
+            type=TransactionType.EXPENSE,
+        )
+
+        Budget.objects.create(
+            user=self.user,
+            category=self.child,
+            period=month,
+            currency='RUB',
+            amount_limit=Decimal('300.00'),
+        )
+        response = self.client.get(
+            reverse('budget:list'),
+            {'month': '2026-02'},
+        )
+        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+        content = response.content.decode()
+        root_form = self._month_limit_form_tag(content, self.root)
+        child_form = self._month_limit_form_tag(content, self.child)
+        other_form = self._month_limit_form_tag(content, other)
+        self.assertIn('hx-confirm="', root_form)
+        self.assertIn(
+            'Сохранение обнулит планы подкатегорий за этот месяц. Продолжить?',
+            root_form,
+        )
+        self.assertNotIn('hx-confirm', child_form)
+        self.assertNotIn('hx-confirm', other_form)
+
+        Budget.objects.filter(period=month).delete()
+        Budget.objects.create(
+            user=self.user,
+            category=self.root,
+            period=month,
+            currency='RUB',
+            amount_limit=Decimal('10000.00'),
+        )
+        response = self.client.get(
+            reverse('budget:list'),
+            {'month': '2026-02'},
+        )
+        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+        content = response.content.decode()
+        root_form = self._month_limit_form_tag(content, self.root)
+        child_form = self._month_limit_form_tag(content, self.child)
+        other_form = self._month_limit_form_tag(content, other)
+        self.assertNotIn('hx-confirm', root_form)
+        self.assertIn('hx-confirm="', child_form)
+        self.assertIn(
+            'Сохранение обнулит общий план родительской категории '
+            'за этот месяц. Продолжить?',
+            child_form,
+        )
+        self.assertNotIn('hx-confirm', other_form)
+
+        Budget.objects.filter(period=month).delete()
+        response = self.client.get(
+            reverse('budget:list'),
+            {'month': '2026-02'},
+        )
+        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+        content = response.content.decode()
+        for category in (self.root, self.child, other):
+            with self.subTest(category=category.pk):
+                self.assertNotIn(
+                    'hx-confirm',
+                    self._month_limit_form_tag(content, category),
+                )
+
+    def test_save_parent_updates_child_confirm_oob(self) -> None:
+        month = date(2026, 2, 1)
+        Budget.objects.create(
+            user=self.user,
+            category=self.root,
+            period=month,
+            currency='RUB',
+            amount_limit=Decimal('1000.00'),
+        )
+        child_article = (
+            rf'<article[^>]*id="budget-row-{self.child.pk}"'
+            r'[^>]*hx-swap-oob="true"'
+        )
+
+        zeroed_response = self.client.post(
+            reverse('budget:save_limit'),
+            {
+                'month': month.isoformat(),
+                'category_id': str(self.root.pk),
+                'amount_limit': '0',
+                'alert_threshold': '80',
+                'currency': 'RUB',
+                'scope': 'my',
+            },
+            HTTP_HX_REQUEST='true',
+        )
+
+        self.assertEqual(zeroed_response.status_code, constants.SUCCESS_CODE)
+        zeroed_content = zeroed_response.content.decode()
+        self.assertRegex(zeroed_content, child_article)
+        self.assertNotIn(
+            'hx-confirm',
+            self._month_limit_form_tag(zeroed_content, self.child),
+        )
+
+        positive_response = self.client.post(
+            reverse('budget:save_limit'),
+            {
+                'month': month.isoformat(),
+                'category_id': str(self.root.pk),
+                'amount_limit': '1000',
+                'alert_threshold': '80',
+                'currency': 'RUB',
+                'scope': 'my',
+            },
+            HTTP_HX_REQUEST='true',
+        )
+
+        self.assertEqual(positive_response.status_code, constants.SUCCESS_CODE)
+        positive_content = positive_response.content.decode()
+        self.assertRegex(positive_content, child_article)
+        child_form = self._month_limit_form_tag(positive_content, self.child)
+        self.assertIn('hx-confirm="', child_form)
+        self.assertIn(
+            'Сохранение обнулит общий план родительской категории '
+            'за этот месяц. Продолжить?',
+            child_form,
+        )
+
+    def test_save_child_updates_own_and_sibling_confirm_oob(self) -> None:
+        month = date(2026, 2, 1)
+        sibling = Category.objects.create(
+            user=self.user,
+            name='Groceries',
+            type=TransactionType.EXPENSE,
+            parent_category=self.root,
+        )
+        Budget.objects.create(
+            user=self.user,
+            category=self.root,
+            period=month,
+            currency='RUB',
+            amount_limit=Decimal('1000.00'),
+        )
+
+        response = self.client.post(
+            reverse('budget:save_limit'),
+            {
+                'month': month.isoformat(),
+                'category_id': str(self.child.pk),
+                'amount_limit': '600',
+                'alert_threshold': '80',
+                'currency': 'RUB',
+                'scope': 'my',
+            },
+            HTTP_HX_REQUEST='true',
+        )
+
+        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+        content = response.content.decode()
+        for category in (self.child, sibling):
+            with self.subTest(category=category.name):
+                form = self._month_limit_form_tag(content, category)
+                self.assertIn('hx-swap-oob="true"', form)
+                self.assertNotIn('hx-confirm', form)
 
     def test_save_child_budget_htmx_updates_parent_and_summary_oob(
         self,

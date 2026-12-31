@@ -8,13 +8,15 @@ class FakeElement {
   constructor(selectors = {}) {
     this.selectors = selectors;
     this.attributes = new Map();
+    this.dataset = {};
     this.textContent = '';
     this.blurred = false;
     this.dispatchedEvents = [];
   }
 
   closest(selector) {
-    return this.selectors[selector] ?? null;
+    const match = this.selectors[selector];
+    return match === true ? this : (match ?? null);
   }
 
   matches(selector) {
@@ -66,7 +68,7 @@ function emit(name, event) {
 }
 
 function makeBudgetForm() {
-  const form = new FakeElement({ [BUDGET_FORM_SELECTOR]: true });
+  const form = new FakeElement({ [BUDGET_FORM_SELECTOR]: true, form: true });
   const input = new FakeElement();
   const error = new FakeElement();
   input.selectors = { [BUDGET_FORM_SELECTOR]: form };
@@ -75,9 +77,39 @@ function makeBudgetForm() {
       return name === 'amount_limit' ? input : null;
     },
   };
-  form.querySelector = (selector) =>
-    selector === '[data-budget-amount-error]' ? error : null;
+  form.querySelector = (selector) => {
+    if (selector === '[data-budget-amount-error]') return error;
+    if (selector === 'input[data-budget-dirty="1"]') {
+      return input.dataset.budgetDirty === '1' ? input : null;
+    }
+    return null;
+  };
+  form.querySelectorAll = (selector) => {
+    if (selector === 'input') return [input];
+    if (selector === 'input[data-budget-dirty="1"]') {
+      return input.dataset.budgetDirty === '1' ? [input] : [];
+    }
+    return [];
+  };
   return { form, input, error };
+}
+
+function makeForm(id, confirm = null) {
+  const form = new FakeElement({ [BUDGET_FORM_SELECTOR]: true, form: true });
+  form.setAttribute('id', id);
+  if (confirm !== null) form.setAttribute('hx-confirm', confirm);
+  return form;
+}
+
+function makeArticle(forms) {
+  const article = new FakeElement();
+  article.querySelector = (selector) =>
+    selector === 'form' ? (forms[0] ?? null) : null;
+  article.querySelectorAll = (selector) =>
+    selector === 'form[id]'
+      ? forms.filter((form) => form.getAttribute('id'))
+      : [];
+  return article;
 }
 
 test('amount error event shows message and marks field invalid', () => {
@@ -174,6 +206,172 @@ test('OOB swap proceeds when active element is outside target', () => {
 
   assert.equal(detail.shouldSwap, true);
   globalThis.document.activeElement = null;
+});
+
+test('cancelled OOB swap syncs hx-confirm on nested form inside article', () => {
+  const form = makeForm('budget-row-form-1');
+  const input = new FakeElement();
+  const article = makeArticle([form]);
+  article.contains = (node) => node === input;
+  globalThis.document.activeElement = input;
+  const incomingArticle = makeArticle([
+    makeForm('budget-row-form-1', 'Обнулить подкатегории?'),
+  ]);
+  const detail = {
+    shouldSwap: true,
+    target: article,
+    fragment: incomingArticle,
+  };
+
+  emit('htmx:oobBeforeSwap', { detail });
+
+  assert.equal(detail.shouldSwap, false);
+  assert.equal(form.attributes.get('hx-confirm'), 'Обнулить подкатегории?');
+  assert.equal(article.attributes.has('hx-confirm'), false);
+
+  const plainArticle = makeArticle([makeForm('budget-row-form-1')]);
+  const nextDetail = {
+    shouldSwap: true,
+    target: article,
+    fragment: plainArticle,
+  };
+
+  emit('htmx:oobBeforeSwap', { detail: nextDetail });
+
+  assert.equal(nextDetail.shouldSwap, false);
+  assert.equal(form.attributes.has('hx-confirm'), false);
+  assert.equal(article.attributes.has('hx-confirm'), false);
+  globalThis.document.activeElement = null;
+});
+
+test('cancelled OOB swap syncs hx-confirm for every nested form in article', () => {
+  const parentForm = makeForm('budget-row-form-1');
+  const childForm = makeForm('budget-row-form-2', 'Старое подтверждение');
+  const input = new FakeElement();
+  const article = makeArticle([parentForm, childForm]);
+  article.contains = (node) => node === input;
+  globalThis.document.activeElement = input;
+  const incomingArticle = makeArticle([
+    makeForm('budget-row-form-2'),
+    makeForm('budget-row-form-1', 'Обнулить подкатегории?'),
+  ]);
+  const detail = {
+    shouldSwap: true,
+    target: article,
+    fragment: incomingArticle,
+  };
+
+  emit('htmx:oobBeforeSwap', { detail });
+
+  assert.equal(detail.shouldSwap, false);
+  assert.equal(
+    parentForm.attributes.get('hx-confirm'),
+    'Обнулить подкатегории?',
+  );
+  assert.equal(childForm.attributes.has('hx-confirm'), false);
+  assert.equal(article.attributes.has('hx-confirm'), false);
+  globalThis.document.activeElement = null;
+});
+
+test('dirty sibling input keeps value and syncs hx-confirm when focus moved', () => {
+  const formA = makeBudgetForm();
+  const formB = makeBudgetForm();
+  formB.form.setAttribute('id', 'budget-row-form-2');
+  formB.input.value = '500';
+  globalThis.document.activeElement = new FakeElement();
+
+  emit('input', { target: formA.input });
+  emit('htmx:beforeRequest', {
+    detail: { elt: formA.form },
+    target: formA.form,
+  });
+  emit('input', { target: formB.input });
+  emit('htmx:beforeRequest', {
+    detail: { elt: formB.form },
+    target: formB.form,
+  });
+  assert.equal(formB.input.dataset.budgetDirty, '1');
+
+  emit('htmx:afterRequest', {
+    detail: { successful: true, elt: formA.form },
+    target: formA.form,
+  });
+  assert.equal(formA.input.dataset.budgetDirty, undefined);
+  assert.equal(formB.input.dataset.budgetDirty, '1');
+
+  const incomingB = makeForm(
+    'budget-row-form-2',
+    'Обнулить общий план родительской категории?',
+  );
+  const detail = {
+    shouldSwap: true,
+    target: formB.form,
+    fragment: {
+      querySelector: (selector) => (selector === 'form' ? incomingB : null),
+    },
+  };
+
+  emit('htmx:oobBeforeSwap', { detail });
+
+  assert.equal(detail.shouldSwap, false);
+  assert.equal(formB.input.value, '500');
+  assert.equal(
+    formB.form.attributes.get('hx-confirm'),
+    'Обнулить общий план родительской категории?',
+  );
+
+  emit('htmx:afterRequest', {
+    detail: { successful: true, elt: formB.form },
+    target: formB.form,
+  });
+  assert.equal(formB.input.dataset.budgetDirty, undefined);
+
+  const nextDetail = {
+    shouldSwap: true,
+    target: formB.form,
+    fragment: { querySelector: () => new FakeElement() },
+  };
+  emit('htmx:oobBeforeSwap', { detail: nextDetail });
+
+  assert.equal(nextDetail.shouldSwap, true);
+  globalThis.document.activeElement = null;
+});
+
+test('unsuccessful request keeps dirty input', () => {
+  const { form, input } = makeBudgetForm();
+
+  emit('input', { target: input });
+  emit('htmx:beforeRequest', { detail: { elt: form }, target: form });
+  emit('htmx:afterRequest', {
+    detail: { successful: false, elt: form },
+    target: form,
+  });
+
+  assert.equal(input.dataset.budgetDirty, '1');
+});
+
+test('input during in-flight request keeps dirty after success', () => {
+  const { form, input } = makeBudgetForm();
+
+  emit('input', { target: input });
+  assert.equal(input.dataset.budgetEditRev, '1');
+  emit('htmx:beforeRequest', { detail: { elt: form }, target: form });
+  assert.equal(input.dataset.budgetSubmittedRev, '1');
+  emit('input', { target: input });
+  assert.equal(input.dataset.budgetEditRev, '2');
+  emit('htmx:afterRequest', {
+    detail: { successful: true, elt: form },
+    target: form,
+  });
+  assert.equal(input.dataset.budgetDirty, '1');
+
+  emit('htmx:beforeRequest', { detail: { elt: form }, target: form });
+  assert.equal(input.dataset.budgetSubmittedRev, '2');
+  emit('htmx:afterRequest', {
+    detail: { successful: true, elt: form },
+    target: form,
+  });
+  assert.equal(input.dataset.budgetDirty, undefined);
 });
 
 test('cancelled OOB swap syncs hx-confirm and keeps active input', () => {

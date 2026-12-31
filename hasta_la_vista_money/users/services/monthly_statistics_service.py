@@ -798,16 +798,20 @@ def _budgets_data(
     *,
     currency: str,
     group: Group | None = None,
+    family_scope: bool = False,
 ) -> list[BudgetDataDict]:
     """Build budget vs actual data for all budgets within the period."""
     users_list = list(users)
     _parent_by_id, children_by_id = _category_tree_maps(users_list)
-    if group is not None:
-        owner_filter = Q(user__in=users_list, category__isnull=False) | Q(
-            group=group,
-            user__isnull=True,
-            category__isnull=True,
-        )
+    is_family_scope = family_scope or group is not None or len(users_list) > 1
+    if is_family_scope:
+        owner_filter = Q(user__in=users_list, category__isnull=False)
+        if group is not None:
+            owner_filter |= Q(
+                group=group,
+                user__isnull=True,
+                category__isnull=True,
+            )
     else:
         owner_filter = Q(user__in=users_list)
     budgets = (

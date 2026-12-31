@@ -77,8 +77,16 @@ def branch_root_id(
     category_id: int,
     parent_by_id: dict[int, int | None],
 ) -> int:
-    ancestors = ancestor_ids(category_id, parent_by_id)
-    return min(ancestors)
+    visited = {category_id}
+    current = category_id
+    while True:
+        parent_id = parent_by_id.get(current)
+        if parent_id is None:
+            return current
+        if parent_id in visited:
+            return min(visited)
+        visited.add(parent_id)
+        current = parent_id
 
 
 def drop_shadowed_category_budgets(

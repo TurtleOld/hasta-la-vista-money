@@ -163,6 +163,7 @@ class MonthBudgetCategoryDict(TypedDict):
     limit: Decimal
     own_limit: Decimal
     has_child_limits: bool
+    has_ancestor_plan: bool
     avg_3m: Decimal
     remaining: Decimal | None
     percent: float
@@ -1398,9 +1399,20 @@ class BudgetService:
     ) -> list[MonthBudgetCategoryDict]:
         def build_node(
             category: Category,
+            *,
+            ancestor_has_plan: bool = False,
         ) -> tuple[MonthBudgetCategoryDict, Decimal]:
+            budget = budgets.get(category.pk)
+            own_limit = (
+                budget.amount_limit if budget is not None else Decimal(0)
+            )
             child_results = [
-                build_node(child)
+                build_node(
+                    child,
+                    ancestor_has_plan=(
+                        ancestor_has_plan or own_limit > constants.ZERO
+                    ),
+                )
                 for child in children_by_parent.get(category.pk, [])
             ]
             child_nodes = [node for node, _total in child_results]
@@ -1413,10 +1425,6 @@ class BudgetService:
             total_3m = direct_3m + sum(
                 (child_total for _node, child_total in child_results),
                 Decimal(0),
-            )
-            budget = budgets.get(category.pk)
-            own_limit = (
-                budget.amount_limit if budget is not None else Decimal(0)
             )
             child_limits = sum(
                 (node['limit'] for node in child_nodes),
@@ -1467,6 +1475,7 @@ class BudgetService:
                         'limit': Decimal(0),
                         'own_limit': Decimal(0),
                         'has_child_limits': False,
+                        'has_ancestor_plan': False,
                         'avg_3m': _average_3m(direct_3m),
                         'remaining': None,
                         'percent': 0.0,
@@ -1488,6 +1497,7 @@ class BudgetService:
                 'limit': limit,
                 'own_limit': own_limit,
                 'has_child_limits': has_child_limits,
+                'has_ancestor_plan': ancestor_has_plan,
                 'avg_3m': _average_3m(total_3m),
                 'remaining': remaining,
                 'percent': percent,

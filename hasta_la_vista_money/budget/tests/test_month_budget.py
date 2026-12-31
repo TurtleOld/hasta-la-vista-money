@@ -7,7 +7,7 @@ from threading import Barrier, Thread
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.db import close_old_connections, connection
-from django.test import TestCase, TransactionTestCase
+from django.test import SimpleTestCase, TestCase, TransactionTestCase
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
@@ -15,6 +15,7 @@ from django.utils import timezone
 from config.containers import ApplicationContainer
 from hasta_la_vista_money.budget.models import Budget
 from hasta_la_vista_money.budget.services.budget import get_categories
+from hasta_la_vista_money.budget.services.category_tree import branch_root_id
 from hasta_la_vista_money.finance_account.models import Account
 from hasta_la_vista_money.transactions.models import (
     Category,
@@ -437,6 +438,29 @@ class MonthBudgetServiceTestCase(TestCase):
             group=None,
         )
         self.assertIsNone(ambiguous_data['overall_limit'])
+
+
+class BranchRootIdTestCase(SimpleTestCase):
+    def test_child_with_smaller_pk_than_parent_returns_branch_root(
+        self,
+    ) -> None:
+        parent_by_id: dict[int, int | None] = {1: 2, 2: None, 3: 2}
+
+        self.assertEqual(branch_root_id(1, parent_by_id), 2)
+        self.assertEqual(branch_root_id(3, parent_by_id), 2)
+        self.assertEqual(branch_root_id(2, parent_by_id), 2)
+
+    def test_deep_branch_with_smaller_descendant_pk(self) -> None:
+        parent_by_id: dict[int, int | None] = {1: 2, 2: 3, 3: None}
+
+        self.assertEqual(branch_root_id(1, parent_by_id), 3)
+
+    def test_cycle_falls_back_to_min_visited(self) -> None:
+        parent_by_id: dict[int, int | None] = {1: 2, 2: 1}
+        self.assertEqual(branch_root_id(1, parent_by_id), 1)
+
+        cycle_with_tail: dict[int, int | None] = {1: 2, 2: 3, 3: 2}
+        self.assertEqual(branch_root_id(1, cycle_with_tail), 1)
 
 
 class CategoryTreeSaveRuleTestCase(TestCase):
