@@ -1,0 +1,40 @@
+{% load i18n %}
+
+<article
+    {% if item.is_other %}
+        id="budget-row-other-{{ item.parent_id }}"
+    {% else %}
+        id="budget-row-{{ item.category_id }}"
+    {% endif %}
+    class="budget-category-row budget-category-row-{{ item.status }}{% if item.is_other %} is-other{% endif %}{% if is_income %} is-income{% endif %}"
+    data-category-id="{% if item.is_other %}{% else %}{{ item.category_id }}{% endif %}"
+    {% if oob %}hx-swap-oob="true"{% endif %}
+>
+    <div class="budget-category-row-main">
+        <div class="budget-category-title">
+            <strong>{{ item.name }}</strong>
+            {% if show_owner_badges and item.owner_username %}
+                <span class="budget-owner-badge">{{ item.owner_username }}</span>
+            {% endif %}
+            {% if item.has_child_limits %}
+                <span class="budget-child-limits-badge">{% translate 'Сумма подкатегорий' %}</span>
+            {% endif %}
+        </div>
+        {% include 'budget/partials/_month_category_metrics.html' %}
+        {% if not item.is_other %}
+            {% include 'budget/partials/_month_limit_form.html' %}
+        {% endif %}
+    </div>
+    {% if item.children %}
+        <details class="budget-category-children">
+            <summary class="budget-category-children-toggle">
+                {% translate 'Подкатегории' %} ({{ item.children|length }})
+            </summary>
+            <div class="budget-category-children-list">
+                {% for child in item.children %}
+                    {% include 'budget/partials/_month_category_node.html' with item=child is_income=is_income oob=False %}
+                {% endfor %}
+            </div>
+        </details>
+    {% endif %}
+</article>

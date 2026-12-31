@@ -35,6 +35,8 @@ from hasta_la_vista_money.budget.views import (
     _explicit_budget_group,
     _resolve_budget_scope,
     _validate_requested_budget_scope,
+    parse_budget_month,
+    render_month_budget_save_response,
 )
 from hasta_la_vista_money.core.decimal_fields import DecimalField
 from hasta_la_vista_money.core.ids import positive_int
@@ -216,52 +218,6 @@ def _render_budget_matrix(request: Request, table_type: str) -> Any:
         },
     )
     return render(request, 'budget/partials/_budget_matrix.html', context)
-
-
-def _render_budget_limits(request: Request) -> Any:
-    request_with_container = cast('RequestWithContainer', request)
-    user = cast('User', request.user)
-    budget_scope, scope_users, budget_scope_choices, selected_group_id = (
-        _resolve_budget_scope(
-            user,
-            request,
-        )
-    )
-    selected_group = _budget_group(
-        user,
-        budget_scope,
-        selected_group_id,
-    )
-    months = (
-        request_with_container.container.budget.budget_repository().get_periods(
-            scope_users,
-            group=selected_group,
-        )
-    )
-    expense_categories = list(
-        get_categories(user, TransactionType.EXPENSE, users=scope_users),
-    )
-    budget_service = request_with_container.container.budget.budget_service()
-    analytics_currency = get_analytics_currency(
-        cast('HttpRequest', request),
-        scope_users,
-    )
-    context = {
-        'budget_limit_overview': budget_service.aggregate_budget_limit_overview(
-            user=user,
-            months=months,
-            expense_categories=expense_categories,
-            currency=analytics_currency.currency,
-            users=scope_users,
-            group=selected_group,
-            family_scope=budget_scope == 'family',
-        ),
-        'budget_scope': budget_scope,
-        'budget_scope_choices': budget_scope_choices,
-        'selected_group_id': selected_group_id,
-        'analytics_currency': analytics_currency,
-    }
-    return render(request, 'budget/partials/_budget_limits.html', context)
 
 
 @extend_schema(
@@ -459,13 +415,15 @@ class SaveBudgetLimitAPIView(APIView, UserAuthMixin, FormErrorHandlingMixin):
             )
         )
 
-        try:
-            month = date.fromisoformat(request.data['month']).replace(day=1)
-        except (ValueError, KeyError) as e:
+        month = parse_budget_month(request.data.get('month'))
+        if month is None:
             raise ValidationError(
-                detail='Invalid month format. Expected ISO format (YYYY-MM-DD)',
+                detail=(
+                    'Invalid month format. '
+                    'Expected ISO format (YYYY-MM or YYYY-MM-DD)'
+                ),
                 code='invalid_month_format',
-            ) from e
+            )
 
         try:
             amount_limit = _clean_budget_amount(
@@ -496,6 +454,7 @@ class SaveBudgetLimitAPIView(APIView, UserAuthMixin, FormErrorHandlingMixin):
                 code='invalid_alert_threshold',
             )
 
+        currency = _requested_currency(request, scope_users)
         saved = self._persist_budget_limit(
             request=request,
             user=user,
@@ -503,7 +462,7 @@ class SaveBudgetLimitAPIView(APIView, UserAuthMixin, FormErrorHandlingMixin):
             scope_users=scope_users,
             month=month,
             category_id=category_id,
-            currency=_requested_currency(request, scope_users),
+            currency=currency,
             amount_limit=amount_limit,
             alert_threshold=alert_threshold,
         )
@@ -511,7 +470,12 @@ class SaveBudgetLimitAPIView(APIView, UserAuthMixin, FormErrorHandlingMixin):
             return saved
 
         if _is_htmx_request(request):
-            return _render_budget_limits(request)
+            return render_month_budget_save_response(
+                request,
+                user=user,
+                saved_budget=saved,
+                currency=currency,
+            )
 
         return Response(
             {'success': True, 'amount_limit': str(saved.amount_limit)},
@@ -545,10 +509,7 @@ class SaveBudgetLimitAPIView(APIView, UserAuthMixin, FormErrorHandlingMixin):
         except FormValidationError as e:
             return _budget_validation_error_response(e)
         if category_id is not None:
-            category_lookup = {
-                'id': category_id,
-                'type': TransactionType.EXPENSE,
-            }
+            category_lookup: dict[str, Any] = {'id': category_id}
             if budget_scope == 'family':
                 category_lookup['user__in'] = scope_users
             else:

@@ -1,0 +1,18 @@
+{% load i18n %}
+
+{% if is_overall %}
+    {% include 'budget/partials/_overall_status.html' with oob=False %}
+{% else %}
+    {% if saved_node %}
+        {% include 'budget/partials/_month_category_metrics.html' with item=saved_node oob=False is_income=saved_is_income %}
+        {% for ancestor in ancestor_nodes %}
+            {% include 'budget/partials/_month_category_metrics.html' with item=ancestor oob=True is_income=saved_is_income %}
+            {% include 'budget/partials/_month_limit_form.html' with item=ancestor oob=True is_income=saved_is_income %}
+        {% endfor %}
+        {% for child in child_nodes %}
+            {% include 'budget/partials/_month_category_node.html' with item=child oob=True is_income=saved_is_income %}
+        {% endfor %}
+    {% endif %}
+    {% include 'budget/partials/_overall_status.html' with oob=True %}
+{% endif %}
+{% include 'budget/partials/_month_summary.html' with oob=True %}

@@ -1,6 +1,5 @@
 {% extends 'base.html' %}
-{% load i18n %}
-{% load static %}
+{% load i18n static comma word_hash %}
 
 {% block title %}{% translate 'Бюджет' %}{% endblock %}
 
@@ -15,11 +14,30 @@
             </div>
             <div class="budget-actions">
                 {% include 'includes/analytics_currency_switcher.html' %}
-                <a id="budget-expense-table-btn" href="{% url 'budget:expense_table' %}?scope={{ budget_scope }}{% if selected_group_id %}&group_id={{ selected_group_id }}{% endif %}" class="budget-button budget-button-secondary budget-button-expense">{% translate 'Таблица расходов' %}</a>
-                <a id="budget-income-table-btn" href="{% url 'budget:income_table' %}?scope={{ budget_scope }}{% if selected_group_id %}&group_id={{ selected_group_id }}{% endif %}" class="budget-button budget-button-secondary budget-button-income">{% translate 'Таблица доходов' %}</a>
                 <a id="budget-reports-btn" href="{% url 'users:statistics' %}?tab=budgets" class="budget-button budget-button-secondary">{% translate 'Статистика' %}</a>
             </div>
         </header>
+
+        <div class="budget-toolbar">
+            <nav class="budget-month-nav" aria-label="{% translate 'Навигация по месяцам' %}">
+                {% if prev_month %}
+                    <a class="budget-month-btn" href="{% querystring month=prev_month_param tab='month' %}" rel="prev" aria-label="{% translate 'Предыдущий месяц' %}">←</a>
+                {% else %}
+                    <span class="budget-month-btn is-disabled" aria-hidden="true">←</span>
+                {% endif %}
+                <span class="budget-month-title">{{ selected_month|date:'F Y' }}</span>
+                {% if next_month %}
+                    <a class="budget-month-btn" href="{% querystring month=next_month_param tab='month' %}" rel="next" aria-label="{% translate 'Следующий месяц' %}">→</a>
+                {% else %}
+                    <span class="budget-month-btn is-disabled" aria-hidden="true">→</span>
+                {% endif %}
+            </nav>
+            <nav class="budget-tabs" aria-label="{% translate 'Разделы бюджета' %}">
+                <a class="budget-tab {% if budget_tab == 'month' %}is-active{% endif %}" href="{% querystring tab='month' %}">{% translate 'Месяц' %}</a>
+                <a class="budget-tab {% if budget_tab == 'matrix' %}is-active{% endif %}" href="{% querystring tab='matrix' %}">{% translate 'По месяцам' %}</a>
+                <a class="budget-tab {% if budget_tab == 'trends' %}is-active{% endif %}" href="{% querystring tab='trends' %}">{% translate 'Динамика' %}</a>
+            </nav>
+        </div>
 
         <nav class="budget-scope" aria-label="{% translate 'Область бюджета' %}">
             <div class="budget-scope-head">
@@ -28,120 +46,102 @@
             </div>
             <div class="budget-scope-chips">
                 {% for choice in budget_scope_choices %}
-                    <a class="budget-scope-chip {% if choice.value == budget_scope %}is-active{% endif %}" href="?scope={{ choice.value }}">{{ choice.label }}</a>
+                    <a class="budget-scope-chip {% if choice.value == budget_scope %}is-active{% endif %}" href="{% querystring scope=choice.value owner=None group_id=None %}">{{ choice.label }}</a>
                 {% endfor %}
             </div>
+            {% if owner_choices %}
+                <div class="budget-participants">
+                    <p class="budget-kicker">{% translate 'Участник' %}</p>
+                    <div class="budget-scope-chips">
+                        {% for participant in owner_choices %}
+                            <a class="budget-scope-chip {% if participant.value == selected_owner %}is-active{% endif %}" href="{% querystring owner=participant.value %}">{{ participant.label }}</a>
+                        {% endfor %}
+                    </div>
+                </div>
+            {% endif %}
         </nav>
 
-        <section class="budget-summary">
-            <div class="budget-summary-cell">
-                <p class="budget-label">{% translate 'План расходов' %}</p>
-                <strong class="budget-amount budget-negative">{{ current_plan_expense|floatformat:0 }}</strong>
-            </div>
-            <div class="budget-summary-cell">
-                <p class="budget-label">{% translate 'Факт расходов' %}</p>
-                <strong class="budget-amount budget-negative">{{ current_fact_expense|floatformat:0 }}</strong>
-            </div>
-            <div class="budget-summary-cell">
-                <p class="budget-label">{% translate 'План доходов' %}</p>
-                <strong class="budget-amount budget-positive">{{ current_plan_income|floatformat:0 }}</strong>
-            </div>
-            <div class="budget-summary-cell">
-                <p class="budget-label">{% translate 'Факт доходов' %}</p>
-                <strong class="budget-amount budget-positive">{{ current_fact_income|floatformat:0 }}</strong>
-            </div>
-        </section>
+        <form
+            id="budget-overall-form"
+            class="budget-limit-form budget-overall-form"
+            hx-history="false"
+            hx-post="{% url 'budget:save_limit' %}"
+            hx-trigger="change delay:250ms"
+            hx-include="closest form"
+            hx-target="#budget-overall-status"
+            hx-swap="outerHTML"
+        >
+            {% csrf_token %}
+            <input type="hidden" name="month" value="{{ selected_month|date:'Y-m-d' }}">
+            <input type="hidden" name="category_id" value="">
+            <input type="hidden" name="scope" value="{{ budget_scope }}">
+            {% if selected_group_id %}<input type="hidden" name="group_id" value="{{ selected_group_id }}">{% endif %}
+            <input type="hidden" name="owner" value="{{ selected_owner }}">
+            <input type="hidden" name="currency" value="{{ analytics_currency.currency }}">
+            <input type="hidden" name="alert_threshold" value="{{ overall_progress.alert_threshold }}">
+            <label class="budget-limit-field">
+                <span>{% translate 'Общий потолок расходов' %}</span>
+                <input
+                    id="budget-overall-input"
+                    type="text"
+                    inputmode="decimal"
+                    name="amount_limit"
+                    value="{% if overall_progress.limit %}{{ overall_progress.limit|comma }}{% endif %}"
+                    placeholder="0"
+                    autocomplete="off"
+                >
+                <span data-budget-amount-error role="alert" class="budget-field-error"></span>
+            </label>
+            {% include 'budget/partials/_overall_status.html' %}
+        </form>
 
-        <div class="budget-grid">
-            <main class="budget-main">
-                <section class="budget-panel budget-chart-panel">
-                    <div class="budget-panel-head">
+        {% include 'budget/partials/_month_summary.html' %}
+
+        <main class="budget-workspace">
+            <section class="budget-panel budget-tree-panel">
+                <div class="budget-panel-head">
+                    <div>
+                        <p class="budget-kicker">{% translate 'Расходы' %}</p>
+                        <h2 class="budget-panel-title">{% translate 'Категории расходов' %}</h2>
+                    </div>
+                    <span class="budget-panel-totals">
+                        {{ month_budget.expense_fact|comma }} / {{ month_budget.expense_plan|comma }} {{ analytics_currency.currency }}
+                    </span>
+                </div>
+                <div class="budget-tree-list">
+                    {% for item in month_budget.expense_categories %}
+                        {% include 'budget/partials/_month_category_node.html' with item=item is_income=False %}
+                    {% empty %}
+                        <div class="budget-empty">{% translate 'Создайте категории расходов, чтобы настроить бюджет.' %}</div>
+                    {% endfor %}
+                </div>
+            </section>
+
+            <section class="budget-panel budget-income-panel">
+                <details class="budget-income-details">
+                    <summary class="budget-panel-head budget-income-summary">
                         <div>
-                            <p class="budget-kicker">{% translate 'Динамика' %}</p>
-                            <h2 class="budget-panel-title">{% translate 'Выполнение плана по месяцам' %}</h2>
+                            <p class="budget-kicker">{% translate 'Доходы' %}</p>
+                            <h2 class="budget-panel-title">{% translate 'План доходов' %}</h2>
                         </div>
+                        <span class="budget-panel-totals">
+                            {{ month_budget.income_fact|comma }} / {{ month_budget.income_plan|comma }} {{ analytics_currency.currency }}
+                        </span>
+                    </summary>
+                    <div class="budget-tree-list budget-income-list">
+                        {% for item in month_budget.income_categories %}
+                            {% include 'budget/partials/_month_category_node.html' with item=item is_income=True %}
+                        {% empty %}
+                            <div class="budget-empty">{% translate 'Создайте категории доходов, чтобы задать планы.' %}</div>
+                        {% endfor %}
                     </div>
-                    <div class="budget-chart-shell">
-                        <canvas id="planExecutionChart" height="120"></canvas>
-                    </div>
-                </section>
-            </main>
-            <aside class="budget-side">
-                {% include 'budget/partials/_budget_limits.html' %}
-            </aside>
-        </div>
+                </details>
+            </section>
+        </main>
     </div>
 </div>
+{% endblock %}
 
-{{ chart_labels|json_script:'chartLabels' }}
-{{ chart_plan_execution_income|json_script:'chartPlanExecutionIncome' }}
-{{ chart_plan_execution_expense|json_script:'chartPlanExecutionExpense' }}
-<script nonce="{{ request.csp_nonce }}" src="{% static 'js/chart.umd.min.js' %}"></script>
-<script nonce="{{ request.csp_nonce }}">
-document.addEventListener('DOMContentLoaded', function () {
-    const canvas = document.getElementById('planExecutionChart');
-    if (!canvas || typeof Chart === 'undefined') {
-        return;
-    }
-
-    const chartLabels = JSON.parse(document.getElementById('chartLabels').textContent || '[]');
-    const chartPlanExecutionIncome = JSON.parse(document.getElementById('chartPlanExecutionIncome').textContent || '[]');
-    const chartPlanExecutionExpense = JSON.parse(document.getElementById('chartPlanExecutionExpense').textContent || '[]');
-    const styles = getComputedStyle(document.documentElement);
-    const positive = styles.getPropertyValue('--app-positive').trim() || '#059669';
-    const negative = styles.getPropertyValue('--app-negative').trim() || '#dc2626';
-    const border = styles.getPropertyValue('--app-border').trim() || 'rgba(148, 163, 184, 0.24)';
-    const text = styles.getPropertyValue('--app-muted').trim() || '#64748b';
-
-    new Chart(canvas.getContext('2d'), {
-        type: 'line',
-        data: {
-            labels: chartLabels,
-            datasets: [
-                {
-                    label: "{% translate 'Доходы' %}",
-                    data: chartPlanExecutionIncome,
-                    borderColor: positive,
-                    backgroundColor: positive,
-                    borderWidth: 3,
-                    tension: 0.25,
-                },
-                {
-                    label: "{% translate 'Расходы' %}",
-                    data: chartPlanExecutionExpense,
-                    borderColor: negative,
-                    backgroundColor: negative,
-                    borderWidth: 3,
-                    tension: 0.25,
-                },
-            ],
-        },
-        options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            plugins: {
-                legend: { labels: { color: text } },
-                tooltip: {
-                    callbacks: {
-                        label: function (context) {
-                            return context.dataset.label + ': ' + context.parsed.y.toFixed(1) + '%';
-                        },
-                    },
-                },
-            },
-            scales: {
-                y: {
-                    beginAtZero: true,
-                    grid: { color: border },
-                    ticks: { color: text, callback: function (value) { return value + '%'; } },
-                },
-                x: {
-                    grid: { color: border },
-                    ticks: { color: text },
-                },
-            },
-        },
-    });
-});
-</script>
+{% block extra_js %}
+<script nonce="{{ request.csp_nonce }}" src="{% static 'js/dist/pages/budget.js' %}?v={% word_hash %}"></script>
 {% endblock %}

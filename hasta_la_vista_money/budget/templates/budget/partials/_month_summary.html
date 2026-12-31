@@ -1,0 +1,45 @@
+{% load i18n comma %}
+
+<section id="budget-summary" class="budget-summary"{% if oob %} hx-swap-oob="true"{% endif %}>
+    <article id="budget-summary-income" class="budget-summary-cell budget-summary-card">
+        <p class="budget-label">{% translate 'Доходы' %}</p>
+        <strong class="budget-amount budget-positive">{{ month_budget.income_fact|comma }} {{ analytics_currency.currency }}</strong>
+        <p class="budget-summary-meta">
+            {% translate 'План' %}: {{ month_budget.income_plan|comma }} {{ analytics_currency.currency }}
+        </p>
+    </article>
+    <article id="budget-summary-expense" class="budget-summary-cell budget-summary-card">
+        <p class="budget-label">{% translate 'Расходы' %}</p>
+        <strong class="budget-amount budget-negative">{{ month_budget.expense_fact|comma }} {{ analytics_currency.currency }}</strong>
+        <p class="budget-summary-meta">
+            {% translate 'План' %}: {{ month_budget.expense_plan|comma }} {{ analytics_currency.currency }}
+        </p>
+    </article>
+    <article id="budget-summary-overall" class="budget-summary-cell budget-summary-card budget-summary-card-overall">
+        <p class="budget-label">{% translate 'Общий потолок' %}</p>
+        {% if overall_progress.limit > 0 %}
+            <strong class="budget-amount">{{ overall_progress.limit|comma }} {{ analytics_currency.currency }}</strong>
+            <p class="budget-summary-meta">
+                {% translate 'Потрачено' %}: {{ overall_progress.fact|comma }} {{ analytics_currency.currency }}
+            </p>
+            <div class="budget-progress budget-progress-{{ overall_progress.status }}">
+                <progress value="{{ overall_progress.progress_width|floatformat:0 }}" max="100"></progress>
+                <span>{{ overall_progress.percent|floatformat:0 }}%</span>
+            </div>
+        {% else %}
+            <strong class="budget-amount budget-muted">{% translate 'Не задан' %}</strong>
+            <p class="budget-summary-meta">
+                {% translate 'Потрачено' %}: {{ overall_progress.fact|comma }} {{ analytics_currency.currency }}
+            </p>
+        {% endif %}
+    </article>
+    <article id="budget-summary-free" class="budget-summary-cell budget-summary-card">
+        <p class="budget-label">{% translate 'Свободно / Остаток' %}</p>
+        <strong class="budget-amount {% if month_budget.free_balance_plan < 0 %}budget-negative{% else %}budget-positive{% endif %}">
+            {{ month_budget.free_balance_plan|comma }} {{ analytics_currency.currency }}
+        </strong>
+        <p class="budget-summary-meta">
+            {% translate 'По факту' %}: {{ month_budget.free_balance_fact|comma }} {{ analytics_currency.currency }}
+        </p>
+    </article>
+</section>

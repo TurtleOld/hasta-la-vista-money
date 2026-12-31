@@ -132,22 +132,19 @@ class BudgetCurrencyTest(TestCase):
         self.assertEqual(response.status_code, constants.SUCCESS_CODE)
         # Cache-busting hashes are random hex and may contain a bare
         # four-digit amount, so match the rendered limit value.
-        self.assertContains(response, 'value="2222,00"')
-        self.assertNotContains(response, 'value="1111,00"')
+        self.assertContains(response, 'value="2 222.00"')
+        self.assertNotContains(response, 'value="1 111.00"')
 
-    def test_limit_form_lets_user_change_currency(self) -> None:
+    def test_category_cards_use_global_currency_switcher(self) -> None:
         self._limit('RUB', '1000')
         self.client.force_login(self.user)
 
         response = self.client.get(reverse('budget:list'), {'currency': 'USD'})
 
-        self.assertContains(response, '<select name="currency"')
-        self.assertContains(
-            response,
-            '<option value="USD" selected>USD</option>',
-        )
-        self.assertContains(response, '<option value="RUB">RUB</option>')
-        self.assertNotContains(response, 'type="hidden" name="currency"')
+        self.assertNotContains(response, '<select name="currency"')
+        self.assertContains(response, 'analytics-currency-switcher')
+        self.assertContains(response, 'name="currency" value="USD"')
+        self.assertContains(response, 'currency=RUB')
 
     def test_new_limit_defaults_to_analytics_currency(self) -> None:
         self.client.force_login(self.user)

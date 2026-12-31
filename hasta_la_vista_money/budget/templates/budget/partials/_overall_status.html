@@ -1,0 +1,23 @@
+{% load i18n comma %}
+
+<div id="budget-overall-status" class="budget-overall-status"{% if oob %} hx-swap-oob="true"{% endif %}>
+    <div class="budget-category-figures">
+        <span>{{ overall_progress.fact|comma }} {{ analytics_currency.currency }}</span>
+        {% if overall_progress.limit > 0 %}
+            <span>/ {{ overall_progress.limit|comma }} {{ analytics_currency.currency }}</span>
+            {% if overall_progress.remaining is not None %}
+                <span class="budget-category-remaining{% if overall_progress.remaining < 0 %} budget-negative{% endif %}">
+                    {% translate 'Остаток' %}: {{ overall_progress.remaining|comma }} {{ analytics_currency.currency }}
+                </span>
+            {% endif %}
+        {% else %}
+            <span class="budget-muted">{% translate 'Не задан' %}</span>
+        {% endif %}
+    </div>
+    {% if overall_progress.limit > 0 %}
+        <div class="budget-progress budget-progress-{{ overall_progress.status }}">
+            <progress value="{{ overall_progress.progress_width|floatformat:0 }}" max="100"></progress>
+            <span>{{ overall_progress.percent|floatformat:0 }}%</span>
+        </div>
+    {% endif %}
+</div>

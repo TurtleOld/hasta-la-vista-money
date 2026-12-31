@@ -1,0 +1,590 @@
+"""Tests for the selected-month budget workspace."""
+
+from datetime import date, datetime
+from decimal import Decimal
+
+from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group
+from django.test import TestCase
+from django.urls import reverse
+from django.utils import timezone
+
+from hasta_la_vista_money import constants
+from hasta_la_vista_money.budget.models import Budget
+from hasta_la_vista_money.finance_account.models import Account
+from hasta_la_vista_money.transactions.models import (
+    Category,
+    Transaction,
+    TransactionType,
+)
+from hasta_la_vista_money.users.models import FamilyGroupMembership
+
+User = get_user_model()
+
+
+class MonthWorkspaceViewTest(TestCase):
+    def setUp(self) -> None:
+        self.user = User.objects.create_user(
+            username='month-workspace-user',
+            password='pass',  # nosec B106: test-only password
+        )
+        self.client.force_login(self.user)
+        self.account = Account.objects.create(
+            user=self.user,
+            name_account='Main',
+            currency='RUB',
+        )
+        self.root = Category.objects.create(
+            user=self.user,
+            name='Food',
+            type=TransactionType.EXPENSE,
+        )
+        self.child = Category.objects.create(
+            user=self.user,
+            name='Cafe',
+            type=TransactionType.EXPENSE,
+            parent_category=self.root,
+        )
+        self.income = Category.objects.create(
+            user=self.user,
+            name='Salary',
+            type=TransactionType.INCOME,
+        )
+
+    def _moment(self, month: date, day: int = 10) -> datetime:
+        return datetime(
+            month.year,
+            month.month,
+            day,
+            12,
+            0,
+            tzinfo=timezone.get_current_timezone(),
+        )
+
+    def _expense(
+        self,
+        category: Category,
+        amount: str,
+        month: date,
+    ) -> Transaction:
+        return Transaction.objects.create(
+            user=self.user,
+            account=self.account,
+            category=category,
+            type=TransactionType.EXPENSE,
+            amount=Decimal(amount),
+            date=self._moment(month),
+        )
+
+    def _income(self, amount: str, month: date) -> Transaction:
+        return Transaction.objects.create(
+            user=self.user,
+            account=self.account,
+            category=self.income,
+            type=TransactionType.INCOME,
+            amount=Decimal(amount),
+            date=self._moment(month),
+        )
+
+    def test_defaults_to_current_calendar_month(self) -> None:
+        current_month = timezone.localdate().replace(day=1)
+
+        response = self.client.get(reverse('budget:list'))
+
+        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+        self.assertEqual(response.context['month'], current_month)
+
+    def test_month_navigation_opens_requested_month_and_links(self) -> None:
+        month = date(2026, 2, 1)
+        Budget.objects.create(
+            user=self.user,
+            category=self.root,
+            period=month,
+            currency='RUB',
+            amount_limit=Decimal('20000.00'),
+        )
+        self._expense(self.root, '100.00', month)
+        self._expense(self.root, '999.00', date(2026, 3, 1))
+
+        response = self.client.get(
+            reverse('budget:list'),
+            {'month': '2026-02'},
+        )
+
+        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+        self.assertEqual(response.context['month'], month)
+        self.assertEqual(response.context['prev_month'], date(2026, 1, 1))
+        self.assertEqual(response.context['next_month'], date(2026, 3, 1))
+        self.assertEqual(
+            response.context['month_budget']['expense_fact'],
+            Decimal('100.00'),
+        )
+        self.assertContains(response, 'month=2026-01')
+        self.assertContains(response, 'month=2026-03')
+
+    def test_invalid_month_falls_back_to_current_month(self) -> None:
+        current_month = timezone.localdate().replace(day=1)
+
+        for raw_month in ('bad', '2026-13', '2026-00', '²'):
+            with self.subTest(raw_month=raw_month):
+                response = self.client.get(
+                    reverse('budget:list'),
+                    {'month': raw_month},
+                )
+
+                self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+                self.assertEqual(response.context['month'], current_month)
+
+    def test_summary_cards_format_amounts_with_currency(self) -> None:
+        month = date(2026, 2, 1)
+        Budget.objects.create(
+            user=self.user,
+            category=self.income,
+            period=month,
+            currency='RUB',
+            amount_limit=Decimal('100000.00'),
+        )
+        Budget.objects.create(
+            user=self.user,
+            category=self.root,
+            period=month,
+            currency='RUB',
+            amount_limit=Decimal('20000.00'),
+        )
+        Budget.objects.create(
+            user=self.user,
+            period=month,
+            currency='RUB',
+            amount_limit=Decimal('30000.00'),
+        )
+        self._income('90000.00', month)
+        self._expense(self.root, '5000.00', month)
+
+        response = self.client.get(
+            reverse('budget:list'),
+            {'month': '2026-02'},
+        )
+
+        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+        for amount in (
+            '90 000.00 RUB',
+            '100 000.00 RUB',
+            '5 000.00 RUB',
+            '20 000.00 RUB',
+            '30 000.00 RUB',
+            '70 000.00 RUB',
+            '85 000.00 RUB',
+        ):
+            self.assertContains(response, amount)
+        self.assertNotContains(response, 'Остаток: -')
+
+    def test_unlimited_category_shows_neutral_state_without_negative(
+        self,
+    ) -> None:
+        month = date(2026, 2, 1)
+        transport = Category.objects.create(
+            user=self.user,
+            name='Transport',
+            type=TransactionType.EXPENSE,
+        )
+        self._expense(transport, '500.00', month)
+
+        response = self.client.get(
+            reverse('budget:list'),
+            {'month': '2026-02'},
+        )
+
+        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+        self.assertContains(response, '500.00 RUB')
+        self.assertContains(response, 'Не задан')
+        self.assertNotContains(response, 'Остаток: -')
+
+    def test_category_cards_have_no_currency_select(self) -> None:
+        Account.objects.create(
+            user=self.user,
+            name_account='USD',
+            currency='USD',
+        )
+
+        response = self.client.get(
+            reverse('budget:list'),
+            {'currency': 'USD'},
+        )
+
+        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+        self.assertNotContains(response, '<select name="currency"')
+        self.assertContains(response, 'name="currency" value="USD"')
+        self.assertContains(response, 'analytics-currency-switcher')
+
+    def test_family_scope_is_remembered_in_session(self) -> None:
+        member = User.objects.create_user(
+            username='session-member',
+            password='pass',  # nosec B106: test-only password
+        )
+        group = Group.objects.create(name='Session family')
+        FamilyGroupMembership.objects.create(
+            group=group,
+            user=self.user,
+            role=FamilyGroupMembership.Role.OWNER,
+        )
+        FamilyGroupMembership.objects.create(group=group, user=member)
+
+        family_response = self.client.get(
+            reverse('budget:list'),
+            {'scope': 'family'},
+        )
+        remembered_response = self.client.get(reverse('budget:list'))
+        own_response = self.client.get(
+            reverse('budget:list'),
+            {'scope': 'my'},
+        )
+        after_own_response = self.client.get(reverse('budget:list'))
+
+        self.assertEqual(
+            family_response.status_code,
+            constants.SUCCESS_CODE,
+        )
+        self.assertEqual(
+            self.client.session[constants.BUDGET_SCOPE_SESSION_KEY],
+            'my',
+        )
+        self.assertEqual(
+            remembered_response.context['budget_scope'],
+            'family',
+        )
+        self.assertEqual(
+            own_response.context['budget_scope'],
+            'my',
+        )
+        self.assertEqual(
+            after_own_response.context['budget_scope'],
+            'my',
+        )
+
+    def test_family_owner_filter_and_owner_badges(self) -> None:
+        member = User.objects.create_user(
+            username='owner-filter-member',
+            password='pass',  # nosec B106: test-only password
+        )
+        group = Group.objects.create(name='Owner filter family')
+        FamilyGroupMembership.objects.create(
+            group=group,
+            user=self.user,
+            role=FamilyGroupMembership.Role.OWNER,
+        )
+        FamilyGroupMembership.objects.create(group=group, user=member)
+        member_account = Account.objects.create(
+            user=member,
+            name_account='Member card',
+            currency='RUB',
+        )
+        member_category = Category.objects.create(
+            user=member,
+            name='Member rent',
+            type=TransactionType.EXPENSE,
+        )
+        month = date(2026, 2, 1)
+        self._expense(self.root, '100.00', month)
+        Transaction.objects.create(
+            user=member,
+            account=member_account,
+            category=member_category,
+            type=TransactionType.EXPENSE,
+            amount=Decimal('250.00'),
+            date=self._moment(month),
+        )
+
+        all_response = self.client.get(
+            reverse('budget:list'),
+            {'scope': 'family', 'month': '2026-02'},
+        )
+        me_response = self.client.get(
+            reverse('budget:list'),
+            {
+                'scope': 'family',
+                'month': '2026-02',
+                'owner': 'me',
+            },
+        )
+        member_response = self.client.get(
+            reverse('budget:list'),
+            {
+                'scope': 'family',
+                'month': '2026-02',
+                'owner': str(member.pk),
+            },
+        )
+        username_response = self.client.get(
+            reverse('budget:list'),
+            {
+                'scope': 'family',
+                'month': '2026-02',
+                'owner': member.username,
+            },
+        )
+
+        self.assertEqual(all_response.status_code, constants.SUCCESS_CODE)
+        self.assertEqual(all_response.context['selected_owner'], 'all')
+        self.assertEqual(
+            [
+                choice['label']
+                for choice in all_response.context['owner_choices']
+            ],
+            ['Все', 'Я', member.username],
+        )
+        self.assertContains(all_response, 'Member rent')
+        self.assertContains(all_response, 'budget-owner-badge')
+        self.assertContains(all_response, member.username)
+        self.assertEqual(
+            me_response.context['month_budget']['expense_fact'],
+            Decimal('100.00'),
+        )
+        self.assertNotContains(me_response, 'Member rent')
+        self.assertEqual(
+            member_response.context['month_budget']['expense_fact'],
+            Decimal('250.00'),
+        )
+        self.assertEqual(
+            username_response.context['month_budget']['expense_fact'],
+            Decimal('250.00'),
+        )
+
+    def test_expandable_tree_renders_children_and_other_row(self) -> None:
+        month = date(2026, 2, 1)
+        Budget.objects.create(
+            user=self.user,
+            category=self.root,
+            period=month,
+            currency='RUB',
+            amount_limit=Decimal('1000.00'),
+        )
+        self._expense(self.root, '100.00', month)
+        self._expense(self.child, '200.00', month)
+
+        response = self.client.get(
+            reverse('budget:list'),
+            {'month': '2026-02'},
+        )
+
+        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+        self.assertContains(response, '<details')
+        self.assertContains(response, 'Cafe')
+        self.assertContains(response, 'Прочее в Food')
+        self.assertContains(response, 'Среднее за 3 мес.')
+        self.assertContains(response, '300.00 RUB')
+        self.assertContains(response, '1 000.00 RUB')
+
+    def test_income_block_is_collapsible_and_editable(self) -> None:
+        month = date(2026, 2, 1)
+        Budget.objects.create(
+            user=self.user,
+            category=self.income,
+            period=month,
+            currency='RUB',
+            amount_limit=Decimal('50000.00'),
+        )
+        self._income('40000.00', month)
+
+        response = self.client.get(
+            reverse('budget:list'),
+            {'month': '2026-02'},
+        )
+
+        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+        self.assertContains(response, 'budget-income-details')
+        self.assertContains(response, 'Salary')
+        self.assertContains(response, '40 000.00 RUB')
+        self.assertContains(response, '50 000.00 RUB')
+        self.assertContains(response, f'value="{self.income.pk}"')
+
+    def test_save_child_budget_htmx_updates_parent_and_summary_oob(
+        self,
+    ) -> None:
+        month = date(2026, 2, 1)
+        other_category = Category.objects.create(
+            user=self.user,
+            name='Transport',
+            type=TransactionType.EXPENSE,
+        )
+        Budget.objects.create(
+            user=self.user,
+            category=self.root,
+            period=month,
+            currency='RUB',
+            amount_limit=Decimal('1000.00'),
+        )
+        Budget.objects.create(
+            user=self.user,
+            category=self.child,
+            period=month,
+            currency='RUB',
+            amount_limit=Decimal('200.00'),
+        )
+        self._expense(self.root, '50.00', month)
+        self._expense(self.child, '150.00', month)
+
+        response = self.client.post(
+            reverse('budget:save_limit'),
+            {
+                'month': month.isoformat(),
+                'category_id': str(self.child.pk),
+                'amount_limit': '600',
+                'alert_threshold': '80',
+                'currency': 'RUB',
+                'scope': 'my',
+            },
+            HTTP_HX_REQUEST='true',
+        )
+
+        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+        self.assertContains(response, 'hx-swap-oob="true"')
+        self.assertContains(response, 'id="budget-summary"')
+        self.assertContains(
+            response,
+            f'id="budget-row-metrics-{self.child.pk}"',
+        )
+        self.assertContains(response, f'id="budget-row-metrics-{self.root.pk}"')
+        self.assertContains(response, '600.00 RUB')
+        self.assertNotContains(response, other_category.name)
+        self.assertNotContains(response, '<html')
+        child_budget = Budget.objects.get(
+            user=self.user,
+            category=self.child,
+            period=month,
+            currency='RUB',
+        )
+        parent_budget = Budget.objects.get(
+            user=self.user,
+            category=self.root,
+            period=month,
+            currency='RUB',
+        )
+        self.assertEqual(child_budget.amount_limit, Decimal('600.00'))
+        self.assertEqual(parent_budget.amount_limit, Decimal('0.00'))
+
+    def test_save_overall_limit_htmx_updates_group_ceiling_and_summary_oob(
+        self,
+    ) -> None:
+        member = User.objects.create_user(
+            username='group-ceiling-member',
+            password='pass',  # nosec B106: test-only password
+        )
+        group = Group.objects.create(name='Ceiling family')
+        FamilyGroupMembership.objects.create(
+            group=group,
+            user=self.user,
+            role=FamilyGroupMembership.Role.OWNER,
+        )
+        FamilyGroupMembership.objects.create(group=group, user=member)
+        month = date(2026, 2, 1)
+
+        response = self.client.post(
+            reverse('budget:save_limit'),
+            {
+                'month': '2026-02',
+                'category_id': '',
+                'amount_limit': '35000',
+                'alert_threshold': '80',
+                'currency': 'RUB',
+                'scope': 'family',
+                'group_id': str(group.pk),
+            },
+            HTTP_HX_REQUEST='true',
+        )
+
+        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+        self.assertContains(response, 'hx-swap-oob="true"')
+        self.assertContains(response, 'id="budget-summary"')
+        self.assertContains(response, '35 000.00 RUB')
+        self.assertNotContains(response, '<html')
+        saved = Budget.objects.get(
+            group=group,
+            user__isnull=True,
+            category__isnull=True,
+            period=month,
+            currency='RUB',
+        )
+        self.assertEqual(saved.amount_limit, Decimal('35000.00'))
+        self.assertFalse(
+            Budget.objects.filter(
+                user=self.user,
+                category__isnull=True,
+            ).exists(),
+        )
+
+    def test_save_income_plan_via_limit_endpoint_accepts_short_month(
+        self,
+    ) -> None:
+        response = self.client.post(
+            reverse('budget:save_limit'),
+            {
+                'month': '2026-02',
+                'category_id': str(self.income.pk),
+                'amount_limit': '70000',
+                'currency': 'RUB',
+                'scope': 'my',
+            },
+            content_type='application/json',
+        )
+
+        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+        saved = Budget.objects.get(
+            user=self.user,
+            category=self.income,
+            period=date(2026, 2, 1),
+            currency='RUB',
+        )
+        self.assertEqual(saved.amount_limit, Decimal('70000.00'))
+
+    def test_save_limit_family_scope_uses_category_owner(self) -> None:
+        member = User.objects.create_user(
+            username='family-limit-member',
+            password='pass',  # nosec B106: test-only password
+        )
+        group = Group.objects.create(name='Limit save family')
+        FamilyGroupMembership.objects.create(
+            group=group,
+            user=self.user,
+            role=FamilyGroupMembership.Role.OWNER,
+        )
+        FamilyGroupMembership.objects.create(group=group, user=member)
+        member_category = Category.objects.create(
+            user=member,
+            name='Shared cafe',
+            type=TransactionType.EXPENSE,
+        )
+
+        response = self.client.post(
+            reverse('budget:save_limit'),
+            {
+                'month': '2026-02',
+                'category_id': str(member_category.pk),
+                'amount_limit': '300',
+                'currency': 'RUB',
+                'scope': 'family',
+            },
+            content_type='application/json',
+        )
+
+        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+        saved = Budget.objects.get(category=member_category)
+        self.assertEqual(saved.user, member)
+        self.assertEqual(saved.amount_limit, Decimal('300.00'))
+
+    def test_budget_page_connects_budget_js_and_has_no_chart_inline_script(
+        self,
+    ) -> None:
+        response = self.client.get(reverse('budget:list'))
+
+        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+        self.assertContains(response, 'js/dist/pages/budget.js?v=')
+        self.assertNotContains(response, 'new Chart')
+        self.assertContains(response, 'hx-history="false"')
+
+    def test_matrix_pages_connect_budget_js(self) -> None:
+        for view_name in ('budget:expense_table', 'budget:income_table'):
+            with self.subTest(view_name=view_name):
+                response = self.client.get(reverse(view_name))
+
+                self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+                self.assertContains(response, 'js/dist/pages/budget.js?v=')
