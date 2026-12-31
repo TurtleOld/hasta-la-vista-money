@@ -125,7 +125,7 @@ CSRF_TRUSTED_ORIGINS=http://127.0.0.1:8090,http://localhost:8090
 EOF
 
 # 3. Start the application
-docker compose up -d
+make docker-up
 ```
 
 Open your browser and go to [http://127.0.0.1:8090](http://127.0.0.1:8090).
