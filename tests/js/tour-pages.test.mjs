@@ -70,8 +70,6 @@ test('budget and loan tours are bound to their own screens', () => {
   assert.equal(currentTourPage('/budget/?tab=trends'), 'budget');
   assert.equal(currentTourPage('/loan/'), 'loan');
   for (const pathname of [
-    '/budget/expenses/',
-    '/budget/incomes/',
     '/budget/generate-date/',
     '/budget/change-planning/',
     '/loan/create/',
@@ -113,8 +111,6 @@ test('every returned page name is whitelisted', () => {
     '/receipts/create/',
     '/receipts/analytics/',
     '/budget/',
-    '/budget/expenses/',
-    '/budget/incomes/',
     '/finance/',
     '/expense/',
     '/income/',

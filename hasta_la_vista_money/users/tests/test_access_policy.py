@@ -46,9 +46,7 @@ Surface = Callable[[User, str], set[int]]
 GROUP_READ_SURFACES = frozenset(
     {
         'budget:expense_budget',
-        'budget:expense_table',
         'budget:income_budget',
-        'budget:income_table',
         'budget:list',
         'deposits:detail',
         'finance_account:accounting_control',

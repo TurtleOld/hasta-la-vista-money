@@ -5,12 +5,9 @@ from typing import TYPE_CHECKING, Any, TypedDict, cast
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.auth.models import Group
 from django.core.exceptions import ValidationError
-from django.http import HttpResponseRedirect
 from django.shortcuts import get_object_or_404, render
-from django.urls import reverse
 from django.utils import timezone
 from django.utils.translation import gettext as _
-from django.views import View
 from django.views.generic import ListView
 from drf_spectacular.openapi import AutoSchema
 from drf_spectacular.utils import OpenApiResponse, extend_schema
@@ -927,25 +924,6 @@ class BudgetView(
             },
         )
         return context
-
-
-class BudgetMatrixRedirectView(LoginRequiredMixin, View):
-    matrix_type: str = TransactionType.EXPENSE
-
-    def get(self, request: Any) -> HttpResponseRedirect:
-        params = request.GET.copy()
-        params['tab'] = 'matrix'
-        params['type'] = str(self.matrix_type)
-        target = f'{reverse("budget:list")}?{params.urlencode()}'
-        return HttpResponseRedirect(target)
-
-
-class ExpenseTableView(BudgetMatrixRedirectView):
-    matrix_type = TransactionType.EXPENSE
-
-
-class IncomeTableView(BudgetMatrixRedirectView):
-    matrix_type = TransactionType.INCOME
 
 
 @extend_schema(

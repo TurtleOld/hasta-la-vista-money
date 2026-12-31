@@ -114,7 +114,6 @@ def build_budget_matrix_context(
     return {
         'budget_table_type': table_type,
         'budget_table_id': f'{table_type}-budget-table',
-        'budget_table_url_name': f'budget:{table_type}_table',
         'budget_months': months,
         'budget_month_columns': month_columns,
         'budget_visible_6': min(len(months), constants.SIX),

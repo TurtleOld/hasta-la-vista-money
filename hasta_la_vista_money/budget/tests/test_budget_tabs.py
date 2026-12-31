@@ -4,8 +4,6 @@ import re
 from datetime import date, datetime
 from decimal import Decimal
 from html import unescape
-from http import HTTPStatus
-from urllib.parse import parse_qs, urlsplit
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
@@ -89,31 +87,6 @@ class BudgetTabsViewTest(TestCase):
             amount=Decimal(amount),
             date=self._moment(month),
         )
-
-    def test_old_table_routes_redirect_to_matrix_tab(self) -> None:
-        query = {
-            'scope': 'family',
-            'group_id': '7',
-            'currency': 'USD',
-            'month': '2026-02',
-            'range': '12',
-            'owner': 'me',
-        }
-        for route, expected_type in (
-            ('/budget/expenses/', 'expense'),
-            ('/budget/incomes/', 'income'),
-        ):
-            with self.subTest(route=route):
-                response = self.client.get(route, query)
-
-                self.assertEqual(response.status_code, HTTPStatus.FOUND)
-                parts = urlsplit(response['Location'])
-                self.assertEqual(parts.path, reverse('budget:list'))
-                params = parse_qs(parts.query)
-                self.assertEqual(params['tab'], ['matrix'])
-                self.assertEqual(params['type'], [expected_type])
-                for key, value in query.items():
-                    self.assertEqual(params[key], [value])
 
     def test_matrix_defaults_to_six_calendar_months_ending_selected(
         self,
