@@ -380,6 +380,10 @@ class AccountPageContextService:
         )
         total_credit_debt = compute_total_credit_debt(accounts_for_summary)
 
+        my_debit_balances = self.account_service.get_balances_by_currency(
+            self.account_repository.get_by_users([user]).debit(),
+        )
+
         debit_balances_in_group = self.account_service.get_balances_by_currency(
             accounts_for_summary.debit(),
         )
@@ -417,6 +421,10 @@ class AccountPageContextService:
             ),
             'deposit_balances_in_group': self._ordered_by_currency(
                 deposit_balances_in_group,
+                currency,
+            ),
+            'my_debit_balances': self._ordered_by_currency(
+                my_debit_balances,
                 currency,
             ),
             'total_credit_debt': total_credit_debt,
