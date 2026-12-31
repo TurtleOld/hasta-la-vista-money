@@ -5,6 +5,7 @@ from decimal import Decimal
 from typing import TYPE_CHECKING, cast
 from unittest.mock import patch
 
+from django.contrib.auth.models import Group
 from django.db import connection
 from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
@@ -24,6 +25,7 @@ from hasta_la_vista_money.transactions.models import (
     TransactionType,
 )
 from hasta_la_vista_money.users.factories import UserFactory
+from hasta_la_vista_money.users.models import FamilyGroupMembership
 
 if TYPE_CHECKING:
     from hasta_la_vista_money.users.models import User
@@ -482,3 +484,128 @@ class HeroAndSidebarLayoutTest(AccountDashboardBase):
         trend_end = content.index('</aside>', trend_start)
         trend = content[trend_start:trend_end]
         self.assertNotIn('analytics-currency-switcher', trend)
+
+
+class HeroFamilyBalanceScopeTest(AccountDashboardBase):
+    def test_hero_shows_family_total_on_default_my_scope(self) -> None:
+        family_group = Group.objects.create(name='Family')
+        wife = cast('User', UserFactory(username='family-wife'))
+        outsider = cast('User', UserFactory(username='family-outsider'))
+        FamilyGroupMembership.objects.create(
+            group=family_group,
+            user=self.user,
+            role=FamilyGroupMembership.Role.OWNER,
+        )
+        FamilyGroupMembership.objects.create(
+            group=family_group,
+            user=wife,
+            role=FamilyGroupMembership.Role.VIEWER,
+        )
+        self._debit('Семейный дебет', balance='12000.00')
+        Account.objects.create(
+            user=outsider,
+            name_account='Чужой дебет',
+            balance=Decimal('999999.00'),
+            currency='RUB',
+            type_account=constants.ACCOUNT_TYPE_DEBIT_CARD,
+            bank=self.bank,
+        )
+        self.client.force_login(wife)
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.context['sum_all_accounts_in_group'],
+            {'RUB': Decimal('12000.00')},
+        )
+        content = response.content.decode('utf-8')
+        hero_total = content.split('id="accounts-hero-amt-value"', 1)[1].split(
+            'id="accounts-hero-credit"',
+            1,
+        )[0]
+        self.assertIn('12 000', hero_total)
+        self.assertNotIn('999 999', hero_total)
+        self.assertNotContains(response, 'Семейный дебет')
+        self.assertNotContains(response, 'Чужой дебет')
+
+    def test_hero_shows_my_debit_balance_for_family_member(self) -> None:
+        family_group = Group.objects.create(name='Family')
+        wife = cast('User', UserFactory(username='family-wife'))
+        FamilyGroupMembership.objects.create(
+            group=family_group,
+            user=self.user,
+            role=FamilyGroupMembership.Role.OWNER,
+        )
+        FamilyGroupMembership.objects.create(
+            group=family_group,
+            user=wife,
+            role=FamilyGroupMembership.Role.VIEWER,
+        )
+        self._debit('Семейный дебет', balance='12000.00')
+        Account.objects.create(
+            user=wife,
+            name_account='Личный дебет',
+            balance=Decimal('3000.00'),
+            currency='RUB',
+            type_account=constants.ACCOUNT_TYPE_DEBIT_CARD,
+            bank=self.bank,
+        )
+        Account.objects.create(
+            user=wife,
+            name_account='Личная кредитка',
+            balance=Decimal('700.00'),
+            limit_credit=Decimal('1000.00'),
+            currency='RUB',
+            type_account=constants.ACCOUNT_TYPE_CREDIT_CARD,
+            bank=self.bank,
+        )
+        Account.objects.create_deposit(
+            user=wife,
+            name_account='Личный вклад',
+            balance=Decimal('500.00'),
+            currency='RUB',
+            bank=self.bank,
+        )
+        self.client.force_login(wife)
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.context['sum_all_accounts_in_group'],
+            {'RUB': Decimal('15000.00')},
+        )
+        self.assertEqual(
+            response.context['my_debit_balances'],
+            {'RUB': Decimal('3000.00')},
+        )
+        content = response.content.decode('utf-8')
+        self.assertIn('Мой баланс', content)
+        my_balance = content.split(
+            'id="accounts-hero-my-amt-value"',
+            1,
+        )[1].split('accounts-hero-breakdown', 1)[0]
+        self.assertIn('3 000', my_balance)
+        self.assertNotIn('700', my_balance)
+        self.assertNotIn('500', my_balance)
+
+        htmx_response = self.client.get(
+            self.url,
+            HTTP_HX_REQUEST='true',
+        )
+        self.assertEqual(htmx_response.status_code, 200)
+        self.assertContains(htmx_response, 'accounts-hero-my-amt-value')
+
+    def test_lone_user_has_no_my_balance_row(self) -> None:
+        self._debit('Только мой дебет', balance='12000.00')
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.context['my_debit_balances'],
+            {'RUB': Decimal('12000.00')},
+        )
+        self.assertNotContains(response, 'Мой баланс')
+        self.assertNotContains(response, 'accounts-hero-my-amt-value')

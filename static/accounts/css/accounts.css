@@ -107,14 +107,28 @@
 
 .accounts-hero-amt {
   font-family: var(--font-family-mono);
-  font-size: clamp(2.75rem, 6vw, 4.5rem);
+  font-size: clamp(2.75rem, 6vw, 3.5rem);
   font-weight: 500;
   letter-spacing: -0.035em;
   line-height: 1;
   color: var(--acc-text);
 }
 
-.accounts-hero-amt .cur {
+.accounts-hero-my {
+  margin-top: 1rem;
+}
+
+.accounts-hero-my-amt {
+  font-family: var(--font-family-mono);
+  font-size: 2rem;
+  font-weight: 500;
+  letter-spacing: -0.035em;
+  line-height: 1;
+  color: var(--acc-text);
+}
+
+.accounts-hero-amt .cur,
+.accounts-hero-my-amt .cur {
   color: var(--acc-muted);
   margin-left: 0.5rem;
   font-weight: 400;

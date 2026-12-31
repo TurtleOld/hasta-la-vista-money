@@ -2094,7 +2094,6 @@ class AccountView(
         page_context = page_context_service.build_account_list_context(
             user,
             accounts,
-            group_id=group_id,
             currency=analytics_currency.currency,
             balance_trend_period=balance_trend_period,
             balance_trend_kind=balance_trend_kind,
