@@ -16,7 +16,7 @@
         </p>
     </article>
     <article id="budget-summary-overall" class="budget-summary-cell budget-summary-card budget-summary-card-overall">
-        <p class="budget-label">{% translate 'Общий потолок' %}</p>
+        <p class="budget-label">{% if budget_scope == 'family' %}{% translate 'Семейный потолок' %}{% else %}{% translate 'Мой потолок' %}{% endif %}</p>
         {% if overall_progress.limit > 0 %}
             <strong class="budget-amount">{{ overall_progress.limit|comma }} {{ analytics_currency.currency }}</strong>
             <p class="budget-summary-meta">

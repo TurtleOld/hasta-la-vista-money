@@ -187,6 +187,51 @@ class MonthWorkspaceViewTest(TestCase):
         )
         self.assertNotContains(response, 'Остаток: -')
 
+    def test_overall_cap_uses_personal_wording_in_my_scope(self) -> None:
+        response = self.client.get(reverse('budget:list'))
+
+        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+        self.assertContains(response, 'Мой потолок расходов')
+        self.assertRegex(
+            response.content.decode(),
+            r'<p class="budget-label">Мой потолок</p>',
+        )
+        self.assertNotContains(
+            response,
+            '<p class="budget-label">Общий потолок</p>',
+        )
+        self.assertNotContains(response, '<span>Общий потолок расходов</span>')
+
+    def test_overall_cap_uses_family_wording_in_family_scope(self) -> None:
+        member = User.objects.create_user(
+            username='cap-wording-member',
+            password='pass',  # nosec B106: test-only password
+        )
+        group = Group.objects.create(name='Cap wording family')
+        FamilyGroupMembership.objects.create(
+            group=group,
+            user=self.user,
+            role=FamilyGroupMembership.Role.OWNER,
+        )
+        FamilyGroupMembership.objects.create(group=group, user=member)
+
+        response = self.client.get(
+            reverse('budget:list'),
+            {'scope': 'family'},
+        )
+
+        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+        self.assertContains(response, 'Семейный потолок расходов')
+        self.assertRegex(
+            response.content.decode(),
+            r'<p class="budget-label">Семейный потолок</p>',
+        )
+        self.assertNotContains(
+            response,
+            '<p class="budget-label">Общий потолок</p>',
+        )
+        self.assertNotContains(response, '<span>Общий потолок расходов</span>')
+
     def test_summary_month_total_without_income_plan_shows_neutral_meta(
         self,
     ) -> None:
@@ -392,6 +437,157 @@ class MonthWorkspaceViewTest(TestCase):
         self.assertEqual(
             username_response.context['month_budget']['expense_fact'],
             Decimal('250.00'),
+        )
+
+    def test_empty_expense_categories_collapse_above_six_roots(
+        self,
+    ) -> None:
+        month = date(2026, 2, 1)
+        Budget.objects.create(
+            user=self.user,
+            category=self.root,
+            period=month,
+            currency='RUB',
+            amount_limit=Decimal('20000.00'),
+        )
+        empty_roots = [
+            Category.objects.create(
+                user=self.user,
+                name=f'Empty {index}',
+                type=TransactionType.EXPENSE,
+            )
+            for index in range(6)
+        ]
+
+        response = self.client.get(
+            reverse('budget:list'),
+            {'month': '2026-02'},
+        )
+
+        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+        content = response.content.decode()
+        self.assertContains(
+            response,
+            '<details class="budget-empty-categories">',
+        )
+        self.assertContains(response, 'Ещё 6 категорий без бюджета')
+        details_position = content.index(
+            '<details class="budget-empty-categories">',
+        )
+        self.assertLess(
+            content.index(f'id="budget-row-{self.root.pk}"'),
+            details_position,
+        )
+        for category in empty_roots:
+            self.assertGreater(
+                content.index(f'id="budget-row-{category.pk}"'),
+                details_position,
+            )
+
+    def test_empty_expense_categories_stay_visible_with_six_roots(
+        self,
+    ) -> None:
+        month = date(2026, 2, 1)
+        Budget.objects.create(
+            user=self.user,
+            category=self.root,
+            period=month,
+            currency='RUB',
+            amount_limit=Decimal('20000.00'),
+        )
+        extra_roots = [
+            Category.objects.create(
+                user=self.user,
+                name=f'Empty {index}',
+                type=TransactionType.EXPENSE,
+            )
+            for index in range(5)
+        ]
+
+        response = self.client.get(
+            reverse('budget:list'),
+            {'month': '2026-02'},
+        )
+
+        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+        self.assertNotContains(response, 'budget-empty-categories')
+        for category in (self.root, *extra_roots):
+            self.assertContains(response, f'id="budget-row-{category.pk}"')
+
+    def test_all_empty_expense_categories_stay_visible(self) -> None:
+        for index in range(6):
+            Category.objects.create(
+                user=self.user,
+                name=f'Idle {index}',
+                type=TransactionType.EXPENSE,
+            )
+
+        response = self.client.get(
+            reverse('budget:list'),
+            {'month': '2026-02'},
+        )
+
+        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+        self.assertNotContains(response, 'budget-empty-categories')
+
+    def test_save_limit_from_collapsed_category_refreshes_expense_list(
+        self,
+    ) -> None:
+        month = date(2026, 2, 1)
+        Budget.objects.create(
+            user=self.user,
+            category=self.root,
+            period=month,
+            currency='RUB',
+            amount_limit=Decimal('20000.00'),
+        )
+        hidden_roots = [
+            Category.objects.create(
+                user=self.user,
+                name=f'Hidden {index}',
+                type=TransactionType.EXPENSE,
+            )
+            for index in range(6)
+        ]
+        target = hidden_roots[0]
+
+        response = self.client.post(
+            reverse('budget:save_limit'),
+            {
+                'month': '2026-02',
+                'category_id': str(target.pk),
+                'amount_limit': '5000',
+                'alert_threshold': '80',
+                'currency': 'RUB',
+                'scope': 'my',
+            },
+            HTTP_HX_REQUEST='true',
+        )
+
+        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+        content = response.content.decode()
+        self.assertContains(
+            response,
+            '<div id="budget-expense-list" class="budget-tree-list" '
+            'hx-swap-oob="true">',
+        )
+        self.assertContains(response, 'Ещё 5 категорий без бюджета')
+        self.assertNotContains(response, 'Ещё 6 категорий без бюджета')
+        list_start = content.index('<div id="budget-expense-list"')
+        details_position = content.index(
+            '<details class="budget-empty-categories">',
+            list_start,
+        )
+        self.assertLess(
+            content.index(f'id="budget-row-{target.pk}"', list_start),
+            details_position,
+        )
+        self.assertGreater(
+            content.index(
+                f'id="budget-row-{hidden_roots[1].pk}"',
+                list_start,
+            ),
+            details_position,
         )
 
     def test_expandable_tree_renders_children_and_other_row(self) -> None:

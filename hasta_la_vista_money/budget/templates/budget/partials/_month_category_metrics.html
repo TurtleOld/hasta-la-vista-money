@@ -22,15 +22,17 @@
             {% endif %}
         </div>
         {% if not is_income %}
-            {% if item.limit > 0 %}
-                <div class="budget-progress budget-progress-{{ item.status }}">
-                    <progress value="{{ item.progress_width|floatformat:0 }}" max="100"></progress>
-                    <span>{{ item.percent|floatformat:0 }}%</span>
-                </div>
-            {% endif %}
-            <span class="budget-avg-hint">
-                {% translate 'Среднее за 3 мес.' %}: {{ item.avg_3m|comma }} {{ analytics_currency.currency }}
-            </span>
+            <div class="budget-category-sub">
+                {% if item.limit > 0 %}
+                    <div class="budget-progress budget-progress-{{ item.status }}">
+                        <progress value="{{ item.progress_width|floatformat:0 }}" max="100"></progress>
+                        <span>{{ item.percent|floatformat:0 }}%</span>
+                    </div>
+                {% endif %}
+                <span class="budget-avg-hint">
+                    {% translate 'Среднее за 3 мес.' %}: {{ item.avg_3m|comma }} {{ analytics_currency.currency }}
+                </span>
+            </div>
         {% endif %}
     </div>
 {% endif %}

@@ -1,0 +1,36 @@
+{% load i18n comma %}
+
+<form
+    id="budget-overall-form"
+    class="budget-limit-form budget-overall-form"
+    {% if oob %}hx-swap-oob="true"{% endif %}
+    hx-history="false"
+    hx-post="{% url 'budget:save_limit' %}"
+    hx-trigger="change delay:250ms"
+    hx-include="closest form"
+    hx-target="#budget-overall-status"
+    hx-swap="outerHTML"
+>
+    {% csrf_token %}
+    <input type="hidden" name="month" value="{{ selected_month|date:'Y-m-d' }}">
+    <input type="hidden" name="category_id" value="">
+    <input type="hidden" name="scope" value="{{ budget_scope }}">
+    {% if selected_group_id %}<input type="hidden" name="group_id" value="{{ selected_group_id }}">{% endif %}
+    <input type="hidden" name="owner" value="{{ selected_owner }}">
+    <input type="hidden" name="currency" value="{{ analytics_currency.currency }}">
+    <input type="hidden" name="alert_threshold" value="{{ overall_progress.alert_threshold }}">
+    <label class="budget-limit-field">
+        <span>{% if budget_scope == 'family' %}{% translate 'Семейный потолок расходов' %}{% else %}{% translate 'Мой потолок расходов' %}{% endif %}</span>
+        <input
+            id="budget-overall-input"
+            type="text"
+            inputmode="decimal"
+            name="amount_limit"
+            value="{% if overall_progress.limit %}{{ overall_progress.limit|comma }}{% endif %}"
+            placeholder="0"
+            autocomplete="off"
+        >
+        <span data-budget-amount-error role="alert" class="budget-field-error"></span>
+    </label>
+    {% include 'budget/partials/_overall_status.html' %}
+</form>

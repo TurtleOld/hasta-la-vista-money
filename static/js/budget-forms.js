@@ -6,6 +6,14 @@
         return target.closest(budgetFormSelector);
     }
 
+    function isProtectedOobTarget(target) {
+        if (!target || typeof target.matches !== 'function') return false;
+        if (target.matches('form')) {
+            return Boolean(findBudgetForm(target));
+        }
+        return target.matches('.budget-category-row');
+    }
+
     function fieldInput(form, field) {
         if (!form.elements || typeof form.elements.namedItem !== 'function') {
             return null;
@@ -145,6 +153,32 @@
         if (slot) slot.textContent = '';
     });
 
+    document.addEventListener('change', (event) => {
+        const target = event.target;
+        if (!target || !findBudgetForm(target)) return;
+        if (target.dataset) {
+            target.dataset.budgetPendingChange = '1';
+        }
+    });
+
+    document.addEventListener('focusout', (event) => {
+        const input = event.target;
+        if (!input || !findBudgetForm(input)) return;
+        if (!input.dataset) return;
+        if (input.dataset.budgetDirty !== '1') return;
+        if (input.dataset.budgetPendingChange === '1') return;
+        if (
+            (input.dataset.budgetEditRev || '') ===
+            (input.dataset.budgetSubmittedRev || '')
+        ) {
+            return;
+        }
+        input.dataset.budgetPendingChange = '1';
+        if (typeof input.dispatchEvent === 'function') {
+            input.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+    });
+
     document.addEventListener('keydown', (event) => {
         if (event.key !== 'Enter') return;
         const form = findBudgetForm(event.target);
@@ -157,7 +191,11 @@
     });
 
     document.addEventListener('htmx:beforeRequest', (event) => {
-        snapshotSubmittedRevisions(requestForm(event));
+        const form = requestForm(event);
+        snapshotSubmittedRevisions(form);
+        for (const input of formInputs(form)) {
+            if (input.dataset) delete input.dataset.budgetPendingChange;
+        }
     });
 
     document.addEventListener('htmx:afterRequest', (event) => {
@@ -166,11 +204,62 @@
         clearFormDirty(requestForm(event));
     });
 
+    function copyDirtyFieldState(source, destination) {
+        if (!source || !destination) return;
+        destination.value = source.value;
+        destination.dataset.budgetDirty = source.dataset.budgetDirty;
+        destination.dataset.budgetEditRev = source.dataset.budgetEditRev;
+        destination.dataset.budgetSubmittedRev =
+            source.dataset.budgetSubmittedRev;
+    }
+
+    function incomingField(fragment, input) {
+        if (!fragment || typeof fragment.querySelector !== 'function') {
+            return null;
+        }
+        const fieldId = input.getAttribute('id');
+        if (fieldId) {
+            const byId = fragment.querySelector(`#${fieldId}`);
+            if (byId) return byId;
+        }
+        const form = findBudgetForm(input);
+        const parentFormId = formId(form);
+        const fieldName = input.getAttribute('name');
+        if (!parentFormId || !fieldName) return null;
+        const incomingForm = fragment.querySelector(`#${parentFormId}`);
+        if (!incomingForm || typeof incomingForm.querySelector !== 'function') {
+            return null;
+        }
+        return incomingForm.querySelector(`input[name="${fieldName}"]`);
+    }
+
+    function carryDirtyFieldState(target, fragment) {
+        if (!target || typeof target.querySelectorAll !== 'function') return;
+        for (const input of target.querySelectorAll(
+            'input[data-budget-dirty="1"]',
+        )) {
+            const destination = incomingField(fragment, input);
+            copyDirtyFieldState(input, destination);
+            if (
+                destination &&
+                input.dataset.budgetPendingChange === '1'
+            ) {
+                destination.dataset.budgetResend = '1';
+            }
+        }
+    }
+
     document.addEventListener('htmx:oobBeforeSwap', (event) => {
         const detail = event.detail;
         if (!detail) return;
         const target = detail.target;
         if (!target) return;
+        if (!isProtectedOobTarget(target)) {
+            if (target.id === 'budget-expense-list') {
+                carryDirtyFieldState(target, detail.fragment);
+            }
+            return;
+        }
         const activeElement = document.activeElement;
         const containsActive = Boolean(
             activeElement &&
@@ -181,6 +270,32 @@
         if (!containsActive && !hasDirtyInput(target)) return;
         detail.shouldSwap = false;
         syncHxConfirm(target, detail.fragment);
+    });
+
+    let expenseListSwapped = false;
+
+    document.addEventListener('htmx:oobAfterSwap', (event) => {
+        const detail = event.detail;
+        if (!detail) return;
+        const target = detail.target;
+        if (!target || target.id !== 'budget-expense-list') return;
+        expenseListSwapped = true;
+    });
+
+    document.addEventListener('htmx:afterSettle', () => {
+        if (!expenseListSwapped) return;
+        expenseListSwapped = false;
+        if (typeof document.getElementById !== 'function') return;
+        const list = document.getElementById('budget-expense-list');
+        if (!list || typeof list.querySelectorAll !== 'function') return;
+        for (const input of list.querySelectorAll(
+            'input[data-budget-resend="1"]',
+        )) {
+            delete input.dataset.budgetResend;
+            if (typeof input.dispatchEvent === 'function') {
+                input.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+        }
     });
 
     document.addEventListener('submit', (event) => {

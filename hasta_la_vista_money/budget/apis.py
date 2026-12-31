@@ -35,6 +35,11 @@ from hasta_la_vista_money.budget.services.budget import (
     BudgetAutofillPreviewDict,
     BudgetDataError,
 )
+from hasta_la_vista_money.budget.services.category_tree import (
+    branch_root_id,
+    category_tree_maps,
+    subtree_ids,
+)
 from hasta_la_vista_money.budget.views import (
     _budget_group_for_write,
     _explicit_budget_group,
@@ -54,7 +59,10 @@ from hasta_la_vista_money.core.mixins import (
 from hasta_la_vista_money.finance_account.analytics_currency import (
     get_analytics_currency,
 )
-from hasta_la_vista_money.transactions.models import Category
+from hasta_la_vista_money.transactions.models import (
+    Category,
+    TransactionType,
+)
 from hasta_la_vista_money.users.models import User
 from hasta_la_vista_money.users.services.groups import (
     readable_groups,
@@ -554,7 +562,7 @@ class SaveBudgetLimitAPIView(APIView, UserAuthMixin, FormErrorHandlingMixin):
             )
 
         currency = _requested_currency(request, scope_users)
-        saved = self._persist_budget_limit(
+        saved_result = self._persist_budget_limit(
             request=request,
             user=user,
             budget_scope=budget_scope,
@@ -565,8 +573,9 @@ class SaveBudgetLimitAPIView(APIView, UserAuthMixin, FormErrorHandlingMixin):
             amount_limit=amount_limit,
             alert_threshold=alert_threshold,
         )
-        if isinstance(saved, Response):
-            return saved
+        if isinstance(saved_result, Response):
+            return saved_result
+        saved, previous_expense_active = saved_result
 
         if _is_htmx_request(request):
             return render_month_budget_save_response(
@@ -574,6 +583,7 @@ class SaveBudgetLimitAPIView(APIView, UserAuthMixin, FormErrorHandlingMixin):
                 user=user,
                 saved_budget=saved,
                 currency=currency,
+                previous_expense_active=previous_expense_active,
             )
 
         return Response(
@@ -593,7 +603,7 @@ class SaveBudgetLimitAPIView(APIView, UserAuthMixin, FormErrorHandlingMixin):
         currency: str,
         amount_limit: Decimal,
         alert_threshold: int,
-    ) -> Budget | Response:
+    ) -> tuple[Budget, bool | None] | Response:
         container = cast('RequestWithContainer', request).container
         budget_repository: BudgetRepository = (
             container.budget.budget_repository()
@@ -618,8 +628,22 @@ class SaveBudgetLimitAPIView(APIView, UserAuthMixin, FormErrorHandlingMixin):
                 'BudgetServiceProtocol',
                 container.budget.budget_service(),
             )
+            previous_expense_active: bool | None = None
+            if category.type == TransactionType.EXPENSE:
+                parent_by_id, children_by_id = category_tree_maps(
+                    [category.user],
+                )
+                branch_root = branch_root_id(category.pk, parent_by_id)
+                branch_ids = subtree_ids(branch_root, children_by_id)
+                previous_expense_active = budget_repository.filter(
+                    user=category.user,
+                    category_id__in=branch_ids,
+                    period=month,
+                    currency=currency,
+                    amount_limit__gt=constants.ZERO,
+                ).exists()
             try:
-                return budget_service.upsert_category_budget(
+                saved_budget = budget_service.upsert_category_budget(
                     user=category.user,
                     category=category,
                     period=month,
@@ -629,21 +653,24 @@ class SaveBudgetLimitAPIView(APIView, UserAuthMixin, FormErrorHandlingMixin):
                 )
             except FormValidationError as e:
                 return _budget_validation_error_response(e)
+            return saved_budget, previous_expense_active
         if selected_group is not None:
-            return budget_repository.upsert_overall_budget_for_group(
+            saved_overall = budget_repository.upsert_overall_budget_for_group(
                 group=selected_group,
                 period=month,
                 currency=currency,
                 amount_limit=amount_limit,
                 alert_threshold=alert_threshold,
             )
-        return budget_repository.upsert_overall_budget_for_user(
+            return saved_overall, None
+        saved_overall = budget_repository.upsert_overall_budget_for_user(
             user=user,
             period=month,
             currency=currency,
             amount_limit=amount_limit,
             alert_threshold=alert_threshold,
         )
+        return saved_overall, None
 
 
 @extend_schema(

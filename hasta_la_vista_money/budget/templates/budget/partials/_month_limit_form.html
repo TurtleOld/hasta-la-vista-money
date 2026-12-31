@@ -25,7 +25,7 @@
     <input type="hidden" name="currency" value="{{ analytics_currency.currency }}">
     <input type="hidden" name="alert_threshold" value="{{ item.alert_threshold }}">
     <label class="budget-limit-field">
-        <span>{% if is_income %}{% translate 'План дохода' %}{% else %}{% translate 'Бюджет категории' %}{% endif %}</span>
+        <span class="sr-only">{% if is_income %}{% translate 'План дохода' %}{% else %}{% translate 'Бюджет категории' %}{% endif %}</span>
         <input
             id="budget-row-input-{{ item.category_id }}"
             type="text"
