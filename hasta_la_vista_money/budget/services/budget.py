@@ -9,10 +9,12 @@ from calendar import monthrange
 from collections import defaultdict
 from collections.abc import Iterable
 from datetime import date, datetime, time
-from decimal import Decimal
-from typing import TYPE_CHECKING, Any
+from decimal import ROUND_HALF_UP, Decimal
+from typing import Any
 
+from dateutil.relativedelta import relativedelta
 from django.contrib.auth.models import Group
+from django.db import transaction
 from django.db.models import QuerySet, Sum
 from django.db.models.functions import TruncMonth
 from django.utils import timezone
@@ -20,13 +22,19 @@ from django.utils.translation import gettext as _
 from typing_extensions import TypedDict
 
 from hasta_la_vista_money import constants
+from hasta_la_vista_money.budget.models import Budget
 from hasta_la_vista_money.budget.repositories import BudgetRepository
+from hasta_la_vista_money.budget.services.category_tree import (
+    ancestor_ids,
+    branch_root_id,
+    build_category_maps,
+    category_tree_maps,
+    drop_shadowed_category_budgets,
+    subtree_ids,
+)
 from hasta_la_vista_money.transactions.models import Category, TransactionType
 from hasta_la_vista_money.transactions.repositories import TransactionRepository
 from hasta_la_vista_money.users.models import User
-
-if TYPE_CHECKING:
-    from hasta_la_vista_money.budget.models import Budget
 
 
 class ExpenseDataRowDict(TypedDict):
@@ -68,7 +76,7 @@ class BudgetProgressDict(TypedDict):
     category_id: int | None
     fact: Decimal
     limit: Decimal
-    remaining: Decimal
+    remaining: Decimal | None
     percent: float
     progress_width: float
     status: str
@@ -81,6 +89,42 @@ class BudgetLimitOverviewDict(TypedDict):
     current_month: date | None
     monthly_limits: list[BudgetProgressDict]
     category_limits: list[BudgetProgressDict]
+
+
+class MonthBudgetCategoryDict(TypedDict):
+    """Category node of the selected month budget tree."""
+
+    category_id: int | None
+    name: str
+    owner_id: int | None
+    owner_username: str | None
+    fact: Decimal
+    direct_fact: Decimal
+    limit: Decimal
+    avg_3m: Decimal
+    remaining: Decimal | None
+    percent: float
+    status: str
+    alert_threshold: int
+    is_other: bool
+    children: list['MonthBudgetCategoryDict']
+
+
+class MonthBudgetDict(TypedDict):
+    """Aggregated budget for one calendar month."""
+
+    period: date
+    currency: str
+    income_plan: Decimal
+    income_fact: Decimal
+    expense_plan: Decimal
+    expense_fact: Decimal
+    overall_limit: Decimal | None
+    effective_expense_plan: Decimal
+    free_balance_plan: Decimal
+    free_balance_fact: Decimal
+    expense_categories: list[MonthBudgetCategoryDict]
+    income_categories: list[MonthBudgetCategoryDict]
 
 
 class AggregateBudgetDataDict(TypedDict):
@@ -147,21 +191,18 @@ def _month_range(months: list[date]) -> tuple[datetime, datetime]:
 def _get_category_ids_by_root(
     categories: list[Category],
 ) -> dict[int, set[int]]:
-    category_ids_by_root = {
-        category.pk: {category.pk} for category in categories
-    }
     if not categories:
-        return category_ids_by_root
-
-    children = Category.objects.filter(
-        parent_category__in=categories,
-    ).values_list(
-        'parent_category_id',
+        return {}
+    user_ids = {category.user_id for category in categories}
+    rows = Category.objects.filter(user_id__in=user_ids).values_list(
         'id',
+        'parent_category_id',
     )
-    for parent_id, child_id in children:
-        category_ids_by_root[parent_id].add(child_id)
-    return category_ids_by_root
+    _parent_by_id, children_by_id = build_category_maps(rows)
+    return {
+        category.pk: subtree_ids(category.pk, children_by_id)
+        for category in categories
+    }
 
 
 def _get_root_id_by_category_id(
@@ -176,6 +217,39 @@ def _get_root_id_by_category_id(
 
 def _scope_users(user: User, users: Iterable[User] | None = None) -> list[User]:
     return list(users) if users is not None else [user]
+
+
+def _average_3m(total: Decimal) -> Decimal:
+    return (total / Decimal(constants.THREE)).quantize(
+        Decimal('0.01'),
+        rounding=ROUND_HALF_UP,
+    )
+
+
+def _month_bounds(month: date) -> tuple[datetime, datetime]:
+    month_start = month.replace(day=1)
+    last_day = monthrange(month_start.year, month_start.month)[1]
+    return (
+        timezone.make_aware(datetime.combine(month_start, time.min)),
+        timezone.make_aware(
+            datetime.combine(month_start.replace(day=last_day), time.max),
+        ),
+    )
+
+
+def _avg_3m_bounds(month: date) -> tuple[datetime, datetime]:
+    month_start = month.replace(day=1)
+    start_month = (month_start - relativedelta(months=constants.THREE)).replace(
+        day=1,
+    )
+    end_month = (month_start - relativedelta(months=1)).replace(day=1)
+    last_day = monthrange(end_month.year, end_month.month)[1]
+    return (
+        timezone.make_aware(datetime.combine(start_month, time.min)),
+        timezone.make_aware(
+            datetime.combine(end_month.replace(day=last_day), time.max),
+        ),
+    )
 
 
 def _should_show_category_owner(
@@ -207,7 +281,7 @@ def _build_budget_progress(
         if limit
         else Decimal(constants.ZERO),
     )
-    remaining = limit - fact
+    remaining = limit - fact if limit > 0 else None
     if limit and percent >= constants.ONE_HUNDRED:
         status = 'over'
     elif limit and percent >= alert_threshold:
@@ -230,6 +304,51 @@ def _build_budget_progress(
     }
 
 
+def _split_budget_rows(
+    budgets: Iterable[Budget],
+    root_ids: set[int],
+    use_group_limits: bool,
+    root_by_category_id: dict[int, int],
+) -> tuple[
+    dict[tuple[date, int], Budget],
+    dict[tuple[date, int], Decimal],
+    dict[date, Decimal],
+    dict[date, int],
+]:
+    budget_by_key: dict[tuple[date, int], Budget] = {}
+    child_limit_by_root: dict[tuple[date, int], Decimal] = defaultdict(
+        lambda: Decimal(0),
+    )
+    monthly_limit_by_period: dict[date, Decimal] = defaultdict(
+        lambda: Decimal(0),
+    )
+    monthly_threshold_by_period: dict[date, int] = defaultdict(
+        lambda: constants.EIGHTY,
+    )
+    for budget in budgets:
+        if budget.category_id is None:
+            if use_group_limits:
+                continue
+            monthly_limit_by_period[budget.period] += budget.amount_limit
+            monthly_threshold_by_period[budget.period] = max(
+                monthly_threshold_by_period[budget.period],
+                budget.alert_threshold,
+            )
+            continue
+        if budget.category_id in root_ids:
+            budget_by_key[(budget.period, budget.category_id)] = budget
+            continue
+        root_id = root_by_category_id.get(budget.category_id)
+        if root_id is not None:
+            child_limit_by_root[(budget.period, root_id)] += budget.amount_limit
+    return (
+        budget_by_key,
+        child_limit_by_root,
+        monthly_limit_by_period,
+        monthly_threshold_by_period,
+    )
+
+
 class BudgetService:
     """Service for budget data aggregation."""
 
@@ -240,6 +359,323 @@ class BudgetService:
     ) -> None:
         self.transaction_repository = transaction_repository
         self.budget_repository = budget_repository
+
+    def upsert_category_budget(
+        self,
+        user: User,
+        category: Category,
+        period: date,
+        currency: str,
+        *,
+        amount_limit: Decimal,
+        alert_threshold: int | None = None,
+    ) -> Budget:
+        """Save a category budget keeping the whole branch exclusive."""
+        normalized_period = period.replace(day=1)
+        with transaction.atomic():
+            parent_by_id, _children_by_id = category_tree_maps([user])
+            if category.pk not in parent_by_id:
+                return self.budget_repository.upsert_category_budget(
+                    user=user,
+                    category=category,
+                    period=normalized_period,
+                    currency=currency,
+                    amount_limit=amount_limit,
+                    alert_threshold=alert_threshold,
+                )
+            root_id = branch_root_id(category.pk, parent_by_id)
+            list(
+                Category.objects.select_for_update()
+                .filter(pk=root_id)
+                .order_by('pk')
+                .values_list('pk', flat=True),
+            )
+            parent_by_id, children_by_id = category_tree_maps([user])
+            budget = self.budget_repository.upsert_category_budget(
+                user=user,
+                category=category,
+                period=normalized_period,
+                currency=currency,
+                amount_limit=amount_limit,
+                alert_threshold=alert_threshold,
+            )
+            if amount_limit > constants.ZERO:
+                conflicting = (
+                    ancestor_ids(category.pk, parent_by_id)
+                    | subtree_ids(category.pk, children_by_id)
+                ) - {category.pk}
+                if conflicting:
+                    self.budget_repository.zero_category_budgets(
+                        user=user,
+                        category_ids=conflicting,
+                        period=normalized_period,
+                        currency=currency,
+                    )
+        return budget
+
+    def _tree_facts(
+        self,
+        scope_users: list[User],
+        category_by_id: dict[int, Category],
+        *,
+        start: datetime,
+        end: datetime,
+        currency: str,
+    ) -> dict[int, Decimal]:
+        if not category_by_id:
+            return {}
+        rows = (
+            self.transaction_repository.filter_analytical(
+                user__in=scope_users,
+                account__currency=currency,
+                category_id__in=list(category_by_id),
+                date__gte=start,
+                date__lte=end,
+            )
+            .values('category_id', 'type')
+            .annotate(total=Sum('amount'))
+        )
+        totals: dict[int, Decimal] = defaultdict(lambda: Decimal(0))
+        for row in rows:
+            category = category_by_id.get(row['category_id'])
+            if category is None or category.type != row['type']:
+                continue
+            totals[row['category_id']] += Decimal(str(row['total'] or 0))
+        return totals
+
+    def _build_month_tree(
+        self,
+        roots: list[Category],
+        children_by_parent: dict[int, list[Category]],
+        facts: dict[int, Decimal],
+        avg_totals: dict[int, Decimal],
+        budgets: dict[int, Budget],
+    ) -> list[MonthBudgetCategoryDict]:
+        def build_node(
+            category: Category,
+        ) -> tuple[MonthBudgetCategoryDict, Decimal]:
+            child_results = [
+                build_node(child)
+                for child in children_by_parent.get(category.pk, [])
+            ]
+            child_nodes = [node for node, _total in child_results]
+            direct_fact = facts.get(category.pk, Decimal(0))
+            direct_3m = avg_totals.get(category.pk, Decimal(0))
+            fact = direct_fact + sum(
+                (node['fact'] for node in child_nodes),
+                Decimal(0),
+            )
+            total_3m = direct_3m + sum(
+                (child_total for _node, child_total in child_results),
+                Decimal(0),
+            )
+            budget = budgets.get(category.pk)
+            own_limit = (
+                budget.amount_limit if budget is not None else Decimal(0)
+            )
+            child_limits = sum(
+                (node['limit'] for node in child_nodes),
+                Decimal(0),
+            )
+            limit = child_limits if child_limits > 0 else own_limit
+            threshold = (
+                budget.alert_threshold
+                if budget is not None
+                else constants.EIGHTY
+            )
+            if limit > 0:
+                percent = round(
+                    float(
+                        fact / limit * Decimal(constants.ONE_HUNDRED),
+                    ),
+                    2,
+                )
+                remaining: Decimal | None = limit - fact
+                if percent >= constants.ONE_HUNDRED:
+                    status = 'over'
+                elif percent >= threshold:
+                    status = 'warning'
+                else:
+                    status = 'ok'
+            else:
+                percent = 0.0
+                remaining = None
+                status = 'empty'
+            children = list(child_nodes)
+            if child_nodes and direct_fact > 0:
+                children.append(
+                    {
+                        'category_id': None,
+                        'name': _('Прочее в %(category)s')
+                        % {'category': category.name},
+                        'owner_id': category.user_id,
+                        'owner_username': category.user.username,
+                        'fact': direct_fact,
+                        'direct_fact': direct_fact,
+                        'limit': Decimal(0),
+                        'avg_3m': _average_3m(direct_3m),
+                        'remaining': None,
+                        'percent': 0.0,
+                        'status': 'empty',
+                        'alert_threshold': constants.EIGHTY,
+                        'is_other': True,
+                        'children': [],
+                    },
+                )
+            node: MonthBudgetCategoryDict = {
+                'category_id': category.pk,
+                'name': category.name,
+                'owner_id': category.user_id,
+                'owner_username': category.user.username,
+                'fact': fact,
+                'direct_fact': direct_fact,
+                'limit': limit,
+                'avg_3m': _average_3m(total_3m),
+                'remaining': remaining,
+                'percent': percent,
+                'status': status,
+                'alert_threshold': threshold,
+                'is_other': False,
+                'children': children,
+            }
+            return node, total_3m
+
+        return [build_node(root)[0] for root in roots]
+
+    def get_month_budget(
+        self,
+        user: User,
+        month: date,
+        currency: str,
+        users: Iterable[User] | None = None,
+        group: Group | None = None,
+    ) -> MonthBudgetDict:
+        """Build a month budget tree with facts, plans and 3-month average."""
+        if user is None:
+            raise BudgetDataError('User is required.')
+        if month is None:
+            raise BudgetDataError('Month is required.')
+        normalized_month = month.replace(day=1)
+        scope_users = _scope_users(user, users)
+        categories = list(
+            Category.objects.filter(
+                user__in=scope_users,
+                type__in=(TransactionType.EXPENSE, TransactionType.INCOME),
+                system_kind='',
+            )
+            .select_related('user')
+            .order_by('user__username', 'name'),
+        )
+        category_by_id = {category.pk: category for category in categories}
+        children_by_parent: dict[int, list[Category]] = defaultdict(list)
+        expense_roots: list[Category] = []
+        income_roots: list[Category] = []
+        for category in categories:
+            if category.parent_category_id is None:
+                if category.type == TransactionType.EXPENSE:
+                    expense_roots.append(category)
+                else:
+                    income_roots.append(category)
+            else:
+                children_by_parent[category.parent_category_id].append(
+                    category,
+                )
+        budgets: dict[int, Budget] = {}
+        for budget in self.budget_repository.filter(
+            user__in=scope_users,
+            category_id__in=list(category_by_id),
+            period=normalized_month,
+            currency=currency,
+        ):
+            if budget.category_id is not None:
+                budgets[budget.category_id] = budget
+        family_scope = group is not None or any(
+            member.pk != user.pk for member in scope_users
+        )
+        if family_scope:
+            overall = (
+                self.budget_repository.get_overall_budget_for_group(
+                    group,
+                    normalized_month,
+                    currency,
+                )
+                if group is not None
+                else None
+            )
+        else:
+            overall = self.budget_repository.get_overall_budget_for_user(
+                user,
+                normalized_month,
+                currency,
+            )
+        overall_limit = (
+            overall.amount_limit
+            if overall is not None and overall.amount_limit > 0
+            else None
+        )
+        start, end = _month_bounds(normalized_month)
+        facts = self._tree_facts(
+            scope_users,
+            category_by_id,
+            start=start,
+            end=end,
+            currency=currency,
+        )
+        avg_start, avg_end = _avg_3m_bounds(normalized_month)
+        avg_totals = self._tree_facts(
+            scope_users,
+            category_by_id,
+            start=avg_start,
+            end=avg_end,
+            currency=currency,
+        )
+        expense_categories = self._build_month_tree(
+            expense_roots,
+            children_by_parent,
+            facts,
+            avg_totals,
+            budgets,
+        )
+        income_categories = self._build_month_tree(
+            income_roots,
+            children_by_parent,
+            facts,
+            avg_totals,
+            budgets,
+        )
+        expense_plan = sum(
+            (node['limit'] for node in expense_categories),
+            Decimal(0),
+        )
+        expense_fact = sum(
+            (node['fact'] for node in expense_categories),
+            Decimal(0),
+        )
+        income_plan = sum(
+            (node['limit'] for node in income_categories),
+            Decimal(0),
+        )
+        income_fact = sum(
+            (node['fact'] for node in income_categories),
+            Decimal(0),
+        )
+        effective_expense_plan = (
+            overall_limit if overall_limit is not None else expense_plan
+        )
+        return {
+            'period': normalized_month,
+            'currency': currency,
+            'income_plan': income_plan,
+            'income_fact': income_fact,
+            'expense_plan': expense_plan,
+            'expense_fact': expense_fact,
+            'overall_limit': overall_limit,
+            'effective_expense_plan': effective_expense_plan,
+            'free_balance_plan': income_plan - effective_expense_plan,
+            'free_balance_fact': income_fact - expense_fact,
+            'expense_categories': expense_categories,
+            'income_categories': income_categories,
+        }
 
     def _get_fact_map_decimal(
         self,
@@ -334,29 +770,32 @@ class BudgetService:
                     currency=currency,
                 )
             }
-        budgets = self.budget_repository.filter(
-            user__in=scope_users,
-            period__in=months,
-            currency=currency,
+        root_ids = {category.pk for category in expense_categories}
+        _parent_by_id, children_by_id = category_tree_maps(scope_users)
+        root_by_category_id = {
+            category_id: root_id
+            for root_id in root_ids
+            for category_id in subtree_ids(root_id, children_by_id)
+        }
+        effective_budgets = drop_shadowed_category_budgets(
+            self.budget_repository.filter(
+                user__in=scope_users,
+                period__in=months,
+                currency=currency,
+            ),
+            children_by_id,
         )
-        budget_by_key: dict[tuple[date, int], Budget] = {}
-        monthly_limit_by_period: dict[date, Decimal] = defaultdict(
-            lambda: Decimal(0),
+        (
+            budget_by_key,
+            child_limit_by_root,
+            monthly_limit_by_period,
+            monthly_threshold_by_period,
+        ) = _split_budget_rows(
+            effective_budgets,
+            root_ids,
+            use_group_limits,
+            root_by_category_id,
         )
-        monthly_threshold_by_period: dict[date, int] = defaultdict(
-            lambda: constants.EIGHTY,
-        )
-        for budget in budgets:
-            if budget.category_id is None:
-                if use_group_limits:
-                    continue
-                monthly_limit_by_period[budget.period] += budget.amount_limit
-                monthly_threshold_by_period[budget.period] = max(
-                    monthly_threshold_by_period[budget.period],
-                    budget.alert_threshold,
-                )
-            else:
-                budget_by_key[(budget.period, budget.category_id)] = budget
         monthly_limits = []
         for month in months:
             fact = sum(
@@ -399,17 +838,23 @@ class BudgetService:
             category_budget = budget_by_key.get(
                 (current_month, category.pk),
             )
+            child_limit = child_limit_by_root[(current_month, category.pk)]
+            limit = (
+                child_limit
+                if child_limit > 0
+                else (
+                    category_budget.amount_limit
+                    if category_budget is not None
+                    else Decimal(0)
+                )
+            )
             category_limits.append(
                 _build_budget_progress(
                     period=current_month,
                     category=_category_label(category, include_owner),
                     category_id=category.pk,
                     fact=fact_map[category.pk][current_month],
-                    limit=(
-                        category_budget.amount_limit
-                        if category_budget is not None
-                        else Decimal(0)
-                    ),
+                    limit=limit,
                     alert_threshold=(
                         category_budget.alert_threshold
                         if category_budget is not None
@@ -435,22 +880,41 @@ class BudgetService:
         users: Iterable[User] | None = None,
     ) -> dict[int, dict[date, Decimal]]:
         scope_users = _scope_users(user, users)
-        plans = self.budget_repository.filter(
+        root_ids = {category.pk for category in categories}
+        if not root_ids:
+            return {}
+        _parent_by_id, children_by_id = category_tree_maps(scope_users)
+        root_subtrees = {
+            root_id: subtree_ids(root_id, children_by_id)
+            for root_id in root_ids
+        }
+        category_to_root = {
+            category_id: root_id
+            for root_id, category_ids in root_subtrees.items()
+            for category_id in category_ids
+        }
+        budgets = self.budget_repository.filter(
             user__in=scope_users,
             period__in=months,
-            category__in=categories,
-            category__type=type_value,
             currency=currency,
-        ).values('category_id', 'period', 'amount_limit')
-
+            category__type=type_value,
+            category_id__in=list(category_to_root),
+        )
         plan_map: dict[int, dict[date, Decimal]] = defaultdict(
             lambda: defaultdict(lambda: Decimal(0)),
         )
-        for row in plans:
-            amount = row['amount_limit']
-            period = row['period'].replace(day=1)
-            plan_map[row['category_id']][period] = (
-                Decimal(str(amount)) if amount else Decimal(0)
+        for budget in drop_shadowed_category_budgets(
+            budgets,
+            children_by_id,
+        ):
+            category_id = budget.category_id
+            if category_id is None:
+                continue
+            root_id = category_to_root.get(category_id)
+            if root_id is None:
+                continue
+            plan_map[root_id][budget.period.replace(day=1)] += (
+                budget.amount_limit
             )
         return plan_map
 
@@ -772,6 +1236,7 @@ def get_categories(
             user__in=scope_users,
             type=type_value,
             parent_category=None,
+            system_kind='',
         )
         .select_related('user')
         .order_by('user__username', 'name')
@@ -1100,9 +1565,9 @@ def _build_expense_api_data(
             diff = fact - plan
             percent = (fact / plan * 100) if plan else None
 
-            row[f'fact_{month_str}'] = fact
-            row[f'plan_{month_str}'] = plan
-            row[f'diff_{month_str}'] = diff
+            row[f'fact_{month_str}'] = float(fact)
+            row[f'plan_{month_str}'] = float(plan)
+            row[f'diff_{month_str}'] = float(diff)
             row[f'percent_{month_str}'] = (
                 float(percent) if percent is not None else None
             )

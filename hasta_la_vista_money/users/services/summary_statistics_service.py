@@ -7,6 +7,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 from dateutil.relativedelta import relativedelta
+from django.contrib.auth.models import Group
 from django.core.cache import cache
 from django.core.paginator import Page, Paginator
 from django.db.models import Min, Q, QuerySet, Sum
@@ -79,6 +80,7 @@ from hasta_la_vista_money.users.services.forecast import (
     build_cashflow_forecast,
     build_payment_calendar,
 )
+from hasta_la_vista_money.users.services.groups import readable_groups
 from hasta_la_vista_money.users.services.monthly_statistics_service import (
     BudgetDataDict,
     MonthDataDict,
@@ -1508,6 +1510,7 @@ def get_user_detailed_statistics(
     today = local_date(user)
     period_start, period_end = stats_filter.date_range(today)
     users = members or _resolve_statistics_members(user, stats_filter)
+    group = _resolve_statistics_group(user, stats_filter)
     scope_days = ''
     if {member.pk for member in users} != {user.pk}:
         scope_days = ','.join(
@@ -1529,6 +1532,7 @@ def get_user_detailed_statistics(
             stats_filter,
             users,
             today,
+            group=group,
         )
         cache.set(cache_key, aggregates, constants.STATISTICS_CACHE_TIMEOUT)
 
@@ -1544,12 +1548,24 @@ def get_user_detailed_statistics(
     )
 
 
+def _resolve_statistics_group(
+    user: User,
+    stats_filter: StatisticsFilters,
+) -> Group | None:
+    group_id = stats_filter.group_id
+    if not group_id or not group_id.isascii() or not group_id.isdigit():
+        return None
+    return readable_groups(user).filter(pk=int(group_id)).first()
+
+
 def _build_statistics_aggregates(
     user: User,
     container: 'ApplicationContainer',
     stats_filter: StatisticsFilters,
     users: list[User],
     today: date,
+    *,
+    group: Group | None = None,
 ) -> dict[str, Any]:
     """Тяжёлые агрегаты для кеша: только примитивы, без таблиц."""
     period_start, period_end = stats_filter.date_range(today)
@@ -1565,6 +1581,7 @@ def _build_statistics_aggregates(
         period_start,
         period_end,
         currency=currency,
+        group=group,
     )
     plan_fact_summary = _plan_fact_summary(
         users,

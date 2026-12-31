@@ -7,12 +7,12 @@ from typing import TYPE_CHECKING, TypedDict
 from urllib.parse import urlencode
 
 from django.urls import reverse
+from django.utils import timezone
 
 from hasta_la_vista_money import constants
 from hasta_la_vista_money.budget.protocols.services import (
     BudgetServiceProtocol,
 )
-from hasta_la_vista_money.budget.services.budget import get_categories
 from hasta_la_vista_money.core.ids import positive_int
 from hasta_la_vista_money.users.models import User
 from hasta_la_vista_money.users.services.dashboard_kpis import (
@@ -74,25 +74,20 @@ class MonthPulseService:
             users_list,
             currency=currency,
         )
-        expense_categories = list(
-            get_categories(user, 'expense', users=users_list),
-        )
         group: Group | None = None
         group_pk = positive_int(group_id) if group_id else None
         if group_pk is not None:
             group = readable_groups(user).filter(pk=group_pk).first()
-        overview = self.budget_service.aggregate_budget_limit_overview(
+        current_month = timezone.localdate().replace(day=1)
+        month_budget = self.budget_service.get_month_budget(
             user=user,
-            months=[kpis['period_start']],
-            expense_categories=expense_categories,
+            month=current_month,
             currency=currency,
             users=users_list,
             group=group,
         )
-        progress = overview['monthly_limits'][0]
-        limit = progress['limit']
-        budget_limit = limit if limit > constants.ZERO else None
-        budget_spent = progress['fact']
+        budget_limit = month_budget['overall_limit']
+        budget_spent = month_budget['expense_fact']
         if budget_limit is not None:
             raw_pct = round(
                 budget_spent / budget_limit * constants.PERCENTAGE_MULTIPLIER,
@@ -109,7 +104,7 @@ class MonthPulseService:
         expenses = kpis['expenses']
         net_result = kpis['net_result']
         return {
-            'period_start': kpis['period_start'],
+            'period_start': current_month,
             'income': income,
             'income_abs': abs(income),
             'income_sign': (

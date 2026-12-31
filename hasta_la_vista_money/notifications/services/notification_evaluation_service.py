@@ -254,6 +254,24 @@ class NotificationEvaluationService:
         return candidate.is_critical
 
     @staticmethod
+    def _candidate_member_ids(
+        candidate: RuleNotification,
+        default_member_ids: list[int],
+    ) -> list[int]:
+        raw_member_ids = candidate.payload.get('family_member_ids')
+        if not isinstance(raw_member_ids, (list, tuple)):
+            return default_member_ids
+        member_ids = sorted(
+            {
+                member_id
+                for member_id in raw_member_ids
+                if isinstance(member_id, int)
+                and not isinstance(member_id, bool)
+            },
+        )
+        return member_ids or default_member_ids
+
+    @staticmethod
     def _family_action(
         candidate: RuleNotification,
     ) -> tuple[str, str]:
@@ -280,12 +298,10 @@ class NotificationEvaluationService:
         if rule.aggregates_owners:
             if len(family_users) <= 1:
                 return produced
-            prefix_name = ', '.join(
-                sorted(member.username for member in family_users),
-            )
-            family_member_ids = sorted(
-                {member.pk for member in family_users},
-            )
+            member_usernames = {
+                member.pk: member.username for member in family_users
+            }
+            default_member_ids = sorted(member_usernames)
             for candidate in rule.evaluate(
                 family_users,
                 preference,
@@ -297,6 +313,16 @@ class NotificationEvaluationService:
                     continue
                 key = f'family:{candidate.dedup_key}'
                 action_url, action_label = self._family_action(candidate)
+                family_member_ids = self._candidate_member_ids(
+                    candidate,
+                    default_member_ids,
+                )
+                prefix_name = ', '.join(
+                    sorted(
+                        member_usernames.get(member_id, str(member_id))
+                        for member_id in family_member_ids
+                    ),
+                )
                 payload: dict[str, object] = {
                     **candidate.payload,
                     'is_family': True,

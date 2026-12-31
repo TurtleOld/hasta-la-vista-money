@@ -157,6 +157,210 @@ class MonitoringRulesTestCase(TestCase):
 
 
 class BudgetLimitRuleTest(MonitoringRulesTestCase):
+    def test_multilevel_budget_uses_descendant_fact(self) -> None:
+        account = self.make_account(self.user)
+        root = self.make_category(name='Food')
+        stores = self.make_category(name='Stores', parent=root)
+        groceries = self.make_category(name='Groceries', parent=stores)
+        Budget.objects.create(
+            user=self.user,
+            category=stores,
+            period=TODAY.replace(day=1),
+            amount_limit=Decimal('500.00'),
+            currency='RUB',
+            alert_threshold=80,
+        )
+        self.make_transaction(account=account, category=root, amount='100.00')
+        self.make_transaction(
+            account=account,
+            category=groceries,
+            amount='600.00',
+        )
+
+        self.evaluate()
+
+        notifications = self.notifications(
+            kind=Notification.Kind.BUDGET_LIMIT,
+        )
+        self.assertEqual(len(notifications), 1)
+        self.assertIn('600.00 RUB', notifications[0].message)
+        self.assertNotIn('700.00 RUB', notifications[0].message)
+
+    def test_overlapping_groups_use_own_members_for_in_app_alert(
+        self,
+    ) -> None:
+        member_a = UserFactory.create()
+        member_b = UserFactory.create()
+        group_a = self.link_family(self.user, member_a)
+        group_b = self.link_family(self.user, member_b)
+        period = date(2026, 9, 1)
+        for group in (group_a, group_b):
+            Budget.objects.create(
+                group=group,
+                period=period,
+                amount_limit=Decimal('1000.00'),
+                currency='RUB',
+                alert_threshold=80,
+            )
+        for owner, amount in (
+            (self.user, '100.00'),
+            (member_a, '1000.00'),
+            (member_b, '500.00'),
+        ):
+            account = self.make_account(owner)
+            self.make_transaction(
+                owner,
+                account=account,
+                category=self.make_category(owner),
+                amount=amount,
+                moment=NOW,
+            )
+        NotificationPreference.objects.update_or_create(
+            user=self.user,
+            defaults={
+                'include_family_critical': True,
+                'notify_budget': True,
+            },
+        )
+
+        self.service.evaluate_user(
+            self.user,
+            now=NOW,
+            kinds=[Notification.Kind.BUDGET_LIMIT],
+        )
+
+        notifications = list(
+            Notification.objects.filter(
+                user=self.user,
+                kind=Notification.Kind.BUDGET_LIMIT,
+                payload__is_family=True,
+            ).order_by('pk'),
+        )
+        self.assertEqual(len(notifications), 1)
+        notification = notifications[0]
+        self.assertIn('1100.00 RUB', notification.message)
+        self.assertNotIn('1600.00 RUB', notification.message)
+        self.assertEqual(notification.payload['group_id'], group_a.pk)
+        self.assertEqual(
+            notification.payload['family_member_ids'],
+            sorted([self.user.pk, member_a.pk]),
+        )
+
+    def test_subcategory_budget_uses_own_fact(self) -> None:
+        account = self.make_account(self.user)
+        root = self.make_category(name='Food')
+        child = self.make_category(name='Cafe', parent=root)
+        Budget.objects.create(
+            user=self.user,
+            category=child,
+            period=TODAY.replace(day=1),
+            amount_limit=Decimal('1000.00'),
+            currency='RUB',
+            alert_threshold=80,
+        )
+        self.make_transaction(account=account, category=root, amount='500.00')
+        self.make_transaction(account=account, category=child, amount='1200.00')
+
+        self.evaluate()
+
+        notifications = self.notifications(
+            kind=Notification.Kind.BUDGET_LIMIT,
+        )
+        self.assertEqual(len(notifications), 1)
+        self.assertIn('1200.00 RUB', notifications[0].message)
+        self.assertEqual(notifications[0].payload['state'], 'exceeded')
+
+    def test_root_budget_includes_subcategory_fact(self) -> None:
+        account = self.make_account(self.user)
+        root = self.make_category(name='Food')
+        child = self.make_category(name='Cafe', parent=root)
+        Budget.objects.create(
+            user=self.user,
+            category=root,
+            period=TODAY.replace(day=1),
+            amount_limit=Decimal('1000.00'),
+            currency='RUB',
+            alert_threshold=80,
+        )
+        self.make_transaction(account=account, category=root, amount='100.00')
+        self.make_transaction(account=account, category=child, amount='1100.00')
+
+        self.evaluate()
+
+        notifications = self.notifications(
+            kind=Notification.Kind.BUDGET_LIMIT,
+        )
+        self.assertEqual(len(notifications), 1)
+        self.assertIn('1200.00 RUB', notifications[0].message)
+        self.assertEqual(notifications[0].payload['state'], 'exceeded')
+
+    def test_income_budget_is_ignored(self) -> None:
+        account = self.make_account(self.user)
+        income_category = self.make_category(
+            name='Salary',
+            type_value=TransactionType.INCOME,
+        )
+        Budget.objects.create(
+            user=self.user,
+            category=income_category,
+            period=TODAY.replace(day=1),
+            amount_limit=Decimal('1000.00'),
+            currency='RUB',
+        )
+        self.make_transaction(
+            account=account,
+            category=income_category,
+            amount='2000.00',
+            type_value=TransactionType.INCOME,
+        )
+
+        self.evaluate()
+
+        self.assertEqual(
+            self.notifications(kind=Notification.Kind.BUDGET_LIMIT),
+            [],
+        )
+
+    def test_family_group_overall_limit_used_instead_of_personal(self) -> None:
+        member = UserFactory.create()
+        group = self.link_family(self.user, member)
+        for user in (self.user, member):
+            Budget.objects.create(
+                user=user,
+                period=date(2026, 10, 1),
+                amount_limit=Decimal('300.00'),
+                currency='RUB',
+                alert_threshold=80,
+            )
+        Budget.objects.create(
+            group=group,
+            period=date(2026, 10, 1),
+            amount_limit=Decimal('2000.00'),
+            currency='RUB',
+            alert_threshold=80,
+        )
+        account = self.make_account(self.user)
+        self.make_transaction(
+            account=account,
+            category=self.make_category(self.user),
+            amount='1600.00',
+            moment=datetime(2026, 10, 15, 12, 0, tzinfo=UTC),
+        )
+        rule = self.container.notifications.budget_limit_rule()
+
+        results = rule.evaluate(
+            [self.user, member],
+            self.preference(self.user),
+            date(2026, 10, 15),
+            now=datetime(2026, 10, 15, 13, 0, tzinfo=UTC),
+            is_family=True,
+        )
+
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0].severity, Notification.Severity.WARNING)
+        self.assertIn('2000.00 RUB', results[0].message)
+        self.assertIn('1600.00 RUB', results[0].message)
+
     def test_over_limit_is_danger_and_critical(self) -> None:
         account = self.make_account(self.user)
         category = self.make_category()
@@ -487,15 +691,15 @@ class BudgetLimitRuleTest(MonitoringRulesTestCase):
         member = UserFactory.create()
         member.timezone_name = 'America/Los_Angeles'
         member.save(update_fields=['timezone_name'])
+        group = self.link_family(owner, member)
         account = self.make_account(owner)
-        for user in (owner, member):
-            Budget.objects.create(
-                user=user,
-                period=date(2026, 10, 1),
-                amount_limit=Decimal('500.00'),
-                currency='RUB',
-                alert_threshold=80,
-            )
+        Budget.objects.create(
+            group=group,
+            period=date(2026, 10, 1),
+            amount_limit=Decimal('1000.00'),
+            currency='RUB',
+            alert_threshold=80,
+        )
         now = datetime(2026, 10, 5, 23, 0, tzinfo=UTC)
         self.make_transaction(
             owner,
@@ -539,16 +743,16 @@ class BudgetLimitRuleTest(MonitoringRulesTestCase):
         member_account = self.make_account(member)
         owner_category = self.make_category(owner)
         member_category = self.make_category(member)
+        group = self.link_family(owner, member)
         now = datetime(2026, 8, 31, 23, 30, tzinfo=UTC)
-        for user in (owner, member):
-            for period in (date(2026, 8, 1), date(2026, 9, 1)):
-                Budget.objects.create(
-                    user=user,
-                    period=period,
-                    amount_limit=Decimal('500.00'),
-                    currency='RUB',
-                    alert_threshold=80,
-                )
+        for period in (date(2026, 8, 1), date(2026, 9, 1)):
+            Budget.objects.create(
+                group=group,
+                period=period,
+                amount_limit=Decimal('1000.00'),
+                currency='RUB',
+                alert_threshold=80,
+            )
         historical = datetime(2026, 8, 15, 12, 0, tzinfo=UTC)
         boundary = datetime(2026, 8, 31, 22, 0, tzinfo=UTC)
         self.make_transaction(

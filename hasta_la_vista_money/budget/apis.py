@@ -51,6 +51,9 @@ from hasta_la_vista_money.users.models import User
 if TYPE_CHECKING:
     from django.http import HttpRequest
 
+    from hasta_la_vista_money.budget.protocols.services import (
+        BudgetServiceProtocol,
+    )
     from hasta_la_vista_money.budget.repositories import BudgetRepository
     from hasta_la_vista_money.core.types import RequestWithContainer
 
@@ -370,8 +373,8 @@ class SavePlanningAPIView(APIView, UserAuthMixin, FormErrorHandlingMixin):
             request.data.get('category_id'),
             required=True,
         )
-        budget_repository = (
-            request_with_container.container.budget.budget_repository()
+        budget_service = (
+            request_with_container.container.budget.budget_service()
         )
 
         category_lookup: dict[str, Any] = {
@@ -385,7 +388,7 @@ class SavePlanningAPIView(APIView, UserAuthMixin, FormErrorHandlingMixin):
         category = get_object_or_404(Category, **category_lookup)
         budget_user = category.user if budget_scope == 'family' else user
         try:
-            budget = budget_repository.upsert_category_budget(
+            budget = budget_service.upsert_category_budget(
                 user=budget_user,
                 category=category,
                 period=month,
@@ -528,10 +531,10 @@ class SaveBudgetLimitAPIView(APIView, UserAuthMixin, FormErrorHandlingMixin):
         amount_limit: Decimal,
         alert_threshold: int,
     ) -> Budget | Response:
-        budget_repository: BudgetRepository = cast(
-            'RequestWithContainer',
-            request,
-        ).container.budget.budget_repository()
+        container = cast('RequestWithContainer', request).container
+        budget_repository: BudgetRepository = (
+            container.budget.budget_repository()
+        )
         try:
             _validate_requested_budget_scope(request, budget_scope)
             selected_group = (
@@ -551,8 +554,12 @@ class SaveBudgetLimitAPIView(APIView, UserAuthMixin, FormErrorHandlingMixin):
             else:
                 category_lookup['user'] = user
             category = get_object_or_404(Category, **category_lookup)
+            budget_service = cast(
+                'BudgetServiceProtocol',
+                container.budget.budget_service(),
+            )
             try:
-                return budget_repository.upsert_category_budget(
+                return budget_service.upsert_category_budget(
                     user=category.user,
                     category=category,
                     period=month,

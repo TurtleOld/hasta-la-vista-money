@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Hasta La Vista Money\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-31 10:31+0300\n"
+"POT-Creation-Date: 2026-12-31 12:33+0300\n"
 "PO-Revision-Date: 2026-12-05 11:06+0300\n"
 "Last-Translator: \n"
 "Language-Team: English\n"
@@ -237,7 +237,7 @@ msgstr "Date updated"
 #: hasta_la_vista_money/templates/_mobile_menu.html:30
 #: hasta_la_vista_money/templates/header.html:54
 #: hasta_la_vista_money/templates/partials/_site_tour_texts.html:19
-#: hasta_la_vista_money/users/services/summary_statistics_service.py:623
+#: hasta_la_vista_money/users/services/summary_statistics_service.py:625
 msgid "Бюджет"
 msgstr "Budget"
 
@@ -246,12 +246,12 @@ msgid "Бюджеты"
 msgstr "Budgets"
 
 #: hasta_la_vista_money/budget/models.py:155
-#: hasta_la_vista_money/budget/repositories/budget_repository.py:56
+#: hasta_la_vista_money/budget/repositories/budget_repository.py:73
 msgid "Нельзя задать бюджет для системной категории."
 msgstr "A budget cannot be set for a system category."
 
 #: hasta_la_vista_money/budget/models.py:163
-#: hasta_la_vista_money/budget/repositories/budget_repository.py:64
+#: hasta_la_vista_money/budget/repositories/budget_repository.py:81
 msgid "Категория должна принадлежать пользователю."
 msgstr "The category must belong to the user."
 
@@ -264,17 +264,22 @@ msgid "Общий бюджет задаётся либо пользовател�
 msgstr "An overall budget is set either for a user or for a group."
 
 #: hasta_la_vista_money/budget/models.py:190
-#: hasta_la_vista_money/budget/services/budget.py:381
+#: hasta_la_vista_money/budget/services/budget.py:823
 #: hasta_la_vista_money/budget/templates/budget/partials/_budget_limits.html:37
-#: hasta_la_vista_money/notifications/services/rules/budget_limit.py:194
+#: hasta_la_vista_money/notifications/services/rules/budget_limit.py:283
 #: hasta_la_vista_money/notifications/services/telegram_command_service.py:524
-#: hasta_la_vista_money/users/services/monthly_statistics_service.py:835
+#: hasta_la_vista_money/users/services/monthly_statistics_service.py:886
 msgid "Общий лимит"
 msgstr "Overall limit"
 
 #: hasta_la_vista_money/budget/serializers.py:18
 msgid "Неизвестная валюта."
 msgstr "Unknown currency."
+
+#: hasta_la_vista_money/budget/services/budget.py:509
+#, python-format
+msgid "Прочее в %(category)s"
+msgstr "Other in %(category)s"
 
 #: hasta_la_vista_money/budget/templates/budget.html:12
 msgid "Планирование"
@@ -399,7 +404,7 @@ msgstr "Budget tracking"
 msgid "Факт"
 msgstr "Actual"
 
-#: hasta_la_vista_money/budget/templates/budget/partials/_budget_limits.html:53
+#: hasta_la_vista_money/budget/templates/budget/partials/_budget_limits.html:54
 #: hasta_la_vista_money/deposits/templates/deposits/_deposit_overview_rows.html:34
 #: hasta_la_vista_money/loan/templates/loan/components/_loan_results.html:237
 #: hasta_la_vista_money/notifications/services/telegram_quick_entry_service.py:100
@@ -407,20 +412,20 @@ msgstr "Actual"
 msgid "Остаток"
 msgstr "Balance"
 
-#: hasta_la_vista_money/budget/templates/budget/partials/_budget_limits.html:70
+#: hasta_la_vista_money/budget/templates/budget/partials/_budget_limits.html:72
 msgid "Лимит категории"
 msgstr "Category limit"
 
-#: hasta_la_vista_money/budget/templates/budget/partials/_budget_limits.html:75
+#: hasta_la_vista_money/budget/templates/budget/partials/_budget_limits.html:77
 #, python-format
 msgid "Порог, %%"
 msgstr "Threshold, %%"
 
-#: hasta_la_vista_money/budget/templates/budget/partials/_budget_limits.html:82
+#: hasta_la_vista_money/budget/templates/budget/partials/_budget_limits.html:84
 msgid "Создайте категории расходов, чтобы настроить лимиты по категориям."
 msgstr "Create expense categories to set category limits."
 
-#: hasta_la_vista_money/budget/templates/budget/partials/_budget_limits.html:86
+#: hasta_la_vista_money/budget/templates/budget/partials/_budget_limits.html:88
 msgid "Нет месяцев для отображения лимитов бюджета."
 msgstr "No months to display budget limits."
 
@@ -486,24 +491,58 @@ msgstr "Back to budget"
 msgid "План, факт и прогресс по доходным категориям."
 msgstr "Planned amounts, actual amounts, and progress by income category."
 
-#: hasta_la_vista_money/budget/views.py:71
+#: hasta_la_vista_money/budget/views.py:85
+#: hasta_la_vista_money/notifications/services/telegram_webhook_service.py:1019
+msgid "Семейная группа недоступна."
+msgstr "Family group is not available."
+
+#: hasta_la_vista_money/budget/views.py:94
 msgid "Мой бюджет"
 msgstr "My budget"
 
-#: hasta_la_vista_money/budget/views.py:74
+#: hasta_la_vista_money/budget/views.py:97
 #: hasta_la_vista_money/finance_account/templates/finance_account/partials/_finances_toolbar.html:13
 #: hasta_la_vista_money/notifications/services/telegram_command_service.py:156
 #: hasta_la_vista_money/users/templates/users/dashboard.html:48
 msgid "Семья"
 msgstr "Family"
 
-#: hasta_la_vista_money/budget/views.py:132
+#: hasta_la_vista_money/budget/views.py:155
 msgid "Группа не найдена или недоступна."
 msgstr "Group was not found or is unavailable."
 
-#: hasta_la_vista_money/budget/views.py:150
+#: hasta_la_vista_money/budget/views.py:176
 msgid "Выберите семейную группу для общего лимита."
 msgstr "Select a family group for the overall limit."
+
+#: hasta_la_vista_money/budget/views.py:189
+msgid "Неверный формат месяца. Ожидается ГГГГ-ММ или ГГГГ-ММ-ДД"
+msgstr "Invalid month format. Expected YYYY-MM or YYYY-MM-DD"
+
+#: hasta_la_vista_money/budget/views.py:209
+msgid "Начало диапазона не может быть позже его окончания"
+msgstr "The start of the range cannot be later than its end"
+
+#: hasta_la_vista_money/budget/views.py:217
+#: hasta_la_vista_money/budget/views.py:264
+msgid "Слишком большой диапазон месяцев"
+msgstr "The month range is too large"
+
+#: hasta_la_vista_money/budget/views.py:238
+msgid "Укажите начало и конец диапазона"
+msgstr "Both the start and end of the range are required"
+
+#: hasta_la_vista_money/budget/views.py:254
+msgid "Недопустимое значение диапазона"
+msgstr "Invalid range value"
+
+#: hasta_la_vista_money/budget/views.py:259
+msgid "Диапазон должен быть положительным числом месяцев"
+msgstr "Range must be a positive number of months"
+
+#: hasta_la_vista_money/budget/views.py:272
+msgid "Диапазон месяцев выходит за минимально допустимую дату"
+msgstr "The month range goes beyond the minimum allowed date"
 
 #: hasta_la_vista_money/constants.py:39
 msgid "Такой чек уже существует!"
@@ -802,8 +841,8 @@ msgstr "Debit account"
 
 #: hasta_la_vista_money/constants.py:314
 #: hasta_la_vista_money/notifications/services/rules/credit_card_grace.py:99
-#: hasta_la_vista_money/users/services/summary_statistics_service.py:597
-#: hasta_la_vista_money/users/services/summary_statistics_service.py:663
+#: hasta_la_vista_money/users/services/summary_statistics_service.py:599
+#: hasta_la_vista_money/users/services/summary_statistics_service.py:665
 #: hasta_la_vista_money/users/templates/users/statistics.html:851
 msgid "Кредитная карта"
 msgstr "Credit card"
@@ -4388,7 +4427,7 @@ msgstr "30 days"
 
 #: hasta_la_vista_money/finance_account/templates/finance_account/_balance_trend_widget_body.html:61
 #: hasta_la_vista_money/receipts/services/receipt_analytics.py:57
-#: hasta_la_vista_money/users/services/monthly_statistics_service.py:475
+#: hasta_la_vista_money/users/services/monthly_statistics_service.py:482
 msgid "12 месяцев"
 msgstr "12 months"
 
@@ -4434,9 +4473,14 @@ msgstr "Pulse"
 msgid "Итог месяца"
 msgstr "Monthly total"
 
-#: hasta_la_vista_money/finance_account/templates/finance_account/_month_pulse.html:27
+#: hasta_la_vista_money/finance_account/templates/finance_account/_month_pulse.html:28
 msgid "Общий лимит:"
 msgstr "Total limit:"
+
+#: hasta_la_vista_money/finance_account/templates/finance_account/_month_pulse.html:34
+#: hasta_la_vista_money/notifications/services/rules/budget_limit.py:379
+msgid "Открыть бюджет"
+msgstr "Open budget"
 
 #: hasta_la_vista_money/finance_account/templates/finance_account/_upcoming_payments.html:6
 #: hasta_la_vista_money/notifications/services/telegram_command_service.py:480
@@ -6154,7 +6198,7 @@ msgstr "Week"
 
 #: hasta_la_vista_money/finance_account/views.py:354
 #: hasta_la_vista_money/receipts/services/receipt_analytics.py:53
-#: hasta_la_vista_money/users/services/monthly_statistics_service.py:472
+#: hasta_la_vista_money/users/services/monthly_statistics_service.py:479
 msgid "Текущий месяц"
 msgstr "Current month"
 
@@ -7250,7 +7294,7 @@ msgid "Кассовый разрыв"
 msgstr "Cash gap"
 
 #: hasta_la_vista_money/notifications/models.py:35
-#: hasta_la_vista_money/notifications/services/rules/budget_limit.py:278
+#: hasta_la_vista_money/notifications/services/rules/budget_limit.py:371
 msgid "Лимит бюджета"
 msgstr "Budget limit"
 
@@ -7731,11 +7775,11 @@ msgstr "Open the app to view notification details."
 msgid "Кредит №%(loan)s"
 msgstr "Loan #%(loan)s"
 
-#: hasta_la_vista_money/notifications/services/family_telegram_service.py:137
+#: hasta_la_vista_money/notifications/services/family_telegram_service.py:141
 msgid "Только владелец группы может управлять семейным чатом."
 msgstr "Only the group owner can manage the family chat."
 
-#: hasta_la_vista_money/notifications/services/family_telegram_service.py:189
+#: hasta_la_vista_money/notifications/services/family_telegram_service.py:193
 msgid ""
 "Не удалось привязать семейный чат. Токен недействителен, уже использован или "
 "устарел."
@@ -7743,44 +7787,44 @@ msgstr ""
 "Could not link the family chat. The token is invalid, already used, or "
 "expired."
 
-#: hasta_la_vista_money/notifications/services/family_telegram_service.py:203
+#: hasta_la_vista_money/notifications/services/family_telegram_service.py:207
 msgid "Этот групповой чат уже привязан к другой семье."
 msgstr "This group chat is already linked to another family."
 
-#: hasta_la_vista_money/notifications/services/family_telegram_service.py:208
+#: hasta_la_vista_money/notifications/services/family_telegram_service.py:212
 #, python-format
 msgid "Семейный чат успешно привязан к группе «%(group)s»."
 msgstr "Family chat has been successfully linked to group “%(group)s”."
 
-#: hasta_la_vista_money/notifications/services/family_telegram_service.py:224
+#: hasta_la_vista_money/notifications/services/family_telegram_service.py:228
 msgid "Эта команда работает только в групповом чате Telegram."
 msgstr "This command only works in a Telegram group chat."
 
-#: hasta_la_vista_money/notifications/services/family_telegram_service.py:232
+#: hasta_la_vista_money/notifications/services/family_telegram_service.py:236
 msgid "Укажите токен привязки: /connect_family <токен>."
 msgstr "Specify a link token: /connect_family <token>."
 
-#: hasta_la_vista_money/notifications/services/family_telegram_service.py:242
+#: hasta_la_vista_money/notifications/services/family_telegram_service.py:246
 msgid ""
 "Сначала привяжите свой личный Telegram в разделе «Уведомления» в профиле."
 msgstr ""
 "First link your personal Telegram in the Notifications section of your "
 "profile."
 
-#: hasta_la_vista_money/notifications/services/family_telegram_service.py:251
+#: hasta_la_vista_money/notifications/services/family_telegram_service.py:255
 msgid "Не удалось привязать семейный чат. Токен недействителен или устарел."
 msgstr "Could not link the family chat. The token is invalid or expired."
 
-#: hasta_la_vista_money/notifications/services/family_telegram_service.py:259
+#: hasta_la_vista_money/notifications/services/family_telegram_service.py:263
 msgid "Привязать семейный чат может только владелец группы."
 msgstr "Only the group owner can link the family chat."
 
-#: hasta_la_vista_money/notifications/services/family_telegram_service.py:289
-#: hasta_la_vista_money/notifications/services/family_telegram_service.py:316
+#: hasta_la_vista_money/notifications/services/family_telegram_service.py:293
+#: hasta_la_vista_money/notifications/services/family_telegram_service.py:320
 msgid "Этот чат не привязан к семейной группе."
 msgstr "This chat is not linked to a family group."
 
-#: hasta_la_vista_money/notifications/services/family_telegram_service.py:296
+#: hasta_la_vista_money/notifications/services/family_telegram_service.py:300
 msgid ""
 "Отвязать семейный чат может только владелец группы с привязанным личным "
 "Telegram."
@@ -7788,15 +7832,15 @@ msgstr ""
 "Only the group owner with a linked personal Telegram can unlink the family "
 "chat."
 
-#: hasta_la_vista_money/notifications/services/family_telegram_service.py:305
+#: hasta_la_vista_money/notifications/services/family_telegram_service.py:309
 msgid "Отвязать семейный чат может только владелец группы."
 msgstr "Only the group owner can unlink the family chat."
 
-#: hasta_la_vista_money/notifications/services/family_telegram_service.py:315
+#: hasta_la_vista_money/notifications/services/family_telegram_service.py:319
 msgid "Семейный чат отвязан от группы."
 msgstr "Family chat has been unlinked from the group."
 
-#: hasta_la_vista_money/notifications/services/family_telegram_service.py:360
+#: hasta_la_vista_money/notifications/services/family_telegram_service.py:364
 msgid ""
 "Чтобы использовать команды в семейном чате, привяжите свой личный Telegram в "
 "разделе «Уведомления» в профиле."
@@ -7804,7 +7848,7 @@ msgstr ""
 "To use commands in the family chat, link your personal Telegram in the "
 "Notifications section of your profile."
 
-#: hasta_la_vista_money/notifications/services/family_telegram_service.py:369
+#: hasta_la_vista_money/notifications/services/family_telegram_service.py:373
 #: hasta_la_vista_money/notifications/services/telegram_command_service.py:279
 msgid "У вас нет доступа к этой семейной группе."
 msgstr "You do not have access to this family group."
@@ -7871,7 +7915,7 @@ msgstr "New sign-in to a family member account"
 msgid "Член семьи: %(member)s"
 msgstr "Family member: %(member)s"
 
-#: hasta_la_vista_money/notifications/services/notification_evaluation_service.py:263
+#: hasta_la_vista_money/notifications/services/notification_evaluation_service.py:281
 #: hasta_la_vista_money/notifications/services/rules/low_balance.py:77
 #: hasta_la_vista_money/notifications/services/rules/statement_issues.py:357
 msgid "Открыть счёт"
@@ -7886,28 +7930,28 @@ msgstr "The action link must be an internal path."
 msgid "Отложить уведомление можно на 1 или 3 дня."
 msgstr "A notification can be snoozed for 1 or 3 days."
 
-#: hasta_la_vista_money/notifications/services/rules/budget_limit.py:225
+#: hasta_la_vista_money/notifications/services/rules/budget_limit.py:318
 #, python-format
 msgid "Лимит «%(label)s» превышен: %(fact)s из %(limit)s (%(percent).1f%%)."
 msgstr "«%(label)s» limit exceeded: %(fact)s of %(limit)s (%(percent).1f%%)."
 
-#: hasta_la_vista_money/notifications/services/rules/budget_limit.py:233
+#: hasta_la_vista_money/notifications/services/rules/budget_limit.py:326
 #, python-format
 msgid "Лимит «%(label)s» превышен."
 msgstr "«%(label)s» limit exceeded."
 
-#: hasta_la_vista_money/notifications/services/rules/budget_limit.py:241
+#: hasta_la_vista_money/notifications/services/rules/budget_limit.py:334
 #, python-format
 msgid ""
 "Лимит «%(label)s» использован на %(percent).1f%%: %(fact)s из %(limit)s."
 msgstr "«%(label)s» limit is %(percent).1f%% used: %(fact)s of %(limit)s."
 
-#: hasta_la_vista_money/notifications/services/rules/budget_limit.py:250
+#: hasta_la_vista_money/notifications/services/rules/budget_limit.py:343
 #, python-format
 msgid "Лимит «%(label)s» достиг порога предупреждения."
 msgstr "«%(label)s» limit reached the warning threshold."
 
-#: hasta_la_vista_money/notifications/services/rules/budget_limit.py:258
+#: hasta_la_vista_money/notifications/services/rules/budget_limit.py:351
 #, python-format
 msgid ""
 "Лимит «%(label)s» расходуется быстрее месяца: %(percent).1f%% за "
@@ -7916,14 +7960,10 @@ msgstr ""
 "«%(label)s» limit is burning faster than the month: %(percent).1f%% over "
 "%(elapsed).1f%% of elapsed days (%(fact)s of %(limit)s)."
 
-#: hasta_la_vista_money/notifications/services/rules/budget_limit.py:269
+#: hasta_la_vista_money/notifications/services/rules/budget_limit.py:362
 #, python-format
 msgid "Лимит «%(label)s» расходуется быстрее месяца."
 msgstr "«%(label)s» limit is burning faster than the month."
-
-#: hasta_la_vista_money/notifications/services/rules/budget_limit.py:286
-msgid "Открыть бюджет"
-msgstr "Open budget"
 
 #: hasta_la_vista_money/notifications/services/rules/cashflow_gap.py:135
 #, python-format
@@ -8594,10 +8634,6 @@ msgstr "Session has already been revoked."
 msgid "Сессия завершена"
 msgstr "Session revoked"
 
-#: hasta_la_vista_money/notifications/services/telegram_webhook_service.py:1019
-msgid "Семейная группа недоступна."
-msgstr "Family group is not available."
-
 #: hasta_la_vista_money/notifications/templates/notifications/email/daily_digest.html:21
 #: hasta_la_vista_money/notifications/templates/notifications/email/daily_digest.txt:8
 #: hasta_la_vista_money/notifications/templates/notifications/email/instant.html:14
@@ -9259,17 +9295,17 @@ msgstr "Last month"
 
 # ── Аналитика чеков (#1252) ───────────────────────────────────────────────
 #: hasta_la_vista_money/receipts/services/receipt_analytics.py:55
-#: hasta_la_vista_money/users/services/monthly_statistics_service.py:473
+#: hasta_la_vista_money/users/services/monthly_statistics_service.py:480
 msgid "3 месяца"
 msgstr "3 months"
 
 #: hasta_la_vista_money/receipts/services/receipt_analytics.py:56
-#: hasta_la_vista_money/users/services/monthly_statistics_service.py:474
+#: hasta_la_vista_money/users/services/monthly_statistics_service.py:481
 msgid "6 месяцев"
 msgstr "6 months"
 
 #: hasta_la_vista_money/receipts/services/receipt_analytics.py:58
-#: hasta_la_vista_money/users/services/monthly_statistics_service.py:476
+#: hasta_la_vista_money/users/services/monthly_statistics_service.py:483
 msgid "Диапазон"
 msgstr "Custom range"
 
@@ -9601,7 +9637,7 @@ msgstr "Read scope"
 
 #: hasta_la_vista_money/receipts/templates/receipts/partials/_analytics_filters.html:154
 #: hasta_la_vista_money/receipts/views/analytics.py:109
-#: hasta_la_vista_money/users/services/monthly_statistics_service.py:517
+#: hasta_la_vista_money/users/services/monthly_statistics_service.py:524
 msgid "Вся семья"
 msgstr "Whole family"
 
@@ -12325,12 +12361,12 @@ msgstr "Could not identify a merchant in this entry."
 msgid "Системную категорию нельзя назначить правилу продавца."
 msgstr "A system category cannot be assigned to a merchant rule."
 
-#: hasta_la_vista_money/users/services/monthly_statistics_service.py:509
-#: hasta_la_vista_money/users/services/monthly_statistics_service.py:514
+#: hasta_la_vista_money/users/services/monthly_statistics_service.py:516
+#: hasta_la_vista_money/users/services/monthly_statistics_service.py:521
 msgid "Мои данные"
 msgstr "My data"
 
-#: hasta_la_vista_money/users/services/monthly_statistics_service.py:521
+#: hasta_la_vista_money/users/services/monthly_statistics_service.py:528
 #, python-format
 msgid "Группа: %(name)s"
 msgstr "Group: %(name)s"
@@ -12495,25 +12531,25 @@ msgstr "The statement row has already been closed."
 msgid "Сумма перевода должна совпадать с суммой строки выписки."
 msgstr "The transfer amount must match the statement row amount."
 
-#: hasta_la_vista_money/users/services/summary_statistics_service.py:476
+#: hasta_la_vista_money/users/services/summary_statistics_service.py:478
 #: hasta_la_vista_money/users/views/dashboard.py:132
 msgid "Расходы за месяц"
 msgstr "Monthly expenses"
 
-#: hasta_la_vista_money/users/services/summary_statistics_service.py:481
+#: hasta_la_vista_money/users/services/summary_statistics_service.py:483
 #: hasta_la_vista_money/users/views/dashboard.py:125
 msgid "Доходы за месяц"
 msgstr "Monthly income"
 
-#: hasta_la_vista_money/users/services/summary_statistics_service.py:486
+#: hasta_la_vista_money/users/services/summary_statistics_service.py:488
 msgid "Сбережения за месяц"
 msgstr "Monthly savings"
 
-#: hasta_la_vista_money/users/services/summary_statistics_service.py:693
+#: hasta_la_vista_money/users/services/summary_statistics_service.py:695
 msgid "Расходы выше доходов"
 msgstr "Expenses exceed income"
 
-#: hasta_la_vista_money/users/services/summary_statistics_service.py:694
+#: hasta_la_vista_money/users/services/summary_statistics_service.py:696
 #, python-format
 msgid "Превышение за месяц: %(amount).2f ₽"
 msgstr "Monthly shortfall: %(amount).2f ₽"
@@ -13440,12 +13476,15 @@ msgstr "No limits for the selected period"
 
 #: hasta_la_vista_money/users/templates/users/statistics.html:805
 msgid ""
-"План — сумма, которую вы запланировали по категории на странице планирования "
-"бюджета. Лимит — максимально допустимая сумма расходов за месяц, с "
-"предупреждением при приближении к превышению."
+"Бюджет категории расходов — сумма, которую вы запланировали на странице "
+"бюджета. Она же служит лимитом расходов за месяц с предупреждением о "
+"приближении к превышению; траты подкатегорий входят в факт корневой "
+"категории, а у подкатегорий свой факт."
 msgstr ""
-"A plan is the amount you set for a category in budget planning. A limit is "
-"the maximum you allow yourself to spend."
+"An expense category budget is the amount you set on the budget page. It also "
+"serves as the monthly spending limit with a warning as you approach it; "
+"spending on subcategories counts toward the parent category fact, while each "
+"subcategory keeps its own fact."
 
 #: hasta_la_vista_money/users/templates/users/statistics.html:807
 msgid "Открыть полную таблицу"
