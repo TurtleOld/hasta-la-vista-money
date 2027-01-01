@@ -10,7 +10,7 @@ from collections import defaultdict
 from collections.abc import Iterable
 from datetime import date, datetime, time
 from decimal import ROUND_HALF_UP, Decimal
-from typing import Any
+from typing import Any, cast
 
 from dateutil.relativedelta import relativedelta
 from django.contrib.auth.models import Group
@@ -171,6 +171,8 @@ class MonthBudgetCategoryDict(TypedDict):
     status: str
     alert_threshold: int
     is_other: bool
+    is_mandatory: bool
+    can_toggle_mandatory: bool
     children: list['MonthBudgetCategoryDict']
 
 
@@ -189,6 +191,12 @@ class MonthBudgetDict(TypedDict):
     free_balance_plan: Decimal
     free_balance_fact: Decimal
     expense_categories: list[MonthBudgetCategoryDict]
+    mandatory_categories: list[MonthBudgetCategoryDict]
+    flexible_categories: list[MonthBudgetCategoryDict]
+    mandatory_fact: Decimal
+    mandatory_plan: Decimal
+    flexible_fact: Decimal
+    flexible_plan: Decimal
     income_categories: list[MonthBudgetCategoryDict]
 
 
@@ -508,6 +516,124 @@ def _matrix_cell(
         'has_child_limits': has_child_limits,
         'has_ancestor_plan': has_ancestor_plan,
     }
+
+
+def _subtree_mandatory_values(
+    node: MonthBudgetCategoryDict,
+) -> set[bool]:
+    values = {node['is_mandatory']}
+    for child in node['children']:
+        if child['is_other']:
+            continue
+        values |= _subtree_mandatory_values(child)
+    return values
+
+
+def _has_positive_descendant_budget(
+    node: MonthBudgetCategoryDict,
+) -> bool:
+    for child in node['children']:
+        if child['is_other']:
+            continue
+        if child[
+            'own_limit'
+        ] > constants.ZERO or _has_positive_descendant_budget(child):
+            return True
+    return False
+
+
+def _with_context_name(
+    node: MonthBudgetCategoryDict,
+    path: tuple[str, ...],
+) -> MonthBudgetCategoryDict:
+    if not path:
+        return node
+    labeled = dict(node)
+    labeled['name'] = ' · '.join([*path, node['name']])
+    return cast('MonthBudgetCategoryDict', labeled)
+
+
+def _direct_expense_node(
+    node: MonthBudgetCategoryDict,
+) -> MonthBudgetCategoryDict:
+    child_limit_total = sum(
+        (child['limit'] for child in node['children'] if not child['is_other']),
+        Decimal(0),
+    )
+    direct_limit = node['limit'] - child_limit_total
+    direct_fact = node['direct_fact']
+    threshold = node['alert_threshold']
+    if direct_limit > constants.ZERO:
+        percent = round(
+            float(
+                direct_fact / direct_limit * Decimal(constants.ONE_HUNDRED),
+            ),
+            2,
+        )
+        remaining: Decimal | None = direct_limit - direct_fact
+        if percent >= constants.ONE_HUNDRED:
+            status = 'over'
+        elif percent >= threshold:
+            status = 'warning'
+        else:
+            status = 'ok'
+        progress_width = min(percent, float(constants.ONE_HUNDRED))
+    else:
+        percent = 0.0
+        remaining = None
+        status = 'empty'
+        progress_width = 0.0
+    direct = dict(node)
+    direct.update(
+        {
+            'fact': direct_fact,
+            'limit': direct_limit,
+            'remaining': remaining,
+            'percent': percent,
+            'progress_width': progress_width,
+            'status': status,
+            'children': [],
+        },
+    )
+    return cast('MonthBudgetCategoryDict', direct)
+
+
+def _split_expense_branch(
+    node: MonthBudgetCategoryDict,
+    path: tuple[str, ...] = (),
+) -> list[tuple[bool, MonthBudgetCategoryDict]]:
+    uniform = len(_subtree_mandatory_values(node)) <= 1
+    root_direct_budget = node[
+        'own_limit'
+    ] > constants.ZERO and not _has_positive_descendant_budget(node)
+    if uniform or root_direct_budget:
+        return [(node['is_mandatory'], _with_context_name(node, path))]
+    pieces: list[tuple[bool, MonthBudgetCategoryDict]] = [
+        (
+            node['is_mandatory'],
+            _with_context_name(_direct_expense_node(node), path),
+        ),
+    ]
+    child_path = (*path, node['name'])
+    for child in node['children']:
+        if child['is_other']:
+            continue
+        pieces.extend(_split_expense_branch(child, child_path))
+    return pieces
+
+
+def _partition_expense_categories(
+    expense_categories: list[MonthBudgetCategoryDict],
+) -> tuple[list[MonthBudgetCategoryDict], list[MonthBudgetCategoryDict]]:
+    mandatory: list[MonthBudgetCategoryDict] = []
+    flexible: list[MonthBudgetCategoryDict] = []
+    for root in expense_categories:
+        for is_mandatory, node in _split_expense_branch(root):
+            if is_mandatory:
+                mandatory.append(node)
+            else:
+                flexible.append(node)
+    return mandatory, flexible
 
 
 def _matrix_total_cell(
@@ -1396,6 +1522,8 @@ class BudgetService:
         facts: dict[int, Decimal],
         avg_totals: dict[int, Decimal],
         budgets: dict[int, Budget],
+        *,
+        current_user: User,
     ) -> list[MonthBudgetCategoryDict]:
         def build_node(
             category: Category,
@@ -1483,6 +1611,8 @@ class BudgetService:
                         'status': 'empty',
                         'alert_threshold': constants.EIGHTY,
                         'is_other': True,
+                        'is_mandatory': bool(category.is_mandatory),
+                        'can_toggle_mandatory': False,
                         'children': [],
                     },
                 )
@@ -1505,6 +1635,11 @@ class BudgetService:
                 'status': status,
                 'alert_threshold': threshold,
                 'is_other': False,
+                'is_mandatory': bool(category.is_mandatory),
+                'can_toggle_mandatory': (
+                    category.type == TransactionType.EXPENSE
+                    and category.user_id == current_user.pk
+                ),
                 'children': children,
             }
             return node, total_3m
@@ -1613,6 +1748,7 @@ class BudgetService:
             facts,
             avg_totals,
             budgets,
+            current_user=user,
         )
         income_categories = self._build_month_tree(
             income_roots,
@@ -1620,6 +1756,7 @@ class BudgetService:
             facts,
             avg_totals,
             budgets,
+            current_user=user,
         )
         expense_plan = sum(
             (node['limit'] for node in expense_categories),
@@ -1627,6 +1764,25 @@ class BudgetService:
         )
         expense_fact = sum(
             (node['fact'] for node in expense_categories),
+            Decimal(0),
+        )
+        mandatory_categories, flexible_categories = (
+            _partition_expense_categories(expense_categories)
+        )
+        mandatory_fact = sum(
+            (node['fact'] for node in mandatory_categories),
+            Decimal(0),
+        )
+        mandatory_plan = sum(
+            (node['limit'] for node in mandatory_categories),
+            Decimal(0),
+        )
+        flexible_fact = sum(
+            (node['fact'] for node in flexible_categories),
+            Decimal(0),
+        )
+        flexible_plan = sum(
+            (node['limit'] for node in flexible_categories),
             Decimal(0),
         )
         income_plan = sum(
@@ -1653,6 +1809,12 @@ class BudgetService:
             'free_balance_plan': income_plan - effective_expense_plan,
             'free_balance_fact': income_fact - expense_fact,
             'expense_categories': expense_categories,
+            'mandatory_categories': mandatory_categories,
+            'flexible_categories': flexible_categories,
+            'mandatory_fact': mandatory_fact,
+            'mandatory_plan': mandatory_plan,
+            'flexible_fact': flexible_fact,
+            'flexible_plan': flexible_plan,
             'income_categories': income_categories,
         }
 

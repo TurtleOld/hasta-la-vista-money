@@ -14,6 +14,9 @@
         <p class="budget-summary-meta">
             {% translate 'План' %}: {{ month_budget.expense_plan|comma }} {{ analytics_currency.currency }}
         </p>
+        <p class="budget-summary-meta budget-summary-sections">
+            {% translate 'Обязательные' %}: {{ month_budget.mandatory_fact|comma }} · {% translate 'Гибкие' %}: {{ month_budget.flexible_fact|comma }} {{ analytics_currency.currency }}
+        </p>
     </article>
     <article id="budget-summary-overall" class="budget-summary-cell budget-summary-card budget-summary-card-overall">
         <p class="budget-label">{% if budget_scope == 'family' %}{% translate 'Семейный потолок' %}{% else %}{% translate 'Мой потолок' %}{% endif %}</p>

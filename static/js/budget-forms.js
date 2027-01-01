@@ -249,6 +249,17 @@
         }
     }
 
+    let pendingExpenseListFocusId = null;
+
+    function focusedElementId(element) {
+        if (!element) return null;
+        if (typeof element.getAttribute === 'function') {
+            const id = element.getAttribute('id');
+            if (id) return id;
+        }
+        return element.id || null;
+    }
+
     document.addEventListener('htmx:oobBeforeSwap', (event) => {
         const detail = event.detail;
         if (!detail) return;
@@ -256,6 +267,13 @@
         if (!target) return;
         if (!isProtectedOobTarget(target)) {
             if (target.id === 'budget-expense-list') {
+                const active = document.activeElement;
+                pendingExpenseListFocusId =
+                    active &&
+                    typeof target.contains === 'function' &&
+                    target.contains(active)
+                        ? focusedElementId(active)
+                        : null;
                 carryDirtyFieldState(target, detail.fragment);
             }
             return;
@@ -282,19 +300,49 @@
         expenseListSwapped = true;
     });
 
-    document.addEventListener('htmx:afterSettle', () => {
-        if (!expenseListSwapped) return;
-        expenseListSwapped = false;
-        if (typeof document.getElementById !== 'function') return;
-        const list = document.getElementById('budget-expense-list');
-        if (!list || typeof list.querySelectorAll !== 'function') return;
-        for (const input of list.querySelectorAll(
-            'input[data-budget-resend="1"]',
-        )) {
-            delete input.dataset.budgetResend;
-            if (typeof input.dispatchEvent === 'function') {
-                input.dispatchEvent(new Event('change', { bubbles: true }));
+    function openContainingDetails(element) {
+        let parent = element ? element.parentElement : null;
+        while (parent) {
+            if (
+                (parent.tagName &&
+                    String(parent.tagName).toLowerCase() === 'details') ||
+                (typeof parent.matches === 'function' &&
+                    parent.matches('details'))
+            ) {
+                parent.open = true;
             }
+            parent = parent.parentElement;
+        }
+    }
+
+    document.addEventListener('htmx:afterSettle', () => {
+        if (!expenseListSwapped && !pendingExpenseListFocusId) return;
+        if (expenseListSwapped) {
+            expenseListSwapped = false;
+            if (typeof document.getElementById === 'function') {
+                const list = document.getElementById('budget-expense-list');
+                if (list && typeof list.querySelectorAll === 'function') {
+                    for (const input of list.querySelectorAll(
+                        'input[data-budget-resend="1"]',
+                    )) {
+                        delete input.dataset.budgetResend;
+                        if (typeof input.dispatchEvent === 'function') {
+                            input.dispatchEvent(
+                                new Event('change', { bubbles: true }),
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        if (!pendingExpenseListFocusId) return;
+        const focusId = pendingExpenseListFocusId;
+        pendingExpenseListFocusId = null;
+        if (typeof document.getElementById !== 'function') return;
+        const target = document.getElementById(focusId);
+        if (target && typeof target.focus === 'function') {
+            openContainingDetails(target);
+            target.focus();
         }
     });
 

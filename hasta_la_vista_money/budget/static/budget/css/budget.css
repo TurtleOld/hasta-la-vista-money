@@ -382,6 +382,44 @@
   padding: 0;
 }
 
+.budget-expense-sections {
+  display: grid;
+  gap: 0;
+}
+
+.budget-expense-section {
+  border-bottom: 1px solid var(--budget-border);
+}
+
+.budget-expense-section:last-child {
+  border-bottom: 0;
+}
+
+.budget-section-head {
+  align-items: center;
+  background: var(--budget-surface-2);
+  border-bottom: 1px solid var(--budget-border);
+  display: flex;
+  gap: 0.75rem;
+  justify-content: space-between;
+  padding: 0.6rem 1rem;
+}
+
+.budget-section-title {
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  margin: 0;
+  text-transform: uppercase;
+}
+
+.budget-section-totals {
+  color: var(--budget-muted);
+  font-family: var(--font-family-mono);
+  font-size: 0.76rem;
+  white-space: nowrap;
+}
+
 .budget-tree-list-header {
   border-bottom: 1px solid var(--budget-border);
   color: var(--budget-muted);
@@ -426,6 +464,41 @@
 
 .budget-category-title strong {
   overflow-wrap: anywhere;
+}
+
+.budget-mandatory-form {
+  display: inline-flex;
+  margin: 0;
+}
+
+.budget-mandatory-toggle,
+.budget-mandatory-badge {
+  background: var(--budget-surface-2);
+  border: 1px solid var(--budget-border);
+  border-radius: 999px;
+  color: var(--budget-muted);
+  font-size: 0.68rem;
+  font-weight: 800;
+  min-height: 1.5rem;
+  padding: 0.15rem 0.5rem;
+  white-space: nowrap;
+}
+
+.budget-mandatory-toggle {
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+
+.budget-mandatory-toggle:hover {
+  border-color: color-mix(in oklab, var(--budget-accent) 35%, var(--budget-border));
+  color: var(--budget-text);
+}
+
+.budget-mandatory-toggle.is-mandatory,
+.budget-mandatory-badge.is-mandatory {
+  background: color-mix(in oklab, var(--budget-accent) 10%, var(--budget-surface));
+  border-color: color-mix(in oklab, var(--budget-accent) 28%, var(--budget-border));
+  color: var(--budget-accent);
 }
 
 .budget-owner-badge,
@@ -722,13 +795,22 @@
 
 .budget-progress progress {
   appearance: none;
+  background: color-mix(in oklab, var(--budget-muted) 18%, transparent);
+  border: 0;
+  border-radius: 999px;
   flex: 1;
   height: 0.5rem;
+  overflow: hidden;
 }
 
 .budget-progress progress::-webkit-progress-bar {
-  background: color-mix(in oklab, var(--budget-muted) 20%, transparent);
+  background: color-mix(in oklab, var(--budget-muted) 18%, transparent);
   border-radius: 999px;
+}
+
+[data-bs-theme='dark'] .budget-progress progress,
+[data-bs-theme='dark'] .budget-progress progress::-webkit-progress-bar {
+  background: color-mix(in oklab, var(--budget-muted) 16%, transparent);
 }
 
 .budget-progress progress::-webkit-progress-value {

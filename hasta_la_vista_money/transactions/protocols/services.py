@@ -61,7 +61,7 @@ class BalanceAdjustmentServiceProtocol(Protocol):
 
 @runtime_checkable
 class CategoryServiceProtocol(Protocol):
-    """Protocol for category operations used by HTML views."""
+    """Protocol for category CRUD and mandatory flag operations."""
 
     def ensure_system_categories(self, user: User) -> None: ...
 
@@ -73,6 +73,8 @@ class CategoryServiceProtocol(Protocol):
         category: Category,
         form: CategoryForm,
     ) -> Category: ...
+
+    def toggle_mandatory(self, user: User, category: Category) -> Category: ...
 
     def get_available_parents(
         self,

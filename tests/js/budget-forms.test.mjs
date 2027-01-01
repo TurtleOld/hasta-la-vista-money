@@ -11,6 +11,7 @@ class FakeElement {
     this.dataset = {};
     this.textContent = '';
     this.blurred = false;
+    this.focused = false;
     this.dispatchedEvents = [];
   }
 
@@ -37,6 +38,10 @@ class FakeElement {
 
   blur() {
     this.blurred = true;
+  }
+
+  focus() {
+    this.focused = true;
   }
 
   dispatchEvent(event) {
@@ -322,6 +327,130 @@ test('OOB swap of expense list resends pending change for dirty input', () => {
   assert.equal(incomingB.input.dispatchedEvents[0].type, 'change');
   assert.equal(incomingB.input.dispatchedEvents[0].bubbles, true);
   globalThis.document.getElementById = () => null;
+});
+
+test('OOB swap of expense list restores focus to moved row input', () => {
+  const form = makeBudgetForm();
+  form.input.setAttribute('id', 'budget-row-input-1');
+  const oldList = new FakeElement();
+  oldList.id = 'budget-expense-list';
+  oldList.setAttribute('id', 'budget-expense-list');
+  oldList.contains = (node) => node === form.input;
+  globalThis.document.activeElement = form.input;
+
+  emit('htmx:oobBeforeSwap', {
+    detail: { shouldSwap: true, target: oldList, fragment: {} },
+  });
+
+  const movedInput = new FakeElement();
+  movedInput.setAttribute('id', 'budget-row-input-1');
+  const newList = new FakeElement();
+  newList.id = 'budget-expense-list';
+  newList.setAttribute('id', 'budget-expense-list');
+  newList.querySelectorAll = () => [];
+  const originalGetElementById = globalThis.document.getElementById;
+  globalThis.document.getElementById = (id) => {
+    if (id === 'budget-expense-list') return newList;
+    if (id === 'budget-row-input-1') return movedInput;
+    return null;
+  };
+
+  emit('htmx:oobAfterSwap', {
+    detail: { shouldSwap: true, target: oldList, fragment: {} },
+  });
+  emit('htmx:afterSettle', { detail: { target: oldList } });
+
+  assert.equal(movedInput.focused, true);
+  globalThis.document.getElementById = originalGetElementById;
+  globalThis.document.activeElement = null;
+});
+
+test('OOB swap of expense list opens collapsed details before focus', () => {
+  const form = makeBudgetForm();
+  form.input.setAttribute('id', 'budget-row-input-3');
+  const oldList = new FakeElement();
+  oldList.id = 'budget-expense-list';
+  oldList.setAttribute('id', 'budget-expense-list');
+  oldList.contains = (node) => node === form.input;
+  globalThis.document.activeElement = form.input;
+
+  emit('htmx:oobBeforeSwap', {
+    detail: { shouldSwap: true, target: oldList, fragment: {} },
+  });
+
+  const details = new FakeElement();
+  details.tagName = 'DETAILS';
+  details.setAttribute('class', 'budget-empty-categories');
+  details.open = false;
+  const movedInput = new FakeElement();
+  movedInput.parentElement = details;
+  movedInput.setAttribute('id', 'budget-row-input-3');
+  const newList = new FakeElement();
+  newList.id = 'budget-expense-list';
+  newList.setAttribute('id', 'budget-expense-list');
+  newList.querySelectorAll = () => [];
+  const originalGetElementById = globalThis.document.getElementById;
+  globalThis.document.getElementById = (id) => {
+    if (id === 'budget-expense-list') return newList;
+    if (id === 'budget-row-input-3') return movedInput;
+    return null;
+  };
+
+  emit('htmx:oobAfterSwap', {
+    detail: { shouldSwap: true, target: oldList, fragment: {} },
+  });
+  emit('htmx:afterSettle', { detail: { target: oldList } });
+
+  assert.equal(details.open, true);
+  assert.equal(movedInput.focused, true);
+  globalThis.document.getElementById = originalGetElementById;
+  globalThis.document.activeElement = null;
+});
+
+test('OOB swap of expense list opens nested collapsed details', () => {
+  const form = makeBudgetForm();
+  form.input.setAttribute('id', 'budget-row-input-4');
+  const oldList = new FakeElement();
+  oldList.id = 'budget-expense-list';
+  oldList.setAttribute('id', 'budget-expense-list');
+  oldList.contains = (node) => node === form.input;
+  globalThis.document.activeElement = form.input;
+
+  emit('htmx:oobBeforeSwap', {
+    detail: { shouldSwap: true, target: oldList, fragment: {} },
+  });
+
+  const outerDetails = new FakeElement();
+  outerDetails.tagName = 'DETAILS';
+  outerDetails.open = false;
+  const innerDetails = new FakeElement();
+  innerDetails.tagName = 'DETAILS';
+  innerDetails.open = false;
+  innerDetails.parentElement = outerDetails;
+  const movedInput = new FakeElement();
+  movedInput.parentElement = innerDetails;
+  movedInput.setAttribute('id', 'budget-row-input-4');
+  const newList = new FakeElement();
+  newList.id = 'budget-expense-list';
+  newList.setAttribute('id', 'budget-expense-list');
+  newList.querySelectorAll = () => [];
+  const originalGetElementById = globalThis.document.getElementById;
+  globalThis.document.getElementById = (id) => {
+    if (id === 'budget-expense-list') return newList;
+    if (id === 'budget-row-input-4') return movedInput;
+    return null;
+  };
+
+  emit('htmx:oobAfterSwap', {
+    detail: { shouldSwap: true, target: oldList, fragment: {} },
+  });
+  emit('htmx:afterSettle', { detail: { target: oldList } });
+
+  assert.equal(outerDetails.open, true);
+  assert.equal(innerDetails.open, true);
+  assert.equal(movedInput.focused, true);
+  globalThis.document.getElementById = originalGetElementById;
+  globalThis.document.activeElement = null;
 });
 
 test('focusout on carried dirty field dispatches change once', () => {

@@ -18,6 +18,7 @@
             {% endif %}
             {% if not item.is_other %}
                 {% include 'budget/partials/_month_child_badge.html' with item=item oob=False %}
+                {% include 'budget/partials/_month_mandatory_toggle.html' with item=item is_income=is_income %}
             {% endif %}
         </div>
         {% include 'budget/partials/_month_category_metrics.html' %}

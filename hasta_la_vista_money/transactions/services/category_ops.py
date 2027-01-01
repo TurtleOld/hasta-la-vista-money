@@ -3,9 +3,10 @@
 from typing import TYPE_CHECKING, Any
 
 from django.core.cache import cache
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.db.models import QuerySet
+from django.utils.translation import gettext_lazy as _
 
 from hasta_la_vista_money import constants
 from hasta_la_vista_money.budget.services.category_tree import (
@@ -51,6 +52,16 @@ class CategoryService:
                 cache.delete(f'category_tree_{type_value}_{user.pk}_{depth}')
 
         transaction.on_commit(invalidate)
+
+    @staticmethod
+    def _expense_mandatory_value(
+        type_value: str,
+        system_kind: str,
+        cleaned_data: dict[str, Any],
+    ) -> bool:
+        if type_value != TransactionType.EXPENSE or system_kind:
+            return False
+        return bool(cleaned_data.get('is_mandatory'))
 
     def get_available_parents(self, category: Category) -> QuerySet[Category]:
         """Return categories that may be chosen as the parent."""
@@ -161,6 +172,11 @@ class CategoryService:
                 name=form.cleaned_data['name'],
                 type=type_value,
                 parent_category=parent_category,
+                is_mandatory=self._expense_mandatory_value(
+                    type_value,
+                    '',
+                    form.cleaned_data,
+                ),
             )
             self._invalidate_tree_cache(user, new_category.type)
             return new_category
@@ -189,6 +205,41 @@ class CategoryService:
             )
             locked_category.name = form.cleaned_data['name']
             locked_category.parent_category = parent_category
+            if 'is_mandatory' in form.cleaned_data:
+                locked_category.is_mandatory = self._expense_mandatory_value(
+                    locked_category.type,
+                    locked_category.system_kind,
+                    form.cleaned_data,
+                )
             locked_category.save()
             self._invalidate_tree_cache(user, locked_category.type)
             return locked_category
+
+    def toggle_mandatory(self, user: User, category: Category) -> Category:
+        """Flip the mandatory flag of an expense category atomically."""
+        if category.user_id != user.pk:
+            raise PermissionDenied(_('Нельзя менять чужую категорию.'))
+        with transaction.atomic():
+            locked = self.category_repository.lock_for_update(
+                category.pk,
+                user,
+            )
+            if locked is None:
+                raise Category.DoesNotExist
+            if locked.type != TransactionType.EXPENSE:
+                raise ValidationError(
+                    _(
+                        'Признак обязательности доступен только '
+                        'для расходных категорий.',
+                    ),
+                )
+            if locked.system_kind != '':
+                raise ValidationError(
+                    _('Нельзя изменить системную категорию.'),
+                )
+            updated = self.category_repository.set_mandatory(
+                locked,
+                not locked.is_mandatory,
+            )
+            self._invalidate_tree_cache(user, locked.type)
+            return updated

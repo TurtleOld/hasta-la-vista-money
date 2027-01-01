@@ -870,10 +870,14 @@ class MerchantRuleManagementTest(MerchantCategorizationFixture):
 
 
 class MerchantCategoryKeyMigrationTest(TransactionTestCase):
-    migrate_from = [('users', '0037_statement_closing_balance_parse')]
+    migrate_from = [
+        ('users', '0037_statement_closing_balance_parse'),
+        ('transactions', '0007_statement_identity_fingerprints'),
+    ]
     migrate_to = [('users', '0039_normalize_merchant_category_keys')]
 
     def setUp(self) -> None:
+        self.addCleanup(self._restore_schema)
         self.executor = MigrationExecutor(transaction.get_connection())
         self.executor.migrate(self.migrate_from)
         old_apps = self.executor.loader.project_state(self.migrate_from).apps
@@ -931,7 +935,7 @@ class MerchantCategoryKeyMigrationTest(TransactionTestCase):
             category_id=self.older_category.pk,
         )
 
-    def tearDown(self) -> None:
+    def _restore_schema(self) -> None:
         executor = MigrationExecutor(transaction.get_connection())
         executor.migrate(executor.loader.graph.leaf_nodes())
 

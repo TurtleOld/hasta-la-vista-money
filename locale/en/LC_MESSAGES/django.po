@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Hasta La Vista Money\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2027-01-01 11:37+0300\n"
+"POT-Creation-Date: 2027-01-01 12:22+0300\n"
 "PO-Revision-Date: 2026-12-05 11:06+0300\n"
 "Last-Translator: \n"
 "Language-Team: English\n"
@@ -111,71 +111,71 @@ msgstr "Tokens updated successfully"
 msgid "Невалидный или истёкший refresh токен"
 msgstr "Invalid or expired refresh token"
 
-#: hasta_la_vista_money/budget/apis.py:164
+#: hasta_la_vista_money/budget/apis.py:166
 msgid "Некорректный формат данных запроса."
 msgstr "Invalid request data format."
 
-#: hasta_la_vista_money/budget/apis.py:177
+#: hasta_la_vista_money/budget/apis.py:179
 msgid ""
 "Некорректный формат месяца. Ожидается ISO-формат (YYYY-MM или YYYY-MM-DD)."
 msgstr "Invalid month format. Expected ISO format (YYYY-MM or YYYY-MM-DD)."
 
-#: hasta_la_vista_money/budget/apis.py:188
+#: hasta_la_vista_money/budget/apis.py:190
 msgid "Некорректный источник заполнения."
 msgstr "Invalid autofill source."
 
-#: hasta_la_vista_money/budget/apis.py:197
+#: hasta_la_vista_money/budget/apis.py:199
 msgid "Некорректный режим заполнения."
 msgstr "Invalid autofill mode."
 
-#: hasta_la_vista_money/budget/apis.py:207
+#: hasta_la_vista_money/budget/apis.py:209
 msgid "Некорректный месяц для выбранного источника."
 msgstr "Invalid month for the selected source."
 
-#: hasta_la_vista_money/budget/apis.py:220
+#: hasta_la_vista_money/budget/apis.py:222
 msgid "Некорректная область бюджета."
 msgstr "Invalid budget scope."
 
-#: hasta_la_vista_money/budget/apis.py:229
+#: hasta_la_vista_money/budget/apis.py:231
 msgid "Некорректное значение group_id."
 msgstr "Invalid group_id value."
 
-#: hasta_la_vista_money/budget/apis.py:235
+#: hasta_la_vista_money/budget/apis.py:237
 msgid "Группа не разрешена для личного бюджета."
 msgstr "Group is not allowed for personal budget."
 
-#: hasta_la_vista_money/budget/apis.py:243
+#: hasta_la_vista_money/budget/apis.py:245
 #: hasta_la_vista_money/budget/views.py:192
 msgid "Группа не найдена или недоступна."
 msgstr "Group was not found or is unavailable."
 
-#: hasta_la_vista_money/budget/apis.py:247
-#: hasta_la_vista_money/budget/services/budget.py:1018
+#: hasta_la_vista_money/budget/apis.py:249
+#: hasta_la_vista_money/budget/services/budget.py:1144
 #: hasta_la_vista_money/budget/views.py:122
 #: hasta_la_vista_money/notifications/services/telegram_webhook_service.py:1019
 msgid "Семейная группа недоступна."
 msgstr "Family group is not available."
 
-#: hasta_la_vista_money/budget/apis.py:250
+#: hasta_la_vista_money/budget/apis.py:252
 msgid "Выберите семейную группу."
 msgstr "Select a family group."
 
-#: hasta_la_vista_money/budget/apis.py:313
+#: hasta_la_vista_money/budget/apis.py:315
 #: hasta_la_vista_money/budget/templates/budget/partials/_autofill_dialog.html:59
 msgid "В источнике нет данных для заполнения."
 msgstr "The source has no data to fill."
 
-#: hasta_la_vista_money/budget/apis.py:315
+#: hasta_la_vista_money/budget/apis.py:317
 #: hasta_la_vista_money/budget/templates/budget/partials/_autofill_dialog.html:61
 msgid "Все бюджеты уже заполнены."
 msgstr "All budgets are already filled."
 
-#: hasta_la_vista_money/budget/apis.py:317
+#: hasta_la_vista_money/budget/apis.py:319
 #, python-format
 msgid "Заполнено категорий: %(count)d."
 msgstr "Categories filled: %(count)d."
 
-#: hasta_la_vista_money/budget/apis.py:320
+#: hasta_la_vista_money/budget/apis.py:322
 msgid "Общий потолок заполнен."
 msgstr "Overall ceiling filled."
 
@@ -289,7 +289,7 @@ msgstr "Percentage of the limit used before a warning is shown"
 #: hasta_la_vista_money/notifications/models.py:130
 #: hasta_la_vista_money/notifications/models.py:399
 #: hasta_la_vista_money/system/models.py:107
-#: hasta_la_vista_money/transactions/models.py:118
+#: hasta_la_vista_money/transactions/models.py:122
 msgid "Дата создания"
 msgstr "Creation date"
 
@@ -332,7 +332,7 @@ msgid "Общий бюджет задаётся либо пользовател�
 msgstr "An overall budget is set either for a user or for a group."
 
 #: hasta_la_vista_money/budget/models.py:190
-#: hasta_la_vista_money/budget/services/budget.py:1802
+#: hasta_la_vista_money/budget/services/budget.py:1964
 #: hasta_la_vista_money/notifications/services/rules/budget_limit.py:283
 #: hasta_la_vista_money/notifications/services/telegram_command_service.py:524
 #: hasta_la_vista_money/users/services/monthly_statistics_service.py:890
@@ -343,7 +343,7 @@ msgstr "Overall limit"
 msgid "Неизвестная валюта."
 msgstr "Unknown currency."
 
-#: hasta_la_vista_money/budget/services/budget.py:1469
+#: hasta_la_vista_money/budget/services/budget.py:1597
 #, python-format
 msgid "Прочее в %(category)s"
 msgstr "Other in %(category)s"
@@ -535,7 +535,7 @@ msgstr "The overall ceiling will be reset."
 #: hasta_la_vista_money/recurring/templates/recurring/recurring_edit.html:43
 #: hasta_la_vista_money/recurring/templates/recurring/recurring_resume.html:49
 #: hasta_la_vista_money/transactions/templates/transactions/category_form.html:48
-#: hasta_la_vista_money/transactions/templates/transactions/partials/_category_tree_item_form.html:40
+#: hasta_la_vista_money/transactions/templates/transactions/partials/_category_tree_item_form.html:46
 #: hasta_la_vista_money/users/templates/users/dashboard.html:181
 #: hasta_la_vista_money/users/templates/users/group_rename.html:12
 #: hasta_la_vista_money/users/templates/users/join_family_group.html:15
@@ -593,7 +593,7 @@ msgid "Сумма подкатегорий"
 msgstr "Subcategories total"
 
 #: hasta_la_vista_money/budget/templates/budget/partials/_budget_matrix_row.html:20
-#: hasta_la_vista_money/budget/templates/budget/partials/_month_category_node.html:31
+#: hasta_la_vista_money/budget/templates/budget/partials/_month_category_node.html:32
 msgid "Подкатегории"
 msgstr "Subcategories"
 
@@ -651,7 +651,7 @@ msgid "Остаток"
 msgstr "Balance"
 
 #: hasta_la_vista_money/budget/templates/budget/partials/_month_category_metrics.html:21
-#: hasta_la_vista_money/budget/templates/budget/partials/_month_summary.html:30
+#: hasta_la_vista_money/budget/templates/budget/partials/_month_summary.html:33
 #: hasta_la_vista_money/budget/templates/budget/partials/_overall_status.html:14
 msgid "Не задан"
 msgstr "Not set"
@@ -660,16 +660,26 @@ msgstr "Not set"
 msgid "Среднее за 3 мес."
 msgstr "3-month average"
 
-#: hasta_la_vista_money/budget/templates/budget/partials/_month_expense_list.html:12
+#: hasta_la_vista_money/budget/templates/budget/partials/_month_expense_list.html:10
+msgid "Создайте категории расходов, чтобы настроить бюджет."
+msgstr "Create expense categories to set up a budget."
+
+#: hasta_la_vista_money/budget/templates/budget/partials/_month_expense_section.html:6
+#: hasta_la_vista_money/budget/templates/budget/partials/_month_summary.html:18
+msgid "Обязательные"
+msgstr "Mandatory"
+
+#: hasta_la_vista_money/budget/templates/budget/partials/_month_expense_section.html:6
+#: hasta_la_vista_money/budget/templates/budget/partials/_month_summary.html:18
+msgid "Гибкие"
+msgstr "Flexible"
+
+#: hasta_la_vista_money/budget/templates/budget/partials/_month_expense_section.html:20
 #, python-format
 msgid "Ещё %(counter)s категория без бюджета"
 msgid_plural "Ещё %(counter)s категорий без бюджета"
 msgstr[0] "%(counter)s more category without a budget"
 msgstr[1] "%(counter)s more categories without a budget"
-
-#: hasta_la_vista_money/budget/templates/budget/partials/_month_expense_list.html:22
-msgid "Создайте категории расходов, чтобы настроить бюджет."
-msgstr "Create expense categories to set up a budget."
 
 #: hasta_la_vista_money/budget/templates/budget/partials/_month_limit_form.html:28
 #: hasta_la_vista_money/budget/templates/budget/partials/_month_list_header.html:6
@@ -685,36 +695,46 @@ msgstr "Category budget"
 msgid "Факт / план"
 msgstr "Actual / plan"
 
+#: hasta_la_vista_money/budget/templates/budget/partials/_month_mandatory_toggle.html:24
+#: hasta_la_vista_money/budget/templates/budget/partials/_month_mandatory_toggle.html:29
+msgid "Обязательная"
+msgstr "Mandatory"
+
+#: hasta_la_vista_money/budget/templates/budget/partials/_month_mandatory_toggle.html:24
+#: hasta_la_vista_money/budget/templates/budget/partials/_month_mandatory_toggle.html:29
+msgid "Гибкая"
+msgstr "Flexible"
+
 #: hasta_la_vista_money/budget/templates/budget/partials/_month_summary.html:8
 #: hasta_la_vista_money/budget/templates/budget/partials/_month_summary.html:15
 msgid "План"
 msgstr "Planned"
 
-#: hasta_la_vista_money/budget/templates/budget/partials/_month_summary.html:19
+#: hasta_la_vista_money/budget/templates/budget/partials/_month_summary.html:22
 msgid "Семейный потолок"
 msgstr "Family cap"
 
-#: hasta_la_vista_money/budget/templates/budget/partials/_month_summary.html:19
+#: hasta_la_vista_money/budget/templates/budget/partials/_month_summary.html:22
 msgid "Мой потолок"
 msgstr "My cap"
 
-#: hasta_la_vista_money/budget/templates/budget/partials/_month_summary.html:23
-#: hasta_la_vista_money/budget/templates/budget/partials/_month_summary.html:32
+#: hasta_la_vista_money/budget/templates/budget/partials/_month_summary.html:26
+#: hasta_la_vista_money/budget/templates/budget/partials/_month_summary.html:35
 msgid "Потрачено"
 msgstr "Spent"
 
 # ── Аналитика чеков (#1252) ───────────────────────────────────────────────
-#: hasta_la_vista_money/budget/templates/budget/partials/_month_summary.html:37
+#: hasta_la_vista_money/budget/templates/budget/partials/_month_summary.html:40
 #: hasta_la_vista_money/finance_account/templates/finance_account/_month_pulse.html:19
 #: hasta_la_vista_money/users/views/dashboard.py:139
 msgid "Итог месяца"
 msgstr "Monthly balance"
 
-#: hasta_la_vista_money/budget/templates/budget/partials/_month_summary.html:43
+#: hasta_la_vista_money/budget/templates/budget/partials/_month_summary.html:46
 msgid "По плану"
 msgstr "Planned"
 
-#: hasta_la_vista_money/budget/templates/budget/partials/_month_summary.html:45
+#: hasta_la_vista_money/budget/templates/budget/partials/_month_summary.html:48
 msgid "План доходов не задан"
 msgstr "Income plan not set"
 
@@ -12008,13 +12028,29 @@ msgstr "Select a parent category"
 msgid "Нет родительской категории"
 msgstr "No parent category"
 
-#: hasta_la_vista_money/transactions/models.py:139
+#: hasta_la_vista_money/transactions/models.py:71
+msgid "Обязательная категория"
+msgstr "Mandatory category"
+
+#: hasta_la_vista_money/transactions/models.py:143
 msgid "Идентификатор операции в выписке"
 msgstr "Transaction ID on the statement"
 
 #: hasta_la_vista_money/transactions/services/balance_adjustment.py:66
 msgid "Корректировка остатка вклада недоступна."
 msgstr "Deposit balances cannot be adjusted manually."
+
+#: hasta_la_vista_money/transactions/services/category_ops.py:221
+msgid "Нельзя менять чужую категорию."
+msgstr "You cannot change someone else's category."
+
+#: hasta_la_vista_money/transactions/services/category_ops.py:232
+msgid "Признак обязательности доступен только для расходных категорий."
+msgstr "The mandatory flag is only available for expense categories."
+
+#: hasta_la_vista_money/transactions/services/category_ops.py:238
+msgid "Нельзя изменить системную категорию."
+msgstr "System categories cannot be changed."
 
 #: hasta_la_vista_money/transactions/services/transaction_ops.py:70
 msgid "У вас нет прав на изменение этой операции."
@@ -12052,7 +12088,7 @@ msgstr "Transaction category"
 msgid "Категория будет доступна в форме новой операции."
 msgstr "The category will be available when you create a transaction."
 
-#: hasta_la_vista_money/transactions/templates/transactions/partials/_category_tree_item_form.html:36
+#: hasta_la_vista_money/transactions/templates/transactions/partials/_category_tree_item_form.html:42
 msgid "Сохранить категорию"
 msgstr "Save category"
 
@@ -12064,19 +12100,19 @@ msgstr "Category added."
 msgid "Системную категорию нельзя изменить."
 msgstr "System categories cannot be edited."
 
-#: hasta_la_vista_money/transactions/views.py:303
+#: hasta_la_vista_money/transactions/views.py:304
 msgid "Категория успешно обновлена."
 msgstr "Category updated."
 
-#: hasta_la_vista_money/transactions/views.py:335
+#: hasta_la_vista_money/transactions/views.py:336
 msgid "Системную категорию нельзя удалить."
 msgstr "System categories cannot be deleted."
 
-#: hasta_la_vista_money/transactions/views.py:345
+#: hasta_la_vista_money/transactions/views.py:346
 msgid "Категория используется и не может быть удалена."
 msgstr "This category is in use and cannot be deleted."
 
-#: hasta_la_vista_money/transactions/views.py:349
+#: hasta_la_vista_money/transactions/views.py:350
 msgid "Категория успешно удалена."
 msgstr "Category deleted."
 

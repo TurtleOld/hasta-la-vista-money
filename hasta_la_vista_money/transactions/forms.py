@@ -240,6 +240,20 @@ class CategoryForm(
     ) -> None:
         super().__init__(*args, category_queryset=category_queryset, **kwargs)
         self._customize_invalid_choice()
+        type_value: Any
+        if self.instance.pk:
+            type_value = self.instance.type
+        else:
+            type_value = (
+                self.data.get('type')
+                or self.initial.get('type')
+                or getattr(self.instance, 'type', '')
+            )
+        if (
+            type_value != TransactionType.EXPENSE
+            or getattr(self.instance, 'system_kind', '') != ''
+        ):
+            self.fields.pop('is_mandatory', None)
 
     def _raw_parent_pk(self) -> int | None:
         if not self.is_bound or not self.data:
@@ -337,4 +351,9 @@ class CategoryForm(
 
     class Meta:
         model = Category
-        fields: ClassVar[list[str]] = ['type', 'name', 'parent_category']
+        fields: ClassVar[list[str]] = [
+            'type',
+            'name',
+            'parent_category',
+            'is_mandatory',
+        ]

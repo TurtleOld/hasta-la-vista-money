@@ -1,0 +1,30 @@
+{% load i18n comma %}
+
+<section id="budget-section-{{ section_key }}" class="budget-expense-section budget-expense-section-{{ section_key }}">
+    <header class="budget-section-head">
+        <h3 class="budget-section-title">
+            {% if section_key == 'mandatory' %}{% translate 'Обязательные' %}{% else %}{% translate 'Гибкие' %}{% endif %}
+        </h3>
+        <span id="budget-section-totals-{{ section_key }}" class="budget-section-totals">
+            {{ section_fact|comma }} / {{ section_plan|comma }} {{ analytics_currency.currency }}
+        </span>
+    </header>
+    {% if section_active %}
+        {% include 'budget/partials/_month_list_header.html' with is_income=False %}
+        {% for item in section_active %}
+            {% include 'budget/partials/_month_category_node.html' with item=item is_income=False %}
+        {% endfor %}
+        {% if section_empty %}
+            <details class="budget-empty-categories">
+                <summary class="budget-empty-categories-toggle">
+                    {% blocktranslate count counter=section_empty|length %}Ещё {{ counter }} категория без бюджета{% plural %}Ещё {{ counter }} категорий без бюджета{% endblocktranslate %}
+                </summary>
+                <div class="budget-empty-categories-list">
+                    {% for item in section_empty %}
+                        {% include 'budget/partials/_month_category_node.html' with item=item is_income=False %}
+                    {% endfor %}
+                </div>
+            </details>
+        {% endif %}
+    {% endif %}
+</section>
