@@ -3,7 +3,7 @@ import re
 from calendar import monthrange
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
 from unittest import mock
 
 from dateutil.relativedelta import relativedelta
@@ -884,49 +884,58 @@ class DetailedStatisticsReceiptsCleanupTest(TestCase):
 class ReceiptsInStatisticsTotalsTest(TestCase):
     """Чеки без связанной Transaction попадают в расходы и график."""
 
-    def setUp(self) -> None:
-        cache.clear()
-        self.user: UserType = User.objects.create_user(
+    user: ClassVar[UserType]
+    account: ClassVar[Account]
+    seller: ClassVar[Seller]
+    expense_category: ClassVar[Category]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='receipt-totals',
             password='testpass123',  # nosec B106: test-only password
         )
-        self.account = Account.objects.create(
-            user=self.user,
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Карта',
             balance=Decimal('10000.00'),
             currency='RUB',
         )
-        self.seller = Seller.objects.create(
-            user=self.user,
+        cls.seller = Seller.objects.create(
+            user=cls.user,
             name_seller='Магазин',
         )
-        self.today = timezone.localdate()
-        self.expense_category = Category.objects.create(
-            user=self.user,
+        cls.expense_category = Category.objects.create(
+            user=cls.user,
             name='Продукты',
             type=TransactionType.EXPENSE,
         )
         Transaction.objects.create(
-            user=self.user,
-            account=self.account,
-            category=self.expense_category,
+            user=cls.user,
+            account=cls.account,
+            category=cls.expense_category,
             amount=Decimal('200.00'),
             date=timezone.now(),
             type=TransactionType.EXPENSE,
         )
-        self._receipt(RECEIPT_OPERATION_PURCHASE, '300.00')
-        self._receipt(RECEIPT_OPERATION_RETURN, '100.00')
-        self._receipt(RECEIPT_OPERATION_SALE_WIN, '500.00')
+        cls._receipt(RECEIPT_OPERATION_PURCHASE, '300.00')
+        cls._receipt(RECEIPT_OPERATION_RETURN, '100.00')
+        cls._receipt(RECEIPT_OPERATION_SALE_WIN, '500.00')
+
+    def setUp(self) -> None:
+        cache.clear()
+        self.today = timezone.localdate()
 
     def tearDown(self) -> None:
         cache.clear()
         super().tearDown()
 
-    def _receipt(self, operation_type: int, total: str) -> Receipt:
+    @classmethod
+    def _receipt(cls, operation_type: int, total: str) -> Receipt:
         return Receipt.objects.create(
-            user=self.user,
-            account=self.account,
-            seller=self.seller,
+            user=cls.user,
+            account=cls.account,
+            seller=cls.seller,
             receipt_date=timezone.now(),
             operation_type=operation_type,
             total_sum=Decimal(total),
@@ -1062,67 +1071,78 @@ class SummaryCardsAndMovingAverageTest(TestCase):
     average can be checked against hand-computed values.
     """
 
-    def setUp(self) -> None:
-        cache.clear()
-        self.user = User.objects.create_user(
+    user: ClassVar[UserType]
+    account: ClassVar[Account]
+    expense_category: ClassVar[Category]
+    income_category: ClassVar[Category]
+    today: ClassVar[date]
+    monthly_expenses: ClassVar[list[Decimal]]
+    monthly_income: ClassVar[Decimal]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='dynamicsuser',
             password='testpass123',  # nosec B106: test-only password
         )
-        self.account = Account.objects.create(
-            user=self.user,
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Основной счёт',
             balance=Decimal('0.00'),
             currency='RUB',
         )
-        self.expense_category = Category.objects.create(
-            user=self.user,
+        cls.expense_category = Category.objects.create(
+            user=cls.user,
             name='Расходы',
             type=TransactionType.EXPENSE,
         )
-        self.income_category = Category.objects.create(
-            user=self.user,
+        cls.income_category = Category.objects.create(
+            user=cls.user,
             name='Доходы',
             type=TransactionType.INCOME,
         )
-        self.today = timezone.now().date()
-
+        cls.today = timezone.now().date()
         # Known monthly totals, oldest to newest: -3, -2, -1, 0 (current).
-        self.monthly_expenses = [
+        cls.monthly_expenses = [
             Decimal('1000.00'),
             Decimal('2000.00'),
             Decimal('3000.00'),
             Decimal('4000.00'),
         ]
-        self.monthly_income = Decimal('3000.00')
+        cls.monthly_income = Decimal('3000.00')
         for months_ago, expense_amount in zip(
             (3, 2, 1, 0),
-            self.monthly_expenses,
+            cls.monthly_expenses,
             strict=True,
         ):
-            month_date = self._month_date(months_ago)
+            month_date = cls._month_date(months_ago)
             Transaction.objects.create(
-                user=self.user,
-                account=self.account,
-                category=self.expense_category,
+                user=cls.user,
+                account=cls.account,
+                category=cls.expense_category,
                 amount=expense_amount,
                 date=month_date,
                 type=TransactionType.EXPENSE,
             )
             Transaction.objects.create(
-                user=self.user,
-                account=self.account,
-                category=self.income_category,
-                amount=self.monthly_income,
+                user=cls.user,
+                account=cls.account,
+                category=cls.income_category,
+                amount=cls.monthly_income,
                 date=month_date,
                 type=TransactionType.INCOME,
             )
+
+    def setUp(self) -> None:
+        cache.clear()
 
     def tearDown(self) -> None:
         cache.clear()
         super().tearDown()
 
-    def _month_date(self, months_ago: int, day: int = 1) -> datetime:
-        base = self.today.replace(day=1) - relativedelta(months=months_ago)
+    @classmethod
+    def _month_date(cls, months_ago: int, day: int = 1) -> datetime:
+        base = cls.today.replace(day=1) - relativedelta(months=months_ago)
         safe_day = min(day, monthrange(base.year, base.month)[1])
         return datetime(base.year, base.month, safe_day, 12, 0, tzinfo=UTC)
 
@@ -1192,36 +1212,46 @@ class SummaryCardsAndMovingAverageTest(TestCase):
 class StatisticsFilterControlsTest(TestCase):
     """Multi-select filters keep their selection without Ctrl/Command."""
 
-    def setUp(self) -> None:
-        cache.clear()
-        self.user: UserType = User.objects.create_user(
+    user: ClassVar[UserType]
+    account: ClassVar[Account]
+    other_account: ClassVar[Account]
+    category: ClassVar[Category]
+    other_category: ClassVar[Category]
+    category_key: ClassVar[str]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='statistics-filters',
             password='testpass123',  # nosec B106: test-only password
         )
-        self.client.force_login(self.user)
-        self.account = Account.objects.create(
-            user=self.user,
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Основной счёт',
             currency='RUB',
             balance=Decimal('1000.00'),
         )
-        self.other_account = Account.objects.create(
-            user=self.user,
+        cls.other_account = Account.objects.create(
+            user=cls.user,
             name_account='Второй счёт',
             currency='RUB',
             balance=Decimal('0.00'),
         )
-        self.category = Category.objects.create(
-            user=self.user,
+        cls.category = Category.objects.create(
+            user=cls.user,
             name='Продукты',
             type=TransactionType.EXPENSE,
         )
-        self.other_category = Category.objects.create(
-            user=self.user,
+        cls.other_category = Category.objects.create(
+            user=cls.user,
             name='Такси',
             type=TransactionType.EXPENSE,
         )
-        self.category_key = f'{TransactionType.EXPENSE}-{self.category.pk}'
+        cls.category_key = f'{TransactionType.EXPENSE}-{cls.category.pk}'
+
+    def setUp(self) -> None:
+        cache.clear()
+        self.client.force_login(self.user)
 
     def tearDown(self) -> None:
         cache.clear()

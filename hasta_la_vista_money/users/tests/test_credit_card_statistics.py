@@ -10,7 +10,7 @@ to the bank's debt.
 
 from datetime import UTC, date, datetime
 from decimal import Decimal
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
@@ -43,21 +43,31 @@ from hasta_la_vista_money.users.services.detailed_statistics import (
 
 User = get_user_model()
 
+if TYPE_CHECKING:
+    from hasta_la_vista_money.users.models import User as UserType
+else:
+    UserType = get_user_model()
+
 TODAY = datetime(2026, 9, 26, 12, 0, tzinfo=UTC)
 
 
 class CreditCardStatisticsTest(TestCase):
     """Credit-card figures on the statistics page match the bank."""
 
-    def setUp(self) -> None:
-        cache.clear()
-        self.user = User.objects.create_user(
+    user: ClassVar[UserType]
+    card: ClassVar[Account]
+    debit: ClassVar[Account]
+    category: ClassVar[Category]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='carduser',
             password='testpass123',  # nosec B106: test-only password
         )
         sberbank = Bank.objects.get(code='SBERBANK')
-        self.card = Account.objects.create(
-            user=self.user,
+        cls.card = Account.objects.create(
+            user=cls.user,
             name_account='Кредитная СберКарта',
             balance=Decimal('81529.43'),
             limit_credit=Decimal('100000.00'),
@@ -65,48 +75,53 @@ class CreditCardStatisticsTest(TestCase):
             type_account=ACCOUNT_TYPE_CREDIT_CARD,
             bank=sberbank,
         )
-        self.debit = Account.objects.create(
-            user=self.user,
+        cls.debit = Account.objects.create(
+            user=cls.user,
             name_account='Дебетовая карта',
             balance=Decimal('1000.00'),
             currency='RUB',
             type_account=ACCOUNT_TYPE_DEBIT_CARD,
             bank=sberbank,
         )
-        self.category = Category.objects.create(
-            user=self.user,
+        cls.category = Category.objects.create(
+            user=cls.user,
             name='Покупки',
             type=TransactionType.EXPENSE,
         )
         # 4 000 of debt predates tracking; the 10.05 repayment covers it
         # and the April purchase.
-        self._purchase('1000.00', datetime(2026, 4, 15, 12, 0, tzinfo=UTC))
-        self._repay('5000.00', datetime(2026, 5, 10, 12, 0, tzinfo=UTC))
-        self._purchase('199.00', datetime(2026, 7, 9, 7, 6, tzinfo=UTC))
-        self._repay('199.00', datetime(2026, 8, 1, 9, 5, tzinfo=UTC))
-        self._purchase('10934.58', datetime(2026, 8, 2, 15, 13, tzinfo=UTC))
-        self._purchase('7450.86', datetime(2026, 8, 2, 15, 14, tzinfo=UTC))
-        self._purchase('85.13', datetime(2026, 9, 1, 0, 15, tzinfo=UTC))
+        cls._purchase('1000.00', datetime(2026, 4, 15, 12, 0, tzinfo=UTC))
+        cls._repay('5000.00', datetime(2026, 5, 10, 12, 0, tzinfo=UTC))
+        cls._purchase('199.00', datetime(2026, 7, 9, 7, 6, tzinfo=UTC))
+        cls._repay('199.00', datetime(2026, 8, 1, 9, 5, tzinfo=UTC))
+        cls._purchase('10934.58', datetime(2026, 8, 2, 15, 13, tzinfo=UTC))
+        cls._purchase('7450.86', datetime(2026, 8, 2, 15, 14, tzinfo=UTC))
+        cls._purchase('85.13', datetime(2026, 9, 1, 0, 15, tzinfo=UTC))
+
+    def setUp(self) -> None:
+        cache.clear()
 
     def tearDown(self) -> None:
         cache.clear()
         super().tearDown()
 
-    def _purchase(self, amount: str, when: datetime) -> None:
+    @classmethod
+    def _purchase(cls, amount: str, when: datetime) -> None:
         Transaction.objects.create(
-            user=self.user,
-            account=self.card,
-            category=self.category,
+            user=cls.user,
+            account=cls.card,
+            category=cls.category,
             amount=Decimal(amount),
             date=when,
             type=TransactionType.EXPENSE,
         )
 
-    def _repay(self, amount: str, when: datetime) -> None:
+    @classmethod
+    def _repay(cls, amount: str, when: datetime) -> None:
         TransferMoneyLog.objects.create(
-            user=self.user,
-            from_account=self.debit,
-            to_account=self.card,
+            user=cls.user,
+            from_account=cls.debit,
+            to_account=cls.card,
             amount=Decimal(amount),
             exchange_date=when,
         )
@@ -359,15 +374,20 @@ class CreditCardStatisticsTest(TestCase):
 class CardGracePeriodFilterTest(TestCase):
     """The grace block reads all card movements, ignoring statistics filters."""
 
-    def setUp(self) -> None:
-        cache.clear()
-        self.user = User.objects.create_user(
+    user: ClassVar[UserType]
+    card: ClassVar[Account]
+    used_category: ClassVar[Category]
+    empty_category: ClassVar[Category]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='gracefilteruser',
             password='testpass123',  # nosec B106: test-only password
         )
         sberbank = Bank.objects.get(code='SBERBANK')
-        self.card = Account.objects.create(
-            user=self.user,
+        cls.card = Account.objects.create(
+            user=cls.user,
             name_account='Кредитная СберКарта',
             balance=Decimal('94500.00'),
             limit_credit=Decimal('100000.00'),
@@ -375,40 +395,44 @@ class CardGracePeriodFilterTest(TestCase):
             type_account=ACCOUNT_TYPE_CREDIT_CARD,
             bank=sberbank,
         )
-        self.used_category = Category.objects.create(
-            user=self.user,
+        cls.used_category = Category.objects.create(
+            user=cls.user,
             name='Покупки',
             type=TransactionType.EXPENSE,
         )
-        self.empty_category = Category.objects.create(
-            user=self.user,
+        cls.empty_category = Category.objects.create(
+            user=cls.user,
             name='Другое',
             type=TransactionType.EXPENSE,
         )
-        self._purchase(
+        cls._purchase(
             '5000.00',
             datetime(2026, 2, 10, 12, 0, tzinfo=UTC),
-            self.used_category,
+            cls.used_category,
         )
-        self._purchase(
+        cls._purchase(
             '500.00',
             datetime(2026, 9, 5, 12, 0, tzinfo=UTC),
-            self.used_category,
+            cls.used_category,
         )
+
+    def setUp(self) -> None:
+        cache.clear()
 
     def tearDown(self) -> None:
         cache.clear()
         super().tearDown()
 
+    @classmethod
     def _purchase(
-        self,
+        cls,
         amount: str,
         when: datetime,
         category: Category,
     ) -> None:
         Transaction.objects.create(
-            user=self.user,
-            account=self.card,
+            user=cls.user,
+            account=cls.card,
             category=category,
             amount=Decimal(amount),
             date=when,

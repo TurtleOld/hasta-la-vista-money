@@ -4,7 +4,7 @@ from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from threading import Barrier, Event, Thread
-from typing import Any, cast
+from typing import Any, ClassVar, cast
 from unittest.mock import patch
 
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -374,14 +374,20 @@ class StatementFingerprintTest(TestCase):
 class StatementIdentityImportTest(TestCase):
     """Import trusts a fingerprint plus the observation, never a weak ref."""
 
-    def setUp(self) -> None:
-        self.user = cast('User', UserFactory())
-        self.account = Account.objects.create(
-            user=self.user,
+    user: ClassVar[User]
+    account: ClassVar[Account]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cast('User', UserFactory())
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Основной',
             balance=Decimal('1000.00'),
             currency='RUB',
         )
+
+    def setUp(self) -> None:
         self.identity = StatementIdentityService(
             keys=KEYS,
             active_key_version='k2',
@@ -1366,14 +1372,20 @@ class StatementIdentityImportTest(TestCase):
 class StaleRunAfterRetentionTest(TestCase):
     """A run that resumes after retention must not write bank data again."""
 
-    def setUp(self) -> None:
-        self.user = cast('User', UserFactory())
-        self.account = Account.objects.create(
-            user=self.user,
+    user: ClassVar[User]
+    account: ClassVar[Account]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cast('User', UserFactory())
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Основной',
             balance=Decimal('1000.00'),
             currency='RUB',
         )
+
+    def setUp(self) -> None:
         self.service = (
             ApplicationContainer().users.bank_statement_import_service()
         )
@@ -1627,10 +1639,14 @@ class StaleRunAfterRetentionTest(TestCase):
 class FinalizationAfterRetentionTest(TestCase):
     """The worker's last write must not restore cleaned bank balances."""
 
-    def setUp(self) -> None:
-        self.user = cast('User', UserFactory())
-        self.account = Account.objects.create(
-            user=self.user,
+    user: ClassVar[User]
+    account: ClassVar[Account]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cast('User', UserFactory())
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Основной',
             balance=Decimal('1000.00'),
             currency='RUB',
@@ -1701,31 +1717,40 @@ class FinalizationAfterRetentionTest(TestCase):
 class MovementSharingTest(TestCase):
     """Different statement rows never share one movement."""
 
-    def setUp(self) -> None:
-        self.user = cast('User', UserFactory())
-        self.account = Account.objects.create(
-            user=self.user,
+    user: ClassVar[User]
+    account: ClassVar[Account]
+    category: ClassVar[Category]
+    movement: ClassVar[Transaction]
+    upload: ClassVar[BankStatementUpload]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cast('User', UserFactory())
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Основной',
             balance=Decimal('1000.00'),
         )
-        self.category = Category.objects.create(
-            user=self.user,
+        cls.category = Category.objects.create(
+            user=cls.user,
             name='Продукты',
             type=TransactionType.EXPENSE,
         )
-        self.movement = Transaction.objects.create(
-            user=self.user,
-            account=self.account,
-            category=self.category,
+        cls.movement = Transaction.objects.create(
+            user=cls.user,
+            account=cls.account,
+            category=cls.category,
             type=TransactionType.EXPENSE,
             amount=Decimal('100.00'),
             date=WHEN,
         )
-        self.upload = BankStatementUpload.objects.create(
-            user=self.user,
-            account=self.account,
+        cls.upload = BankStatementUpload.objects.create(
+            user=cls.user,
+            account=cls.account,
             pdf_file='statement.pdf',
         )
+
+    def setUp(self) -> None:
         self.service = BankStatementReconciliationService()
 
     def _pending_row(self, position: int) -> BankStatementRow:
@@ -1849,20 +1874,26 @@ class RetentionKeepsFingerprintTest(TestCase):
 class ReconciliationUsesBalanceServiceTest(TestCase):
     """A manual decision changes the balance through the shared service."""
 
-    def setUp(self) -> None:
-        self.user = cast('User', UserFactory())
-        self.account = Account.objects.create(
-            user=self.user,
+    user: ClassVar[User]
+    account: ClassVar[Account]
+    upload: ClassVar[BankStatementUpload]
+    row: ClassVar[BankStatementRow]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cast('User', UserFactory())
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Основной',
             balance=Decimal('1000.00'),
         )
-        self.upload = BankStatementUpload.objects.create(
-            user=self.user,
-            account=self.account,
+        cls.upload = BankStatementUpload.objects.create(
+            user=cls.user,
+            account=cls.account,
             pdf_file='statement.pdf',
         )
-        self.row = BankStatementRow.objects.create(
-            upload=self.upload,
+        cls.row = BankStatementRow.objects.create(
+            upload=cls.upload,
             source_row_position=0,
             transaction_type=TransactionType.EXPENSE,
             transaction_date=WHEN,
@@ -1935,43 +1966,50 @@ class ReconciliationUsesBalanceServiceTest(TestCase):
 class ReconciliationRejectsRepeatedFingerprintTest(TestCase):
     """Posting NEW twice for one proven operation must not double money."""
 
-    def setUp(self) -> None:
-        self.user = cast('User', UserFactory())
-        self.account = Account.objects.create(
-            user=self.user,
+    user: ClassVar[User]
+    account: ClassVar[Account]
+    category: ClassVar[Category]
+    fingerprint: ClassVar[Any]
+    row: ClassVar[BankStatementRow]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cast('User', UserFactory())
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Основной',
             balance=Decimal('1000.00'),
         )
-        self.category = Category.objects.create(
-            user=self.user,
+        cls.category = Category.objects.create(
+            user=cls.user,
             name='Продукты',
             type=TransactionType.EXPENSE,
         )
-        self.fingerprint = StatementIdentityService(
+        cls.fingerprint = StatementIdentityService(
             keys=KEYS,
             active_key_version='k2',
             format_version=1,
         ).fingerprint(
             bank=SYNTHETIC_BANK,
-            account_id=self.account.pk,
+            account_id=cls.account.pk,
             source_ref='doc-1',
         )
         Transaction.objects.create(
-            user=self.user,
-            account=self.account,
-            category=self.category,
+            user=cls.user,
+            account=cls.account,
+            category=cls.category,
             type=TransactionType.EXPENSE,
             amount=Decimal('100.00'),
             date=WHEN,
             source_ref='doc-1',
-            source_fingerprint=self.fingerprint.digest,
+            source_fingerprint=cls.fingerprint.digest,
         )
         upload = BankStatementUpload.objects.create(
-            user=self.user,
-            account=self.account,
+            user=cls.user,
+            account=cls.account,
             pdf_file='statement.pdf',
         )
-        self.row = BankStatementRow.objects.create(
+        cls.row = BankStatementRow.objects.create(
             upload=upload,
             source_row_position=0,
             transaction_type=TransactionType.EXPENSE,
@@ -1980,7 +2018,7 @@ class ReconciliationRejectsRepeatedFingerprintTest(TestCase):
             suggested_category='Продукты',
             source_ref='doc-1',
             source_ref_strength='strong',
-            source_fingerprint=self.fingerprint.digest,
+            source_fingerprint=cls.fingerprint.digest,
             decision=BankStatementRow.Decision.PENDING,
         )
 
@@ -2008,40 +2046,47 @@ class ReconciliationRejectsRepeatedFingerprintTest(TestCase):
 class ReconciliationAllowsWeakReferenceTest(TestCase):
     """A weak or reused reference never proves a repeat by itself."""
 
-    def setUp(self) -> None:
-        self.user = cast('User', UserFactory())
-        self.account = Account.objects.create(
-            user=self.user,
+    user: ClassVar[User]
+    account: ClassVar[Account]
+    category: ClassVar[Category]
+    fingerprint: ClassVar[Any]
+    upload: ClassVar[BankStatementUpload]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cast('User', UserFactory())
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Основной',
             balance=Decimal('1000.00'),
         )
-        self.category = Category.objects.create(
-            user=self.user,
+        cls.category = Category.objects.create(
+            user=cls.user,
             name='Продукты',
             type=TransactionType.EXPENSE,
         )
-        self.fingerprint = StatementIdentityService(
+        cls.fingerprint = StatementIdentityService(
             keys=KEYS,
             active_key_version='k2',
             format_version=1,
         ).fingerprint(
             bank=SYNTHETIC_BANK,
-            account_id=self.account.pk,
+            account_id=cls.account.pk,
             source_ref='doc-1',
         )
         Transaction.objects.create(
-            user=self.user,
-            account=self.account,
-            category=self.category,
+            user=cls.user,
+            account=cls.account,
+            category=cls.category,
             type=TransactionType.EXPENSE,
             amount=Decimal('100.00'),
             date=WHEN,
             source_ref='doc-1',
-            source_fingerprint=self.fingerprint.digest,
+            source_fingerprint=cls.fingerprint.digest,
         )
-        self.upload = BankStatementUpload.objects.create(
-            user=self.user,
-            account=self.account,
+        cls.upload = BankStatementUpload.objects.create(
+            user=cls.user,
+            account=cls.account,
             pdf_file='statement.pdf',
         )
 
@@ -2104,44 +2149,54 @@ class ReconciliationAllowsWeakReferenceTest(TestCase):
 class LinkedDateInvalidationTest(TestCase):
     """A date edit invalidates checks; a category edit does not."""
 
-    def setUp(self) -> None:
-        self.user = cast('User', UserFactory())
-        self.account = Account.objects.create(
-            user=self.user,
+    user: ClassVar[User]
+    account: ClassVar[Account]
+    category: ClassVar[Category]
+    other_category: ClassVar[Category]
+    movement: ClassVar[Transaction]
+    upload: ClassVar[BankStatementUpload]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cast('User', UserFactory())
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Основной',
             balance=Decimal('1000.00'),
         )
-        self.category = Category.objects.create(
-            user=self.user,
+        cls.category = Category.objects.create(
+            user=cls.user,
             name='Продукты',
             type=TransactionType.EXPENSE,
         )
-        self.other_category = Category.objects.create(
-            user=self.user,
+        cls.other_category = Category.objects.create(
+            user=cls.user,
             name='Кафе',
             type=TransactionType.EXPENSE,
         )
-        self.movement = Transaction.objects.create(
-            user=self.user,
-            account=self.account,
-            category=self.category,
+        cls.movement = Transaction.objects.create(
+            user=cls.user,
+            account=cls.account,
+            category=cls.category,
             type=TransactionType.EXPENSE,
             amount=Decimal('100.00'),
             date=WHEN,
         )
-        self.upload = BankStatementUpload.objects.create(
-            user=self.user,
-            account=self.account,
+        cls.upload = BankStatementUpload.objects.create(
+            user=cls.user,
+            account=cls.account,
             pdf_file='statement.pdf',
             statement_closing_balance=Decimal('900.00'),
             account_balance_after=Decimal('1000.00'),
             balance_discrepancy=Decimal('-100.00'),
         )
         BankStatementRow.objects.create(
-            upload=self.upload,
-            transaction=self.movement,
+            upload=cls.upload,
+            transaction=cls.movement,
             decision=BankStatementRow.Decision.LINKED,
         )
+
+    def setUp(self) -> None:
         self.transaction_service = (
             ApplicationContainer().transactions.transaction_service()
         )
@@ -2284,34 +2339,41 @@ class LinkedDateInvalidationTest(TestCase):
 class StatementLockOrderTest(TestCase):
     """Every path takes movement, upload, row and account in that order."""
 
-    def setUp(self) -> None:
-        self.user = cast('User', UserFactory())
-        self.account = Account.objects.create(
-            user=self.user,
+    user: ClassVar[User]
+    account: ClassVar[Account]
+    category: ClassVar[Category]
+    movement: ClassVar[Transaction]
+    upload: ClassVar[BankStatementUpload]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cast('User', UserFactory())
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Основной',
             balance=Decimal('1000.00'),
         )
-        self.category = Category.objects.create(
-            user=self.user,
+        cls.category = Category.objects.create(
+            user=cls.user,
             name='Продукты',
             type=TransactionType.EXPENSE,
         )
-        self.movement = Transaction.objects.create(
-            user=self.user,
-            account=self.account,
-            category=self.category,
+        cls.movement = Transaction.objects.create(
+            user=cls.user,
+            account=cls.account,
+            category=cls.category,
             type=TransactionType.EXPENSE,
             amount=Decimal('100.00'),
             date=WHEN,
         )
-        self.upload = BankStatementUpload.objects.create(
-            user=self.user,
-            account=self.account,
+        cls.upload = BankStatementUpload.objects.create(
+            user=cls.user,
+            account=cls.account,
             pdf_file='statement.pdf',
         )
         BankStatementRow.objects.create(
-            upload=self.upload,
-            transaction=self.movement,
+            upload=cls.upload,
+            transaction=cls.movement,
             decision=BankStatementRow.Decision.LINKED,
         )
 
@@ -3696,21 +3758,28 @@ class ConcurrentStatementActionsTest(TransactionTestCase):
 class CoverageRevisionTest(TestCase):
     """ADR-0018 coverage actuality stays inside the coverage measurement."""
 
-    def setUp(self) -> None:
-        self.user = cast('User', UserFactory())
-        self.account = Account.objects.create(
-            user=self.user,
+    user: ClassVar[User]
+    account: ClassVar[Account]
+    upload: ClassVar[BankStatementUpload]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cast('User', UserFactory())
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Основной',
             balance=Decimal('0.00'),
             currency='RUB',
         )
-        self.upload = BankStatementUpload.objects.create(
-            user=self.user,
-            account=self.account,
+        cls.upload = BankStatementUpload.objects.create(
+            user=cls.user,
+            account=cls.account,
             pdf_file='statement.pdf',
             file_hash='revision-file',
             total_transactions=1,
         )
+
+    def setUp(self) -> None:
         self.service = ApplicationContainer().users.statement_coverage_service()
 
     def test_changed_statement_period_revises_previous_coverage(self) -> None:
@@ -3962,23 +4031,30 @@ class RunOwnershipTest(TransactionTestCase):
 class CoverageRunOwnershipTest(TestCase):
     """Coverage publication and retirement belong to the current run."""
 
-    def setUp(self) -> None:
-        self.user = cast('User', UserFactory())
-        self.account = Account.objects.create(
-            user=self.user,
+    user: ClassVar[User]
+    account: ClassVar[Account]
+    upload: ClassVar[BankStatementUpload]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cast('User', UserFactory())
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Основной',
             balance=Decimal('0.00'),
             currency='RUB',
         )
-        self.upload = BankStatementUpload.objects.create(
-            user=self.user,
-            account=self.account,
+        cls.upload = BankStatementUpload.objects.create(
+            user=cls.user,
+            account=cls.account,
             pdf_file='statement.pdf',
             total_transactions=1,
             status=BankStatementUpload.Status.PROCESSING,
             celery_task_id='run-b',
             expires_at=timezone.now() + timedelta(days=1),
         )
+
+    def setUp(self) -> None:
         self.service = ApplicationContainer().users.statement_coverage_service()
 
     def test_old_run_cannot_replace_or_retire_new_coverage(self) -> None:
@@ -4308,10 +4384,14 @@ class LegacyCompatibilityMigrationTest(TransactionTestCase):
 class LegacyReviewVisibilityTest(TestCase):
     """An unproved legacy run is visible without proving coverage."""
 
-    def setUp(self) -> None:
-        self.user = cast('User', UserFactory())
-        self.account = Account.objects.create(
-            user=self.user,
+    user: ClassVar[User]
+    account: ClassVar[Account]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cast('User', UserFactory())
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Основной',
             balance=Decimal('500.00'),
             currency='RUB',
@@ -4361,31 +4441,38 @@ class LegacyReviewVisibilityTest(TestCase):
 class TransferAuditProvenanceRetentionTest(TestCase):
     """A deleted statement transfer keeps only its safe audit identity."""
 
-    def setUp(self) -> None:
-        self.user = cast('User', UserFactory())
-        self.account = Account.objects.create(
-            user=self.user,
+    user: ClassVar[User]
+    account: ClassVar[Account]
+    other: ClassVar[Account]
+    upload: ClassVar[BankStatementUpload]
+    row: ClassVar[BankStatementRow]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cast('User', UserFactory())
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='РосДорБанк',
             balance=Decimal('1000.00'),
             currency='RUB',
         )
-        self.other = Account.objects.create(
-            user=self.user,
+        cls.other = Account.objects.create(
+            user=cls.user,
             name_account='Накопительный',
             balance=Decimal('500.00'),
             currency='RUB',
             account_number='40817810000000000001',
         )
-        self.upload = BankStatementUpload.objects.create(
-            user=self.user,
-            account=self.account,
+        cls.upload = BankStatementUpload.objects.create(
+            user=cls.user,
+            account=cls.account,
             pdf_file='statement.pdf',
             file_hash='file-a',
             expires_at=timezone.now() + timedelta(days=30),
             status=BankStatementUpload.Status.AWAITING_CONFIRMATION,
         )
-        self.row = BankStatementRow.objects.create(
-            upload=self.upload,
+        cls.row = BankStatementRow.objects.create(
+            upload=cls.upload,
             transaction_type=BankStatementRow.TransactionType.EXPENSE,
             transaction_date=WHEN,
             amount=Decimal('100.00'),

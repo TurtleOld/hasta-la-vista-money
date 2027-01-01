@@ -1,7 +1,7 @@
 """Dashboard JSON widgets are shown in the analytics currency."""
 
 from decimal import Decimal
-from typing import Any
+from typing import Any, ClassVar
 
 from django.contrib.auth.models import Group
 from django.core.cache import cache
@@ -21,20 +21,21 @@ from hasta_la_vista_money.users.models import FamilyGroupMembership, User
 
 
 class DashboardDataCurrencyTest(TestCase):
-    def setUp(self) -> None:
-        cache.clear()
-        self.user = User.objects.create_user(username='dashboard-currency')
-        self.client.force_login(self.user)
+    user: ClassVar[User]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(username='dashboard-currency')
         category = Category.objects.create(
-            user=self.user,
+            user=cls.user,
             name='Food',
             type=TransactionType.EXPENSE,
         )
         for currency, amount in (('RUB', '300.00'), ('USD', '7.00')):
             Transaction.objects.create(
-                user=self.user,
+                user=cls.user,
                 account=Account.objects.create(
-                    user=self.user,
+                    user=cls.user,
                     name_account=currency,
                     currency=currency,
                 ),
@@ -44,12 +45,16 @@ class DashboardDataCurrencyTest(TestCase):
                 date=timezone.now(),
             )
             Budget.objects.create(
-                user=self.user,
+                user=cls.user,
                 category=category,
                 period=timezone.localdate().replace(day=1),
                 amount_limit=Decimal(amount) * 10,
                 currency=currency,
             )
+
+    def setUp(self) -> None:
+        cache.clear()
+        self.client.force_login(self.user)
 
     def _data(self, currency: str) -> dict[str, Any]:
         response = self.client.get(
@@ -168,56 +173,66 @@ class DashboardDataFamilyCurrencyTest(TestCase):
 
 
 class DashboardDataFamilyScopeTest(TestCase):
-    def setUp(self) -> None:
-        cache.clear()
-        self.user = User.objects.create_user(username='scope-owner')
-        self.member = User.objects.create_user(username='scope-member')
+    user: ClassVar[User]
+    member: ClassVar[User]
+    owner_account: ClassVar[Account]
+    member_account: ClassVar[Account]
+    owner_category: ClassVar[Category]
+    member_category: ClassVar[Category]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(username='scope-owner')
+        cls.member = User.objects.create_user(username='scope-member')
         group = Group.objects.create(name='scope-family')
-        for member in (self.user, self.member):
+        for member in (cls.user, cls.member):
             FamilyGroupMembership.objects.create(group=group, user=member)
-        self.owner_account = Account.objects.create(
-            user=self.user,
+        cls.owner_account = Account.objects.create(
+            user=cls.user,
             name_account='Owner USD',
             currency='USD',
         )
-        self.member_account = Account.objects.create(
-            user=self.member,
+        cls.member_account = Account.objects.create(
+            user=cls.member,
             name_account='Member USD',
             currency='USD',
         )
-        self.owner_category = Category.objects.create(
-            user=self.user,
+        cls.owner_category = Category.objects.create(
+            user=cls.user,
             name='OwnerFood',
             type=TransactionType.EXPENSE,
         )
-        self.member_category = Category.objects.create(
-            user=self.member,
+        cls.member_category = Category.objects.create(
+            user=cls.member,
             name='MemberFood',
             type=TransactionType.EXPENSE,
         )
         Transaction.objects.create(
-            user=self.user,
-            account=self.owner_account,
-            category=self.owner_category,
+            user=cls.user,
+            account=cls.owner_account,
+            category=cls.owner_category,
             type=TransactionType.EXPENSE,
             amount=Decimal('2.00'),
             date=timezone.now(),
         )
         Transaction.objects.create(
-            user=self.member,
-            account=self.member_account,
-            category=self.member_category,
+            user=cls.member,
+            account=cls.member_account,
+            category=cls.member_category,
             type=TransactionType.EXPENSE,
             amount=Decimal('7.00'),
             date=timezone.now(),
         )
         Budget.objects.create(
-            user=self.member,
-            category=self.member_category,
+            user=cls.member,
+            category=cls.member_category,
             period=timezone.localdate().replace(day=1),
             amount_limit=Decimal('5.00'),
             currency='USD',
         )
+
+    def setUp(self) -> None:
+        cache.clear()
         self.client.force_login(self.user)
 
     def _data(self, scope: str | None) -> dict[str, Any]:

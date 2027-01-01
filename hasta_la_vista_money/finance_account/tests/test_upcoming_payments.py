@@ -2,6 +2,7 @@
 
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from typing import TYPE_CHECKING, ClassVar
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
@@ -27,6 +28,11 @@ from hasta_la_vista_money.transactions.models import (
 from hasta_la_vista_money.users.models import FamilyGroupMembership
 
 User = get_user_model()
+
+if TYPE_CHECKING:
+    from hasta_la_vista_money.users.models import User as UserType
+else:
+    UserType = get_user_model()
 
 
 class _FakeRecurringSource:
@@ -61,12 +67,16 @@ class _FakeReadOnlyRecurringSource(_FakeRecurringSource):
 class CreditDebtByCurrencyTest(TestCase):
     """Unit tests for currency-grouped credit card debt."""
 
-    def setUp(self) -> None:
-        self.user = User.objects.create_user(
+    user: ClassVar[UserType]
+    sberbank: ClassVar[Bank]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='multicurrency_debt_user',
             password='testpass123',  # nosec B106: test-only password
         )
-        self.sberbank = Bank.objects.get(code='SBERBANK')
+        cls.sberbank = Bank.objects.get(code='SBERBANK')
 
     def test_groups_by_currency_and_skips_overpayment(self) -> None:
         Account.objects.create(
@@ -124,12 +134,18 @@ class CreditDebtByCurrencyTest(TestCase):
 class UpcomingPaymentsContextTest(TestCase):
     """Unit tests for build_upcoming_payments_context."""
 
-    def setUp(self) -> None:
-        self.user = User.objects.create_user(
+    user: ClassVar[UserType]
+    sberbank: ClassVar[Bank]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='upcoming_user',
             password='testpass123',  # nosec B106: test-only password
         )
-        self.sberbank = Bank.objects.get(code='SBERBANK')
+        cls.sberbank = Bank.objects.get(code='SBERBANK')
+
+    def setUp(self) -> None:
         self.today = date(2026, 12, 20)
 
     def test_combines_grace_loan_and_expense_recurring(self) -> None:
@@ -416,22 +432,28 @@ class UpcomingPaymentsContextTest(TestCase):
 class AccountDashboardHeroAndUpcomingViewTest(TestCase):
     """Integration tests for Hero summaries and upcoming payments card."""
 
-    def setUp(self) -> None:
-        self.user = User.objects.create_user(
+    user: ClassVar[UserType]
+    sberbank: ClassVar[Bank]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='hero_view_user',
             password='testpass123',  # nosec B106: test-only password
         )
-        self.client.force_login(self.user)
-        self.sberbank = Bank.objects.get(code='SBERBANK')
+        cls.sberbank = Bank.objects.get(code='SBERBANK')
         Account.objects.create(
-            user=self.user,
+            user=cls.user,
             name_account='Кредитка',
             balance=Decimal('70000.00'),
             limit_credit=Decimal('100000.00'),
             currency='RUB',
             type_account=constants.ACCOUNT_TYPE_CREDIT_CARD,
-            bank=self.sberbank,
+            bank=cls.sberbank,
         )
+
+    def setUp(self) -> None:
+        self.client.force_login(self.user)
 
     def test_hero_omits_debt_row_and_row_shows_card_debt(self) -> None:
         response = self.client.get(reverse('finance_account:list'))

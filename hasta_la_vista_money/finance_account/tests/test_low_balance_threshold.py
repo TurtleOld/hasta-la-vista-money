@@ -1,4 +1,5 @@
 from decimal import Decimal
+from typing import Any, ClassVar
 
 from django.test import TestCase
 from django.urls import reverse
@@ -10,8 +11,11 @@ from hasta_la_vista_money.users.factories import UserFactory
 
 
 class AccountLowBalanceThresholdFormTest(TestCase):
-    def setUp(self) -> None:
-        self.user = UserFactory.create()
+    user: ClassVar[Any]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = UserFactory.create()
 
     def _create_data(self, **overrides: str) -> dict[str, str]:
         data: dict[str, str] = {

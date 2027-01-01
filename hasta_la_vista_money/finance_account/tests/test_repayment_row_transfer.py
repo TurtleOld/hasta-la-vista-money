@@ -2,7 +2,7 @@
 
 from datetime import UTC, datetime
 from decimal import Decimal
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 from unittest.mock import patch
 
 from django.core.exceptions import ValidationError
@@ -36,19 +36,28 @@ AMOUNT = Decimal('199.00')
 
 
 class RepaymentRowTransferBase(TestCase):
-    def setUp(self) -> None:
-        self.user = User.objects.create_user(
+    user: ClassVar[User]
+    card: ClassVar[Account]
+    debit: ClassVar[Account]
+    upload: ClassVar[BankStatementUpload]
+    row: ClassVar[BankStatementRow]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='repayer',
             password='testpass123',  # nosec B106: test-only password
         )
-        self.card = self._account(self.user, ACCOUNT_TYPE_CREDIT_CARD)
-        self.debit = self._account(self.user, ACCOUNT_TYPE_DEBIT_CARD)
-        self.upload = BankStatementUpload.objects.create(
-            user=self.user,
-            account=self.card,
+        cls.card = cls._account(cls.user, ACCOUNT_TYPE_CREDIT_CARD)
+        cls.debit = cls._account(cls.user, ACCOUNT_TYPE_DEBIT_CARD)
+        cls.upload = BankStatementUpload.objects.create(
+            user=cls.user,
+            account=cls.card,
             pdf_file='bank_statements/card.pdf',
         )
-        self.row = self._row(self.upload)
+        cls.row = cls._row(cls.upload)
+
+    def setUp(self) -> None:
         self.transfer_service: TransferService = (
             ApplicationContainer().finance_account.transfer_service()
         )

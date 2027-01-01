@@ -1,6 +1,7 @@
 """Detailed statistics are shown in the analytics currency."""
 
 from decimal import Decimal
+from typing import ClassVar
 
 from django.core.cache import cache
 from django.test import TestCase
@@ -18,20 +19,22 @@ from hasta_la_vista_money.users.models import User
 
 
 class StatisticsCurrencyTest(TestCase):
-    def setUp(self) -> None:
-        cache.clear()
-        self.user = User.objects.create_user(username='stats-currency')
-        self.client.force_login(self.user)
-        self.category = category = Category.objects.create(
-            user=self.user,
+    user: ClassVar[User]
+    category: ClassVar[Category]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(username='stats-currency')
+        cls.category = category = Category.objects.create(
+            user=cls.user,
             name='Food',
             type=TransactionType.EXPENSE,
         )
         for currency, amount in (('RUB', '300.00'), ('USD', '7.00')):
             Transaction.objects.create(
-                user=self.user,
+                user=cls.user,
                 account=Account.objects.create(
-                    user=self.user,
+                    user=cls.user,
                     name_account=currency,
                     currency=currency,
                 ),
@@ -40,6 +43,10 @@ class StatisticsCurrencyTest(TestCase):
                 amount=Decimal(amount),
                 date=timezone.now(),
             )
+
+    def setUp(self) -> None:
+        cache.clear()
+        self.client.force_login(self.user)
 
     def _month_expenses(self, query: str = '') -> float:
         response = self.client.get(f'{reverse("users:statistics")}{query}')

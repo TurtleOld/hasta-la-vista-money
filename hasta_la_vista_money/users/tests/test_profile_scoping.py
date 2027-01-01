@@ -1,3 +1,5 @@
+from typing import ClassVar
+
 from django.contrib.auth.models import Group
 from django.test import TestCase
 from django.urls import reverse
@@ -10,29 +12,37 @@ AVAILABLE_GROUPS_URL = '/api/users/available-groups/'
 
 
 class ProfileAndGroupsScopingTest(TestCase):
-    def setUp(self) -> None:
-        self.user = User.objects.create_user(
+    user: ClassVar[User]
+    other: ClassVar[User]
+    own_group: ClassVar[Group]
+    other_group: ClassVar[Group]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='owner',
             email='owner@example.com',
             password='pass12345',
         )
-        self.other = User.objects.create_user(
+        cls.other = User.objects.create_user(
             username='stranger',
             email='stranger@example.com',
             password='pass12345',
         )
-        self.own_group = Group.objects.create(name='own-group')
-        self.other_group = Group.objects.create(name='other-group')
-        self.user.groups.add(self.own_group)
-        self.other.groups.add(self.other_group)
+        cls.own_group = Group.objects.create(name='own-group')
+        cls.other_group = Group.objects.create(name='other-group')
+        cls.user.groups.add(cls.own_group)
+        cls.other.groups.add(cls.other_group)
         FamilyGroupMembership.objects.create(
-            group=self.own_group,
-            user=self.user,
+            group=cls.own_group,
+            user=cls.user,
         )
         FamilyGroupMembership.objects.create(
-            group=self.other_group,
-            user=self.other,
+            group=cls.other_group,
+            user=cls.other,
         )
+
+    def setUp(self) -> None:
         self.client.force_login(self.user)
         self.api_client = APIClient()
         self.api_client.force_authenticate(user=self.user)

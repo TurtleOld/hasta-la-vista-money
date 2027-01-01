@@ -1,3 +1,5 @@
+from typing import ClassVar
+
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 
@@ -8,10 +10,14 @@ from hasta_la_vista_money.users.models import User
 
 
 class BankStatementPdfSignatureTest(TestCase):
-    def setUp(self) -> None:
-        self.user = User.objects.create_user(username='pdf-user', password='x')
-        self.account = Account.objects.create(
-            user=self.user,
+    user: ClassVar[User]
+    account: ClassVar[Account]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(username='pdf-user', password='x')
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Debit',
             balance=0,
             currency='RUB',

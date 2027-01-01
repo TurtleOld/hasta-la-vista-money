@@ -1,6 +1,7 @@
 """Admin не должен обходить сервис остатков: деньги только для чтения."""
 
 from decimal import Decimal
+from typing import ClassVar
 
 from django.test import TestCase
 from django.urls import reverse
@@ -22,33 +23,42 @@ TEST_PASSWORD = 'pwd123456!'  # nosec B105
 
 
 class AdminReadOnlyMoneyTest(TestCase):
-    def setUp(self) -> None:
-        self.admin_user = User.objects.create_superuser(
+    admin_user: ClassVar[User]
+    user: ClassVar[User]
+    account: ClassVar[Account]
+    other: ClassVar[Account]
+    category: ClassVar[Category]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.admin_user = User.objects.create_superuser(
             username='root',
             password=TEST_PASSWORD,
         )
-        self.client.force_login(self.admin_user)
-        self.user = User.objects.create_user(
+        cls.user = User.objects.create_user(
             username='owner',
             password=TEST_PASSWORD,
         )
-        self.account = Account.objects.create(
-            user=self.user,
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Main',
             balance=Decimal(1000),
             currency='RUB',
         )
-        self.other = Account.objects.create(
-            user=self.user,
+        cls.other = Account.objects.create(
+            user=cls.user,
             name_account='Other',
             balance=Decimal(500),
             currency='RUB',
         )
-        self.category = Category.objects.create(
-            user=self.user,
+        cls.category = Category.objects.create(
+            user=cls.user,
             name='Food',
             type=TransactionType.EXPENSE,
         )
+
+    def setUp(self) -> None:
+        self.client.force_login(self.admin_user)
 
     def _post(self, name: str, obj_id: int, data: dict[str, object]) -> None:
         url = reverse(f'admin:{name}_change', args=[obj_id])

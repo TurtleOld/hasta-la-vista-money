@@ -2,7 +2,7 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 from hashlib import sha256
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, ClassVar, cast
 from unittest import mock
 
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -50,31 +50,39 @@ EXCLUSION_CODE = 'NON_FINANCIAL_BANK_RECORD'
 class StatementMarkupFixture(TestCase):
     fixtures: list[str] = ['users.yaml']
 
-    def setUp(self) -> None:
-        self.user: User = User.objects.get(pk=1)
-        self.account = Account.objects.create(
-            user=self.user,
+    user: ClassVar[User]
+    account: ClassVar[Account]
+    upload: ClassVar[BankStatementUpload]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.get(pk=1)
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='РосДорБанк',
             balance=Decimal('1000.00'),
             currency='RUB',
         )
-        self.upload = BankStatementUpload.objects.create(
-            user=self.user,
-            account=self.account,
+        cls.upload = BankStatementUpload.objects.create(
+            user=cls.user,
+            account=cls.account,
             pdf_file='rosdorbank.pdf',
             status=BankStatementUpload.Status.AWAITING_CONFIRMATION,
         )
+
+    def setUp(self) -> None:
         self.service = ApplicationContainer().users.statement_markup_service()
 
+    @classmethod
     def _row(
-        self,
+        cls,
         position: int,
         transaction_type: str = 'expense',
         kind: str = 'card',
         amount: str = '100.00',
     ) -> BankStatementRow:
         return BankStatementRow.objects.create(
-            upload=self.upload,
+            upload=cls.upload,
             transaction_type=transaction_type,
             transaction_date=datetime(
                 2026,
@@ -1034,15 +1042,21 @@ OWN_NUMBER = '40817810000000000001'
 
 
 class StatementOwnTransferTest(StatementMarkupFixture):
-    def setUp(self) -> None:
-        super().setUp()
-        self.other = Account.objects.create(
-            user=self.user,
+    other: ClassVar[Account]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        super().setUpTestData()
+        cls.other = Account.objects.create(
+            user=cls.user,
             name_account='Накопительный',
             balance=Decimal('500.00'),
             currency='RUB',
             account_number=OWN_NUMBER,
         )
+
+    def setUp(self) -> None:
+        super().setUp()
         self.client.force_login(self.user)
 
     def _own_row(
@@ -1566,14 +1580,21 @@ class StatementMarkupViewTest(StatementMarkupFixture):
 
 
 class StatementMarkupCategoryModalTest(StatementMarkupFixture):
+    row: ClassVar[Any]
+    url: ClassVar[str]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        super().setUpTestData()
+        cls.row = cls._row(1, transaction_type='expense')
+        cls.url = reverse(
+            'finance_account:bank_statement_markup_category',
+            args=[cls.upload.pk, cls.row.pk],
+        )
+
     def setUp(self) -> None:
         super().setUp()
         self.client.force_login(self.user)
-        self.row = self._row(1, transaction_type='expense')
-        self.url = reverse(
-            'finance_account:bank_statement_markup_category',
-            args=[self.upload.pk, self.row.pk],
-        )
 
     def test_modal_offers_parents_of_row_type_only(self) -> None:
         self._category('Еда')
@@ -1887,13 +1908,14 @@ class RememberedMerchantCategoryTest(StatementMarkupFixture):
 
 
 class StatementMarkupRemindersTest(StatementMarkupFixture):
-    def setUp(self) -> None:
-        super().setUp()
-        self.upload.statement_closing_balance = Decimal('880.00')
-        self.upload.balance_moment = timezone.now()
-        self.upload.balance_currency = 'RUB'
-        self.upload.balance_type = BankStatementUpload.BalanceType.EXACT_MOMENT
-        self.upload.save()
+    @classmethod
+    def setUpTestData(cls) -> None:
+        super().setUpTestData()
+        cls.upload.statement_closing_balance = Decimal('880.00')
+        cls.upload.balance_moment = timezone.now()
+        cls.upload.balance_currency = 'RUB'
+        cls.upload.balance_type = BankStatementUpload.BalanceType.EXACT_MOMENT
+        cls.upload.save()
 
     def test_discrepancy_appears_when_no_rows_await_markup(self) -> None:
         first = self._row(1)
@@ -4064,14 +4086,20 @@ class StatementMarkupAfterRetentionTest(TestCase):
     fixtures: list[str] = ['users.yaml']
     statement = 'rosdorbank_statement.pdf'
 
-    def setUp(self) -> None:
-        self.user: User = User.objects.get(pk=1)
-        self.account = Account.objects.create(
-            user=self.user,
+    user: ClassVar[User]
+    account: ClassVar[Account]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.get(pk=1)
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='РосДорБанк',
             balance=Decimal('1000.00'),
             currency='RUB',
         )
+
+    def setUp(self) -> None:
         self.pdf = (
             Path(__file__).parent / 'fixtures' / self.statement
         ).read_bytes()

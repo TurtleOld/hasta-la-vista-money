@@ -2,6 +2,7 @@
 
 from datetime import timedelta
 from decimal import Decimal
+from typing import TYPE_CHECKING, ClassVar
 from urllib.parse import parse_qs, urlparse
 
 from django.contrib.auth import get_user_model
@@ -26,34 +27,47 @@ from hasta_la_vista_money.transactions.models import (
 from hasta_la_vista_money.users.models import FamilyGroupMembership
 
 User = get_user_model()
+
+if TYPE_CHECKING:
+    from hasta_la_vista_money.users.models import User as UserType
+else:
+    UserType = get_user_model()
 MINUS = constants.MONEY_MINUS_SIGN
 
 
 class MonthPulseViewTest(TestCase):
     """Verify Month Pulse KPIs, budget limit, currency switcher, and HTMX."""
 
-    def setUp(self) -> None:
-        self.user = User.objects.create_user(
+    user: ClassVar[UserType]
+    rub_account: ClassVar[Account]
+    income_category: ClassVar[Category]
+    expense_category: ClassVar[Category]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='pulse-user',
             password='password123',
         )
-        self.client.force_login(self.user)
-        self.rub_account = Account.objects.create(
-            user=self.user,
+        cls.rub_account = Account.objects.create(
+            user=cls.user,
             name_account='RUB Main',
             currency='RUB',
             balance=Decimal('10000.00'),
         )
-        self.income_category = Category.objects.create(
-            user=self.user,
+        cls.income_category = Category.objects.create(
+            user=cls.user,
             name='Salary',
             type=TransactionType.INCOME,
         )
-        self.expense_category = Category.objects.create(
-            user=self.user,
+        cls.expense_category = Category.objects.create(
+            user=cls.user,
             name='Food',
             type=TransactionType.EXPENSE,
         )
+
+    def setUp(self) -> None:
+        self.client.force_login(self.user)
         self.url = reverse('finance_account:list')
         self.now = timezone.now()
         self.period_start = timezone.localdate().replace(day=1)

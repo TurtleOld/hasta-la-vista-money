@@ -2,7 +2,7 @@
 
 import re
 from decimal import Decimal
-from typing import cast
+from typing import ClassVar, cast
 
 from django.contrib.auth.models import Group
 from django.http import HttpResponse
@@ -35,63 +35,78 @@ RULE_CHECKBOX = re.compile(
 class MerchantRulesPageTest(TestCase):
     """The category page lists, filters and edits the rules of its owner."""
 
-    def setUp(self) -> None:
-        self.user = User.objects.create_user(username='rules-owner')
-        self.other = User.objects.create_user(username='rules-other')
-        self.account = Account.objects.create(
-            user=self.user,
+    user: ClassVar[User]
+    other: ClassVar[User]
+    account: ClassVar[Account]
+    groceries: ClassVar[Category]
+    pharmacy: ClassVar[Category]
+    salary: ClassVar[Category]
+    foreign_category: ClassVar[Category]
+    rule: ClassVar[MerchantCategory]
+    ask_rule: ClassVar[MerchantCategory]
+    foreign_rule: ClassVar[MerchantCategory]
+    movement: ClassVar[Transaction]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(username='rules-owner')
+        cls.other = User.objects.create_user(username='rules-other')
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Debit',
             type_account=ACCOUNT_TYPE_DEBIT_CARD,
             balance=Decimal('900.00'),
             currency='RUB',
         )
-        self.groceries = Category.objects.create(
-            user=self.user,
+        cls.groceries = Category.objects.create(
+            user=cls.user,
             name='Продукты',
             type=TransactionType.EXPENSE,
         )
-        self.pharmacy = Category.objects.create(
-            user=self.user,
+        cls.pharmacy = Category.objects.create(
+            user=cls.user,
             name='Аптека',
             type=TransactionType.EXPENSE,
         )
-        self.salary = Category.objects.create(
-            user=self.user,
+        cls.salary = Category.objects.create(
+            user=cls.user,
             name='Зарплата',
             type=TransactionType.INCOME,
         )
-        self.foreign_category = Category.objects.create(
-            user=self.other,
+        cls.foreign_category = Category.objects.create(
+            user=cls.other,
             name='Чужие продукты',
             type=TransactionType.EXPENSE,
         )
-        self.rule = MerchantCategory.objects.create(
-            user=self.user,
+        cls.rule = MerchantCategory.objects.create(
+            user=cls.user,
             merchant_key='PYATEROCHKA',
             transaction_type=TransactionType.EXPENSE,
-            category=self.groceries,
+            category=cls.groceries,
             mode=MerchantCategory.Mode.REMEMBER,
         )
-        self.ask_rule = MerchantCategory.objects.create(
-            user=self.user,
+        cls.ask_rule = MerchantCategory.objects.create(
+            user=cls.user,
             merchant_key='OZON',
             transaction_type=TransactionType.EXPENSE,
             mode=MerchantCategory.Mode.ALWAYS_ASK,
         )
-        self.foreign_rule = MerchantCategory.objects.create(
-            user=self.other,
+        cls.foreign_rule = MerchantCategory.objects.create(
+            user=cls.other,
             merchant_key='MAGNIT',
             transaction_type=TransactionType.EXPENSE,
-            category=self.foreign_category,
+            category=cls.foreign_category,
         )
-        self.movement = Transaction.objects.create(
-            user=self.user,
-            account=self.account,
-            category=self.groceries,
+        cls.movement = Transaction.objects.create(
+            user=cls.user,
+            account=cls.account,
+            category=cls.groceries,
             type=TransactionType.EXPENSE,
             amount=Decimal('100.00'),
             date=timezone.now(),
         )
+
+    def setUp(self) -> None:
         self.page_url = reverse('finances_categories')
         self.list_url = reverse('finance_account:merchant_rules')
         self.client.force_login(self.user)
@@ -348,61 +363,73 @@ class MerchantRulesPageTest(TestCase):
 class TransactionRuleUpdateTest(TestCase):
     """The operation edit form changes a rule only when asked to."""
 
-    def setUp(self) -> None:
-        self.user = User.objects.create_user(username='rule-editor')
-        self.account = Account.objects.create(
-            user=self.user,
+    user: ClassVar[User]
+    account: ClassVar[Account]
+    groceries: ClassVar[Category]
+    pharmacy: ClassVar[Category]
+    upload: ClassVar[BankStatementUpload]
+    movement: ClassVar[Transaction]
+    earlier: ClassVar[Transaction]
+    url: ClassVar[str]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(username='rule-editor')
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Debit',
             type_account=ACCOUNT_TYPE_DEBIT_CARD,
             balance=Decimal('900.00'),
             currency='RUB',
         )
-        self.groceries = Category.objects.create(
-            user=self.user,
+        cls.groceries = Category.objects.create(
+            user=cls.user,
             name='Продукты',
             type=TransactionType.EXPENSE,
         )
-        self.pharmacy = Category.objects.create(
-            user=self.user,
+        cls.pharmacy = Category.objects.create(
+            user=cls.user,
             name='Аптека',
             type=TransactionType.EXPENSE,
         )
-        self.upload = BankStatementUpload.objects.create(
-            user=self.user,
-            account=self.account,
+        cls.upload = BankStatementUpload.objects.create(
+            user=cls.user,
+            account=cls.account,
             pdf_file='statement.pdf',
         )
-        self.movement = Transaction.objects.create(
-            user=self.user,
-            account=self.account,
-            category=self.groceries,
+        cls.movement = Transaction.objects.create(
+            user=cls.user,
+            account=cls.account,
+            category=cls.groceries,
             type=TransactionType.EXPENSE,
             amount=Decimal('100.00'),
             date=timezone.now(),
             description='PYATEROCHKA 1234 MOSCOW',
         )
         BankStatementRow.objects.create(
-            upload=self.upload,
-            transaction=self.movement,
+            upload=cls.upload,
+            transaction=cls.movement,
             transaction_type=TransactionType.EXPENSE,
-            transaction_date=self.movement.date,
+            transaction_date=cls.movement.date,
             amount=Decimal('100.00'),
             description='PYATEROCHKA 1234 MOSCOW',
             merchant_key='PYATEROCHKA',
         )
-        self.earlier = Transaction.objects.create(
-            user=self.user,
-            account=self.account,
-            category=self.groceries,
+        cls.earlier = Transaction.objects.create(
+            user=cls.user,
+            account=cls.account,
+            category=cls.groceries,
             type=TransactionType.EXPENSE,
             amount=Decimal('55.00'),
             date=timezone.now(),
             description='PYATEROCHKA 1234 MOSCOW',
         )
-        self.url = reverse(
+        cls.url = reverse(
             'finance_account:transaction_change',
-            args=[self.movement.pk],
+            args=[cls.movement.pk],
         )
+
+    def setUp(self) -> None:
         self.client.force_login(self.user)
 
     def _post(self, category: Category, **extra: object) -> HttpResponse:

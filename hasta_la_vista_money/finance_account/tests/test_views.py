@@ -2,7 +2,7 @@
 
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 from zoneinfo import ZoneInfo
 
 from django.contrib.auth.models import Group
@@ -217,20 +217,25 @@ class TestAccountView(TestCase):
 class TestAccountPageCreditDebt(TestCase):
     """The account page reports credit debt from the account balance."""
 
-    def setUp(self) -> None:
-        self.user = User.objects.create_user(
+    user: ClassVar[User]
+    sberbank: ClassVar[Bank]
+    card: ClassVar[Account]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='creditpageuser',
             password='testpass123',  # nosec B106: test-only password
         )
-        self.sberbank = Bank.objects.get(code='SBERBANK')
-        self.card = Account.objects.create(
-            user=self.user,
+        cls.sberbank = Bank.objects.get(code='SBERBANK')
+        cls.card = Account.objects.create(
+            user=cls.user,
             name_account='Кредитная СберКарта',
             balance=Decimal('81529.43'),
             limit_credit=Decimal('100000.00'),
             currency='RUB',
             type_account=ACCOUNT_TYPE_CREDIT_CARD,
-            bank=self.sberbank,
+            bank=cls.sberbank,
         )
 
     def test_total_credit_debt_is_limit_minus_balance(self) -> None:
@@ -248,58 +253,67 @@ class TestAccountPageCreditDebt(TestCase):
 class TestFinancesView(TestCase):
     """Test cases for the combined finances view."""
 
-    def setUp(self) -> None:
-        self.factory = RequestFactory()
-        self.user = User.objects.create_user(
+    user: ClassVar[User]
+    account: ClassVar[Account]
+    other_account: ClassVar[Account]
+    expense_category: ClassVar[Category]
+    receipt: ClassVar[Receipt]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='finances-user',
             password='testpass123',  # nosec B106: test-only password
         )
-        self.account = Account.objects.create(
-            user=self.user,
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Card',
             balance=Decimal('1000.00'),
             currency='RUB',
         )
-        self.other_account = Account.objects.create(
-            user=self.user,
+        cls.other_account = Account.objects.create(
+            user=cls.user,
             name_account='Cash',
             balance=Decimal('1000.00'),
             currency='RUB',
         )
-        self.expense_category = Category.objects.create(
-            user=self.user,
+        cls.expense_category = Category.objects.create(
+            user=cls.user,
             name='Food',
             type=TransactionType.EXPENSE,
         )
         Transaction.objects.create(
             type=TransactionType.EXPENSE,
-            user=self.user,
-            account=self.other_account,
-            category=self.expense_category,
+            user=cls.user,
+            account=cls.other_account,
+            category=cls.expense_category,
             amount=Decimal('50.00'),
             date=timezone.now(),
         )
-        seller = Seller.objects.create(user=self.user, name_seller='Shop')
-        self.receipt = Receipt.objects.create(
-            user=self.user,
-            account=self.account,
+        seller = Seller.objects.create(user=cls.user, name_seller='Shop')
+        cls.receipt = Receipt.objects.create(
+            user=cls.user,
+            account=cls.account,
             seller=seller,
             receipt_date=timezone.now(),
             operation_type=1,
             total_sum=Decimal('120.00'),
         )
         product = Product.objects.create(
-            user=self.user,
+            user=cls.user,
             product_name='Milk',
             category=ProductCategoryRepository().get_or_create_category(
-                user=self.user,
+                user=cls.user,
                 name='Groceries',
             ),
             price=Decimal('120.00'),
             quantity=Decimal('1.00'),
             amount=Decimal('120.00'),
         )
-        self.receipt.product.add(product)
+        cls.receipt.product.add(product)
+
+    def setUp(self) -> None:
+        self.factory = RequestFactory()
 
     def test_finances_include_receipt_as_single_expense(self) -> None:
         request = self.factory.get('/finance/')
@@ -1626,13 +1640,18 @@ class TestFinancesView(TestCase):
 class TestAccountCreateView(TestCase):
     """Test cases for AccountCreateView."""
 
-    def setUp(self) -> None:
-        """Set up test data."""
-        self.factory = RequestFactory()
-        self.user = User.objects.create_user(
+    user: ClassVar[User]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='testuser',
             password='testpass123',  # nosec B106: test-only password
         )
+
+    def setUp(self) -> None:
+        """Set up test data."""
+        self.factory = RequestFactory()
 
     def test_account_create_view_get(self) -> None:
         """Test GET request to AccountCreateView."""
@@ -1699,10 +1718,16 @@ class TestAccountCreateView(TestCase):
 class TestChangeAccountView(TestCase):
     """Test cases for ChangeAccountView."""
 
+    user: ClassVar[User]
+    account: ClassVar[Account]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cast('User', UserFactory())
+        cls.account = cast('Account', AccountFactory(user=cls.user))
+
     def setUp(self) -> None:
         """Set up test data."""
-        self.user = cast('User', UserFactory())
-        self.account = cast('Account', AccountFactory(user=self.user))
         self.factory = RequestFactory()
 
     def test_change_account_view_get(self) -> None:
@@ -1807,24 +1832,31 @@ class TestChangeAccountView(TestCase):
 class TestTransferMoneyAccountView(TestCase):
     """Test cases for TransferMoneyAccountView."""
 
-    def setUp(self) -> None:
-        """Set up test data."""
-        self.factory = RequestFactory()
-        self.user = cast('User', UserFactory())
-        self.account1 = cast(
+    user: ClassVar[User]
+    account1: ClassVar[Account]
+    account2: ClassVar[Account]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cast('User', UserFactory())
+        cls.account1 = cast(
             'Account',
             AccountFactory(
-                user=self.user,
+                user=cls.user,
                 balance=Decimal('1000.00'),
             ),
         )
-        self.account2 = cast(
+        cls.account2 = cast(
             'Account',
             AccountFactory(
-                user=self.user,
+                user=cls.user,
                 balance=Decimal('500.00'),
             ),
         )
+
+    def setUp(self) -> None:
+        """Set up test data."""
+        self.factory = RequestFactory()
 
     def test_transfer_money_view_get(self) -> None:
         """Test GET request to TransferMoneyAccountView."""
@@ -1939,10 +1971,16 @@ class TestTransferMoneyAccountView(TestCase):
 class TestDeleteAccountView(TestCase):
     """Test cases for DeleteAccountView."""
 
+    user: ClassVar[User]
+    account: ClassVar[Account]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cast('User', UserFactory())
+        cls.account = cast('Account', AccountFactory(user=cls.user))
+
     def setUp(self) -> None:
         """Set up test data."""
-        self.user = cast('User', UserFactory())
-        self.account = cast('Account', AccountFactory(user=self.user))
 
     def test_delete_account_view_post(self) -> None:
         """Test POST request to DeleteAccountView."""
@@ -1966,9 +2004,14 @@ class TestAjaxAccountsByGroupView(TestCase):
     AccountsByGroupAPIView. These tests should be updated to test the API view.
     """
 
+    user: ClassVar[User]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cast('User', UserFactory())
+
     def setUp(self) -> None:
         """Set up test data."""
-        self.user = cast('User', UserFactory())
         self.factory = RequestFactory()
 
     async def test_ajax_accounts_by_group_get(self) -> None:
@@ -1993,9 +2036,15 @@ class TestAjaxAccountsByGroupView(TestCase):
 class TestQuickBankCreateView(TestCase):
     """Integration tests for the inline personal-bank quick-add endpoint."""
 
+    user: ClassVar[User]
+    other_user: ClassVar[User]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cast('User', UserFactory())
+        cls.other_user = cast('User', UserFactory())
+
     def setUp(self) -> None:
-        self.user = cast('User', UserFactory())
-        self.other_user = cast('User', UserFactory())
         self.client.force_login(self.user)
 
     def test_creates_personal_bank_and_returns_it(self) -> None:
@@ -2065,34 +2114,44 @@ class TestQuickBankCreateView(TestCase):
 class TestFinancesPagination(TestCase):
     """Finances page paginates mixed sources in the database."""
 
-    def setUp(self) -> None:
-        self.user = User.objects.create_user(
+    user: ClassVar[User]
+    account: ClassVar[Account]
+    other_account: ClassVar[Account]
+    income_category: ClassVar[Category]
+    expense_category: ClassVar[Category]
+    seller: ClassVar[Seller]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='pagination-user',
             password='testpass123',  # nosec B106: test-only password
         )
-        self.account = Account.objects.create(
-            user=self.user,
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Card',
             balance=Decimal('1000.00'),
             currency='RUB',
         )
-        self.other_account = Account.objects.create(
-            user=self.user,
+        cls.other_account = Account.objects.create(
+            user=cls.user,
             name_account='Cash',
             balance=Decimal('1000.00'),
             currency='RUB',
         )
-        self.income_category = Category.objects.create(
-            user=self.user,
+        cls.income_category = Category.objects.create(
+            user=cls.user,
             name='Salary',
             type=TransactionType.INCOME,
         )
-        self.expense_category = Category.objects.create(
-            user=self.user,
+        cls.expense_category = Category.objects.create(
+            user=cls.user,
             name='Food',
             type=TransactionType.EXPENSE,
         )
-        self.seller = Seller.objects.create(user=self.user, name_seller='Shop')
+        cls.seller = Seller.objects.create(user=cls.user, name_seller='Shop')
+
+    def setUp(self) -> None:
         self.base = timezone.now().replace(microsecond=0)
         self.client.force_login(self.user)
 

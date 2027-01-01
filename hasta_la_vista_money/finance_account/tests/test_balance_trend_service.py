@@ -2,7 +2,7 @@
 
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from django.db.models import F
 from django.test import TestCase
@@ -28,12 +28,12 @@ from hasta_la_vista_money.transactions.models import (
     TransactionType,
 )
 from hasta_la_vista_money.users.factories import UserFactory
+from hasta_la_vista_money.users.models import User
 
 if TYPE_CHECKING:
     from hasta_la_vista_money.finance_account.services import (
         BalanceTrendData,
     )
-    from hasta_la_vista_money.users.models import User
 
 
 def _noon(day: date) -> datetime:
@@ -52,25 +52,32 @@ def _points(trend: 'BalanceTrendData') -> dict[str, Decimal]:
 
 
 class BalanceTrendServiceTests(TestCase):
+    user: ClassVar[User]
+    wallet: ClassVar[Account]
+    usd: ClassVar[Account]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cast('User', UserFactory())
+        cls.wallet = Account.objects.create(
+            user=cls.user,
+            name_account='Wallet',
+            currency='RUB',
+            balance=Decimal('1000.00'),
+        )
+        cls.usd = Account.objects.create(
+            user=cls.user,
+            name_account='Dollars',
+            currency='USD',
+            balance=Decimal('999.00'),
+        )
+
     def setUp(self) -> None:
-        self.user = cast('User', UserFactory())
         self.today = timezone.localdate()
         container = ApplicationContainer()
         self.trend_service = container.finance_account.balance_trend_service()
         self.history = container.finance_account.balance_history_service()
         self.deposit_service = container.deposits.deposit_service()
-        self.wallet = Account.objects.create(
-            user=self.user,
-            name_account='Wallet',
-            currency='RUB',
-            balance=Decimal('1000.00'),
-        )
-        self.usd = Account.objects.create(
-            user=self.user,
-            name_account='Dollars',
-            currency='USD',
-            balance=Decimal('999.00'),
-        )
 
     def _days_ago(self, days: int) -> date:
         return self.today - timedelta(days=days)
@@ -338,42 +345,52 @@ class AccountListBalanceTrendCurrencyTests(TestCase):
 class AccountListBalanceTrendKindTests(TestCase):
     """Widget kind selector filters only the sidebar balance trend."""
 
-    def setUp(self) -> None:
-        self.user = cast('User', UserFactory())
-        self.today = timezone.localdate()
-        self.debit = Account.objects.create(
-            user=self.user,
+    user: ClassVar[User]
+    debit: ClassVar[Account]
+    credit: ClassVar[Account]
+    deposit: ClassVar[Account]
+    usd_debit: ClassVar[Account]
+    usd_deposit: ClassVar[Account]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cast('User', UserFactory())
+        cls.debit = Account.objects.create(
+            user=cls.user,
             name_account='Дебетовый счёт',
             currency='RUB',
             balance=Decimal('20000.00'),
         )
-        self.credit = Account.objects.create(
-            user=self.user,
+        cls.credit = Account.objects.create(
+            user=cls.user,
             name_account='Кредитная карта',
             type_account=ACCOUNT_TYPE_CREDIT,
             currency='RUB',
             balance=Decimal('100000.00'),
         )
-        self.deposit = Account.objects.create_deposit(
-            user=self.user,
+        cls.deposit = Account.objects.create_deposit(
+            user=cls.user,
             name_account='Вклад',
-            bank=self.debit.bank,
+            bank=cls.debit.bank,
             currency='RUB',
             balance=Decimal('40000.00'),
         )
-        self.usd_debit = Account.objects.create(
-            user=self.user,
+        cls.usd_debit = Account.objects.create(
+            user=cls.user,
             name_account='Доллары',
             currency='USD',
             balance=Decimal('500.00'),
         )
-        self.usd_deposit = Account.objects.create_deposit(
-            user=self.user,
+        cls.usd_deposit = Account.objects.create_deposit(
+            user=cls.user,
             name_account='Долларовый вклад',
-            bank=self.debit.bank,
+            bank=cls.debit.bank,
             currency='USD',
             balance=Decimal('700.00'),
         )
+
+    def setUp(self) -> None:
+        self.today = timezone.localdate()
         self.client.force_login(self.user)
 
     def _get(self, **params: str) -> Any:

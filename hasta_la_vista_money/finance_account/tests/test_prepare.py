@@ -1,6 +1,7 @@
 """Tests for finance account prepare functions."""
 
 from decimal import Decimal
+from typing import ClassVar
 
 from django.test import TestCase
 from django.utils import timezone
@@ -22,31 +23,36 @@ from hasta_la_vista_money.users.models import User
 class TestPrepareFunctions(TestCase):
     """Test cases for prepare module functions."""
 
-    def setUp(self) -> None:
-        """Set up test data."""
-        self.user = User.objects.create_user(
+    user: ClassVar[User]
+    account: ClassVar[Account]
+    expense_category: ClassVar[Category]
+    income_category: ClassVar[Category]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='testuser',
             password='testpass123',  # nosec B106: test-only password
         )
-
-        self.account = Account.objects.create(
-            user=self.user,
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Test Account',
             balance=Decimal('1000.00'),
             currency='RUB',
         )
-
-        self.expense_category = Category.objects.create(
+        cls.expense_category = Category.objects.create(
             name='Test Expense Category',
-            user=self.user,
+            user=cls.user,
             type=TransactionType.EXPENSE,
         )
-
-        self.income_category = Category.objects.create(
+        cls.income_category = Category.objects.create(
             name='Test Income Category',
-            user=self.user,
+            user=cls.user,
             type=TransactionType.INCOME,
         )
+
+    def setUp(self) -> None:
+        """Set up test data."""
 
     def test_collect_info_expense_with_data(self) -> None:
         """Test collect_info_expense with expense data."""

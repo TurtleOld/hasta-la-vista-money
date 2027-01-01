@@ -7,7 +7,7 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from hashlib import sha256
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
@@ -102,21 +102,25 @@ class TestBankStatementUploadView(TestCase):
 
     fixtures: list[str] = ['users.yaml']
 
-    def setUp(self) -> None:
-        """Set up test data."""
-        self.user: User = User.objects.get(pk=1)
-        self.client: Client = Client()
-        self.client.force_login(self.user)
-        self.faker: Faker = Faker()
+    user: ClassVar[User]
+    account: ClassVar[Account]
 
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.get(pk=1)
         # Create a test account
-        self.account = Account.objects.create(
-            user=self.user,
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Тестовый счет',
             balance=Decimal('1000.00'),
             currency='RUB',
         )
 
+    def setUp(self) -> None:
+        """Set up test data."""
+        self.client: Client = Client()
+        self.client.force_login(self.user)
+        self.faker: Faker = Faker()
         self.upload_url = reverse('finance_account:bank_statement_upload')
 
     def test_get_upload_page(self) -> None:
@@ -484,19 +488,25 @@ class TestBankStatementUploadStatusView(TestCase):
 
     fixtures: list[str] = ['users.yaml']
 
-    def setUp(self) -> None:
-        """Set up test data."""
-        self.user: User = User.objects.get(pk=1)
-        self.other_user: User = User.objects.get(pk=2)
-        self.client: Client = Client()
-        self.client.force_login(self.user)
+    user: ClassVar[User]
+    other_user: ClassVar[User]
+    account: ClassVar[Account]
 
-        self.account = Account.objects.create(
-            user=self.user,
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.get(pk=1)
+        cls.other_user = User.objects.get(pk=2)
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Тестовый счет',
             balance=Decimal('1000.00'),
             currency='RUB',
         )
+
+    def setUp(self) -> None:
+        """Set up test data."""
+        self.client: Client = Client()
+        self.client.force_login(self.user)
 
     def test_get_status_pending(self) -> None:
         """Test getting status of pending upload."""
@@ -747,55 +757,66 @@ class TestBankStatementUploadStatusView(TestCase):
 class TestBankStatementReconciliationView(TestCase):
     fixtures: list[str] = ['users.yaml']
 
-    def setUp(self) -> None:
-        self.user: User = User.objects.get(pk=1)
-        self.other_user: User = User.objects.get(pk=2)
-        self.client = Client()
-        self.client.force_login(self.user)
-        self.account = Account.objects.create(
-            user=self.user,
+    user: ClassVar[User]
+    other_user: ClassVar[User]
+    account: ClassVar[Account]
+    category: ClassVar[Category]
+    candidate: ClassVar[Transaction]
+    upload: ClassVar[BankStatementUpload]
+    row: ClassVar[BankStatementRow]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.get(pk=1)
+        cls.other_user = User.objects.get(pk=2)
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Основной',
             balance=Decimal('1000.00'),
             currency='RUB',
         )
-        self.category = Category.objects.create(
-            user=self.user,
+        cls.category = Category.objects.create(
+            user=cls.user,
             name='Транспорт',
             type=TransactionType.EXPENSE,
         )
-        self.candidate = Transaction.objects.create(
-            user=self.user,
-            account=self.account,
-            category=self.category,
+        cls.candidate = Transaction.objects.create(
+            user=cls.user,
+            account=cls.account,
+            category=cls.category,
             type=TransactionType.EXPENSE,
             amount=Decimal('120.00'),
             date=timezone.now(),
         )
-        self.upload = BankStatementUpload.objects.create(
-            user=self.user,
-            account=self.account,
+        cls.upload = BankStatementUpload.objects.create(
+            user=cls.user,
+            account=cls.account,
             pdf_file='bank_statements/reconciliation.pdf',
             status=BankStatementUpload.Status.AWAITING_CONFIRMATION,
             total_transactions=1,
         )
-        self.row = BankStatementRow.objects.create(
-            upload=self.upload,
+        cls.row = BankStatementRow.objects.create(
+            upload=cls.upload,
             transaction_type=TransactionType.EXPENSE,
-            transaction_date=self.candidate.date,
+            transaction_date=cls.candidate.date,
             amount=Decimal('120.00'),
             description='Такси',
             candidate_description='Такси по городу',
             suggested_category='Поездки',
             source_ref='new-source',
             source_row_position=0,
-            candidate=self.candidate,
+            candidate=cls.candidate,
         )
         BankStatementCandidate.objects.create(
-            row=self.row,
-            transaction=self.candidate,
+            row=cls.row,
+            transaction=cls.candidate,
             description='Такси по городу',
             rank=0,
         )
+
+    def setUp(self) -> None:
+        self.client = Client()
+        self.client.force_login(self.user)
 
     def assert_retention_payload_scrubbed(
         self,
@@ -3216,16 +3237,22 @@ class TestBankStatementReconciliationView(TestCase):
 class TestBankStatementUploadHistory(TestCase):
     fixtures: list[str] = ['users.yaml']
 
-    def setUp(self) -> None:
-        self.user: User = User.objects.get(pk=1)
-        self.client = Client()
-        self.client.force_login(self.user)
-        self.account = Account.objects.create(
-            user=self.user,
+    user: ClassVar[User]
+    account: ClassVar[Account]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.get(pk=1)
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Основной',
             balance=Decimal('1000.00'),
             currency='RUB',
         )
+
+    def setUp(self) -> None:
+        self.client = Client()
+        self.client.force_login(self.user)
 
     def test_upload_page_lists_history_and_unfinished_review_link(self) -> None:
         pending = BankStatementUpload.objects.create(
@@ -3645,17 +3672,22 @@ class TestProcessBankStatementTask(TestCase):
 
     fixtures: list[str] = ['users.yaml']
 
-    def setUp(self) -> None:
-        """Set up test data."""
-        self.user: User = User.objects.get(pk=1)
-        self.faker = Faker()
+    user: ClassVar[User]
+    account: ClassVar[Account]
 
-        self.account = Account.objects.create(
-            user=self.user,
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.get(pk=1)
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Тестовый счет',
             balance=Decimal('1000.00'),
             currency='RUB',
         )
+
+    def setUp(self) -> None:
+        """Set up test data."""
+        self.faker = Faker()
 
     def _generate_random_transactions(
         self,
@@ -3840,15 +3872,21 @@ class TestBankStatementUploadModel(TestCase):
 
     fixtures: list[str] = ['users.yaml']
 
-    def setUp(self) -> None:
-        """Set up test data."""
-        self.user: User = User.objects.get(pk=1)
-        self.account = Account.objects.create(
-            user=self.user,
+    user: ClassVar[User]
+    account: ClassVar[Account]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.get(pk=1)
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Тестовый счет',
             balance=Decimal('1000.00'),
             currency='RUB',
         )
+
+    def setUp(self) -> None:
+        """Set up test data."""
 
     def test_create_upload_record(self) -> None:
         """Test creating upload record."""
@@ -5018,15 +5056,21 @@ class TestBankStatementProcessIntegration(TestCase):
 
     fixtures: list[str] = ['users.yaml']
 
-    def setUp(self) -> None:
-        """Set up test data."""
-        self.user: User = User.objects.get(pk=1)
-        self.account = Account.objects.create(
-            user=self.user,
+    user: ClassVar[User]
+    account: ClassVar[Account]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.get(pk=1)
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Тестовый счет',
             balance=Decimal('1000.00'),
             currency='RUB',
         )
+
+    def setUp(self) -> None:
+        """Set up test data."""
 
     def _create_upload(
         self,
@@ -5495,15 +5539,21 @@ class TestBankStatementEdgeCases(TestCase):
 
     fixtures: list[str] = ['users.yaml']
 
-    def setUp(self) -> None:
-        """Set up test data."""
-        self.user: User = User.objects.get(pk=1)
-        self.account = Account.objects.create(
-            user=self.user,
+    user: ClassVar[User]
+    account: ClassVar[Account]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.get(pk=1)
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Тестовый счет',
             balance=Decimal('1000.00'),
             currency='RUB',
         )
+
+    def setUp(self) -> None:
+        """Set up test data."""
 
     def test_extract_date_out_of_range_year(self) -> None:
         """Test extracting date with year out of range."""
@@ -7388,10 +7438,14 @@ class TestProcessBankStatementTaskIntegration(TestCase):
 
     fixtures: list[str] = ['users.yaml']
 
-    def setUp(self) -> None:
-        self.user: User = User.objects.get(pk=1)
-        self.account = Account.objects.create(
-            user=self.user,
+    user: ClassVar[User]
+    account: ClassVar[Account]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.get(pk=1)
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Тест сверки',
             balance=Decimal('10000.00'),
             currency='RUB',
@@ -8286,14 +8340,20 @@ class StatementCalendarDateRuleTest(TestCase):
 
     fixtures: list[str] = ['users.yaml']
 
-    def setUp(self) -> None:
-        self.user: User = User.objects.get(pk=1)
-        self.account = Account.objects.create(
-            user=self.user,
+    user: ClassVar[User]
+    account: ClassVar[Account]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.get(pk=1)
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Правило даты',
             balance=Decimal('1000.00'),
             currency='RUB',
         )
+
+    def setUp(self) -> None:
         self.moment = datetime(2026, 2, 1, 12, 34, tzinfo=UTC)
         self.service = (
             ApplicationContainer().users.bank_statement_import_service()
@@ -8785,14 +8845,20 @@ class TestOzonBankStatement(TestCase):
 
     fixtures: list[str] = ['users.yaml']
 
-    def setUp(self) -> None:
-        self.user: User = User.objects.get(pk=1)
-        self.account = Account.objects.create(
-            user=self.user,
+    user: ClassVar[User]
+    account: ClassVar[Account]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.get(pk=1)
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Ozon',
             balance=Decimal('10000.00'),
             currency='RUB',
         )
+
+    def setUp(self) -> None:
         with tempfile.NamedTemporaryFile(
             mode='wb',
             suffix='.pdf',
@@ -9528,15 +9594,21 @@ class TestBankStatementImportReliability(TestCase):
 
     fixtures: list[str] = ['users.yaml']
 
-    def setUp(self) -> None:
-        """Set up test data."""
-        self.user: User = User.objects.get(pk=1)
-        self.account = Account.objects.create(
-            user=self.user,
+    user: ClassVar[User]
+    account: ClassVar[Account]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.get(pk=1)
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Тестовый счет',
             balance=Decimal('1000.00'),
             currency='RUB',
         )
+
+    def setUp(self) -> None:
+        """Set up test data."""
         self.client = Client()
         self.client.force_login(self.user)
 
@@ -14107,10 +14179,14 @@ class TestStatementBankVerification(TestCase):
     NUMBER = '40817810099910004312'
     OTHER_NUMBER = '40817810099910004313'
 
-    def setUp(self) -> None:
-        self.user: User = User.objects.get(pk=1)
-        self.account = Account.objects.create(
-            user=self.user,
+    user: ClassVar[User]
+    account: ClassVar[Account]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.get(pk=1)
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Счёт по умолчанию',
             balance=Decimal('10000.00'),
             currency='RUB',

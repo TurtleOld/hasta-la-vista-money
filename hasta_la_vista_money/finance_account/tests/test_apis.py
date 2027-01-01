@@ -1,6 +1,7 @@
 """Tests for finance account APIs."""
 
 from decimal import Decimal
+from typing import ClassVar
 
 from django.test import TestCase
 from django.urls import reverse
@@ -20,23 +21,30 @@ from hasta_la_vista_money.users.models import User
 class TestAccountAPI(TestCase):
     """Test cases for Account API endpoints."""
 
-    def setUp(self) -> None:
-        """Set up test data."""
-        self.client = APIClient()
-        self.user = User.objects.create_user(
+    user: ClassVar[User]
+    bank: ClassVar[Bank]
+    account: ClassVar[Account]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='testuser',
             password='testpass123',  # nosec B106: test-only password
         )
-        self.bank = Bank.objects.get(code='SBERBANK')
-        self.refresh = RefreshToken.for_user(self.user)
-        self.access_token = str(self.refresh.access_token)
-        self.account = Account.objects.create(
-            user=self.user,
+        cls.bank = Bank.objects.get(code='SBERBANK')
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Test Account',
             balance=Decimal('1000.00'),
             currency='RUB',
-            bank=self.bank,
+            bank=cls.bank,
         )
+
+    def setUp(self) -> None:
+        """Set up test data."""
+        self.client = APIClient()
+        self.refresh = RefreshToken.for_user(self.user)
+        self.access_token = str(self.refresh.access_token)
 
     def test_account_api_list_authenticated(self) -> None:
         """Test account API list endpoint for authenticated user."""
