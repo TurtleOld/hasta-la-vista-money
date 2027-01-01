@@ -1,8 +1,8 @@
-from collections.abc import Generator
+from collections import defaultdict
 from typing import TYPE_CHECKING, Any, Protocol, cast
 
 from django.contrib import messages
-from django.db.models import Model, ProtectedError, QuerySet
+from django.db.models import ProtectedError, QuerySet
 from django.http import HttpResponseRedirect
 from django.shortcuts import redirect
 from django.urls import reverse_lazy
@@ -15,35 +15,94 @@ if TYPE_CHECKING:
     from django.http import HttpRequest, HttpResponse
 
 
+CATEGORY_CHOICE_INDENT = '\u00a0\u00a0\u00a0'
+
+
+def format_category_choice_label(name: str, level: int) -> str:
+    """Format a category label with a non-breaking tree indent."""
+    if level <= 0:
+        return name
+    return f'{CATEGORY_CHOICE_INDENT * level}\u21b3 {name}'
+
+
+def _category_tree_index(
+    categories: list[Any],
+) -> tuple[list[Any], dict[Any, list[Any]]]:
+    by_id = {category.pk: category for category in categories}
+    children: dict[Any, list[Any]] = defaultdict(list)
+    roots: list[Any] = []
+    for category in categories:
+        parent_id = category.parent_category_id
+        if (
+            parent_id is None
+            or parent_id not in by_id
+            or parent_id == category.pk
+        ):
+            roots.append(category)
+        else:
+            children[parent_id].append(category)
+    return roots, children
+
+
+def _category_tree_nodes(
+    categories: list[Any],
+    max_level: int,
+) -> list[tuple[Any, int]]:
+    roots, children = _category_tree_index(categories)
+    nodes: list[tuple[Any, int]] = []
+    visited: set[Any] = set()
+
+    def walk(start: Any) -> None:
+        stack: list[tuple[Any, int]] = [(start, 0)]
+        while stack:
+            category, level = stack.pop()
+            if category.pk in visited:
+                continue
+            visited.add(category.pk)
+            nodes.append((category, min(level, max_level)))
+            stack.extend(
+                (child, level + 1)
+                for child in reversed(children.get(category.pk, []))
+            )
+
+    for root in roots:
+        walk(root)
+    for category in categories:
+        if category.pk not in visited:
+            walk(category)
+    return nodes
+
+
 def get_category_choices(
     queryset: QuerySet[Any],
-    parent: Model | None = None,
-    level: int = 0,
-    max_level: int = 2,
-) -> Generator[tuple[Any, str], None, None]:
-    """Generate category choices for form.
+    max_level: int = 3,
+) -> list[tuple[Any, str]]:
+    """Build hierarchical category choices in one database query."""
+    categories = list(queryset.order_by('name'))
+    return [
+        (
+            category.pk,
+            format_category_choice_label(str(category.name), level),
+        )
+        for category, level in _category_tree_nodes(categories, max_level)
+    ]
 
-    Creates hierarchical category choices with indentation to show
-    parent-child relationships.
 
-    Args:
-        queryset: QuerySet of category models.
-        parent: Parent category (None for root level).
-        level: Current nesting level.
-        max_level: Maximum nesting depth.
-
-    Yields:
-        Tuples of (category_id, formatted_name) with indentation.
-    """
-    for category in queryset.filter(parent_category=parent):
-        yield (category.pk, f'{"  >" * level} {category.name}')
-        if level < max_level - 1:
-            yield from get_category_choices(
-                queryset,
-                parent=category,
-                level=level + 1,
-                max_level=max_level,
-            )
+def get_category_display_list(
+    queryset: QuerySet[Any],
+    max_level: int = 3,
+) -> list[Any]:
+    """Return categories in tree order with a display label attached."""
+    categories = list(queryset.order_by('name'))
+    result: list[Any] = []
+    for category, level in _category_tree_nodes(categories, max_level):
+        category.display_name = format_category_choice_label(
+            str(category.name),
+            level,
+        )
+        category.display_level = level
+        result.append(category)
+    return result
 
 
 class DeleteObjectMixin:
@@ -169,11 +228,9 @@ class CategoryChoicesMixin:
         if queryset_to_use is not None:
             if self.field in form_self.fields:
                 form_self.fields[self.field].queryset = queryset_to_use
-            category_choices = list(
-                get_category_choices(
-                    queryset=queryset_to_use,
-                    max_level=depth or 2,
-                ),
+            category_choices = get_category_choices(
+                queryset=queryset_to_use,
+                max_level=depth or 3,
             )
             empty_label = getattr(field_obj, 'empty_label', None)
             category_choices.insert(0, ('', empty_label or '----------'))

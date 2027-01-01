@@ -85,6 +85,57 @@ class CategoryCRUDViewsTest(TestCase):
         category.refresh_from_db()
         self.assertEqual(category.name, 'Новое')
 
+    def test_update_form_excludes_descendants_from_parent_choices(self) -> None:
+        category = Category.objects.create(
+            user=self.user,
+            name='Корень',
+            type=TransactionType.EXPENSE,
+        )
+        child = Category.objects.create(
+            user=self.user,
+            name='Ребёнок',
+            type=TransactionType.EXPENSE,
+            parent_category=category,
+        )
+        unrelated = Category.objects.create(
+            user=self.user,
+            name='Другая ветка',
+            type=TransactionType.EXPENSE,
+        )
+        response = self.client.get(
+            reverse('transactions:update_category', args=[category.pk]),
+        )
+        self.assertEqual(response.status_code, 200)
+        queryset = response.context['form'].fields['parent_category'].queryset
+        self.assertNotIn(category, queryset)
+        self.assertNotIn(child, queryset)
+        self.assertIn(unrelated, queryset)
+
+    def test_update_post_rejects_descendant_parent(self) -> None:
+        category = Category.objects.create(
+            user=self.user,
+            name='Корень',
+            type=TransactionType.EXPENSE,
+        )
+        child = Category.objects.create(
+            user=self.user,
+            name='Ребёнок',
+            type=TransactionType.EXPENSE,
+            parent_category=category,
+        )
+        response = self.client.post(
+            reverse('transactions:update_category', args=[category.pk]),
+            data={
+                'name': category.name,
+                'type': 'expense',
+                'parent_category': child.pk,
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        category.refresh_from_db()
+        self.assertIsNone(category.parent_category)
+        self.assertIn('parent_category', response.context['form'].errors)
+
     def test_update_get_htmx_renders_inline_form(self) -> None:
         category = Category.objects.create(
             user=self.user,
