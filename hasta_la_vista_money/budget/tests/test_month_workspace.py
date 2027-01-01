@@ -156,6 +156,17 @@ class MonthWorkspaceViewTest(TestCase):
         self.assertContains(response, 'month=2026-01')
         self.assertContains(response, 'month=2026-03')
 
+    def test_month_tab_handles_max_month(self) -> None:
+        response = self.client.get(
+            reverse('budget:list'),
+            {'month': '9999-12'},
+        )
+
+        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+        self.assertEqual(response.context['month'], date(9999, 12, 1))
+        self.assertEqual(response.context['prev_month'], date(9999, 11, 1))
+        self.assertIsNone(response.context['next_month'])
+
     def test_invalid_month_falls_back_to_current_month(self) -> None:
         current_month = timezone.localdate().replace(day=1)
 

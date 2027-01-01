@@ -80,19 +80,34 @@ class DepositMovementSource:
         movements: list[FinancialMovement] = []
         for event in events:
             sign = -1 if event.reversal_of_id else 1
-            delta = Decimal('0.00')
-            if event.source_account_id in account_ids:
-                delta -= event.amount
-            if event.destination_account_id in account_ids:
-                delta += event.amount
+            contributions: list[tuple[int, Decimal]] = []
+            if (
+                event.source_account_id is not None
+                and event.source_account_id in account_ids
+            ):
+                contributions.append(
+                    (event.source_account_id, -event.amount * sign),
+                )
+            if (
+                event.destination_account_id is not None
+                and event.destination_account_id in account_ids
+            ):
+                contributions.append(
+                    (event.destination_account_id, event.amount * sign),
+                )
             if event.deposit.account_id in account_ids:
-                delta += _deposit_account_delta(event)
-            if delta:
+                deposit_delta = _deposit_account_delta(event) * sign
+                if deposit_delta:
+                    contributions.append(
+                        (event.deposit.account_id, deposit_delta),
+                    )
+            for account_id, delta in contributions:
                 movements.append(
                     FinancialMovement(
                         effective_on=event.effective_on,
-                        delta=delta * sign,
+                        delta=delta,
                         description=event.get_type_display(),
+                        account_id=account_id,
                     ),
                 )
         return movements
@@ -102,20 +117,38 @@ class DepositMovementSource:
         account_ids: set[int],
         since: date,
     ) -> list[FinancialMovement]:
-        capitalized_on_own_account = DepositCapitalizationEvent.objects.filter(
-            deposit__account_id__in=account_ids,
-            destination=DepositCapitalizationEvent.Destination.CAPITALIZATION,
-            posting_on__gte=since,
+        capitalized_on_own_account = (
+            DepositCapitalizationEvent.objects.select_related('deposit').filter(
+                deposit__account_id__in=account_ids,
+                destination=(
+                    DepositCapitalizationEvent.Destination.CAPITALIZATION
+                ),
+                posting_on__gte=since,
+            )
         )
-        paid_to_own_account = DepositCapitalizationEvent.objects.filter(
+        paid_to_own_account = DepositCapitalizationEvent.objects.select_related(
+            'deposit',
+        ).filter(
             destination_account_id__in=account_ids,
             posting_on__gte=since,
         )
-        return [
+        own_movements = [
             FinancialMovement(
                 effective_on=event.posting_on,
                 delta=-event.net if event.reversal_of_id else event.net,
                 description=_('Капитализация процентов'),
+                account_id=event.deposit.account_id,
             )
-            for event in (*capitalized_on_own_account, *paid_to_own_account)
+            for event in capitalized_on_own_account
         ]
+        paid_movements = [
+            FinancialMovement(
+                effective_on=event.posting_on,
+                delta=-event.net if event.reversal_of_id else event.net,
+                description=_('Капитализация процентов'),
+                account_id=event.destination_account_id,
+            )
+            for event in paid_to_own_account
+            if event.destination_account_id is not None
+        ]
+        return [*own_movements, *paid_movements]

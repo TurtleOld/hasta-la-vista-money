@@ -17,6 +17,7 @@
             <input type="hidden" name="owner" value="{{ selected_owner }}">
             <input type="hidden" name="currency" value="{{ analytics_currency.currency }}">
             <button
+                id="budget-mandatory-toggle-{{ item.category_id }}"
                 type="submit"
                 class="budget-mandatory-toggle{% if item.is_mandatory %} is-mandatory{% endif %}"
                 aria-pressed="{% if item.is_mandatory %}true{% else %}false{% endif %}"

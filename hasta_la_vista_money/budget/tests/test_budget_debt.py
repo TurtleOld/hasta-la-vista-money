@@ -1,7 +1,7 @@
 """Tests for debt plans and the month debt section."""
 
 import threading
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any, cast
 from unittest import mock
@@ -11,10 +11,12 @@ from django.core.exceptions import ValidationError
 from django.db import (
     IntegrityError,
     close_old_connections,
+    connection,
     connections,
     transaction,
 )
 from django.test import TestCase, TransactionTestCase
+from django.test.utils import CaptureQueriesContext
 from django.urls import resolve, reverse
 from django.utils import timezone
 
@@ -32,6 +34,7 @@ from hasta_la_vista_money.loan.models import (
     PaymentMakeLoan,
     PaymentSchedule,
 )
+from hasta_la_vista_money.receipts.models import Receipt, Seller
 from hasta_la_vista_money.transactions.models import (
     Category,
     Transaction,
@@ -880,6 +883,278 @@ class MonthDebtServiceTest(TestCase):
         self.assertEqual(data['debts'][0]['plan'], Decimal('700.00'))
         self.assertTrue(data['debts'][0]['has_manual_plan'])
 
+    def test_receipt_purchase_consumes_repayment_before_budget_purchase(
+        self,
+    ) -> None:
+        card = Account.objects.create(
+            user=self.user,
+            name_account='Receipt card',
+            type_account=constants.ACCOUNT_TYPE_CREDIT_CARD,
+            currency='RUB',
+            limit_credit=Decimal('100000.00'),
+            balance=Decimal('99900.00'),
+            bank=Bank.objects.get(code='SBERBANK'),
+        )
+        seller = Seller.objects.create(user=self.user, name_seller='Shop')
+        Receipt.objects.create(
+            user=self.user,
+            account=card,
+            seller=seller,
+            receipt_date=_moment(self.month, day=1),
+            operation_type=1,
+            total_sum=Decimal('100.00'),
+        )
+        Transaction.objects.create(
+            user=self.user,
+            account=card,
+            category=self.expense,
+            type=TransactionType.EXPENSE,
+            amount=Decimal('100.00'),
+            date=_moment(self.month, day=2),
+        )
+        Transaction.objects.create(
+            user=self.user,
+            account=self.account,
+            category=self.income,
+            type=TransactionType.INCOME,
+            amount=Decimal('1000.00'),
+            date=_moment(self.month, day=1),
+        )
+        TransferMoneyLog.objects.create(
+            user=self.user,
+            from_account=self.account,
+            to_account=card,
+            amount=Decimal('100.00'),
+            exchange_date=_moment(self.month, day=3),
+        )
+
+        data = self._month_budget()
+
+        self.assertEqual(data['expense_fact'], Decimal('100.00'))
+        self.assertEqual(data['debt_fact'], Decimal('100.00'))
+        self.assertEqual(data['free_balance_fact'], Decimal('800.00'))
+
+    def test_receipt_return_reduces_fifo_queue_before_repayment(
+        self,
+    ) -> None:
+        card = Account.objects.create(
+            user=self.user,
+            name_account='Return card',
+            type_account=constants.ACCOUNT_TYPE_CREDIT_CARD,
+            currency='RUB',
+            limit_credit=Decimal('100000.00'),
+            balance=Decimal('100000.00'),
+            bank=Bank.objects.get(code='SBERBANK'),
+        )
+        seller = Seller.objects.create(user=self.user, name_seller='Shop')
+        Receipt.objects.create(
+            user=self.user,
+            account=card,
+            seller=seller,
+            receipt_date=_moment(self.month, day=1),
+            operation_type=constants.RECEIPT_OPERATION_PURCHASE,
+            total_sum=Decimal('100.00'),
+        )
+        Receipt.objects.create(
+            user=self.user,
+            account=card,
+            seller=seller,
+            receipt_date=_moment(self.month, day=2),
+            operation_type=constants.RECEIPT_OPERATION_RETURN,
+            total_sum=Decimal('100.00'),
+        )
+        Transaction.objects.create(
+            user=self.user,
+            account=card,
+            category=self.expense,
+            type=TransactionType.EXPENSE,
+            amount=Decimal('100.00'),
+            date=_moment(self.month, day=3),
+        )
+        Transaction.objects.create(
+            user=self.user,
+            account=self.account,
+            category=self.income,
+            type=TransactionType.INCOME,
+            amount=Decimal('1000.00'),
+            date=_moment(self.month, day=1),
+        )
+        TransferMoneyLog.objects.create(
+            user=self.user,
+            from_account=self.account,
+            to_account=card,
+            amount=Decimal('100.00'),
+            exchange_date=_moment(self.month, day=4),
+        )
+
+        data = self._month_budget()
+
+        self.assertEqual(data['expense_fact'], Decimal('100.00'))
+        self.assertEqual(data['debt_fact'], Decimal('100.00'))
+        self.assertEqual(data['free_balance_fact'], Decimal('900.00'))
+
+    def test_fifo_uses_card_owner_local_month_bounds(self) -> None:
+        self.user.timezone_name = 'America/Los_Angeles'
+        self.user.save(update_fields=['timezone_name'])
+        card = Account.objects.create(
+            user=self.user,
+            name_account='Timezone card',
+            type_account=constants.ACCOUNT_TYPE_CREDIT_CARD,
+            currency='RUB',
+            limit_credit=Decimal('100000.00'),
+            balance=Decimal('100000.00'),
+            bank=Bank.objects.get(code='SBERBANK'),
+        )
+        self.month = date(2026, 10, 1)
+        Transaction.objects.create(
+            user=self.user,
+            account=card,
+            category=self.expense,
+            type=TransactionType.EXPENSE,
+            amount=Decimal('100.00'),
+            date=datetime(2026, 10, 1, 2, 0, tzinfo=UTC),
+        )
+        Transaction.objects.create(
+            user=self.user,
+            account=card,
+            category=self.expense,
+            type=TransactionType.EXPENSE,
+            amount=Decimal('100.00'),
+            date=datetime(2026, 10, 15, 12, 0, tzinfo=UTC),
+        )
+        Transaction.objects.create(
+            user=self.user,
+            account=self.account,
+            category=self.income,
+            type=TransactionType.INCOME,
+            amount=Decimal('1000.00'),
+            date=datetime(2026, 10, 15, 12, 0, tzinfo=UTC),
+        )
+        TransferMoneyLog.objects.create(
+            user=self.user,
+            from_account=self.account,
+            to_account=card,
+            amount=Decimal('200.00'),
+            exchange_date=datetime(2026, 10, 16, 12, 0, tzinfo=UTC),
+        )
+
+        data = self._month_budget()
+
+        self.assertEqual(data['expense_fact'], Decimal('100.00'))
+        self.assertEqual(data['debt_fact'], Decimal('200.00'))
+        self.assertEqual(data['free_balance_fact'], Decimal('800.00'))
+
+    def test_card_opening_debt_handles_minimum_month_boundary(self) -> None:
+        self.user.timezone_name = 'Europe/Moscow'
+        self.user.save(update_fields=['timezone_name'])
+        card = Account.objects.create(
+            user=self.user,
+            name_account='Minimum month card',
+            type_account=constants.ACCOUNT_TYPE_CREDIT_CARD,
+            currency='RUB',
+            limit_credit=Decimal('100000.00'),
+            balance=Decimal('99900.00'),
+            bank=Bank.objects.get(code='SBERBANK'),
+        )
+        self.month = date(1, 1, 1)
+        TransferMoneyLog.objects.create(
+            user=self.user,
+            from_account=self.account,
+            to_account=card,
+            amount=Decimal('100.00'),
+            exchange_date=datetime(1, 1, 10, 12, 0, tzinfo=UTC),
+        )
+
+        data = self._month_budget()
+
+        self.assertEqual(len(data['debts']), 1)
+        self.assertEqual(data['debt_fact'], Decimal('100.00'))
+
+    def test_debt_fact_and_fifo_share_card_owner_month_bounds(self) -> None:
+        self.user.timezone_name = 'Europe/Moscow'
+        self.user.save(update_fields=['timezone_name'])
+        member = User.objects.create_user(
+            username='debt-tz-member',
+            password='pass',  # nosec B106: test-only password
+            timezone_name='America/Los_Angeles',
+        )
+        group = Group.objects.create(name='Debt timezone family')
+        FamilyGroupMembership.objects.create(
+            group=group,
+            user=self.user,
+            role=FamilyGroupMembership.Role.OWNER,
+        )
+        FamilyGroupMembership.objects.create(group=group, user=member)
+        member_account = Account.objects.create(
+            user=member,
+            name_account='Member main',
+            currency='RUB',
+        )
+        card = Account.objects.create(
+            user=member,
+            name_account='Member card',
+            type_account=constants.ACCOUNT_TYPE_CREDIT_CARD,
+            currency='RUB',
+            limit_credit=Decimal('100000.00'),
+            balance=Decimal('99900.00'),
+            bank=Bank.objects.get(code='SBERBANK'),
+        )
+        self.month = date(2026, 11, 1)
+        TransferMoneyLog.objects.create(
+            user=member,
+            from_account=member_account,
+            to_account=card,
+            amount=Decimal('100.00'),
+            exchange_date=datetime(2026, 11, 1, 2, 0, tzinfo=UTC),
+        )
+
+        data = self._month_budget(users=[self.user, member], group=group)
+
+        self.assertEqual(len(data['debts']), 1)
+        self.assertEqual(data['debts'][0]['fact'], Decimal('0.00'))
+        self.assertEqual(data['debt_fact'], Decimal('0.00'))
+        self.assertEqual(data['free_balance_fact'], Decimal('0.00'))
+
+    def test_credit_card_query_count_does_not_grow_with_repayment_cards(
+        self,
+    ) -> None:
+        def make_card(name: str) -> Account:
+            card = Account.objects.create(
+                user=self.user,
+                name_account=name,
+                type_account=constants.ACCOUNT_TYPE_CREDIT_CARD,
+                currency='RUB',
+                limit_credit=Decimal('100000.00'),
+                balance=Decimal('100000.00'),
+                bank=Bank.objects.get(code='SBERBANK'),
+            )
+            Transaction.objects.create(
+                user=self.user,
+                account=card,
+                category=self.expense,
+                type=TransactionType.EXPENSE,
+                amount=Decimal('100.00'),
+                date=_moment(self.month, day=5),
+            )
+            TransferMoneyLog.objects.create(
+                user=self.user,
+                from_account=self.account,
+                to_account=card,
+                amount=Decimal('100.00'),
+                exchange_date=_moment(self.month, day=15),
+            )
+            return card
+
+        make_card('Card 1')
+        with CaptureQueriesContext(connection) as single_queries:
+            self._month_budget()
+
+        for index in (2, 3):
+            make_card(f'Card {index}')
+
+        with self.assertNumQueries(len(single_queries.captured_queries)):
+            self._month_budget()
+
     def test_family_scope_lists_member_debts(self) -> None:
         member = User.objects.create_user(
             username='debt-family-member',
@@ -1564,7 +1839,7 @@ class MonthDebtWorkspaceTest(TestCase):
         self.assertIn('900.00 RUB', free_html)
         self.assertNotIn('800.00 RUB', free_html)
 
-    def test_free_balance_plan_deficit_is_highlighted(self) -> None:
+    def test_free_balance_plan_deficit_does_not_drive_highlight(self) -> None:
         self._loan_schedule()
         Budget.objects.create(
             user=self.user,
@@ -1579,6 +1854,49 @@ class MonthDebtWorkspaceTest(TestCase):
             period=self.month,
             currency='RUB',
             amount_limit=Decimal('2000.00'),
+        )
+
+        response = self.client.get(
+            reverse('budget:list'),
+            {'month': '2026-02'},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        content = response.content.decode()
+        free_start = content.index('id="budget-summary-free"')
+        free_end = content.index('</article>', free_start)
+        free_html = content[free_start:free_end]
+        self.assertIn('budget-positive', free_html)
+        self.assertNotIn('budget-negative', free_html)
+
+    def test_free_balance_fact_deficit_is_highlighted(self) -> None:
+        self._loan_schedule()
+        income = Category.objects.create(
+            user=self.user,
+            name='Salary',
+            type=TransactionType.INCOME,
+        )
+        Budget.objects.create(
+            user=self.user,
+            category=income,
+            period=self.month,
+            currency='RUB',
+            amount_limit=Decimal('10000.00'),
+        )
+        Budget.objects.create(
+            user=self.user,
+            category=self.root,
+            period=self.month,
+            currency='RUB',
+            amount_limit=Decimal('1000.00'),
+        )
+        Transaction.objects.create(
+            user=self.user,
+            account=self.account,
+            category=self.root,
+            type=TransactionType.EXPENSE,
+            amount=Decimal('2000.00'),
+            date=_moment(self.month),
         )
 
         response = self.client.get(

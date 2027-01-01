@@ -1,22 +1,24 @@
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
+from typing import cast
 from unittest import mock
 
-from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
 from config.containers import ApplicationContainer
 from hasta_la_vista_money.budget.models import Budget
+from hasta_la_vista_money.budget.services.budget import MonthBudgetDict
+from hasta_la_vista_money.core.timezones import user_month_bounds
 from hasta_la_vista_money.finance_account.models import Account
 from hasta_la_vista_money.transactions.models import (
     Category,
     Transaction,
     TransactionType,
 )
-
-User = get_user_model()
+from hasta_la_vista_money.users.models import FamilyGroupMembership, User
 
 TODAY = date(2026, 2, 10)
 CURRENT_MONTH = date(2026, 2, 1)
@@ -376,3 +378,142 @@ class BudgetPaceViewTest(TestCase):
             r'<section[^>]*id="budget-summary"[^>]*hx-swap-oob="true"',
         )
         self.assertIn('~15.79 RUB/день · 19 дн.', content)
+
+
+class BudgetPaceFamilyTimezoneTest(TestCase):
+    def setUp(self) -> None:
+        self.moscow = User.objects.create_user(
+            username='pace-tz-moscow',
+            password='pass',  # nosec B106: test-only password
+            timezone_name='Europe/Moscow',
+        )
+        self.la = User.objects.create_user(
+            username='pace-tz-la',
+            password='pass',  # nosec B106: test-only password
+            timezone_name='America/Los_Angeles',
+        )
+        self.group = Group.objects.create(name='Pace timezone family')
+        FamilyGroupMembership.objects.create(
+            group=self.group,
+            user=self.moscow,
+            role=FamilyGroupMembership.Role.OWNER,
+        )
+        FamilyGroupMembership.objects.create(group=self.group, user=self.la)
+        self.account = Account.objects.create(
+            user=self.moscow,
+            name_account='Moscow card',
+            currency='RUB',
+        )
+        self.category = Category.objects.create(
+            user=self.moscow,
+            name='Food',
+            type=TransactionType.EXPENSE,
+        )
+        self.service = ApplicationContainer().budget.budget_service()
+        self.rule = ApplicationContainer().notifications.budget_limit_rule()
+
+    def _month_budget(self, user: User) -> MonthBudgetDict:
+        return cast(
+            'MonthBudgetDict',
+            self.service.get_month_budget(
+                user=user,
+                month=date(2026, 10, 1),
+                currency='RUB',
+                users=[self.moscow, self.la],
+                group=self.group,
+                family_scope=True,
+            ),
+        )
+
+    def test_family_burn_rate_uses_category_owner_timezone(self) -> None:
+        Budget.objects.create(
+            user=self.moscow,
+            category=self.category,
+            period=date(2026, 10, 1),
+            currency='RUB',
+            amount_limit=Decimal('1000.00'),
+            alert_threshold=80,
+        )
+        Transaction.objects.create(
+            user=self.moscow,
+            account=self.account,
+            category=self.category,
+            type=TransactionType.EXPENSE,
+            amount=Decimal('550.00'),
+            date=datetime(2026, 10, 5, 12, 0, tzinfo=UTC),
+        )
+        now = datetime(2026, 10, 5, 23, 0, tzinfo=UTC)
+
+        with mock.patch(
+            'hasta_la_vista_money.core.timezones.timezone.now',
+            return_value=now,
+        ):
+            data = self._month_budget(self.la)
+
+        node = data['flexible_categories'][0]
+        self.assertEqual(node['category_id'], self.category.pk)
+        self.assertTrue(node['is_fast_pace'])
+        self.assertEqual(node['daily_allowance'], Decimal('17.31'))
+
+        results = self.rule.evaluate(
+            [self.la, self.moscow],
+            mock.MagicMock(),
+            date(2026, 10, 5),
+            now=now,
+            is_family=True,
+        )
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0].payload['state'], 'burn_rate')
+
+    def test_family_category_fact_uses_owner_local_month_bounds(self) -> None:
+        Budget.objects.create(
+            user=self.moscow,
+            category=self.category,
+            period=date(2026, 10, 1),
+            currency='RUB',
+            amount_limit=Decimal('1000.00'),
+            alert_threshold=80,
+        )
+        Transaction.objects.create(
+            user=self.moscow,
+            account=self.account,
+            category=self.category,
+            type=TransactionType.EXPENSE,
+            amount=Decimal('550.00'),
+            date=datetime(2026, 10, 1, 2, 0, tzinfo=UTC),
+        )
+        Transaction.objects.create(
+            user=self.moscow,
+            account=self.account,
+            category=self.category,
+            type=TransactionType.EXPENSE,
+            amount=Decimal('850.00'),
+            date=datetime(2026, 10, 15, 12, 0, tzinfo=UTC),
+        )
+        self.moscow.timezone_name = 'America/Los_Angeles'
+        self.moscow.save(update_fields=['timezone_name'])
+        now = datetime(2026, 10, 15, 12, 0, tzinfo=UTC)
+
+        with mock.patch(
+            'hasta_la_vista_money.core.timezones.timezone.now',
+            return_value=now,
+        ):
+            data = self._month_budget(self.la)
+
+        self.assertEqual(data['expense_fact'], Decimal('850.00'))
+        results = self.rule.evaluate(
+            [self.la, self.moscow],
+            mock.MagicMock(),
+            date(2026, 10, 15),
+            now=now,
+            is_family=True,
+        )
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0].payload['fact'], '850.00')
+
+    def test_user_month_bounds_clamps_lower_boundary_in_moscow(self) -> None:
+        start, end = user_month_bounds(self.moscow, date(1, 1, 1))
+
+        self.assertEqual(start, datetime.min.replace(tzinfo=UTC))
+        self.assertEqual((end.year, end.month, end.day), (1, 1, 31))
+        self.assertGreater(end, start)
