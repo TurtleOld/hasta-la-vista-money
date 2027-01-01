@@ -5,6 +5,8 @@ listing, creation, editing, deletion, and money transfer operations. Includes
 comprehensive error handling, user authentication, and AJAX support.
 """
 
+from calendar import monthrange
+from collections import defaultdict
 from collections.abc import Callable, Iterable, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, field
@@ -55,7 +57,11 @@ from hasta_la_vista_money.constants import (
     RECEIPT_OPERATION_PURCHASE,
 )
 from hasta_la_vista_money.core.ids import positive_int
-from hasta_la_vista_money.core.timezones import local_date
+from hasta_la_vista_money.core.timezones import (
+    local_date,
+    user_month_bounds,
+    user_timezone,
+)
 from hasta_la_vista_money.custom_mixin import (
     get_category_choices,
     get_category_display_list,
@@ -68,6 +74,7 @@ from hasta_la_vista_money.deposits.models import (
 from hasta_la_vista_money.finance_account.analytics_currency import (
     get_analytics_currency,
 )
+from hasta_la_vista_money.finance_account.currencies import currency_choices
 from hasta_la_vista_money.finance_account.forms import (
     AddAccountForm,
     BalanceAdjustmentForm,
@@ -238,6 +245,7 @@ class FinancesFilter:
     date_to: date | None = None
     q: str = ''
     group_id: str = 'my'
+    currency: str = ''
     page: int = 1
 
     @classmethod
@@ -256,6 +264,9 @@ class FinancesFilter:
 
         date_from = _parse_filter_date(date_from_raw)
         date_to = _parse_filter_date(date_to_raw)
+        currency_raw = query.get('currency', '').strip().upper()
+        valid_currencies = {code for code, _ in currency_choices()}
+        currency = currency_raw if currency_raw in valid_currencies else ''
 
         return cls(
             type=query.get('type', 'all'),
@@ -271,6 +282,7 @@ class FinancesFilter:
             date_to=date_to,
             q=query.get('q', '').strip(),
             group_id=query.get('group_id', 'my'),
+            currency=currency,
             page=int(query.get('page', '1') or 1),
         )
 
@@ -300,13 +312,15 @@ class FinancesFilter:
             or self.date_from
             or self.date_to
             or self.q
-            or self.group_id != 'my',
+            or self.group_id != 'my'
+            or bool(self.currency),
         )
 
-    @property
-    def query_string(self) -> str:
-        """Return URL-encoded filter parameters without page."""
-
+    def _query_params(
+        self,
+        *,
+        include_currency: bool = True,
+    ) -> list[tuple[str, str | int | Decimal]]:
         params: list[tuple[str, str | int | Decimal]] = []
         if self.type != 'all':
             params.append(('type', self.type))
@@ -314,6 +328,8 @@ class FinancesFilter:
             params.append(('period', self.period))
         if self.group_id != 'my':
             params.append(('group_id', self.group_id))
+        if include_currency and self.currency:
+            params.append(('currency', self.currency))
         params.extend(
             ('account', account_id) for account_id in self.account_ids
         )
@@ -342,7 +358,19 @@ class FinancesFilter:
             )
         if self.q:
             params.append(('q', self.q))
-        return urlencode(params)
+        return params
+
+    @property
+    def query_string(self) -> str:
+        """Return URL-encoded filter parameters without page."""
+
+        return urlencode(self._query_params(include_currency=True))
+
+    @property
+    def query_string_without_currency(self) -> str:
+        """Return URL-encoded filter parameters without currency and page."""
+
+        return urlencode(self._query_params(include_currency=False))
 
     @property
     def period_label(self) -> str:
@@ -1423,6 +1451,25 @@ def _finances_transactions(
     return feed[: len(feed)]
 
 
+def _apply_owner_month_filter(
+    queryset: QuerySet[Transaction],
+    users: list[User],
+    month: date,
+) -> QuerySet[Transaction]:
+    users_by_tz: dict[Any, list[User]] = defaultdict(list)
+    for member in users:
+        users_by_tz[user_timezone(member)].append(member)
+    date_q = models.Q()
+    for members in users_by_tz.values():
+        start, end = user_month_bounds(members[0], month)
+        date_q |= models.Q(
+            user_id__in=[member.pk for member in members],
+            date__gte=start,
+            date__lt=end,
+        )
+    return queryset.filter(date_q)
+
+
 def _typed_sources(
     current_user: User,
     users: list[User],
@@ -1433,7 +1480,8 @@ def _typed_sources(
         user__in=users,
         type=type_value,
     )
-    queryset = _apply_date_filter(queryset, 'date', finances_filter)
+    if finances_filter.currency:
+        queryset = queryset.filter(account__currency=finances_filter.currency)
     if finances_filter.account_ids:
         queryset = queryset.filter(account_id__in=finances_filter.account_ids)
     category_ids = _category_ids(
@@ -1444,6 +1492,25 @@ def _typed_sources(
         queryset = queryset.filter(category_id__in=category_ids)
     elif finances_filter.category_keys:
         return []
+    date_from = finances_filter.date_from
+    date_to = finances_filter.date_to
+    is_full_month = (
+        date_from is not None
+        and date_to is not None
+        and date_from.day == 1
+        and date_to.year == date_from.year
+        and date_to.month == date_from.month
+        and date_to.day == monthrange(date_from.year, date_from.month)[1]
+    )
+    if (
+        finances_filter.currency
+        and category_ids
+        and is_full_month
+        and date_from is not None
+    ):
+        queryset = _apply_owner_month_filter(queryset, users, date_from)
+    else:
+        queryset = _apply_date_filter(queryset, 'date', finances_filter)
     if finances_filter.min_amount:
         queryset = queryset.filter(amount__gte=finances_filter.min_amount)
     if finances_filter.q:
@@ -1576,6 +1643,11 @@ def _transfer_sources(
         user__in=users,
     )
     queryset = _apply_date_filter(queryset, 'exchange_date', finances_filter)
+    if finances_filter.currency:
+        queryset = queryset.filter(
+            models.Q(from_account__currency=finances_filter.currency)
+            | models.Q(to_account__currency=finances_filter.currency),
+        )
     if finances_filter.account_ids:
         queryset = queryset.filter(
             models.Q(from_account_id__in=finances_filter.account_ids)
@@ -1654,6 +1726,16 @@ def _deposit_interest_transactions(
     if date_range is not None:
         start, end = date_range
         queryset = queryset.filter(value_on__gte=start, value_on__lte=end)
+    if finances_filter.currency:
+        queryset = queryset.filter(
+            models.Q(
+                destination=InterestPayoutDestination.CAPITALIZATION,
+                deposit__account__currency=finances_filter.currency,
+            )
+            | models.Q(
+                destination_account__currency=finances_filter.currency,
+            ),
+        )
     if finances_filter.account_ids:
         queryset = queryset.filter(
             models.Q(
@@ -1734,6 +1816,8 @@ def _receipt_sources(
     )
 
     queryset = _apply_date_filter(queryset, 'receipt_date', finances_filter)
+    if finances_filter.currency:
+        queryset = queryset.filter(account__currency=finances_filter.currency)
     if finances_filter.account_ids:
         queryset = queryset.filter(account_id__in=finances_filter.account_ids)
 

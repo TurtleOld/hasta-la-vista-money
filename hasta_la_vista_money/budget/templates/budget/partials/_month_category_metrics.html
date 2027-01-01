@@ -3,13 +3,21 @@
 {% if item.is_other %}
     <div id="budget-row-metrics-other-{{ item.parent_id }}" class="budget-category-metrics" data-category-id="" data-parent-id="{{ item.parent_id }}" data-amount="0"{% if oob %} hx-swap-oob="true"{% endif %}>
         <div class="budget-category-figures">
-            <span class="budget-category-fact">{{ item.fact|comma }} {{ analytics_currency.currency }}</span>
+            {% if item.transactions_url %}
+                <a href="{{ item.transactions_url }}" class="budget-category-fact budget-category-fact-link" title="{% translate 'Показать операции категории за этот месяц' %}">{{ item.fact|comma }} {{ analytics_currency.currency }}</a>
+            {% else %}
+                <span class="budget-category-fact">{{ item.fact|comma }} {{ analytics_currency.currency }}</span>
+            {% endif %}
         </div>
     </div>
 {% else %}
     <div id="budget-row-metrics-{{ item.category_id }}" class="budget-category-metrics" data-category-id="{{ item.category_id }}" data-amount="{{ item.limit }}"{% if oob %} hx-swap-oob="true"{% endif %}>
         <div class="budget-category-figures">
-            <span class="budget-category-fact">{{ item.fact|comma }} {{ analytics_currency.currency }}</span>
+            {% if item.transactions_url %}
+                <a href="{{ item.transactions_url }}" class="budget-category-fact budget-category-fact-link" title="{% translate 'Показать операции категории за этот месяц' %}">{{ item.fact|comma }} {{ analytics_currency.currency }}</a>
+            {% else %}
+                <span class="budget-category-fact">{{ item.fact|comma }} {{ analytics_currency.currency }}</span>
+            {% endif %}
             {% if item.limit > 0 %}
                 <span class="budget-category-limit">/ {{ item.limit|comma }} {{ analytics_currency.currency }}</span>
                 {% if item.remaining is not None %}

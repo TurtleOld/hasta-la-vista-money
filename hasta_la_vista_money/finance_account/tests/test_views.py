@@ -759,6 +759,61 @@ class TestFinancesView(TestCase):
         self.assertIn('period=w', finances_filter.query_string)
         self.assertNotIn('date_from', finances_filter.query_string)
 
+    def test_finances_filter_currency_validation_and_query_string(
+        self,
+    ) -> None:
+        valid_request = self.factory.get('/finance/?currency=USD')
+        valid_filter = FinancesFilter.from_request(valid_request)
+        self.assertEqual(valid_filter.currency, 'USD')
+        self.assertTrue(valid_filter.is_active)
+        self.assertIn('currency=USD', valid_filter.query_string)
+
+        invalid_request = self.factory.get('/finance/?currency=INVALID')
+        invalid_filter = FinancesFilter.from_request(invalid_request)
+        self.assertEqual(invalid_filter.currency, '')
+        self.assertFalse(invalid_filter.is_active)
+        self.assertNotIn('currency=', invalid_filter.query_string)
+
+    def test_finances_view_filters_by_currency_and_renders_chip(self) -> None:
+        self.client.force_login(self.user)
+        usd_account = Account.objects.create(
+            user=self.user,
+            name_account='USD Card',
+            balance=Decimal('100.00'),
+            currency='USD',
+        )
+        rub_tx = Transaction.objects.create(
+            type=TransactionType.EXPENSE,
+            user=self.user,
+            account=self.account,
+            category=self.expense_category,
+            amount=Decimal('111.00'),
+            date=timezone.now(),
+        )
+        usd_tx = Transaction.objects.create(
+            type=TransactionType.EXPENSE,
+            user=self.user,
+            account=usd_account,
+            category=self.expense_category,
+            amount=Decimal('222.00'),
+            date=timezone.now(),
+        )
+
+        response = self.client.get(
+            reverse('finances'),
+            {'currency': 'USD', 'type': 'expense'},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        row_ids = [row.source_id for row in response.context['transactions']]
+        self.assertIn(usd_tx.pk, row_ids)
+        self.assertNotIn(rub_tx.pk, row_ids)
+        self.assertContains(
+            response,
+            f'href="{reverse("finances")}?type=expense"',
+        )
+        self.assertContains(response, 'data-finances-clear-currency')
+
     def test_day_filter_includes_all_sources_and_excludes_neighboring_days(
         self,
     ) -> None:

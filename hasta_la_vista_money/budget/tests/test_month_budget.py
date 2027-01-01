@@ -1,9 +1,11 @@
 """Tests for the month budget tree aggregation and category save rules."""
 
+from calendar import monthrange
 from datetime import date, datetime
 from decimal import Decimal
 from threading import Barrier, Thread
 from typing import ClassVar
+from urllib.parse import parse_qs, urlparse
 
 from django.contrib.auth.models import Group
 from django.db import close_old_connections, connection
@@ -187,6 +189,70 @@ class MonthBudgetServiceTestCase(TestCase):
         self.assertEqual(other['fact'], Decimal('100.00'))
         self.assertEqual(other['limit'], Decimal('0.00'))
         self.assertIsNone(other['remaining'])
+
+    def test_month_node_transactions_urls_for_root_child_and_other(
+        self,
+    ) -> None:
+        self._expense(self.root, '100.00', self._june_moment(self.month))
+        self._expense(self.child, '200.00', self._june_moment(self.month))
+
+        data = self.service.get_month_budget(
+            user=self.user,
+            month=self.month,
+            currency='RUB',
+        )
+        root = data['expense_categories'][0]
+        child = root['children'][0]
+        other = root['children'][1]
+
+        root_url = root.get('transactions_url')
+        if root_url is None:
+            self.fail('Expected root transactions_url to be populated')
+        root_qs = parse_qs(urlparse(root_url).query)
+        expected_start = self.month.replace(day=1).isoformat()
+        expected_end = self.month.replace(
+            day=monthrange(self.month.year, self.month.month)[1],
+        ).isoformat()
+        self.assertEqual(root_qs['type'], ['expense'])
+        self.assertEqual(root_qs['currency'], ['RUB'])
+        self.assertEqual(root_qs['group_id'], ['my'])
+        self.assertEqual(root_qs['date_from'], [expected_start])
+        self.assertEqual(root_qs['date_to'], [expected_end])
+        self.assertEqual(
+            set(root_qs['category']),
+            {f'expense-{self.root.pk}', f'expense-{self.child.pk}'},
+        )
+
+        child_url = child.get('transactions_url')
+        if child_url is None:
+            self.fail('Expected child transactions_url to be populated')
+        child_qs = parse_qs(urlparse(child_url).query)
+        self.assertEqual(child_qs['category'], [f'expense-{self.child.pk}'])
+
+        other_url = other.get('transactions_url')
+        if other_url is None:
+            self.fail('Expected other transactions_url to be populated')
+        other_qs = parse_qs(urlparse(other_url).query)
+        self.assertEqual(other_qs['category'], [f'expense-{self.root.pk}'])
+
+    def test_month_node_transactions_url_is_none_when_fact_is_zero(
+        self,
+    ) -> None:
+        Budget.objects.create(
+            user=self.user,
+            category=self.root,
+            period=self.month,
+            currency='RUB',
+            amount_limit=Decimal('500.00'),
+        )
+        data = self.service.get_month_budget(
+            user=self.user,
+            month=self.month,
+            currency='RUB',
+        )
+        root = data['expense_categories'][0]
+        self.assertEqual(root['fact'], Decimal('0.00'))
+        self.assertIsNone(root.get('transactions_url'))
 
     def test_child_budgets_sum_without_double_count(self) -> None:
         second_child = Category.objects.create(

@@ -127,6 +127,13 @@
         <input id="finances-min-amount" type="hidden" name="min_amount" value="{{ finances_filter.min_amount|default_if_none:'' }}">
     </div>
 
+    {% if finances_filter.currency %}
+        <input id="finances-currency" type="hidden" name="currency" value="{{ finances_filter.currency }}">
+        <a class="finances-chip is-active" href="{% url 'finances' %}{% if finances_filter.query_string_without_currency %}?{{ finances_filter.query_string_without_currency }}{% endif %}" data-finances-clear-currency aria-label="{% translate 'Сбросить фильтр валюты' %}">
+            {% translate 'Валюта' %}: {{ finances_filter.currency }} ×
+        </a>
+    {% endif %}
+
         {% if finances_filter.is_active %}
             <a class="finances-reset" href="{% url 'finances' %}">{% translate 'Сбросить' %}</a>
         {% endif %}
