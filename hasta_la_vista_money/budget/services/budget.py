@@ -1123,13 +1123,10 @@ class BudgetService:
         if not accounts:
             return {}
         account_ids = [account.pk for account in accounts]
-        opening_debts = self._credit_card_opening_debts(
-            accounts,
-            month_start=month_start,
-        )
         events_by_account: dict[int, list[tuple[datetime, int, Decimal]]] = (
             defaultdict(list)
         )
+        repayment_account_ids: set[int] = set()
         if expense_category_ids:
             for purchase_row in self.transaction_repository.filter_analytical(
                 account_id__in=account_ids,
@@ -1149,13 +1146,23 @@ class BudgetService:
             to_account_id__in=account_ids,
             exchange_date__range=(start, end),
         ).values('to_account_id', 'exchange_date', 'amount'):
-            events_by_account[int(transfer_row['to_account_id'])].append(
+            account_id = int(transfer_row['to_account_id'])
+            repayment_account_ids.add(account_id)
+            events_by_account[account_id].append(
                 (
                     transfer_row['exchange_date'],
                     1,
                     Decimal(str(transfer_row['amount'] or 0)),
                 ),
             )
+        opening_debts = self._credit_card_opening_debts(
+            [
+                account
+                for account in accounts
+                if account.pk in repayment_account_ids
+            ],
+            month_start=month_start,
+        )
         covered_by_account: dict[int, Decimal] = defaultdict(
             lambda: Decimal('0.00'),
         )
