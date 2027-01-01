@@ -37,6 +37,12 @@ from hasta_la_vista_money.budget.services.category_tree import (
     drop_shadowed_category_budgets,
     subtree_ids,
 )
+from hasta_la_vista_money.budget.services.pace import (
+    daily_allowance,
+    is_burn_rate_exceeded,
+    remaining_days_in_month,
+)
+from hasta_la_vista_money.core.timezones import local_date
 from hasta_la_vista_money.finance_account.models import Account
 from hasta_la_vista_money.finance_account.repositories import (
     AccountRepository,
@@ -197,6 +203,8 @@ class MonthBudgetCategoryDict(TypedDict):
     progress_width: float
     status: str
     alert_threshold: int
+    daily_allowance: Decimal | None
+    is_fast_pace: bool
     is_other: bool
     is_mandatory: bool
     can_toggle_mandatory: bool
@@ -240,6 +248,8 @@ class MonthBudgetDict(TypedDict):
     mandatory_plan: Decimal
     flexible_fact: Decimal
     flexible_plan: Decimal
+    remaining_days: int
+    header_daily_allowance: Decimal | None
     income_categories: list[MonthBudgetCategoryDict]
     debts: list[MonthDebtDict]
     debt_plan: Decimal
@@ -725,6 +735,43 @@ def _partition_expense_categories(
             else:
                 flexible.append(node)
     return mandatory, flexible
+
+
+def _node_used_percent(node: MonthBudgetCategoryDict) -> Decimal:
+    return node['fact'] / node['limit'] * Decimal(constants.ONE_HUNDRED)
+
+
+def _apply_pace_to_node(
+    node: MonthBudgetCategoryDict,
+    *,
+    period: date,
+    today: date,
+    remaining_days: int,
+    enabled: bool,
+) -> None:
+    node['daily_allowance'] = None
+    node['is_fast_pace'] = False
+    if enabled and not node['is_mandatory'] and node['limit'] > constants.ZERO:
+        if node['remaining'] is not None and node['remaining'] > constants.ZERO:
+            node['daily_allowance'] = daily_allowance(
+                node['remaining'],
+                remaining_days,
+            )
+        node['is_fast_pace'] = is_burn_rate_exceeded(
+            period,
+            today,
+            _node_used_percent(node),
+            node['alert_threshold'],
+            is_mandatory=node['is_mandatory'],
+        )
+    for child in node['children']:
+        _apply_pace_to_node(
+            child,
+            period=period,
+            today=today,
+            remaining_days=remaining_days,
+            enabled=enabled,
+        )
 
 
 def _matrix_total_cell(
@@ -2159,6 +2206,8 @@ class BudgetService:
                         'progress_width': 0.0,
                         'status': 'empty',
                         'alert_threshold': constants.EIGHTY,
+                        'daily_allowance': None,
+                        'is_fast_pace': False,
                         'is_other': True,
                         'is_mandatory': bool(category.is_mandatory),
                         'can_toggle_mandatory': False,
@@ -2184,6 +2233,8 @@ class BudgetService:
                 'progress_width': progress_width,
                 'status': status,
                 'alert_threshold': threshold,
+                'daily_allowance': None,
+                'is_fast_pace': False,
                 'is_other': False,
                 'is_mandatory': bool(category.is_mandatory),
                 'can_toggle_mandatory': (
@@ -2195,6 +2246,42 @@ class BudgetService:
             return node, total_3m, total_recurring
 
         return [build_node(root)[0] for root in roots]
+
+    def _month_pace(
+        self,
+        *,
+        user: User,
+        month: date,
+        flexible_categories: list[MonthBudgetCategoryDict],
+        flexible_plan: Decimal,
+        flexible_fact: Decimal,
+        overall_limit: Decimal | None,
+        expense_fact: Decimal,
+    ) -> tuple[int, Decimal | None]:
+        today = local_date(user)
+        remaining_days = remaining_days_in_month(month, today)
+        is_current_month = month == today.replace(day=1)
+        for node in flexible_categories:
+            _apply_pace_to_node(
+                node,
+                period=month,
+                today=today,
+                remaining_days=remaining_days,
+                enabled=is_current_month,
+            )
+        header_daily_allowance: Decimal | None = None
+        if is_current_month:
+            if flexible_plan > constants.ZERO:
+                header_daily_allowance = daily_allowance(
+                    flexible_plan - flexible_fact,
+                    remaining_days,
+                )
+            elif overall_limit is not None:
+                header_daily_allowance = daily_allowance(
+                    overall_limit - expense_fact,
+                    remaining_days,
+                )
+        return remaining_days, header_daily_allowance
 
     def get_month_budget(
         self,
@@ -2329,6 +2416,15 @@ class BudgetService:
             mandatory_categories,
         )
         flexible_plan, flexible_fact = _category_totals(flexible_categories)
+        remaining_days, header_daily_allowance = self._month_pace(
+            user=user,
+            month=normalized_month,
+            flexible_categories=flexible_categories,
+            flexible_plan=flexible_plan,
+            flexible_fact=flexible_fact,
+            overall_limit=overall_limit,
+            expense_fact=expense_fact,
+        )
         income_plan, income_fact = _category_totals(income_categories)
         effective_expense_plan = (
             overall_limit if overall_limit is not None else expense_plan
@@ -2369,6 +2465,8 @@ class BudgetService:
             'mandatory_plan': mandatory_plan,
             'flexible_fact': flexible_fact,
             'flexible_plan': flexible_plan,
+            'remaining_days': remaining_days,
+            'header_daily_allowance': header_daily_allowance,
             'income_categories': income_categories,
             'debts': debts,
             'debt_plan': debt_plan,

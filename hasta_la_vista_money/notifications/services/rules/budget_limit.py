@@ -13,6 +13,10 @@ from hasta_la_vista_money.budget.services.category_tree import (
     ancestor_ids,
     category_tree_maps,
 )
+from hasta_la_vista_money.budget.services.pace import (
+    elapsed_month_percent,
+    is_burn_rate_exceeded,
+)
 from hasta_la_vista_money.core.timezones import local_date
 from hasta_la_vista_money.notifications.models import Notification
 from hasta_la_vista_money.notifications.obligation_messages import (
@@ -20,7 +24,6 @@ from hasta_la_vista_money.notifications.obligation_messages import (
 )
 from hasta_la_vista_money.notifications.services.rules.periods import (
     local_month_bounds,
-    month_days,
     month_start,
     owner_today,
 )
@@ -50,6 +53,7 @@ class _BudgetGroup:
     dedup_suffix: str
     budget_ids: tuple[int, ...]
     owner: 'User | None'
+    is_mandatory: bool = False
     group_id: int | None = None
     member_ids: tuple[int, ...] = ()
 
@@ -269,6 +273,7 @@ class BudgetLimitRule:
                     dedup_suffix=f'category:{budget.pk}',
                     budget_ids=(budget.pk,),
                     owner=budget.user,
+                    is_mandatory=bool(category.is_mandatory),
                 ),
             )
         for (period, currency, group_id), items in grouped.items():
@@ -342,11 +347,17 @@ class BudgetLimitRule:
             masked_message = _(
                 'Лимит «%(label)s» достиг порога предупреждения.',
             ) % {'label': group.label}
-        elif self._is_burn_rate(group, percent, today):
+        elif is_burn_rate_exceeded(
+            group.period,
+            today,
+            percent,
+            group.alert_threshold,
+            is_mandatory=group.is_mandatory,
+        ):
             severity = Notification.Severity.INFO
             is_critical = False
             state = 'burn_rate'
-            elapsed = self._elapsed_percent(group.period, today)
+            elapsed = elapsed_month_percent(group.period, today)
             message = _(
                 'Лимит «%(label)s» расходуется быстрее месяца: '
                 '%(percent).1f%% за %(elapsed).1f%% прошедших дней '
@@ -415,32 +426,3 @@ class BudgetLimitRule:
         if group.member_ids:
             payload['family_member_ids'] = list(group.member_ids)
         return payload
-
-    def _is_burn_rate(
-        self,
-        group: _BudgetGroup,
-        percent: Decimal,
-        today: date,
-    ) -> bool:
-        if month_start(today) != group.period:
-            return False
-        if today.day <= constants.BUDGET_BURN_RATE_START_DAY:
-            return False
-        if percent < Decimal(constants.BUDGET_BURN_RATE_MIN_USED_PERCENT):
-            return False
-        if percent >= Decimal(group.alert_threshold):
-            return False
-        elapsed = self._elapsed_percent(group.period, today)
-        lead = Decimal(constants.BUDGET_BURN_RATE_LEAD_PERCENT)
-        return percent > elapsed + lead
-
-    @staticmethod
-    def _elapsed_percent(period: date, today: date) -> Decimal:
-        days = month_days(period)
-        return (
-            Decimal(today.day)
-            / Decimal(days)
-            * Decimal(
-                constants.ONE_HUNDRED,
-            )
-        )
