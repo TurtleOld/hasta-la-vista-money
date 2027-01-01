@@ -1,6 +1,6 @@
 import re
 from datetime import timedelta
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from django.test import TestCase
 from django.urls import reverse
@@ -9,6 +9,7 @@ from django.utils import timezone
 from config.containers import ApplicationContainer
 from hasta_la_vista_money.notifications.models import Notification
 from hasta_la_vista_money.users.factories import UserFactory
+from hasta_la_vista_money.users.models import User
 
 if TYPE_CHECKING:
     from django.http import HttpResponseRedirect
@@ -32,9 +33,15 @@ def _payload(**overrides: Any) -> dict[str, Any]:
 
 
 class NotificationCenterViewTest(TestCase):
+    user: ClassVar[User]
+    other: ClassVar[User]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = UserFactory.create()
+        cls.other = UserFactory.create()
+
     def setUp(self) -> None:
-        self.user = UserFactory.create()
-        self.other = UserFactory.create()
         container = ApplicationContainer()
         self.service = container.notifications.notification_service()
         self.client.force_login(self.user)

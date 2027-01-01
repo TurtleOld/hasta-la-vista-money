@@ -1,5 +1,6 @@
 from datetime import timedelta
 from decimal import Decimal
+from typing import ClassVar
 from unittest.mock import MagicMock, patch
 
 from django.core.cache import cache
@@ -121,17 +122,81 @@ class TelegramQuickEntryParserTest(TestCase):
 
 
 class TelegramQuickEntryIntegrationTest(TestCase):
-    def setUp(self) -> None:
-        cache.clear()
-        self.user = User.objects.create_user(
+    user: ClassVar[User]
+    other_user: ClassVar[User]
+    deposit: ClassVar[Account]
+    other_account: ClassVar[Account]
+    cat_coffee: ClassVar[Category]
+    cat_groceries: ClassVar[Category]
+    cat_taxi: ClassVar[Category]
+    cat_salary: ClassVar[Category]
+    chat_id: ClassVar[int]
+    other_chat_id: ClassVar[int]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='qe-user',
             password='password',
         )
-        self.other_user = User.objects.create_user(
+        cls.other_user = User.objects.create_user(
             username='qe-other',
             password='password',
         )
-        NotificationPreference.objects.create(user=self.user)
+        NotificationPreference.objects.create(user=cls.user)
+        bank = Bank.objects.create(name='Test Bank')
+        cls.deposit = Account.objects.create_deposit(
+            user=cls.user,
+            name_account='Вклад',
+            balance=Decimal('50000.00'),
+            currency='RUB',
+            bank=bank,
+        )
+        cls.other_account = Account.objects.create(
+            user=cls.other_user,
+            name_account='Чужой счёт',
+            balance=Decimal('1000.00'),
+            currency='RUB',
+            type_account=constants.ACCOUNT_TYPE_DEBIT_CARD,
+        )
+        cls.cat_coffee = Category.objects.create(
+            user=cls.user,
+            name='Кофе',
+            type=TransactionType.EXPENSE,
+        )
+        cls.cat_groceries = Category.objects.create(
+            user=cls.user,
+            name='Продукты',
+            type=TransactionType.EXPENSE,
+        )
+        cls.cat_taxi = Category.objects.create(
+            user=cls.user,
+            name='Такси',
+            type=TransactionType.EXPENSE,
+        )
+        cls.cat_salary = Category.objects.create(
+            user=cls.user,
+            name='Зарплата',
+            type=TransactionType.INCOME,
+        )
+        Category.objects.get_or_create(
+            user=cls.user,
+            type=TransactionType.EXPENSE,
+            system_kind=SystemCategoryKind.BALANCE_ADJUSTMENT,
+            defaults={'name': 'Корректировка'},
+        )
+        cls.chat_id = 111222
+        cls.other_chat_id = 333444
+        TelegramConnection.objects.create(
+            user=cls.other_user,
+            chat_id=cls.other_chat_id,
+            telegram_username='qeother',
+            is_active=True,
+            connected_at=timezone.now(),
+        )
+
+    def setUp(self) -> None:
+        cache.clear()
         self.sber = Account.objects.create(
             user=self.user,
             name_account='Сбербанк',
@@ -146,49 +211,6 @@ class TelegramQuickEntryIntegrationTest(TestCase):
             currency='RUB',
             type_account=constants.ACCOUNT_TYPE_CASH,
         )
-        bank = Bank.objects.create(name='Test Bank')
-        self.deposit = Account.objects.create_deposit(
-            user=self.user,
-            name_account='Вклад',
-            balance=Decimal('50000.00'),
-            currency='RUB',
-            bank=bank,
-        )
-        self.other_account = Account.objects.create(
-            user=self.other_user,
-            name_account='Чужой счёт',
-            balance=Decimal('1000.00'),
-            currency='RUB',
-            type_account=constants.ACCOUNT_TYPE_DEBIT_CARD,
-        )
-        self.cat_coffee = Category.objects.create(
-            user=self.user,
-            name='Кофе',
-            type=TransactionType.EXPENSE,
-        )
-        self.cat_groceries = Category.objects.create(
-            user=self.user,
-            name='Продукты',
-            type=TransactionType.EXPENSE,
-        )
-        self.cat_taxi = Category.objects.create(
-            user=self.user,
-            name='Такси',
-            type=TransactionType.EXPENSE,
-        )
-        self.cat_salary = Category.objects.create(
-            user=self.user,
-            name='Зарплата',
-            type=TransactionType.INCOME,
-        )
-        Category.objects.get_or_create(
-            user=self.user,
-            type=TransactionType.EXPENSE,
-            system_kind=SystemCategoryKind.BALANCE_ADJUSTMENT,
-            defaults={'name': 'Корректировка'},
-        )
-        self.chat_id = 111222
-        self.other_chat_id = 333444
         self.connection = TelegramConnection.objects.create(
             user=self.user,
             chat_id=self.chat_id,
@@ -196,13 +218,6 @@ class TelegramQuickEntryIntegrationTest(TestCase):
             is_active=True,
             connected_at=timezone.now(),
             default_account=self.sber,
-        )
-        TelegramConnection.objects.create(
-            user=self.other_user,
-            chat_id=self.other_chat_id,
-            telegram_username='qeother',
-            is_active=True,
-            connected_at=timezone.now(),
         )
         self.bot_client = MagicMock()
         container = ApplicationContainer()

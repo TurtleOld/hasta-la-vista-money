@@ -1,6 +1,6 @@
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 from unittest.mock import MagicMock, patch
 
 from django.contrib.auth.models import Group
@@ -46,7 +46,10 @@ from hasta_la_vista_money.recurring.models import (
 )
 from hasta_la_vista_money.transactions.models import Category, TransactionType
 from hasta_la_vista_money.users.factories import UserFactory
-from hasta_la_vista_money.users.models import FamilyGroupMembership
+from hasta_la_vista_money.users.models import (
+    FamilyGroupMembership,
+    User,
+)
 
 if TYPE_CHECKING:
     from hasta_la_vista_money.notifications.protocols import (
@@ -129,14 +132,22 @@ class _RecordingChannel:
 
 
 class FamilyAccessActionHardeningTest(TestCase):
-    def setUp(self) -> None:
-        self.user = UserFactory.create(username='owner-audit')
-        self.relative = UserFactory.create(username='relative-audit')
-        self.group = Group.objects.create(name='Audit Family')
-        self.membership_user = FamilyGroupMembership.objects.create(
-            user=self.user,
-            group=self.group,
+    user: ClassVar[User]
+    relative: ClassVar[User]
+    group: ClassVar[Group]
+    membership_user: ClassVar[FamilyGroupMembership]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = UserFactory.create(username='owner-audit')
+        cls.relative = UserFactory.create(username='relative-audit')
+        cls.group = Group.objects.create(name='Audit Family')
+        cls.membership_user = FamilyGroupMembership.objects.create(
+            user=cls.user,
+            group=cls.group,
         )
+
+    def setUp(self) -> None:
         self.membership_relative = FamilyGroupMembership.objects.create(
             user=self.relative,
             group=self.group,
@@ -217,13 +228,18 @@ class FamilyAccessActionHardeningTest(TestCase):
 
 
 class DispatchFreshStateAndOccurrenceTest(TestCase):
-    def setUp(self) -> None:
-        self.user = UserFactory.create(
+    user: ClassVar[User]
+    preference: ClassVar[NotificationPreference]
+    now: ClassVar[datetime]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = UserFactory.create(
             username='dispatch-audit',
             email='dispatch-audit@example.com',
         )
-        self.preference = NotificationPreference.objects.create(
-            user=self.user,
+        cls.preference = NotificationPreference.objects.create(
+            user=cls.user,
             email_enabled=True,
             telegram_enabled=True,
             quiet_hours_enabled=False,
@@ -232,7 +248,9 @@ class DispatchFreshStateAndOccurrenceTest(TestCase):
             weekly_summary_enabled=False,
             hide_amounts_external=False,
         )
-        self.now = datetime(2026, 12, 20, 7, 0, tzinfo=UTC)
+        cls.now = datetime(2026, 12, 20, 7, 0, tzinfo=UTC)
+
+    def setUp(self) -> None:
         self.container = ApplicationContainer()
 
     def _build_dispatch_service(
@@ -631,19 +649,24 @@ class EvaluationPrepareOutsideAtomicTest(TransactionTestCase):
 
 
 class TelegramTokenRevocationOnDisconnectTest(TestCase):
-    def setUp(self) -> None:
-        self.user = UserFactory.create(username='tg-revoke-audit')
-        self.container = ApplicationContainer()
-        self.link_service = self.container.notifications.telegram_link_service()
+    user: ClassVar[User]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = UserFactory.create(username='tg-revoke-audit')
         TelegramConnection.objects.create(
-            user=self.user,
+            user=cls.user,
             chat_id=554433,
             is_active=True,
         )
         NotificationPreference.objects.create(
-            user=self.user,
+            user=cls.user,
             telegram_enabled=True,
         )
+
+    def setUp(self) -> None:
+        self.container = ApplicationContainer()
+        self.link_service = self.container.notifications.telegram_link_service()
 
     def test_disconnect_revokes_unused_tokens(self) -> None:
         raw_token, token_obj, _ = self.link_service.create_link_token(

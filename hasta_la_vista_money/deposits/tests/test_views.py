@@ -1,6 +1,6 @@
 from datetime import date, timedelta
 from decimal import Decimal
-from typing import TYPE_CHECKING, Any, cast
+from typing import Any, ClassVar, cast
 from unittest.mock import patch
 
 from django.contrib.auth.models import Group
@@ -28,10 +28,10 @@ from hasta_la_vista_money.deposits.models import (
 from hasta_la_vista_money.deposits.tests.helpers import freeze_today
 from hasta_la_vista_money.finance_account.models import Account, Bank
 from hasta_la_vista_money.users.factories import UserFactory
-from hasta_la_vista_money.users.models import FamilyGroupMembership
-
-if TYPE_CHECKING:
-    from hasta_la_vista_money.users.models import User
+from hasta_la_vista_money.users.models import (
+    FamilyGroupMembership,
+    User,
+)
 
 
 def _sberbank() -> Bank:
@@ -43,6 +43,9 @@ def _sberbank() -> Bank:
 
 
 class DepositViewSmokeTests(TestCase):
+    user: ClassVar[User]
+    sberbank_pk: ClassVar[int]
+
     def test_overview_separates_archived_and_groups_assets_and_liquidity(
         self,
     ) -> None:
@@ -170,10 +173,13 @@ class DepositViewSmokeTests(TestCase):
         self.assertContains(detail, 'Аннулирование')
         self.assertContains(detail, 'Начальная позиция указана ошибочно.')
 
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cast('User', UserFactory())
+        cls.sberbank_pk = _sberbank().pk
+
     def setUp(self) -> None:
-        self.user = cast('User', UserFactory())
         self.client.force_login(self.user)
-        self.sberbank_pk = _sberbank().pk
 
     def test_user_creates_and_opens_term_deposit(self) -> None:
         opened_on = timezone.localdate()
@@ -601,10 +607,16 @@ class DepositViewSmokeTests(TestCase):
 
 
 class DepositAddRatePeriodViewSmokeTests(TestCase):
+    user: ClassVar[User]
+    sberbank_pk: ClassVar[int]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cast('User', UserFactory())
+        cls.sberbank_pk = _sberbank().pk
+
     def setUp(self) -> None:
-        self.user = cast('User', UserFactory())
         self.client.force_login(self.user)
-        self.sberbank_pk = _sberbank().pk
 
     def _create_floating_deposit(self) -> Deposit:
         opened_on = timezone.localdate()
@@ -676,8 +688,13 @@ class DepositAddRatePeriodViewSmokeTests(TestCase):
 
 
 class DepositDetailFloatingRateDisplayTests(TestCase):
+    user: ClassVar[User]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cast('User', UserFactory())
+
     def setUp(self) -> None:
-        self.user = cast('User', UserFactory())
         self.client.force_login(self.user)
 
     def test_undefined_future_rate_is_shown_explicitly(self) -> None:
@@ -737,10 +754,16 @@ class DepositDetailFloatingRateDisplayTests(TestCase):
 
 
 class DepositRecalculateForecastViewSmokeTests(TestCase):
+    user: ClassVar[User]
+    sberbank_pk: ClassVar[int]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cast('User', UserFactory())
+        cls.sberbank_pk = _sberbank().pk
+
     def setUp(self) -> None:
-        self.user = cast('User', UserFactory())
         self.client.force_login(self.user)
-        self.sberbank_pk = _sberbank().pk
 
     def _create_deposit(self) -> Deposit:
         service = ApplicationContainer().deposits.deposit_service()
@@ -862,8 +885,13 @@ class DepositRecalculateForecastViewSmokeTests(TestCase):
 
 
 class CapitalizeInterestSmokeTests(TestCase):
+    user: ClassVar[User]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cast('User', UserFactory())
+
     def setUp(self) -> None:
-        self.user = cast('User', UserFactory())
         self.client.force_login(self.user)
         service = ApplicationContainer().deposits.deposit_service()
         self.deposit = service.create_term_deposit(
@@ -1049,13 +1077,16 @@ class CapitalizeInterestSmokeTests(TestCase):
 
 
 class DepositCorrectPayoutScheduleViewSmokeTests(TestCase):
-    def setUp(self) -> None:
-        self.user = cast('User', UserFactory())
-        self.client.force_login(self.user)
+    user: ClassVar[User]
+    deposit: ClassVar[Deposit]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cast('User', UserFactory())
         service = ApplicationContainer().deposits.deposit_service()
-        self.deposit = service.create_term_deposit(
+        cls.deposit = service.create_term_deposit(
             CreateDepositCommand(
-                user=self.user,
+                user=cls.user,
                 name='Легаси-мигрированный вклад',
                 bank=_sberbank(),
                 currency='RUB',
@@ -1066,6 +1097,9 @@ class DepositCorrectPayoutScheduleViewSmokeTests(TestCase):
                 rate_kind=DepositTerm.RateKind.FIXED,
             ),
         )
+
+    def setUp(self) -> None:
+        self.client.force_login(self.user)
 
     def test_user_corrects_payout_schedule_of_active_term(self) -> None:
         term = self.deposit.current_term
@@ -1142,13 +1176,16 @@ class DepositCorrectPayoutScheduleViewSmokeTests(TestCase):
 
 
 class CloseMaturedDepositSmokeTests(TestCase):
-    def setUp(self) -> None:
-        self.user = cast('User', UserFactory())
-        self.client.force_login(self.user)
+    user: ClassVar[User]
+    deposit: ClassVar[Deposit]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cast('User', UserFactory())
         service = ApplicationContainer().deposits.deposit_service()
-        self.deposit = service.create_term_deposit(
+        cls.deposit = service.create_term_deposit(
             CreateDepositCommand(
-                user=self.user,
+                user=cls.user,
                 name='Вклад к закрытию',
                 bank=_sberbank(),
                 currency='RUB',
@@ -1159,6 +1196,9 @@ class CloseMaturedDepositSmokeTests(TestCase):
                 rate_kind=DepositTerm.RateKind.FIXED,
             ),
         )
+
+    def setUp(self) -> None:
+        self.client.force_login(self.user)
         self.destination = Account.objects.create(
             user=self.user,
             name_account='Счёт возврата',
@@ -1256,13 +1296,16 @@ class CloseMaturedDepositSmokeTests(TestCase):
 
 
 class ForecastAutofillAndManualAmountViewTests(TestCase):
-    def setUp(self) -> None:
-        self.user = cast('User', UserFactory())
-        self.client.force_login(self.user)
+    user: ClassVar[User]
+    deposit: ClassVar[Deposit]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cast('User', UserFactory())
         service = ApplicationContainer().deposits.deposit_service()
-        self.deposit = service.create_term_deposit(
+        cls.deposit = service.create_term_deposit(
             CreateDepositCommand(
-                user=self.user,
+                user=cls.user,
                 name='Вклад для правки прогноза',
                 bank=_sberbank(),
                 currency='RUB',
@@ -1273,6 +1316,9 @@ class ForecastAutofillAndManualAmountViewTests(TestCase):
                 rate_kind=DepositTerm.RateKind.FIXED,
             ),
         )
+
+    def setUp(self) -> None:
+        self.client.force_login(self.user)
         self.forecast = self.deposit.current_term.interest_forecasts.get(
             confirmed=False,
         )
@@ -1410,13 +1456,16 @@ class ForecastAutofillAndManualAmountViewTests(TestCase):
 
 
 class DepositsTranslationTests(TestCase):
-    def setUp(self) -> None:
-        self.user = cast('User', UserFactory())
-        self.client.force_login(self.user)
+    user: ClassVar[User]
+    deposit: ClassVar[Deposit]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cast('User', UserFactory())
         service = ApplicationContainer().deposits.deposit_service()
-        self.deposit = service.create_term_deposit(
+        cls.deposit = service.create_term_deposit(
             CreateDepositCommand(
-                user=self.user,
+                user=cls.user,
                 name='Вклад для проверки переводов',
                 bank=_sberbank(),
                 currency='RUB',
@@ -1427,6 +1476,9 @@ class DepositsTranslationTests(TestCase):
                 rate_kind=DepositTerm.RateKind.FIXED,
             ),
         )
+
+    def setUp(self) -> None:
+        self.client.force_login(self.user)
 
     def test_deposits_interface_follows_the_active_language(self) -> None:
         pages = (
@@ -1449,13 +1501,16 @@ class DepositsTranslationTests(TestCase):
 
 
 class RenewMaturedDepositSmokeTests(TestCase):
-    def setUp(self) -> None:
-        self.user = cast('User', UserFactory())
-        self.client.force_login(self.user)
+    user: ClassVar[User]
+    deposit: ClassVar[Deposit]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cast('User', UserFactory())
         service = ApplicationContainer().deposits.deposit_service()
-        self.deposit = service.create_term_deposit(
+        cls.deposit = service.create_term_deposit(
             CreateDepositCommand(
-                user=self.user,
+                user=cls.user,
                 name='Продлеваемый вклад',
                 bank=_sberbank(),
                 currency='RUB',
@@ -1466,6 +1521,9 @@ class RenewMaturedDepositSmokeTests(TestCase):
                 rate_kind=DepositTerm.RateKind.FIXED,
             ),
         )
+
+    def setUp(self) -> None:
+        self.client.force_login(self.user)
 
     def test_user_renews_matured_deposit_and_sees_term_history(self) -> None:
         old_term = self.deposit.current_term
@@ -1533,13 +1591,16 @@ class RenewMaturedDepositSmokeTests(TestCase):
 
 
 class DepositEarlyClosureViewTests(TestCase):
-    def setUp(self) -> None:
-        self.user = cast('User', UserFactory())
-        self.client.force_login(self.user)
+    user: ClassVar[User]
+    deposit: ClassVar[Deposit]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cast('User', UserFactory())
         service = ApplicationContainer().deposits.deposit_service()
-        self.deposit = service.create_term_deposit(
+        cls.deposit = service.create_term_deposit(
             CreateDepositCommand(
-                user=self.user,
+                user=cls.user,
                 name='Вклад для досрочного закрытия',
                 bank=_sberbank(),
                 currency='RUB',
@@ -1550,6 +1611,9 @@ class DepositEarlyClosureViewTests(TestCase):
                 rate_kind=DepositTerm.RateKind.FIXED,
             ),
         )
+
+    def setUp(self) -> None:
+        self.client.force_login(self.user)
 
     def test_page_renders_calculation_form_with_date_field(self) -> None:
         response = self.client.get(
@@ -1563,13 +1627,16 @@ class DepositEarlyClosureViewTests(TestCase):
 
 
 class DepositFormValidationMessageTests(TestCase):
-    def setUp(self) -> None:
-        self.user = cast('User', UserFactory())
-        self.client.force_login(self.user)
+    user: ClassVar[User]
+    deposit: ClassVar[Deposit]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cast('User', UserFactory())
         service = ApplicationContainer().deposits.deposit_service()
-        self.deposit = service.create_term_deposit(
+        cls.deposit = service.create_term_deposit(
             CreateDepositCommand(
-                user=self.user,
+                user=cls.user,
                 name='Вклад с ошибками формы',
                 bank=_sberbank(),
                 currency='RUB',
@@ -1580,6 +1647,9 @@ class DepositFormValidationMessageTests(TestCase):
                 rate_kind=DepositTerm.RateKind.FIXED,
             ),
         )
+
+    def setUp(self) -> None:
+        self.client.force_login(self.user)
 
     def test_close_form_error_names_invalid_field(self) -> None:
         response = self.client.post(
@@ -1610,16 +1680,21 @@ class DepositFormValidationMessageTests(TestCase):
 
 
 class DepositReversePermissionViewTests(TestCase):
-    def setUp(self) -> None:
-        self.owner = cast('User', UserFactory())
-        self.viewer = cast('User', UserFactory())
+    owner: ClassVar[User]
+    viewer: ClassVar[User]
+    deposit: ClassVar[Deposit]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.owner = cast('User', UserFactory())
+        cls.viewer = cast('User', UserFactory())
         group = Group.objects.create(name='Семья вкладов')
-        FamilyGroupMembership.objects.create(group=group, user=self.owner)
-        FamilyGroupMembership.objects.create(group=group, user=self.viewer)
+        FamilyGroupMembership.objects.create(group=group, user=cls.owner)
+        FamilyGroupMembership.objects.create(group=group, user=cls.viewer)
         service = ApplicationContainer().deposits.deposit_service()
-        self.deposit = service.create_term_deposit(
+        cls.deposit = service.create_term_deposit(
             CreateDepositCommand(
-                user=self.owner,
+                user=cls.owner,
                 name='Семейный вклад',
                 bank=_sberbank(),
                 currency='RUB',
@@ -1632,8 +1707,8 @@ class DepositReversePermissionViewTests(TestCase):
         )
         service.confirm_interest_payment(
             CapitalizeInterestCommand(
-                user=self.owner,
-                deposit_id=self.deposit.pk,
+                user=cls.owner,
+                deposit_id=cls.deposit.pk,
                 gross=Decimal('1000.00'),
                 withholding=Decimal('0.00'),
                 net=Decimal('1000.00'),
@@ -1642,6 +1717,8 @@ class DepositReversePermissionViewTests(TestCase):
                 reason='Промежуточная выплата.',
             ),
         )
+
+    def setUp(self) -> None:
         self.client.force_login(self.viewer)
 
     def test_non_owner_does_not_see_interest_reversal_control(self) -> None:
@@ -1653,15 +1730,16 @@ class DepositReversePermissionViewTests(TestCase):
 
 
 class EarlyClosureFractionalAmountTests(TestCase):
-    def setUp(self) -> None:
-        super().setUp()
-        freeze_today(self)
-        self.user = cast('User', UserFactory())
-        self.client.force_login(self.user)
+    user: ClassVar[User]
+    deposit: ClassVar[Deposit]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cast('User', UserFactory())
         service = ApplicationContainer().deposits.deposit_service()
-        self.deposit = service.create_term_deposit(
+        cls.deposit = service.create_term_deposit(
             CreateDepositCommand(
-                user=self.user,
+                user=cls.user,
                 name='Вклад с дробным прогнозом',
                 bank=_sberbank(),
                 currency='RUB',
@@ -1678,6 +1756,11 @@ class EarlyClosureFractionalAmountTests(TestCase):
                 ),
             ),
         )
+
+    def setUp(self) -> None:
+        super().setUp()
+        freeze_today(self)
+        self.client.force_login(self.user)
         self.url = reverse(
             'deposits:early-close',
             args=[self.deposit.pk],
@@ -1786,15 +1869,18 @@ class EarlyClosureFractionalAmountTests(TestCase):
 
 
 class DepositSkipForecastAndAccrualStartViewTests(TestCase):
-    def setUp(self) -> None:
-        self.user = cast('User', UserFactory())
-        self.client.force_login(self.user)
-        self.service = ApplicationContainer().deposits.deposit_service()
-        self.deposit = cast(
+    user: ClassVar[User]
+    deposit: ClassVar[Deposit]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cast('User', UserFactory())
+        service = ApplicationContainer().deposits.deposit_service()
+        cls.deposit = cast(
             'Deposit',
-            self.service.create_term_deposit(
+            service.create_term_deposit(
                 CreateDepositCommand(
-                    user=self.user,
+                    user=cls.user,
                     name='Вклад для пропуска прогноза',
                     bank=_sberbank(),
                     currency='RUB',
@@ -1811,6 +1897,10 @@ class DepositSkipForecastAndAccrualStartViewTests(TestCase):
                 ),
             ),
         )
+
+    def setUp(self) -> None:
+        self.client.force_login(self.user)
+        self.service = ApplicationContainer().deposits.deposit_service()
 
     def test_skip_and_restore_forecast_updates_detail_and_select(self) -> None:
         term = self.deposit.current_term

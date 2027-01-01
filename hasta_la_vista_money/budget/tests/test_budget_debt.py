@@ -3,7 +3,7 @@
 import threading
 from datetime import UTC, date, datetime
 from decimal import Decimal
-from typing import Any, cast
+from typing import Any, ClassVar, cast
 from unittest import mock
 
 from django.contrib.auth.models import Group
@@ -55,37 +55,45 @@ def _moment(month: date, day: int = 10) -> datetime:
 
 
 class DebtPlanModelTest(TestCase):
-    def setUp(self) -> None:
-        self.user = User.objects.create_user(
+    user: ClassVar[User]
+    other: ClassVar[User]
+    account: ClassVar[Account]
+    card: ClassVar[Account]
+    loan: ClassVar[Loan]
+    period: ClassVar[date]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='debt-model-user',
             password='pass',  # nosec B106: test-only password
         )
-        self.other = User.objects.create_user(
+        cls.other = User.objects.create_user(
             username='debt-model-other',
             password='pass',  # nosec B106: test-only password
         )
-        self.account = Account.objects.create(
-            user=self.user,
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Main',
             currency='RUB',
         )
-        self.loan = Loan.objects.create(
-            user=self.user,
-            account=self.account,
+        cls.loan = Loan.objects.create(
+            user=cls.user,
+            account=cls.account,
             date=_moment(date(2026, 1, 1)),
             loan_amount=Decimal('100000.00'),
             annual_interest_rate=Decimal('12.00'),
             period_loan=12,
         )
-        self.card = Account.objects.create(
-            user=self.user,
+        cls.card = Account.objects.create(
+            user=cls.user,
             name_account='Credit card',
             type_account=constants.ACCOUNT_TYPE_CREDIT_CARD,
             currency='RUB',
             limit_credit=Decimal('100000.00'),
             bank=Bank.objects.get(code='SBERBANK'),
         )
-        self.period = date(2026, 2, 1)
+        cls.period = date(2026, 2, 1)
 
     def test_period_is_normalized_in_clean_and_save(self) -> None:
         plan = DebtPlan(
@@ -237,29 +245,38 @@ class DebtPlanModelTest(TestCase):
 
 
 class DebtPlanRepositoryTest(TestCase):
-    def setUp(self) -> None:
-        self.user = User.objects.create_user(
+    user: ClassVar[User]
+    other: ClassVar[User]
+    account: ClassVar[Account]
+    loan: ClassVar[Loan]
+    period: ClassVar[date]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='debt-repo-user',
             password='pass',  # nosec B106: test-only password
         )
-        self.other = User.objects.create_user(
+        cls.other = User.objects.create_user(
             username='debt-repo-other',
             password='pass',  # nosec B106: test-only password
         )
-        self.account = Account.objects.create(
-            user=self.user,
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Main',
             currency='RUB',
         )
-        self.loan = Loan.objects.create(
-            user=self.user,
-            account=self.account,
+        cls.loan = Loan.objects.create(
+            user=cls.user,
+            account=cls.account,
             date=_moment(date(2026, 1, 1)),
             loan_amount=Decimal('100000.00'),
             annual_interest_rate=Decimal('12.00'),
             period_loan=12,
         )
-        self.period = date(2026, 2, 1)
+        cls.period = date(2026, 2, 1)
+
+    def setUp(self) -> None:
         self.container = ApplicationContainer()
         self.repository = self.container.budget.debt_plan_repository()
 
@@ -453,37 +470,46 @@ class DebtPlanRepositoryConcurrencyTest(TransactionTestCase):
 
 
 class MonthDebtServiceTest(TestCase):
-    def setUp(self) -> None:
-        self.user = User.objects.create_user(
+    user: ClassVar[User]
+    account: ClassVar[Account]
+    loan: ClassVar[Loan]
+    income: ClassVar[Category]
+    expense: ClassVar[Category]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='month-debt-user',
             password='pass',  # nosec B106: test-only password
         )
-        self.container = ApplicationContainer()
-        self.service = self.container.budget.budget_service()
-        self.account = Account.objects.create(
-            user=self.user,
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Main',
             currency='RUB',
         )
-        self.loan = Loan.objects.create(
-            user=self.user,
-            account=self.account,
+        cls.loan = Loan.objects.create(
+            user=cls.user,
+            account=cls.account,
             date=_moment(date(2026, 1, 1)),
             loan_amount=Decimal('100000.00'),
             annual_interest_rate=Decimal('12.00'),
             period_loan=12,
         )
-        self.month = date(2026, 2, 1)
-        self.income = Category.objects.create(
-            user=self.user,
+        cls.month = date(2026, 2, 1)
+        cls.income = Category.objects.create(
+            user=cls.user,
             name='Salary',
             type=TransactionType.INCOME,
         )
-        self.expense = Category.objects.create(
-            user=self.user,
+        cls.expense = Category.objects.create(
+            user=cls.user,
             name='Food',
             type=TransactionType.EXPENSE,
         )
+
+    def setUp(self) -> None:
+        self.container = ApplicationContainer()
+        self.service = self.container.budget.budget_service()
 
     def _schedule(self, loan: Loan, month: date, amount: str) -> None:
         PaymentSchedule.objects.create(
@@ -1195,53 +1221,64 @@ class MonthDebtServiceTest(TestCase):
 
 
 class SaveDebtPlanAPITest(TestCase):
-    def setUp(self) -> None:
-        self.user = User.objects.create_user(
+    user: ClassVar[User]
+    member: ClassVar[User]
+    foreign: ClassVar[User]
+    group: ClassVar[Group]
+    account: ClassVar[Account]
+    loan: ClassVar[Loan]
+    month: ClassVar[date]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='debt-api-user',
             password='pass',  # nosec B106: test-only password
         )
-        self.member = User.objects.create_user(
+        cls.member = User.objects.create_user(
             username='debt-api-member',
             password='pass',  # nosec B106: test-only password
         )
-        self.foreign = User.objects.create_user(
+        cls.foreign = User.objects.create_user(
             username='debt-api-foreign',
             password='pass',  # nosec B106: test-only password
         )
-        self.group = Group.objects.create(name='Debt API family')
+        cls.group = Group.objects.create(name='Debt API family')
         FamilyGroupMembership.objects.create(
-            group=self.group,
-            user=self.user,
+            group=cls.group,
+            user=cls.user,
             role=FamilyGroupMembership.Role.OWNER,
         )
         FamilyGroupMembership.objects.create(
-            group=self.group,
-            user=self.member,
+            group=cls.group,
+            user=cls.member,
         )
-        self.client.force_login(self.user)
-        self.account = Account.objects.create(
-            user=self.user,
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Main',
             currency='RUB',
         )
-        self.loan = Loan.objects.create(
-            user=self.user,
-            account=self.account,
+        cls.loan = Loan.objects.create(
+            user=cls.user,
+            account=cls.account,
             date=_moment(date(2026, 1, 1)),
             loan_amount=Decimal('100000.00'),
             annual_interest_rate=Decimal('12.00'),
             period_loan=12,
         )
-        self.month = date(2026, 2, 1)
+        cls.month = date(2026, 2, 1)
         PaymentSchedule.objects.create(
-            user=self.user,
-            loan=self.loan,
-            date=_moment(self.month),
+            user=cls.user,
+            loan=cls.loan,
+            date=_moment(cls.month),
             balance=Decimal('0.00'),
             monthly_payment=Decimal('1000.00'),
             interest=Decimal('0.00'),
             principal_payment=Decimal('1000.00'),
         )
+
+    def setUp(self) -> None:
+        self.client.force_login(self.user)
 
     def _post(
         self,
@@ -1594,37 +1631,47 @@ class SaveDebtPlanAPITest(TestCase):
 
 
 class MonthDebtWorkspaceTest(TestCase):
-    def setUp(self) -> None:
-        self.user = User.objects.create_user(
+    user: ClassVar[User]
+    account: ClassVar[Account]
+    month: ClassVar[date]
+    root: ClassVar[Category]
+    flexible: ClassVar[Category]
+    loan: ClassVar[Loan]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='debt-workspace-user',
             password='pass',  # nosec B106: test-only password
         )
-        self.client.force_login(self.user)
-        self.account = Account.objects.create(
-            user=self.user,
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Main',
             currency='RUB',
         )
-        self.month = date(2026, 2, 1)
-        self.root = Category.objects.create(
-            user=self.user,
+        cls.month = date(2026, 2, 1)
+        cls.root = Category.objects.create(
+            user=cls.user,
             name='Food',
             type=TransactionType.EXPENSE,
             is_mandatory=True,
         )
-        self.flexible = Category.objects.create(
-            user=self.user,
+        cls.flexible = Category.objects.create(
+            user=cls.user,
             name='Cafe',
             type=TransactionType.EXPENSE,
         )
-        self.loan = Loan.objects.create(
-            user=self.user,
-            account=self.account,
+        cls.loan = Loan.objects.create(
+            user=cls.user,
+            account=cls.account,
             date=_moment(date(2026, 1, 1)),
             loan_amount=Decimal('100000.00'),
             annual_interest_rate=Decimal('12.00'),
             period_loan=12,
         )
+
+    def setUp(self) -> None:
+        self.client.force_login(self.user)
 
     def _loan_schedule(self, amount: str = '1000.00') -> None:
         PaymentSchedule.objects.create(

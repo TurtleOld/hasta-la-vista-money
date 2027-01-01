@@ -3,7 +3,7 @@ FinancialMovement values for finance_account's balance facade."""
 
 from datetime import UTC, date, datetime
 from decimal import Decimal
-from typing import TYPE_CHECKING, cast
+from typing import ClassVar, cast
 
 from django.db import connection
 from django.test import TestCase
@@ -22,9 +22,7 @@ from hasta_la_vista_money.finance_account.models import (
     TransferMoneyLog,
 )
 from hasta_la_vista_money.users.factories import UserFactory
-
-if TYPE_CHECKING:
-    from hasta_la_vista_money.users.models import User
+from hasta_la_vista_money.users.models import User
 
 
 def _sberbank() -> Bank:
@@ -36,25 +34,32 @@ def _sberbank() -> Bank:
 
 
 class DepositMovementSourceTests(TestCase):
-    def setUp(self) -> None:
-        self.user = cast('User', UserFactory())
-        self.wallet = Account.objects.create(
-            user=self.user,
+    user: ClassVar[User]
+    wallet: ClassVar[Account]
+    deposit: ClassVar[Deposit]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cast('User', UserFactory())
+        cls.wallet = Account.objects.create(
+            user=cls.user,
             name_account='Wallet',
             currency='RUB',
             balance=Decimal('0.00'),
         )
         deposit_account = Account.objects.create_deposit(
-            user=self.user,
+            user=cls.user,
             name_account='Deposit',
             currency='RUB',
             balance=Decimal('0.00'),
         )
-        self.deposit = Deposit.objects.create(
+        cls.deposit = Deposit.objects.create(
             account=deposit_account,
             name='Test deposit',
             bank=_sberbank(),
         )
+
+    def setUp(self) -> None:
         self.source = DepositMovementSource()
 
     def test_funding_from_account_is_a_negative_movement(self) -> None:

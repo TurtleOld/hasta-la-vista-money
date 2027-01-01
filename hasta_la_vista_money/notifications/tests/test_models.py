@@ -1,5 +1,6 @@
 from datetime import timedelta
 from decimal import Decimal
+from typing import ClassVar
 
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
@@ -12,11 +13,15 @@ from hasta_la_vista_money.notifications.models import (
     NotificationPreference,
 )
 from hasta_la_vista_money.users.factories import UserFactory
+from hasta_la_vista_money.users.models import User
 
 
 class NotificationModelTest(TestCase):
-    def setUp(self) -> None:
-        self.user = UserFactory.create()
+    user: ClassVar[User]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = UserFactory.create()
 
     def test_defaults(self) -> None:
         notification = Notification.objects.create(
@@ -124,8 +129,11 @@ class NotificationModelTest(TestCase):
 
 
 class NotificationPreferenceModelTest(TestCase):
-    def setUp(self) -> None:
-        self.user = UserFactory.create()
+    user: ClassVar[User]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = UserFactory.create()
 
     def test_defaults(self) -> None:
         preference = NotificationPreference.objects.create(user=self.user)
@@ -184,8 +192,11 @@ class NotificationPreferenceModelTest(TestCase):
 
 
 class AccountLowBalanceThresholdModelTest(TestCase):
-    def setUp(self) -> None:
-        self.user = UserFactory.create()
+    user: ClassVar[User]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = UserFactory.create()
 
     def test_threshold_is_optional(self) -> None:
         account = Account.objects.create(

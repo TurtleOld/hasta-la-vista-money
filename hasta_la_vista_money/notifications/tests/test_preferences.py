@@ -1,4 +1,4 @@
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from django.test import TestCase, override_settings
 from django.urls import reverse
@@ -9,6 +9,7 @@ from hasta_la_vista_money.notifications.forms import (
 )
 from hasta_la_vista_money.notifications.models import NotificationPreference
 from hasta_la_vista_money.users.factories import UserFactory
+from hasta_la_vista_money.users.models import User
 
 if TYPE_CHECKING:
     from django.http import HttpResponseRedirect
@@ -46,8 +47,13 @@ def _valid_preferences_data(**overrides: Any) -> dict[str, Any]:
 
 
 class NotificationPreferencesFormTest(TestCase):
+    user: ClassVar[User]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = UserFactory.create()
+
     def setUp(self) -> None:
-        self.user = UserFactory.create()
         self.preference = NotificationPreference.objects.create(
             user=self.user,
         )
@@ -79,8 +85,13 @@ class NotificationPreferencesFormTest(TestCase):
 
 
 class NotificationPreferencesViewTest(TestCase):
+    user: ClassVar[User]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = UserFactory.create()
+
     def setUp(self) -> None:
-        self.user = UserFactory.create()
         self.container = ApplicationContainer()
         self.service = self.container.notifications.notification_service()
         self.profile_url = reverse(

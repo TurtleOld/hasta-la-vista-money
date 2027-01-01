@@ -1,17 +1,25 @@
+from typing import ClassVar
+
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
 
 from hasta_la_vista_money import constants
+from hasta_la_vista_money.users.models import User
 
 
 class ReceiptListMobileActionsTests(TestCase):
-    def setUp(self) -> None:
-        user = get_user_model().objects.create_user(
+    user: ClassVar[User]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = get_user_model().objects.create_user(
             username='receipts-mobile-user',
             password='test-pass-123',
         )
-        self.client.force_login(user)
+
+    def setUp(self) -> None:
+        self.client.force_login(self.user)
 
     def test_mobile_scan_action_points_to_scanner(self) -> None:
         response = self.client.get(reverse('receipts:list'))

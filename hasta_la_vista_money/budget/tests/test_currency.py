@@ -3,6 +3,7 @@
 from datetime import date, datetime
 from decimal import Decimal
 from http import HTTPStatus
+from typing import ClassVar
 
 from django.contrib.sessions.backends.db import SessionStore
 from django.db import IntegrityError, transaction
@@ -32,23 +33,29 @@ MONTH = date(2026, 2, 1)
 
 
 class BudgetCurrencyTest(TestCase):
-    def setUp(self) -> None:
-        self.user = User.objects.create_user(
+    user: ClassVar[User]
+    category: ClassVar[Category]
+    rub: ClassVar[Account]
+    usd: ClassVar[Account]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='currency_user',
             password='pass',  # nosec B106: test-only password
         )
-        self.category = Category.objects.create(
-            user=self.user,
+        cls.category = Category.objects.create(
+            user=cls.user,
             name='Food',
             type=TransactionType.EXPENSE,
         )
-        self.rub = Account.objects.create(
-            user=self.user,
+        cls.rub = Account.objects.create(
+            user=cls.user,
             name_account='RUB',
             currency='RUB',
         )
-        self.usd = Account.objects.create(
-            user=self.user,
+        cls.usd = Account.objects.create(
+            user=cls.user,
             name_account='USD',
             currency='USD',
         )

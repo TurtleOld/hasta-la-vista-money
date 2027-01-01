@@ -1,6 +1,6 @@
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
-from typing import Any
+from typing import Any, ClassVar
 from unittest.mock import patch
 
 from django.contrib.auth.models import Group
@@ -58,14 +58,21 @@ from hasta_la_vista_money.transactions.models import (
     TransactionType,
 )
 from hasta_la_vista_money.users.factories import UserFactory
-from hasta_la_vista_money.users.models import FamilyGroupMembership
+from hasta_la_vista_money.users.models import (
+    FamilyGroupMembership,
+    User,
+)
 
 
 class NotificationDeliveryLogModelTest(TestCase):
-    def setUp(self) -> None:
-        self.user = UserFactory.create()
-        self.notification = Notification.objects.create(
-            user=self.user,
+    user: ClassVar[User]
+    notification: ClassVar[Notification]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = UserFactory.create()
+        cls.notification = Notification.objects.create(
+            user=cls.user,
             kind=Notification.Kind.BUDGET_LIMIT,
             severity=Notification.Severity.DANGER,
             dedup_key='budget_limit:1',
@@ -243,11 +250,16 @@ class _RecordingChannel:
 
 
 class NotificationDispatchServiceTest(TestCase):
-    def setUp(self) -> None:
-        self.user = UserFactory.create(
+    user: ClassVar[User]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = UserFactory.create(
             email='user@example.com',
             timezone_name='Europe/Moscow',
         )
+
+    def setUp(self) -> None:
         self.preference = NotificationPreference.objects.create(
             user=self.user,
             email_enabled=True,
@@ -789,11 +801,16 @@ class NotificationDispatchServiceTest(TestCase):
     BASE_URL='https://money.example.com/',
 )
 class EmailNotificationChannelTest(TestCase):
-    def setUp(self) -> None:
-        self.user = UserFactory.create(
+    user: ClassVar[User]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = UserFactory.create(
             email='alice@example.com',
             timezone_name='Europe/Moscow',
         )
+
+    def setUp(self) -> None:
         self.preference = NotificationPreference.objects.create(
             user=self.user,
             email_enabled=True,

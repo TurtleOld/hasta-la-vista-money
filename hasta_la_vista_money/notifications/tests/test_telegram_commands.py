@@ -1,5 +1,6 @@
 from datetime import timedelta
 from decimal import Decimal
+from typing import ClassVar
 from unittest.mock import MagicMock, patch
 
 from django.contrib.auth.models import Group
@@ -36,23 +37,29 @@ from hasta_la_vista_money.users.models import FamilyGroupMembership, User
 
 
 class TelegramCommandsTestCase(TestCase):
-    def setUp(self) -> None:
-        self.user = User.objects.create_user(
+    user: ClassVar[User]
+    chat_id: ClassVar[int]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='tg-cmd-user',
             password='password',
         )
         NotificationPreference.objects.create(
-            user=self.user,
+            user=cls.user,
             hide_amounts_external=True,
         )
-        self.chat_id = 123456
+        cls.chat_id = 123456
         TelegramConnection.objects.create(
-            user=self.user,
-            chat_id=self.chat_id,
+            user=cls.user,
+            chat_id=cls.chat_id,
             telegram_username='tgcmduser',
             is_active=True,
             connected_at=timezone.now(),
         )
+
+    def setUp(self) -> None:
         self.bot_client = MagicMock()
         container = ApplicationContainer()
         self.webhook_service = container.notifications.telegram_webhook_service(

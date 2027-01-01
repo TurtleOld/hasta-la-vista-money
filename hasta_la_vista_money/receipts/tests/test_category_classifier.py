@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from typing import ClassVar
 from unittest.mock import MagicMock, patch
 
 from django.test import TestCase, override_settings
@@ -58,8 +59,11 @@ class _FakeEmbeddingProvider:
 class SemanticMatchCategoryTests(TestCase):
     """Third categorization stage: matching by embedding-vector distance."""
 
-    def setUp(self) -> None:
-        self.user = User.objects.create_user(
+    user: ClassVar[User]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='semantic-user',
             password='pass',  # nosec B106: test-only password
             email='semantic@example.com',

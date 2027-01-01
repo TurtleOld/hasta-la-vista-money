@@ -1,6 +1,6 @@
 from datetime import UTC, date, datetime
 from decimal import Decimal
-from typing import cast
+from typing import ClassVar, cast
 from unittest import mock
 
 from django.contrib.auth.models import Group
@@ -25,17 +25,23 @@ CURRENT_MONTH = date(2026, 2, 1)
 
 
 class BudgetPaceServiceTest(TestCase):
-    def setUp(self) -> None:
-        self.user = User.objects.create_user(
+    user: ClassVar[User]
+    account: ClassVar[Account]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='budget-pace-service-user',
             password='pass',  # nosec B106: test-only password
         )
-        self.service = ApplicationContainer().budget.budget_service()
-        self.account = Account.objects.create(
-            user=self.user,
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Main',
             currency='RUB',
         )
+
+    def setUp(self) -> None:
+        self.service = ApplicationContainer().budget.budget_service()
         self.category = Category.objects.create(
             user=self.user,
             name='Food',
@@ -202,17 +208,23 @@ class BudgetPaceServiceTest(TestCase):
 
 
 class BudgetPaceViewTest(TestCase):
-    def setUp(self) -> None:
-        self.user = User.objects.create_user(
+    user: ClassVar[User]
+    account: ClassVar[Account]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='budget-pace-view-user',
             password='pass',  # nosec B106: test-only password
         )
-        self.client.force_login(self.user)
-        self.account = Account.objects.create(
-            user=self.user,
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Main',
             currency='RUB',
         )
+
+    def setUp(self) -> None:
+        self.client.force_login(self.user)
         self.category = Category.objects.create(
             user=self.user,
             name='Food',

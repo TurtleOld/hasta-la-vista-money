@@ -1,24 +1,32 @@
 """Layout contract for the camera-first QR scan panel."""
 
+from typing import ClassVar
+
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
 
 from hasta_la_vista_money import constants
 from hasta_la_vista_money.finance_account.models import Account
+from hasta_la_vista_money.users.models import User
 
 
 class UploadImageScanTemplateTests(TestCase):
-    def setUp(self) -> None:
-        user = get_user_model().objects.create_user(
+    user: ClassVar[User]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = get_user_model().objects.create_user(
             username='scan-template-user',
             password='test-pass-123',
         )
         Account.objects.create(
-            user=user,
+            user=cls.user,
             name_account='РосДорБанк ···0281',
         )
-        self.client.force_login(user)
+
+    def setUp(self) -> None:
+        self.client.force_login(self.user)
         self.url = reverse('receipts:upload')
 
     def _scan_html(self) -> str:

@@ -73,6 +73,11 @@ PNG_BYTES = _image_bytes('PNG')
 
 
 class TestReceipt(TestCase):
+    user: ClassVar[UserType]
+    user2: ClassVar[UserType]
+    receipt: ClassVar[Receipt]
+    seller: ClassVar[Seller]
+
     fixtures: ClassVar[list[str]] = [  # type: ignore[misc]
         'users.yaml',
         'finance_account.yaml',
@@ -81,14 +86,17 @@ class TestReceipt(TestCase):
         'receipt_product.yaml',
     ]
 
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = UserType.objects.get(pk=1)
+        cls.user2 = UserType.objects.get(pk=2)
+        _seed_starter_product_categories(cls.user)
+        _seed_starter_product_categories(cls.user2)
+        cls.receipt = Receipt.objects.get(pk=1)
+        cls.seller = Seller.objects.get(pk=1)
+
     def setUp(self) -> None:
-        self.user = UserType.objects.get(pk=1)
-        self.user2 = UserType.objects.get(pk=2)
-        _seed_starter_product_categories(self.user)
-        _seed_starter_product_categories(self.user2)
         self.account = Account.objects.get(pk=1)
-        self.receipt = Receipt.objects.get(pk=1)
-        self.seller = Seller.objects.get(pk=1)
         self.product = Product.objects.get(pk=1)
 
     def test_receipt_list(self) -> None:
@@ -294,14 +302,17 @@ class TestReceipt(TestCase):
 
 
 class TestSeller(TestCase):
+    user: ClassVar[UserType]
+
     fixtures: ClassVar[list[str]] = [  # type: ignore[misc]
         'users.yaml',
         'receipt_seller.yaml',
     ]
 
-    def setUp(self) -> None:
-        self.user = UserType.objects.get(pk=1)
-        _seed_starter_product_categories(self.user)
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = UserType.objects.get(pk=1)
+        _seed_starter_product_categories(cls.user)
 
     def test_seller_creation(self) -> None:
         seller_data = {
@@ -344,13 +355,16 @@ class TestSeller(TestCase):
 
 
 class TestProduct(TestCase):
+    user: ClassVar[UserType]
+
     fixtures: ClassVar[list[str]] = [  # type: ignore[misc]
         'users.yaml',
         'receipt_product.yaml',
     ]
 
-    def setUp(self) -> None:
-        self.user = UserType.objects.get(pk=1)
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = UserType.objects.get(pk=1)
 
     def test_product_creation(self) -> None:
         product_data = {
@@ -403,6 +417,10 @@ class TestProduct(TestCase):
 
 
 class TestReceiptModel(TestCase):
+    user: ClassVar[UserType]
+    account: ClassVar[Account]
+    seller: ClassVar[Seller]
+
     fixtures: ClassVar[list[str]] = [  # type: ignore[misc]
         'users.yaml',
         'finance_account.yaml',
@@ -410,11 +428,12 @@ class TestReceiptModel(TestCase):
         'receipt_product.yaml',
     ]
 
-    def setUp(self) -> None:
-        self.user = UserType.objects.get(pk=1)
-        _seed_starter_product_categories(self.user)
-        self.account = Account.objects.get(pk=1)
-        self.seller = Seller.objects.get(pk=1)
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = UserType.objects.get(pk=1)
+        _seed_starter_product_categories(cls.user)
+        cls.account = Account.objects.get(pk=1)
+        cls.seller = Seller.objects.get(pk=1)
 
     def test_receipt_creation(self) -> None:
         receipt_data = {
@@ -474,16 +493,21 @@ class TestReceiptModel(TestCase):
 
 
 class TestForms(TestCase):
+    user: ClassVar[UserType]
+    account: ClassVar[Account]
+    seller: ClassVar[Seller]
+
     fixtures: ClassVar[list[str]] = [  # type: ignore[misc]
         'users.yaml',
         'finance_account.yaml',
         'receipt_seller.yaml',
     ]
 
-    def setUp(self) -> None:
-        self.user = UserType.objects.get(pk=1)
-        self.account = Account.objects.get(pk=1)
-        self.seller = Seller.objects.get(pk=1)
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = UserType.objects.get(pk=1)
+        cls.account = Account.objects.get(pk=1)
+        cls.seller = Seller.objects.get(pk=1)
 
     def test_seller_form_valid(self) -> None:
         form_data = {
@@ -664,6 +688,10 @@ class TestForms(TestCase):
 
 
 class TestReceiptFilter(TestCase):
+    user: ClassVar[UserType]
+    account: ClassVar[Account]
+    seller: ClassVar[Seller]
+
     fixtures: ClassVar[list[str]] = [  # type: ignore[misc]
         'users.yaml',
         'finance_account.yaml',
@@ -672,11 +700,12 @@ class TestReceiptFilter(TestCase):
         'receipt_receipt.yaml',
     ]
 
-    def setUp(self) -> None:
-        self.user = UserType.objects.get(pk=1)
-        _seed_starter_product_categories(self.user)
-        self.account = Account.objects.get(pk=1)
-        self.seller = Seller.objects.get(pk=1)
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = UserType.objects.get(pk=1)
+        _seed_starter_product_categories(cls.user)
+        cls.account = Account.objects.get(pk=1)
+        cls.seller = Seller.objects.get(pk=1)
 
     def _filtered_ids(
         self,
@@ -803,6 +832,11 @@ class TestReceiptFilter(TestCase):
 
 
 class TestReceiptAPIs(APITestCase):
+    user: ClassVar[UserType]
+    account: ClassVar[Account]
+    seller: ClassVar[Seller]
+    receipt: ClassVar[Receipt]
+
     fixtures: ClassVar[list[str]] = [  # type: ignore[misc]
         'users.yaml',
         'finance_account.yaml',
@@ -811,11 +845,14 @@ class TestReceiptAPIs(APITestCase):
         'receipt_product.yaml',
     ]
 
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = UserType.objects.get(pk=1)
+        cls.account = Account.objects.get(pk=1)
+        cls.seller = Seller.objects.get(pk=1)
+        cls.receipt = Receipt.objects.get(pk=1)
+
     def setUp(self) -> None:
-        self.user = UserType.objects.get(pk=1)
-        self.account = Account.objects.get(pk=1)
-        self.seller = Seller.objects.get(pk=1)
-        self.receipt = Receipt.objects.get(pk=1)
         self.client.force_authenticate(user=self.user)
 
     def test_receipt_list_api(self) -> None:
@@ -1035,9 +1072,15 @@ class TestUploadImageView(TestCase):
         'finance_account.yaml',
     ]
 
+    user: ClassVar[UserType]
+    account: ClassVar[Account]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = UserType.objects.get(pk=1)
+        cls.account = Account.objects.get(pk=1)
+
     def setUp(self) -> None:
-        self.user = UserType.objects.get(pk=1)
-        self.account = Account.objects.get(pk=1)
         self.mock_account_service = MagicMock(spec=AccountServiceProtocol)
         self.mock_account_service.apply_receipt_spend.return_value = (
             self.account
@@ -1599,14 +1642,18 @@ class TestProductByMonthRedirect(TestCase):
 
 
 class TestModelValidation(TestCase):
+    user: ClassVar[UserType]
+    account: ClassVar[Account]
+
     fixtures: ClassVar[list[str]] = [  # type: ignore[misc]
         'users.yaml',
         'finance_account.yaml',
     ]
 
-    def setUp(self) -> None:
-        self.user = UserType.objects.get(pk=1)
-        self.account = Account.objects.get(pk=1)
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = UserType.objects.get(pk=1)
+        cls.account = Account.objects.get(pk=1)
 
     def test_receipt_negative_total_sum(self) -> None:
         seller = Seller.objects.create(
@@ -1664,16 +1711,21 @@ class TestModelValidation(TestCase):
 
 
 class TestReceiptOperations(TestCase):
+    user: ClassVar[UserType]
+    account: ClassVar[Account]
+    seller: ClassVar[Seller]
+
     fixtures: ClassVar[list[str]] = [  # type: ignore[misc]
         'users.yaml',
         'finance_account.yaml',
     ]
 
-    def setUp(self) -> None:
-        self.user = UserType.objects.get(pk=1)
-        self.account = Account.objects.get(pk=1)
-        self.seller = Seller.objects.create(
-            user=self.user,
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = UserType.objects.get(pk=1)
+        cls.account = Account.objects.get(pk=1)
+        cls.seller = Seller.objects.create(
+            user=cls.user,
             name_seller='Тестовый продавец',
         )
 
@@ -1719,30 +1771,38 @@ class TestReceiptOperations(TestCase):
 
 
 class TestReceiptPermissions(TestCase):
+    user1: ClassVar[UserType]
+    user2: ClassVar[UserType]
+    account1: ClassVar[Account]
+    account2: ClassVar[Account]
+    seller1: ClassVar[Seller]
+    seller2: ClassVar[Seller]
+
     fixtures: ClassVar[list[str]] = [  # type: ignore[misc]
         'users.yaml',
         'finance_account.yaml',
     ]
 
-    def setUp(self) -> None:
-        self.user1 = UserType.objects.get(pk=1)
-        self.user2 = UserType.objects.create_user(
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user1 = UserType.objects.get(pk=1)
+        cls.user2 = UserType.objects.create_user(
             username='testuser2',
             email='test2@example.com',
             password='testpass123',  # nosec B106: test-only password
         )
-        self.account1 = Account.objects.get(pk=1)
-        self.account2 = Account.objects.create(
-            user=self.user2,
+        cls.account1 = Account.objects.get(pk=1)
+        cls.account2 = Account.objects.create(
+            user=cls.user2,
             name_account='Счет пользователя 2',
             balance=Decimal('1000.00'),
         )
-        self.seller1 = Seller.objects.create(
-            user=self.user1,
+        cls.seller1 = Seller.objects.create(
+            user=cls.user1,
             name_seller='Продавец пользователя 1',
         )
-        self.seller2 = Seller.objects.create(
-            user=self.user2,
+        cls.seller2 = Seller.objects.create(
+            user=cls.user2,
             name_seller='Продавец пользователя 2',
         )
 

@@ -1,6 +1,6 @@
 from datetime import date, timedelta
 from decimal import Decimal
-from typing import TYPE_CHECKING, Any, cast
+from typing import Any, ClassVar, cast
 
 from django.forms import ChoiceField, DateField, DateInput, ModelChoiceField
 from django.test import TestCase
@@ -26,14 +26,13 @@ from hasta_la_vista_money.deposits.forms import (
 )
 from hasta_la_vista_money.deposits.models import (
     Deposit,
+    DepositInterestForecast,
     DepositPrincipalEvent,
     DepositTerm,
 )
 from hasta_la_vista_money.finance_account.models import Account, Bank
 from hasta_la_vista_money.users.factories import UserFactory
-
-if TYPE_CHECKING:
-    from hasta_la_vista_money.users.models import User
+from hasta_la_vista_money.users.models import User
 
 
 def _sberbank() -> Bank:
@@ -846,20 +845,26 @@ class CloseMaturedDepositFormTests(TestCase):
 
 
 class CloseMaturedPrecedingDepositFormTests(TestCase):
-    def setUp(self) -> None:
-        self.user = cast('User', UserFactory())
+    user: ClassVar[User]
+    deposit: ClassVar[Deposit]
+    term: ClassVar[DepositTerm]
+    forecast: ClassVar[DepositInterestForecast]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cast('User', UserFactory())
         today = timezone.localdate()
-        self.matures_on = today - timedelta(days=(today.weekday() - 5) % 7)
+        matures_on = today - timedelta(days=(today.weekday() - 5) % 7)
         service = ApplicationContainer().deposits.deposit_service()
-        self.deposit = service.create_term_deposit(
+        cls.deposit = service.create_term_deposit(
             CreateDepositCommand(
-                user=self.user,
+                user=cls.user,
                 name='Вклад с переносом выплаты назад',
                 bank=_sberbank(),
                 currency='RUB',
                 balance=Decimal('10000.00'),
-                opened_on=self.matures_on - timedelta(days=365),
-                matures_on=self.matures_on,
+                opened_on=matures_on - timedelta(days=365),
+                matures_on=matures_on,
                 annual_rate=Decimal('10.00'),
                 rate_kind=DepositTerm.RateKind.FIXED,
                 forecast_terms=ForecastTerms(
@@ -869,8 +874,8 @@ class CloseMaturedPrecedingDepositFormTests(TestCase):
                 ),
             ),
         )
-        self.term = cast('DepositTerm', self.deposit.current_term)
-        self.forecast = self.term.interest_forecasts.get()
+        cls.term = cls.deposit.current_term
+        cls.forecast = cls.term.interest_forecasts.get()
 
     def test_rolled_final_forecast_date_is_allowed(self) -> None:
         self.assertLess(self.forecast.payout_on, self.term.matures_on)

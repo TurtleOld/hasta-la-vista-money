@@ -2,13 +2,14 @@
 
 from datetime import date
 from decimal import Decimal
-from typing import Any
+from typing import Any, ClassVar
 
 from django.test import TestCase
 from django.utils import timezone
 
 from hasta_la_vista_money import constants
 from hasta_la_vista_money.finance_account.factories import AccountFactory
+from hasta_la_vista_money.finance_account.models import Account
 from hasta_la_vista_money.recurring.forms import (
     RecurringOperationEditForm,
     RecurringOperationForm,
@@ -17,6 +18,7 @@ from hasta_la_vista_money.recurring.forms import (
 from hasta_la_vista_money.recurring.models import RecurringOperation
 from hasta_la_vista_money.transactions.models import Category, TransactionType
 from hasta_la_vista_money.users.factories import UserFactory
+from hasta_la_vista_money.users.models import User
 
 
 def schedule_values(**overrides: Any) -> dict[str, Any]:
@@ -103,11 +105,16 @@ class PreviewStopRuleTests(TestCase):
 class CreateFormScheduleTests(TestCase):
     """The create form keeps the very same stop rule checks."""
 
-    def setUp(self) -> None:
-        self.user = UserFactory.create()
-        self.account = AccountFactory.create(user=self.user)
-        self.category = Category.objects.create(
-            user=self.user,
+    user: ClassVar[User]
+    account: ClassVar[Account]
+    category: ClassVar[Category]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = UserFactory.create()
+        cls.account = AccountFactory.create(user=cls.user)
+        cls.category = Category.objects.create(
+            user=cls.user,
             name='Связь',
             type=TransactionType.EXPENSE,
         )
@@ -220,20 +227,27 @@ class CreateFormScheduleTests(TestCase):
 class CreditAccountIncomeTests(TestCase):
     """A repeating income never fills up a credit account."""
 
-    def setUp(self) -> None:
-        self.user = UserFactory.create()
-        self.card = AccountFactory.create(
-            user=self.user,
+    user: ClassVar[User]
+    card: ClassVar[Account]
+    account: ClassVar[Account]
+    income_category: ClassVar[Category]
+    expense_category: ClassVar[Category]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = UserFactory.create()
+        cls.card = AccountFactory.create(
+            user=cls.user,
             type_account=constants.ACCOUNT_TYPE_CREDIT_CARD,
         )
-        self.account = AccountFactory.create(user=self.user)
-        self.income_category = Category.objects.create(
-            user=self.user,
+        cls.account = AccountFactory.create(user=cls.user)
+        cls.income_category = Category.objects.create(
+            user=cls.user,
             name='Зарплата',
             type=TransactionType.INCOME,
         )
-        self.expense_category = Category.objects.create(
-            user=self.user,
+        cls.expense_category = Category.objects.create(
+            user=cls.user,
             name='Связь',
             type=TransactionType.EXPENSE,
         )

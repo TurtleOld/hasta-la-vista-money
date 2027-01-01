@@ -1,7 +1,7 @@
 import importlib
 from datetime import date, timedelta
 from decimal import Decimal
-from typing import TYPE_CHECKING, cast
+from typing import ClassVar, cast
 
 from django.apps import apps
 from django.db import IntegrityError, connection, transaction
@@ -34,9 +34,7 @@ from hasta_la_vista_money.finance_account.models import (
     TransferMoneyLog,
 )
 from hasta_la_vista_money.users.factories import UserFactory
-
-if TYPE_CHECKING:
-    from hasta_la_vista_money.users.models import User
+from hasta_la_vista_money.users.models import User
 
 MIGRATION_MODULE = (
     'hasta_la_vista_money.deposits.migrations.'
@@ -392,23 +390,30 @@ PRINCIPAL_TRANSFER_MIGRATION_MODULE = (
 class PrincipalTransferBackfillMigrationTests(TestCase):
     """The backfill links every confirmed principal move to a transfer."""
 
-    def setUp(self) -> None:
-        self.user = cast('User', UserFactory())
-        self.service = ApplicationContainer().deposits.deposit_service()
-        self.account = Account.objects.create(
-            user=self.user,
+    user: ClassVar[User]
+    account: ClassVar[Account]
+    destination: ClassVar[Account]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cast('User', UserFactory())
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Основной счёт',
             type_account='Debit',
             bank=_sberbank(),
             currency='RUB',
             balance=Decimal('1000.00'),
         )
-        self.destination = Account.objects.create(
-            user=self.user,
+        cls.destination = Account.objects.create(
+            user=cls.user,
             name_account='Счёт возврата',
             currency='RUB',
             balance=Decimal('0.00'),
         )
+
+    def setUp(self) -> None:
+        self.service = ApplicationContainer().deposits.deposit_service()
 
     def _backfill(self) -> None:
         migration = importlib.import_module(

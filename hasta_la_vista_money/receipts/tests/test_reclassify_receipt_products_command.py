@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from io import StringIO
-from typing import Any
+from typing import Any, ClassVar
 
 import httpx
 from django.core.management import call_command
@@ -60,32 +60,36 @@ def _chat_handler(
 class ReclassifyReceiptProductsCommandTests(TestCase):
     """Command flags, database writes and stage reporting."""
 
-    user: User
-    other_user: User
-    category_repository: ProductCategoryRepository
+    user: ClassVar[User]
+    other_user: ClassVar[User]
+    category_repository: ClassVar[ProductCategoryRepository]
+    default_category: ClassVar[ProductCategory]
+    dairy: ClassVar[ProductCategory]
 
-    def setUp(self) -> None:
+    @classmethod
+    def setUpTestData(cls) -> None:
         """Create two owners with the seeded category directory."""
-        self.user = User.objects.create_user(
+        cls.user = User.objects.create_user(
             username='command-user',
             password='pass',  # nosec B106: test-only password
         )
-        self.other_user = User.objects.create_user(
+        cls.other_user = User.objects.create_user(
             username='other-user',
             password='pass',  # nosec B106: test-only password
         )
-        self.category_repository = ProductCategoryRepository()
-        self.default_category = self._category(
-            self.user,
+        cls.category_repository = ProductCategoryRepository()
+        cls.default_category = cls._category(
+            cls.user,
             constants.DEFAULT_PRODUCT_CATEGORY,
         )
-        self.dairy = self._category(self.user, 'Молочные продукты и яйца')
+        cls.dairy = cls._category(cls.user, 'Молочные продукты и яйца')
 
-    def _category(self, user: User, name: str) -> ProductCategory:
+    @classmethod
+    def _category(cls, user: User, name: str) -> ProductCategory:
         """Return the seeded category of an owner, creating it if missing."""
-        category = self.category_repository.get_by_name(user=user, name=name)
+        category = cls.category_repository.get_by_name(user=user, name=name)
         if category is None:
-            return self.category_repository.get_or_create_category(
+            return cls.category_repository.get_or_create_category(
                 user=user,
                 name=name,
             )

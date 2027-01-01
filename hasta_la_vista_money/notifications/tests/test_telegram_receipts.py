@@ -1,7 +1,7 @@
 import io
 from datetime import timedelta
 from decimal import Decimal
-from typing import Any
+from typing import Any, ClassVar
 from unittest.mock import MagicMock, patch
 
 import httpx
@@ -188,15 +188,52 @@ class TelegramBotClientFileTest(TestCase):
 
 
 class TelegramReceiptFlowTest(TestCase):
-    def setUp(self) -> None:
-        self.user = User.objects.create_user(
+    user: ClassVar[User]
+    other_user: ClassVar[User]
+    usd_account: ClassVar[Account]
+    deposit: ClassVar[Account]
+    other_connection: ClassVar[TelegramConnection]
+    seller: ClassVar[Seller]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='tg-receipt-user',
             password='password',
         )
-        self.other_user = User.objects.create_user(
+        cls.other_user = User.objects.create_user(
             username='tg-receipt-other',
             password='password',
         )
+        cls.usd_account = Account.objects.create(
+            user=cls.user,
+            name_account='Долларовый',
+            balance=Decimal('100.00'),
+            currency='USD',
+            type_account=constants.ACCOUNT_TYPE_DEBIT_CARD,
+        )
+        cls.deposit = Account.objects.create(
+            user=cls.user,
+            name_account='Вклад',
+            balance=Decimal('10000.00'),
+            currency='RUB',
+            type_account=constants.ACCOUNT_TYPE_DEBIT_CARD,
+        )
+        Account.objects.filter(pk=cls.deposit.pk).update(
+            type_account=constants.ACCOUNT_TYPE_DEPOSIT,
+        )
+        cls.deposit.refresh_from_db()
+        cls.other_connection = TelegramConnection.objects.create(
+            user=cls.other_user,
+            chat_id=2002,
+            is_active=True,
+        )
+        cls.seller = Seller.objects.create(
+            user=cls.user,
+            name_seller='Пятёрочка',
+        )
+
+    def setUp(self) -> None:
         self.sber = Account.objects.create(
             user=self.user,
             name_account='Сбербанк',
@@ -211,38 +248,11 @@ class TelegramReceiptFlowTest(TestCase):
             currency='RUB',
             type_account=constants.ACCOUNT_TYPE_DEBIT_CARD,
         )
-        self.usd_account = Account.objects.create(
-            user=self.user,
-            name_account='Долларовый',
-            balance=Decimal('100.00'),
-            currency='USD',
-            type_account=constants.ACCOUNT_TYPE_DEBIT_CARD,
-        )
-        self.deposit = Account.objects.create(
-            user=self.user,
-            name_account='Вклад',
-            balance=Decimal('10000.00'),
-            currency='RUB',
-            type_account=constants.ACCOUNT_TYPE_DEBIT_CARD,
-        )
-        Account.objects.filter(pk=self.deposit.pk).update(
-            type_account=constants.ACCOUNT_TYPE_DEPOSIT,
-        )
-        self.deposit.refresh_from_db()
         self.connection = TelegramConnection.objects.create(
             user=self.user,
             chat_id=1001,
             is_active=True,
             default_account=self.sber,
-        )
-        self.other_connection = TelegramConnection.objects.create(
-            user=self.other_user,
-            chat_id=2002,
-            is_active=True,
-        )
-        self.seller = Seller.objects.create(
-            user=self.user,
-            name_seller='Пятёрочка',
         )
         self.container = ApplicationContainer()
         self.bot_client = MagicMock()

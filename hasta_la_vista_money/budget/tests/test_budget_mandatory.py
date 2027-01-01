@@ -3,9 +3,8 @@
 import re
 from datetime import date, datetime
 from decimal import Decimal
-from typing import cast
+from typing import ClassVar, cast
 
-from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.test import TestCase
 from django.urls import resolve, reverse
@@ -21,24 +20,29 @@ from hasta_la_vista_money.transactions.models import (
     Transaction,
     TransactionType,
 )
-from hasta_la_vista_money.users.models import FamilyGroupMembership
-
-User = get_user_model()
+from hasta_la_vista_money.users.models import FamilyGroupMembership, User
 
 
 class BudgetMandatoryServiceTest(TestCase):
-    def setUp(self) -> None:
-        self.user = User.objects.create_user(
+    user: ClassVar[User]
+    account: ClassVar[Account]
+    month: ClassVar[date]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='mandatory-service-user',
             password='pass',  # nosec B106: test-only password
         )
-        self.service = ApplicationContainer().budget.budget_service()
-        self.account = Account.objects.create(
-            user=self.user,
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Main',
             currency='RUB',
         )
-        self.month = date(2026, 2, 1)
+        cls.month = date(2026, 2, 1)
+
+    def setUp(self) -> None:
+        self.service = ApplicationContainer().budget.budget_service()
         self.root = Category.objects.create(
             user=self.user,
             name='Food',
@@ -390,35 +394,44 @@ class BudgetMandatoryServiceTest(TestCase):
 
 
 class BudgetMandatoryWorkspaceTest(TestCase):
-    def setUp(self) -> None:
-        self.user = User.objects.create_user(
+    user: ClassVar[User]
+    account: ClassVar[Account]
+    month: ClassVar[date]
+    root: ClassVar[Category]
+    cafe: ClassVar[Category]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='mandatory-workspace-user',
             password='pass',  # nosec B106: test-only password
         )
-        self.client.force_login(self.user)
-        self.account = Account.objects.create(
-            user=self.user,
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Main',
             currency='RUB',
         )
-        self.month = date(2026, 2, 1)
-        self.root = Category.objects.create(
-            user=self.user,
+        cls.month = date(2026, 2, 1)
+        cls.root = Category.objects.create(
+            user=cls.user,
             name='Food',
             type=TransactionType.EXPENSE,
         )
+        cls.cafe = Category.objects.create(
+            user=cls.user,
+            name='Cafe',
+            type=TransactionType.EXPENSE,
+            parent_category=cls.root,
+        )
+
+    def setUp(self) -> None:
+        self.client.force_login(self.user)
         self.groceries = Category.objects.create(
             user=self.user,
             name='Groceries',
             type=TransactionType.EXPENSE,
             parent_category=self.root,
             is_mandatory=True,
-        )
-        self.cafe = Category.objects.create(
-            user=self.user,
-            name='Cafe',
-            type=TransactionType.EXPENSE,
-            parent_category=self.root,
         )
         Budget.objects.create(
             user=self.user,
@@ -677,15 +690,21 @@ class BudgetMandatoryWorkspaceTest(TestCase):
 
 
 class ToggleMandatoryAPITest(TestCase):
-    def setUp(self) -> None:
-        self.user = User.objects.create_user(
+    user: ClassVar[User]
+    other_user: ClassVar[User]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='mandatory-toggle-user',
             password='pass',  # nosec B106: test-only password
         )
-        self.other_user = User.objects.create_user(
+        cls.other_user = User.objects.create_user(
             username='mandatory-toggle-other',
             password='pass',  # nosec B106: test-only password
         )
+
+    def setUp(self) -> None:
         self.client.force_login(self.user)
         self.expense = Category.objects.create(
             user=self.user,
@@ -830,11 +849,16 @@ class ToggleMandatoryAPITest(TestCase):
 
 
 class BudgetAPIInvalidBodyTest(TestCase):
-    def setUp(self) -> None:
-        self.user = User.objects.create_user(
+    user: ClassVar[User]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='budget-invalid-body-user',
             password='pass',  # nosec B106: test-only password
         )
+
+    def setUp(self) -> None:
         self.client.force_login(self.user)
 
     def test_json_array_body_returns_400_for_write_endpoints(self) -> None:

@@ -1,5 +1,5 @@
 from io import StringIO
-from typing import Any
+from typing import Any, ClassVar
 from unittest.mock import MagicMock, patch
 
 from django.core.management import call_command
@@ -321,17 +321,24 @@ class SetupTelegramWebhookCommandTest(TestCase):
     BASE_URL=_BASE_URL,
 )
 class TelegramWebhookAdminViewsTest(TestCase):
-    def setUp(self) -> None:
-        self.user = User.objects.create_user(username='regular-user')
-        self.staff_user = User.objects.create_user(
+    user: ClassVar[User]
+    staff_user: ClassVar[User]
+    superuser: ClassVar[User]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(username='regular-user')
+        cls.staff_user = User.objects.create_user(
             username='staff-user',
             is_staff=True,
         )
-        self.superuser = User.objects.create_superuser(
+        cls.superuser = User.objects.create_superuser(
             username='super-user',
             email='super@example.com',
             password='password123',
         )
+
+    def setUp(self) -> None:
         self.status_url = reverse('notifications:telegram_webhook_status')
         self.register_url = reverse('notifications:telegram_webhook_register')
         self.delete_url = reverse('notifications:telegram_webhook_delete')

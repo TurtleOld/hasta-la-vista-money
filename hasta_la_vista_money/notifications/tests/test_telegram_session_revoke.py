@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from typing import Any, Final
+from typing import Any, ClassVar, Final
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -143,17 +143,18 @@ class _FakeTelegramBot:
     TRUSTED_PROXY_COUNT=0,
 )
 class TelegramSessionRevokeWebhookTest(TestCase):
-    def setUp(self) -> None:
-        super().setUp()
-        cache.clear()
-        self.addCleanup(cache.clear)
-        self.owner = User.objects.create_user(
+    owner: ClassVar[User]
+    other: ClassVar[User]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.owner = User.objects.create_user(
             username='owner',
             password=PASSWORD,
             first_name='Александр',
             email='owner@example.com',
         )
-        self.other = User.objects.create_user(
+        cls.other = User.objects.create_user(
             username='partner',
             password=PASSWORD,
             first_name='Мария',
@@ -161,14 +162,14 @@ class TelegramSessionRevokeWebhookTest(TestCase):
         )
         now = timezone.now()
         TelegramConnection.objects.create(
-            user=self.owner,
+            user=cls.owner,
             chat_id=OWNER_CHAT_ID,
             telegram_username='owner',
             is_active=True,
             connected_at=now,
         )
         TelegramConnection.objects.create(
-            user=self.other,
+            user=cls.other,
             chat_id=OTHER_CHAT_ID,
             telegram_username='partner',
             is_active=True,
@@ -177,25 +178,28 @@ class TelegramSessionRevokeWebhookTest(TestCase):
         group = Group.objects.create(name='Семья')
         FamilyGroupMembership.objects.create(
             group=group,
-            user=self.owner,
+            user=cls.owner,
             role=FamilyGroupMembership.Role.OWNER,
         )
         FamilyGroupMembership.objects.create(
             group=group,
-            user=self.other,
+            user=cls.other,
             role=FamilyGroupMembership.Role.VIEWER,
         )
         FamilyTelegramChat.objects.create(
             group=group,
             chat_id=FAMILY_CHAT_ID,
             chat_title='Семья',
-            connected_by=self.owner,
+            connected_by=cls.owner,
             is_active=True,
             send_new_login_alerts=True,
             send_family_alerts=False,
         )
 
-        # mock at TelegramBotClient external HTTP boundary
+    def setUp(self) -> None:
+        super().setUp()
+        cache.clear()
+        self.addCleanup(cache.clear)
         self.bot = _FakeTelegramBot()
         for method_name in (
             'send_message',
@@ -210,7 +214,6 @@ class TelegramSessionRevokeWebhookTest(TestCase):
             )
             patcher.start()
             self.addCleanup(patcher.stop)
-
         task_patcher = patch.object(
             notification_tasks.send_new_login_telegram_alert_task,
             'apply_async',
@@ -218,7 +221,6 @@ class TelegramSessionRevokeWebhookTest(TestCase):
         )
         task_patcher.start()
         self.addCleanup(task_patcher.stop)
-
         self.webhook_url = reverse('notifications:telegram_webhook')
         self.sessions_url = reverse('users:sessions')
         self.login_url = reverse('login')

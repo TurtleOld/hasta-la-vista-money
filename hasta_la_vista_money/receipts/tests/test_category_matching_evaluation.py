@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from io import StringIO
+from typing import ClassVar
 
 from django.core.management import call_command
 from django.test import TestCase
@@ -21,12 +22,17 @@ from .test_category_classifier import _FakeEmbeddingProvider, _vector
 
 
 class EvaluateCategoryMatchingStagesTests(TestCase):
-    def setUp(self) -> None:
-        self.user = User.objects.create_user(
+    user: ClassVar[User]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='eval-user',
             password='pass',  # nosec B106: test-only password
             email='eval@example.com',
         )
+
+    def setUp(self) -> None:
         self.category_repo = ProductCategoryRepository()
 
     def test_pinned_stage_counts_only_applicable_rows(self) -> None:

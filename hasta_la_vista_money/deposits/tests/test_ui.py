@@ -1,7 +1,7 @@
 import re
 from datetime import timedelta
 from decimal import Decimal
-from typing import TYPE_CHECKING, cast
+from typing import ClassVar, cast
 from unittest.mock import patch
 
 from django.core.exceptions import ValidationError
@@ -24,9 +24,7 @@ from hasta_la_vista_money.deposits.models import (
 )
 from hasta_la_vista_money.finance_account.models import Account, Bank
 from hasta_la_vista_money.users.factories import UserFactory
-
-if TYPE_CHECKING:
-    from hasta_la_vista_money.users.models import User
+from hasta_la_vista_money.users.models import User
 
 
 def _sberbank() -> Bank:
@@ -48,11 +46,17 @@ def _tag_for(content: str, attribute: str) -> str | None:
 
 
 class DepositCreateFormLayoutTests(TestCase):
+    user: ClassVar[User]
+    bank: ClassVar[Bank]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cast('User', UserFactory())
+        cls.bank = _sberbank()
+
     def setUp(self) -> None:
-        self.user = cast('User', UserFactory())
         self.client.force_login(self.user)
         self.url = reverse('deposits:create')
-        self.bank = _sberbank()
 
     def _base_data(self) -> dict[str, str]:
         opened_on = timezone.localdate()
@@ -194,8 +198,13 @@ class DepositCreateFormLayoutTests(TestCase):
 
 
 class DepositDetailLayoutTests(TestCase):
+    user: ClassVar[User]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cast('User', UserFactory())
+
     def setUp(self) -> None:
-        self.user = cast('User', UserFactory())
         self.client.force_login(self.user)
         self.service = ApplicationContainer().deposits.deposit_service()
         self.deposit = self.service.create_term_deposit(
@@ -358,8 +367,13 @@ class DepositDetailLayoutTests(TestCase):
 
 
 class DepositListLayoutTests(TestCase):
+    user: ClassVar[User]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cast('User', UserFactory())
+
     def setUp(self) -> None:
-        self.user = cast('User', UserFactory())
         self.client.force_login(self.user)
         self.url = reverse('deposits:list')
 
@@ -438,14 +452,20 @@ class DepositListLayoutTests(TestCase):
 
 
 class DepositDetailFormErrorTests(TestCase):
-    def setUp(self) -> None:
-        self.user = cast('User', UserFactory())
-        self.client.force_login(self.user)
-        self.service = ApplicationContainer().deposits.deposit_service()
+    user: ClassVar[User]
+    deposit: ClassVar[Deposit]
+    term: ClassVar[DepositTerm]
+    source: ClassVar[Account]
+    destination: ClassVar[Account]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cast('User', UserFactory())
+        service = ApplicationContainer().deposits.deposit_service()
         opened_on = timezone.localdate() - timedelta(days=30)
-        self.deposit = self.service.create_term_deposit(
+        cls.deposit = service.create_term_deposit(
             CreateDepositCommand(
-                user=self.user,
+                user=cls.user,
                 name='Вклад с вторичными формами',
                 bank=_sberbank(),
                 currency='RUB',
@@ -456,22 +476,27 @@ class DepositDetailFormErrorTests(TestCase):
                 rate_kind=DepositTerm.RateKind.FIXED,
             ),
         )
-        self.term = self.deposit.current_term
-        self.term.top_up_allowed = True
-        self.term.withdrawal_allowed = True
-        self.term.save(update_fields=['top_up_allowed', 'withdrawal_allowed'])
-        self.source = Account.objects.create(
-            user=self.user,
+        cls.term = cls.deposit.current_term
+        cls.term.top_up_allowed = True
+        cls.term.withdrawal_allowed = True
+        cls.term.save(
+            update_fields=['top_up_allowed', 'withdrawal_allowed'],
+        )
+        cls.source = Account.objects.create(
+            user=cls.user,
             name_account='Счёт пополнения',
             currency='RUB',
             balance=Decimal('50000.00'),
         )
-        self.destination = Account.objects.create(
-            user=self.user,
+        cls.destination = Account.objects.create(
+            user=cls.user,
             name_account='Счёт снятия',
             currency='RUB',
             balance=Decimal('0.00'),
         )
+
+    def setUp(self) -> None:
+        self.client.force_login(self.user)
         self.forecast = self.term.interest_forecasts.get(confirmed=False)
 
     def test_invalid_forecast_amount_keeps_value_and_opens_row(self) -> None:
@@ -669,20 +694,24 @@ class DepositDetailFormErrorTests(TestCase):
 
 
 class MaturedDepositPastPayoutTests(TestCase):
-    def setUp(self) -> None:
-        self.user = cast('User', UserFactory())
-        self.client.force_login(self.user)
-        self.service = ApplicationContainer().deposits.deposit_service()
-        self.matures_on = timezone.localdate()
-        self.deposit = self.service.create_term_deposit(
+    user: ClassVar[User]
+    deposit: ClassVar[Deposit]
+    term: ClassVar[DepositTerm]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cast('User', UserFactory())
+        service = ApplicationContainer().deposits.deposit_service()
+        matures_on = timezone.localdate()
+        cls.deposit = service.create_term_deposit(
             CreateDepositCommand(
-                user=self.user,
+                user=cls.user,
                 name='Вклад с прошлыми выплатами',
                 bank=_sberbank(),
                 currency='RUB',
                 balance=Decimal('100000.00'),
-                opened_on=self.matures_on - timedelta(days=120),
-                matures_on=self.matures_on,
+                opened_on=matures_on - timedelta(days=120),
+                matures_on=matures_on,
                 annual_rate=Decimal('12.00'),
                 rate_kind=DepositTerm.RateKind.FIXED,
                 forecast_terms=ForecastTerms(
@@ -692,7 +721,11 @@ class MaturedDepositPastPayoutTests(TestCase):
                 ),
             ),
         )
-        self.term = self.deposit.current_term
+        cls.term = cls.deposit.current_term
+
+    def setUp(self) -> None:
+        self.client.force_login(self.user)
+        self.service = ApplicationContainer().deposits.deposit_service()
         self.past_forecast = next(
             line
             for line in self.term.interest_forecasts.filter(confirmed=False)
@@ -824,14 +857,18 @@ class MaturedDepositPastPayoutTests(TestCase):
 
 
 class PlannedDepositDetailTests(TestCase):
-    def setUp(self) -> None:
-        self.user = cast('User', UserFactory())
-        self.client.force_login(self.user)
-        self.service = ApplicationContainer().deposits.deposit_service()
+    user: ClassVar[User]
+    deposit: ClassVar[Deposit]
+    term: ClassVar[DepositTerm]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cast('User', UserFactory())
+        service = ApplicationContainer().deposits.deposit_service()
         opened_on = timezone.localdate() + timedelta(days=30)
-        self.deposit = self.service.create_term_deposit(
+        cls.deposit = service.create_term_deposit(
             CreateDepositCommand(
-                user=self.user,
+                user=cls.user,
                 name='Запланированный вклад',
                 bank=_sberbank(),
                 currency='RUB',
@@ -850,10 +887,15 @@ class PlannedDepositDetailTests(TestCase):
                 ),
             ),
         )
-        self.term = self.deposit.current_term
-        self.term.top_up_allowed = True
-        self.term.withdrawal_allowed = True
-        self.term.save(update_fields=['top_up_allowed', 'withdrawal_allowed'])
+        cls.term = cls.deposit.current_term
+        cls.term.top_up_allowed = True
+        cls.term.withdrawal_allowed = True
+        cls.term.save(
+            update_fields=['top_up_allowed', 'withdrawal_allowed'],
+        )
+
+    def setUp(self) -> None:
+        self.client.force_login(self.user)
 
     def test_planned_deposit_restores_operation_forms(self) -> None:
         response = self.client.get(self.deposit.get_absolute_url())

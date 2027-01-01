@@ -1,7 +1,7 @@
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from typing import ClassVar
 
-from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.core.exceptions import ValidationError
 from django.test import TestCase
@@ -17,23 +17,31 @@ from hasta_la_vista_money.transactions.models import (
     Transaction,
     TransactionType,
 )
-
-User = get_user_model()
+from hasta_la_vista_money.users.models import User
 
 
 class BudgetRepositoryTestCase(TestCase):
-    def setUp(self) -> None:
-        self.user = User.objects.create_user(username='budget-repo-user')
-        self.other_user = User.objects.create_user(
+    user: ClassVar[User]
+    other_user: ClassVar[User]
+    group: ClassVar[Group]
+    period: ClassVar[date]
+    category: ClassVar[Category]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(username='budget-repo-user')
+        cls.other_user = User.objects.create_user(
             username='budget-repo-other',
         )
-        self.group = Group.objects.create(name='Budget repo family')
-        self.period = date(2026, 2, 1)
-        self.category = Category.objects.create(
-            user=self.user,
+        cls.group = Group.objects.create(name='Budget repo family')
+        cls.period = date(2026, 2, 1)
+        cls.category = Category.objects.create(
+            user=cls.user,
             name='Food',
             type=TransactionType.EXPENSE,
         )
+
+    def setUp(self) -> None:
         self.container = ApplicationContainer()
         self.repository = self.container.budget.budget_repository()
 

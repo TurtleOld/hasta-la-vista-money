@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import Any, ClassVar
 from unittest.mock import Mock, patch
 
 from django.test import Client, TestCase
@@ -62,19 +62,25 @@ def _pairs_response(pairs: list[tuple[str, str]]) -> dict[str, Any]:
 
 
 class CategoryTwinDetectionServiceTests(TestCase):
-    def setUp(self) -> None:
-        self.user = User.objects.create_user(
+    user: ClassVar[User]
+    category_repo: ClassVar[ProductCategoryRepository]
+    drinks: ClassVar[ProductCategory]
+    beverages: ClassVar[ProductCategory]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='twin-detection-user',
             password='pass',  # nosec B106: test-only password
             email='twin@example.com',
         )
-        self.category_repo = ProductCategoryRepository()
-        self.drinks = self.category_repo.get_or_create_category(
-            user=self.user,
+        cls.category_repo = ProductCategoryRepository()
+        cls.drinks = cls.category_repo.get_or_create_category(
+            user=cls.user,
             name='Газировка',
         )
-        self.beverages = self.category_repo.get_or_create_category(
-            user=self.user,
+        cls.beverages = cls.category_repo.get_or_create_category(
+            user=cls.user,
             name='Напитки',
         )
 
@@ -121,12 +127,17 @@ class CategoryTwinDetectionServiceTests(TestCase):
 
 
 class CategoryMergeProposalServiceTests(TestCase):
-    def setUp(self) -> None:
-        self.user = User.objects.create_user(
+    user: ClassVar[User]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='twin-merge-user',
             password='pass',  # nosec B106: test-only password
             email='merge@example.com',
         )
+
+    def setUp(self) -> None:
         self.category_repo = ProductCategoryRepository()
         self.service = CategoryMergeProposalService(
             proposal_repository=CategoryMergeProposalRepository(),
@@ -360,15 +371,22 @@ class FindCategoryMergeProposalsTaskTests(TestCase):
 
 
 class CategoryTwinsViewTests(TestCase):
-    def setUp(self) -> None:
-        self.user = User.objects.create_user(
+    user: ClassVar[User]
+    a: ClassVar[ProductCategory]
+    b: ClassVar[ProductCategory]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='twin-view-user',
             password='pass',  # nosec B106: test-only password
             email='view@example.com',
         )
         repo = ProductCategoryRepository()
-        self.a = repo.get_or_create_category(user=self.user, name='Газировка')
-        self.b = repo.get_or_create_category(user=self.user, name='Напитки')
+        cls.a = repo.get_or_create_category(user=cls.user, name='Газировка')
+        cls.b = repo.get_or_create_category(user=cls.user, name='Напитки')
+
+    def setUp(self) -> None:
         self.proposal = CategoryMergeProposal.objects.create(
             user=self.user,
             category_a=self.a,

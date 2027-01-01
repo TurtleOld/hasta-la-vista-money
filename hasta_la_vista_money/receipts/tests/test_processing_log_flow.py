@@ -2,7 +2,7 @@
 
 from datetime import timedelta
 from decimal import Decimal
-from typing import Any
+from typing import Any, ClassVar
 from unittest import mock
 
 from django.test import Client, TestCase
@@ -65,11 +65,16 @@ def _payload() -> dict[str, Any]:
 class ReceiptProcessingLogTaskTests(TestCase):
     """A parsed FNS receipt is saved without a review step."""
 
-    def setUp(self) -> None:
-        self.user = User.objects.create_user(
+    user: ClassVar[User]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='processing-log-user',
             password='pass',  # nosec B106: test-only password
         )
+
+    def setUp(self) -> None:
         self.account = Account.objects.create(
             user=self.user,
             name_account='Wallet',
@@ -151,13 +156,17 @@ class ReceiptProcessingLogTaskTests(TestCase):
 class ReceiptProcessingLogCleanupTaskTests(TestCase):
     """Stalled processing attempts remain retryable through the journal."""
 
-    def setUp(self) -> None:
-        self.user = User.objects.create_user(
+    user: ClassVar[User]
+    account: ClassVar[Account]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='processing-log-cleanup-user',
             password='pass',  # nosec B106: test-only password
         )
-        self.account = Account.objects.create(
-            user=self.user,
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Wallet',
             balance=Decimal('1000.00'),
             currency='RUB',
@@ -182,11 +191,16 @@ class ReceiptProcessingLogCleanupTaskTests(TestCase):
 class ReceiptProcessingLogScanViewTests(TestCase):
     """Scanning queues a journal entry through the scan API."""
 
-    def setUp(self) -> None:
-        self.user = User.objects.create_user(
+    user: ClassVar[User]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='scan-processing-log-user',
             password='pass',  # nosec B106: test-only password
         )
+
+    def setUp(self) -> None:
         self.account = Account.objects.create(
             user=self.user,
             name_account='Wallet',
