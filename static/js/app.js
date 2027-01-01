@@ -10,6 +10,7 @@ import './account_form.js';
 import './site-tour.js';
 import './tour-controls.js';
 import './flatpickr-init.js';
+import './htmx-swap.mjs';
 import { mountThousandsInputs } from './thousands-input.mjs';
 
 mountThousandsInputs();

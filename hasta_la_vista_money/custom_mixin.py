@@ -175,7 +175,8 @@ class CategoryChoicesMixin:
                     max_level=depth or 2,
                 ),
             )
-            category_choices.insert(0, ('', '----------'))
+            empty_label = getattr(field_obj, 'empty_label', None)
+            category_choices.insert(0, ('', empty_label or '----------'))
             form_self.fields[self.field].choices = category_choices
 
 

@@ -1,19 +1,15 @@
 {% load i18n %}
 
-<article class="finance-category-item finance-category-level-{{ level }}" style="--cat-level: {{ level }};">
+<article id="category-item-{{ category.id }}" class="finance-category-item finance-category-level-{{ level }}" style="--cat-level: {{ level }};" hx-history="false">
     <form method="post"
           class="finance-category-row finance-category-inline-form"
           hx-post="{% url 'transactions:update_category' category.id %}?inline=1"
-          hx-target="closest article"
-          hx-swap="outerHTML">
+          hx-target="#finance-category-tree-{{ category_type }}"
+          hx-swap="outerHTML"
+          hx-history="false">
         {% csrf_token %}
         <input type="hidden" name="inline" value="1">
         {{ form.type }}
-        {% if category.parent_category %}
-            <input type="hidden" name="parent_category" value="{{ category.parent_category }}">
-        {% else %}
-            <input type="hidden" name="parent_category" value="">
-        {% endif %}
         <span class="dot">
             {% if category_type == 'income' %}
                 <svg viewBox="0 0 24 24" width="9" height="9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
@@ -21,14 +17,20 @@
                 <svg viewBox="0 0 24 24" width="9" height="9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/></svg>
             {% endif %}
         </span>
-        <div class="finance-category-name finance-category-inline-name">
+        <div class="finance-category-name finance-category-inline-name finance-category-inline-fields">
             <label for="{{ form.name.id_for_label }}" class="sr-only">{% translate 'Название категории' %}</label>
             {{ form.name }}
             {% if form.name.errors %}
-                <span>{{ form.name.errors|join:', ' }}</span>
+                <span class="finance-category-inline-error">{{ form.name.errors|join:', ' }}</span>
             {% elif category.total_children_count %}
                 <span>{{ category.total_children_count }} {% translate 'подкат.' %}</span>
             {% endif %}
+            <label for="{{ form.parent_category.id_for_label }}" class="sr-only">{% translate 'Родительская категория' %}</label>
+            {{ form.parent_category }}
+            {% if form.parent_category.errors %}
+                <span class="finance-category-inline-error">{{ form.parent_category.errors|join:', ' }}</span>
+            {% endif %}
+            {{ form.non_field_errors }}
         </div>
         <div class="finance-category-actions">
             <button type="submit" title="{% translate 'Сохранить категорию' %}">
@@ -36,9 +38,10 @@
             </button>
             <button type="button"
                     title="{% translate 'Отмена' %}"
-                    hx-get="{% url 'transactions:update_category' category.id %}?inline=1"
+                    hx-get="{% url 'transactions:update_category' category.id %}?inline=1&amp;cancel=1"
                     hx-target="closest article"
-                    hx-swap="outerHTML">
+                    hx-swap="outerHTML"
+                    hx-history="false">
                 <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
             </button>
         </div>

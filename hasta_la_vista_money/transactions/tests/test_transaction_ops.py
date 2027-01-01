@@ -386,9 +386,11 @@ class CategoryServiceTest(TestCase):
         with patch(
             'hasta_la_vista_money.transactions.services.category_ops.cache.delete',
         ) as cache_delete:
-            created = self.service.create_category(self.user, form)
+            with self.captureOnCommitCallbacks(execute=True):
+                created = self.service.create_category(self.user, form)
+                self.assertEqual(cache_delete.call_count, 0)
+            self.assertEqual(cache_delete.call_count, 5)
         self.assertTrue(Category.objects.filter(pk=created.pk).exists())
-        self.assertEqual(cache_delete.call_count, 5)
 
     def test_update_category_changes_name(self) -> None:
         original = Category.objects.create(

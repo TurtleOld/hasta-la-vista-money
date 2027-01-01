@@ -7,6 +7,7 @@ from hasta_la_vista_money.finance_account.repositories.account_repository import
 )
 from hasta_la_vista_money.transactions.protocols.services import (
     BalanceAdjustmentServiceProtocol,
+    CategoryServiceProtocol,
     TransactionServiceProtocol,
 )
 from hasta_la_vista_money.transactions.repositories import (
@@ -33,9 +34,11 @@ class TransactionContainer(containers.DeclarativeContainer):
     transaction_repository = providers.Singleton(TransactionRepository)
     category_repository = providers.Singleton(CategoryRepository)
 
-    category_service = providers.Factory(
-        CategoryService,
-        category_repository=category_repository,
+    category_service: providers.Factory[CategoryServiceProtocol] = (
+        providers.Factory(
+            CategoryService,
+            category_repository=category_repository,
+        )
     )
 
     transaction_service: providers.Singleton[TransactionServiceProtocol] = (

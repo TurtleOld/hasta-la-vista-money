@@ -20,7 +20,11 @@ from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
 from hasta_la_vista_money import constants
+from hasta_la_vista_money.budget.services.category_tree import (
+    category_parent_error_kind,
+)
 from hasta_la_vista_money.core.decimal_fields import DecimalField
+from hasta_la_vista_money.core.ids import positive_int
 from hasta_la_vista_money.custom_mixin import (
     CategoryChoicesConfigurerMixin,
     CategoryChoicesMixin,
@@ -182,6 +186,25 @@ class TransactionForm(
         ]
 
 
+def category_parent_error_message(error_kind: str) -> str:
+    if error_kind == 'cycle':
+        return str(
+            _(
+                'Категория не может быть родителем самой себе '
+                'или своей подкатегории.',
+            ),
+        )
+    if error_kind == 'depth':
+        return str(
+            _('Превышена максимальная глубина вложенности категорий.'),
+        )
+    if error_kind == 'system':
+        return str(_('Системную категорию нельзя выбрать родительской.'))
+    if error_kind == 'type':
+        return str(_('Тип родительской категории не совпадает'))
+    return str(_('Недопустимая родительская категория.'))
+
+
 class CategoryForm(
     CategoryChoicesConfigurerMixin,
     CategoryChoicesMixin,
@@ -216,20 +239,97 @@ class CategoryForm(
         **kwargs: Any,
     ) -> None:
         super().__init__(*args, category_queryset=category_queryset, **kwargs)
+        self._customize_invalid_choice()
+
+    def _raw_parent_pk(self) -> int | None:
+        if not self.is_bound or not self.data:
+            return None
+        raw_parent = self.data.get(self.add_prefix('parent_category'))
+        if raw_parent is None:
+            return None
+        return positive_int(str(raw_parent))
+
+    def _tree_scope(self) -> tuple[int, str] | None:
+        instance = self.instance
+        if instance.pk and instance.user_id is not None:
+            return instance.user_id, instance.type
+        raw_parent_pk = self._raw_parent_pk()
+        if raw_parent_pk is None:
+            return None
+        parent = (
+            Category.objects.filter(pk=raw_parent_pk)
+            .values('user_id', 'type')
+            .first()
+        )
+        if parent is None:
+            return None
+        return parent['user_id'], parent['type']
+
+    def _parent_error_kind(self) -> str | None:
+        scope = self._tree_scope()
+        if scope is None:
+            return None
+        raw_parent_pk = self._raw_parent_pk()
+        user_id, type_value = scope
+        rows = list(
+            Category.objects.filter(
+                user_id=user_id,
+                type=type_value,
+            ).values_list('id', 'parent_category_id'),
+        )
+        if raw_parent_pk is not None and raw_parent_pk not in {
+            category_id for category_id, _parent_id in rows
+        }:
+            return None
+        return category_parent_error_kind(
+            category_id=self.instance.pk,
+            parent_id=raw_parent_pk,
+            rows=rows,
+            max_depth=constants.CATEGORY_TREE_MAX_DEPTH,
+        )
+
+    def _customize_invalid_choice(self) -> None:
+        if self._raw_parent_pk() is None:
+            return
+        error_kind = self._parent_error_kind()
+        if error_kind is None:
+            return
+        parent_field = self.fields['parent_category']
+        parent_field.error_messages = {
+            **parent_field.error_messages,
+            'invalid_choice': category_parent_error_message(error_kind),
+        }
 
     def clean(self) -> dict[str, Any]:
-        """Verify that the parent category has the same type."""
-        cleaned_data = super().clean()
-        if not cleaned_data:
-            return {}
-
+        """Validate parent type, protection, cycles and tree depth."""
+        cleaned_data = super().clean() or {}
         parent = cleaned_data.get('parent_category')
-        type_value = cleaned_data.get('type')
-        if parent and type_value and parent.type != type_value:
+        if parent is not None:
+            if parent.system_kind:
+                raise ValidationError(
+                    {
+                        'parent_category': category_parent_error_message(
+                            'system',
+                        ),
+                    },
+                )
+            type_value = cleaned_data.get('type')
+            if type_value and parent.type != type_value:
+                raise ValidationError(
+                    {
+                        'parent_category': category_parent_error_message(
+                            'type',
+                        ),
+                    },
+                )
+        error_kind = self._parent_error_kind()
+        if error_kind is not None and (
+            parent is not None or self._raw_parent_pk() is None
+        ):
             raise ValidationError(
                 {
-                    'parent_category': _(
-                        'Тип родительской категории не совпадает',
+                    'parent_category': category_parent_error_message(
+                        error_kind,
                     ),
                 },
             )

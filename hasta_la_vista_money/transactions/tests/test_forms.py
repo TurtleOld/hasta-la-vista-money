@@ -171,3 +171,161 @@ class CategoryFormTest(TestCase):
             ),
         )
         self.assertTrue(form.is_valid(), msg=form.errors)
+
+    def test_parent_cannot_be_self(self) -> None:
+        form = CategoryForm(
+            data={
+                'name': self.expense_parent.name,
+                'type': TransactionType.EXPENSE,
+                'parent_category': self.expense_parent.pk,
+            },
+            instance=self.expense_parent,
+            category_queryset=Category.objects.filter(
+                user=self.user,
+                type=TransactionType.EXPENSE,
+            ),
+        )
+        self.assertFalse(form.is_valid())
+        self.assertIn('parent_category', form.errors)
+        self.assertIn(
+            'не может быть родителем самой себе или своей подкатегории',
+            str(form.errors['parent_category']),
+        )
+
+    def test_parent_cannot_be_descendant(self) -> None:
+        child = Category.objects.create(
+            user=self.user,
+            name='Ванная',
+            type=TransactionType.EXPENSE,
+            parent_category=self.expense_parent,
+        )
+        form = CategoryForm(
+            data={
+                'name': self.expense_parent.name,
+                'type': TransactionType.EXPENSE,
+                'parent_category': child.pk,
+            },
+            instance=self.expense_parent,
+            category_queryset=Category.objects.filter(
+                user=self.user,
+                type=TransactionType.EXPENSE,
+            ),
+        )
+        self.assertFalse(form.is_valid())
+        self.assertIn('parent_category', form.errors)
+        self.assertIn(
+            'не может быть родителем самой себе или своей подкатегории',
+            str(form.errors['parent_category']),
+        )
+
+    def test_system_category_cannot_be_parent(self) -> None:
+        system = Category.objects.create(
+            user=self.user,
+            name='Системная',
+            type=TransactionType.EXPENSE,
+            system_kind='balance_adjustment',
+        )
+        form = CategoryForm(
+            data={
+                'name': 'Аренда',
+                'type': TransactionType.EXPENSE,
+                'parent_category': system.pk,
+            },
+            category_queryset=Category.objects.filter(
+                user=self.user,
+                type=TransactionType.EXPENSE,
+            ),
+        )
+        self.assertFalse(form.is_valid())
+        self.assertIn('parent_category', form.errors)
+        self.assertIn(
+            'Системную категорию нельзя выбрать родительской',
+            str(form.errors['parent_category']),
+        )
+
+    def test_parent_depth_limit_accounts_for_branch_height(self) -> None:
+        root = Category.objects.create(
+            user=self.user,
+            name='Корень',
+            type=TransactionType.EXPENSE,
+        )
+        second_level = Category.objects.create(
+            user=self.user,
+            name='Второй уровень',
+            type=TransactionType.EXPENSE,
+            parent_category=root,
+        )
+        branch = Category.objects.create(
+            user=self.user,
+            name='Ветка',
+            type=TransactionType.EXPENSE,
+        )
+        Category.objects.create(
+            user=self.user,
+            name='Дочерняя ветка',
+            type=TransactionType.EXPENSE,
+            parent_category=branch,
+        )
+        form = CategoryForm(
+            data={
+                'name': branch.name,
+                'type': TransactionType.EXPENSE,
+                'parent_category': second_level.pk,
+            },
+            instance=branch,
+            category_queryset=Category.objects.filter(
+                user=self.user,
+                type=TransactionType.EXPENSE,
+            ),
+        )
+        self.assertFalse(form.is_valid())
+        self.assertIn('parent_category', form.errors)
+        self.assertIn(
+            'Превышена максимальная глубина вложенности категорий',
+            str(form.errors['parent_category']),
+        )
+
+        allowed_form = CategoryForm(
+            data={
+                'name': branch.name,
+                'type': TransactionType.EXPENSE,
+                'parent_category': root.pk,
+            },
+            instance=branch,
+            category_queryset=Category.objects.filter(
+                user=self.user,
+                type=TransactionType.EXPENSE,
+            ),
+        )
+        self.assertTrue(allowed_form.is_valid(), msg=allowed_form.errors)
+
+    def test_leaf_parent_at_max_parent_depth_valid(self) -> None:
+        root = Category.objects.create(
+            user=self.user,
+            name='Корень листа',
+            type=TransactionType.EXPENSE,
+        )
+        second_level = Category.objects.create(
+            user=self.user,
+            name='Родитель листа',
+            type=TransactionType.EXPENSE,
+            parent_category=root,
+        )
+        leaf = Category.objects.create(
+            user=self.user,
+            name='Лист',
+            type=TransactionType.EXPENSE,
+        )
+        form = CategoryForm(
+            data={
+                'name': leaf.name,
+                'type': TransactionType.EXPENSE,
+                'parent_category': second_level.pk,
+            },
+            instance=leaf,
+            category_queryset=Category.objects.filter(
+                user=self.user,
+                type=TransactionType.EXPENSE,
+            ),
+        )
+        self.assertTrue(form.is_valid(), msg=form.errors)
