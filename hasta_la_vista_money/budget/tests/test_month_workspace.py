@@ -1147,3 +1147,130 @@ class MonthWorkspaceViewTest(TestCase):
                 self.assertContains(response, 'js/dist/pages/budget.js?v=')
                 self.assertContains(response, 'js/chart.umd.min.js?v=')
                 self.assertNotContains(response, 'new Chart')
+
+
+class ClosedMonthReviewViewTest(TestCase):
+    user: ClassVar[User]
+    account: ClassVar[Account]
+    category: ClassVar[Category]
+    past_month: ClassVar[date]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
+            username='closed-review-view-user',
+            password='pass',  # nosec B106: test-only password
+        )
+        cls.account = Account.objects.create(
+            user=cls.user,
+            name_account='Main',
+            currency='RUB',
+        )
+        cls.category = Category.objects.create(
+            user=cls.user,
+            name='Food',
+            type=TransactionType.EXPENSE,
+        )
+        cls.past_month = date(2020, 5, 1)
+
+    def setUp(self) -> None:
+        self.client.force_login(self.user)
+
+    def test_current_month_hides_closed_review_card(self) -> None:
+        current_month = timezone.localdate().replace(day=1)
+        Budget.objects.create(
+            user=self.user,
+            category=self.category,
+            period=current_month,
+            currency='RUB',
+            amount_limit=Decimal('1000.00'),
+        )
+        response = self.client.get(
+            reverse('budget:list'),
+            {'month': current_month.isoformat()},
+        )
+        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+        self.assertContains(response, 'id="budget-closed-month-review"')
+        self.assertNotContains(response, 'budget-closed-review-title')
+
+    def test_past_month_renders_closed_review_and_oob_on_save(self) -> None:
+        Transaction.objects.create(
+            user=self.user,
+            account=self.account,
+            category=self.category,
+            type=TransactionType.EXPENSE,
+            amount=Decimal('400.00'),
+            date=datetime(
+                2020,
+                5,
+                10,
+                12,
+                0,
+                tzinfo=timezone.get_current_timezone(),
+            ),
+        )
+        empty_response = self.client.get(
+            reverse('budget:list'),
+            {'month': self.past_month.isoformat()},
+        )
+        self.assertEqual(empty_response.status_code, constants.SUCCESS_CODE)
+        self.assertContains(empty_response, 'id="budget-closed-month-review"')
+        self.assertNotContains(empty_response, 'budget-closed-review-title')
+
+        create_response = self.client.post(
+            reverse('budget:save_limit'),
+            {
+                'month': self.past_month.isoformat(),
+                'currency': 'RUB',
+                'category_id': self.category.pk,
+                'amount_limit': '1000.00',
+                'alert_threshold': 80,
+                'scope': 'my',
+            },
+            HTTP_HX_REQUEST='true',
+        )
+        self.assertEqual(create_response.status_code, constants.SUCCESS_CODE)
+        self.assertContains(
+            create_response,
+            '<div id="budget-closed-month-review" hx-swap-oob="true">',
+        )
+        self.assertContains(create_response, 'budget-closed-review-link')
+        self.assertContains(create_response, '600')
+
+        update_response = self.client.post(
+            reverse('budget:save_limit'),
+            {
+                'month': self.past_month.isoformat(),
+                'currency': 'RUB',
+                'category_id': self.category.pk,
+                'amount_limit': '300.00',
+                'alert_threshold': 80,
+                'scope': 'my',
+            },
+            HTTP_HX_REQUEST='true',
+        )
+        self.assertEqual(update_response.status_code, constants.SUCCESS_CODE)
+        self.assertContains(
+            update_response,
+            '<div id="budget-closed-month-review" hx-swap-oob="true">',
+        )
+        self.assertContains(update_response, '100')
+
+        clear_response = self.client.post(
+            reverse('budget:save_limit'),
+            {
+                'month': self.past_month.isoformat(),
+                'currency': 'RUB',
+                'category_id': self.category.pk,
+                'amount_limit': '0.00',
+                'alert_threshold': 80,
+                'scope': 'my',
+            },
+            HTTP_HX_REQUEST='true',
+        )
+        self.assertEqual(clear_response.status_code, constants.SUCCESS_CODE)
+        self.assertContains(
+            clear_response,
+            '<div id="budget-closed-month-review" hx-swap-oob="true">',
+        )
+        self.assertNotContains(clear_response, 'budget-closed-review-title')
