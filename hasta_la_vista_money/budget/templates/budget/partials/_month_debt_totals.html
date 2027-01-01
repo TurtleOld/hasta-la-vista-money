@@ -1,0 +1,3 @@
+{% load comma %}
+
+<span id="budget-debt-totals" class="budget-section-totals"{% if oob %} hx-swap-oob="true"{% endif %}>{{ month_budget.debt_fact|comma }} / {{ month_budget.debt_plan|comma }} {{ analytics_currency.currency }}</span>

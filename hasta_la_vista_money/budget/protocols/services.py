@@ -7,7 +7,7 @@ from typing import Protocol, runtime_checkable
 
 from django.contrib.auth.models import Group
 
-from hasta_la_vista_money.budget.models import Budget
+from hasta_la_vista_money.budget.models import Budget, DebtPlan
 from hasta_la_vista_money.budget.services.budget import (
     AggregateBudgetDataDict,
     AggregateExpenseApiDict,
@@ -20,6 +20,8 @@ from hasta_la_vista_money.budget.services.budget import (
     BudgetTrendsDict,
     MonthBudgetDict,
 )
+from hasta_la_vista_money.finance_account.models import Account
+from hasta_la_vista_money.loan.models import Loan
 from hasta_la_vista_money.transactions.models import Category
 from hasta_la_vista_money.users.models import User
 
@@ -49,6 +51,17 @@ class BudgetServiceProtocol(Protocol):
         amount_limit: Decimal,
         alert_threshold: int | None = None,
     ) -> Budget: ...
+
+    def save_debt_plan(
+        self,
+        *,
+        user: User,
+        period: date,
+        currency: str,
+        amount_plan: Decimal | None,
+        loan: Loan | None = None,
+        account: Account | None = None,
+    ) -> DebtPlan | None: ...
 
     def preview_autofill(
         self,

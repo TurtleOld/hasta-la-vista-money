@@ -1,0 +1,11 @@
+{% if saved_debt %}
+    {% include 'budget/partials/_month_debt_row.html' with item=saved_debt %}
+{% else %}
+    <article id="budget-debt-row-{{ target_type }}-{{ target_id }}" hx-swap-oob="delete"></article>
+{% endif %}
+{% if month_budget.has_debts %}
+    {% include 'budget/partials/_month_debt_totals.html' with oob=True %}
+{% else %}
+    <section id="budget-debt-section" hx-swap-oob="delete"></section>
+{% endif %}
+{% include 'budget/partials/_month_summary.html' with oob=True %}

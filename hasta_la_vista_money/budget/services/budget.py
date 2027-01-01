@@ -8,9 +8,9 @@ After the income/expense merge this service depends on a single
 from calendar import monthrange
 from collections import defaultdict
 from collections.abc import Iterable
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from decimal import ROUND_HALF_UP, Decimal
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from dateutil.relativedelta import relativedelta
 from django.contrib.auth.models import Group
@@ -21,9 +21,13 @@ from django.utils import timezone
 from django.utils.translation import gettext as _
 from typing_extensions import TypedDict
 
+from core.protocols.services import AccountServiceProtocol
 from hasta_la_vista_money import constants
-from hasta_la_vista_money.budget.models import Budget
-from hasta_la_vista_money.budget.repositories import BudgetRepository
+from hasta_la_vista_money.budget.models import Budget, DebtPlan
+from hasta_la_vista_money.budget.repositories import (
+    BudgetRepository,
+    DebtPlanRepository,
+)
 from hasta_la_vista_money.budget.services.category_tree import (
     ancestor_ids,
     branch_root_id,
@@ -33,12 +37,31 @@ from hasta_la_vista_money.budget.services.category_tree import (
     drop_shadowed_category_budgets,
     subtree_ids,
 )
+from hasta_la_vista_money.finance_account.models import Account
+from hasta_la_vista_money.finance_account.repositories import (
+    AccountRepository,
+    TransferMoneyLogRepository,
+)
+from hasta_la_vista_money.finance_account.services.credit_debt import (
+    card_debt_for_balance,
+)
+from hasta_la_vista_money.loan.models import Loan
+from hasta_la_vista_money.loan.repositories import (
+    LoanRepository,
+    PaymentMakeLoanRepository,
+    PaymentScheduleRepository,
+)
 from hasta_la_vista_money.recurring.repositories import (
     PlannedOperationRepository,
 )
 from hasta_la_vista_money.transactions.models import Category, TransactionType
 from hasta_la_vista_money.transactions.repositories import TransactionRepository
 from hasta_la_vista_money.users.models import User
+
+if TYPE_CHECKING:
+    from hasta_la_vista_money.finance_account.services.protocols import (
+        BalanceHistoryServiceProtocol,
+    )
 
 
 class ExpenseDataRowDict(TypedDict):
@@ -180,6 +203,22 @@ class MonthBudgetCategoryDict(TypedDict):
     children: list['MonthBudgetCategoryDict']
 
 
+class MonthDebtDict(TypedDict):
+    """One loan or credit-card row of the month debt section."""
+
+    target_type: str
+    target_id: int
+    name: str
+    owner_id: int
+    owner_username: str
+    suggested_amount: Decimal
+    total_debt: Decimal | None
+    plan: Decimal
+    fact: Decimal
+    has_manual_plan: bool
+    is_own: bool
+
+
 class MonthBudgetDict(TypedDict):
     """Aggregated budget for one calendar month."""
 
@@ -202,6 +241,10 @@ class MonthBudgetDict(TypedDict):
     flexible_fact: Decimal
     flexible_plan: Decimal
     income_categories: list[MonthBudgetCategoryDict]
+    debts: list[MonthDebtDict]
+    debt_plan: Decimal
+    debt_fact: Decimal
+    has_debts: bool
 
 
 class AutofillEntryDict(TypedDict):
@@ -662,6 +705,14 @@ def _split_expense_branch(
     return pieces
 
 
+def _category_totals(
+    categories: list[MonthBudgetCategoryDict],
+) -> tuple[Decimal, Decimal]:
+    limit = sum((node['limit'] for node in categories), Decimal(0))
+    fact = sum((node['fact'] for node in categories), Decimal(0))
+    return limit, fact
+
+
 def _partition_expense_categories(
     expense_categories: list[MonthBudgetCategoryDict],
 ) -> tuple[list[MonthBudgetCategoryDict], list[MonthBudgetCategoryDict]]:
@@ -708,12 +759,29 @@ class BudgetService:
     def __init__(
         self,
         transaction_repository: TransactionRepository,
+        *,
         budget_repository: BudgetRepository,
         planned_operation_repository: PlannedOperationRepository,
+        debt_plan_repository: DebtPlanRepository,
+        loan_repository: LoanRepository,
+        payment_schedule_repository: PaymentScheduleRepository,
+        payment_make_loan_repository: PaymentMakeLoanRepository,
+        account_repository: AccountRepository,
+        transfer_money_log_repository: TransferMoneyLogRepository,
+        account_service: AccountServiceProtocol,
+        balance_history_service: 'BalanceHistoryServiceProtocol',
     ) -> None:
         self.transaction_repository = transaction_repository
         self.budget_repository = budget_repository
         self.planned_operation_repository = planned_operation_repository
+        self.debt_plan_repository = debt_plan_repository
+        self.loan_repository = loan_repository
+        self.payment_schedule_repository = payment_schedule_repository
+        self.payment_make_loan_repository = payment_make_loan_repository
+        self.account_repository = account_repository
+        self.transfer_money_log_repository = transfer_money_log_repository
+        self.account_service = account_service
+        self.balance_history_service = balance_history_service
 
     def upsert_category_budget(
         self,
@@ -767,6 +835,377 @@ class BudgetService:
                         currency=currency,
                     )
         return budget
+
+    def save_debt_plan(
+        self,
+        *,
+        user: User,
+        period: date,
+        currency: str,
+        amount_plan: Decimal | None,
+        loan: Loan | None = None,
+        account: Account | None = None,
+    ) -> DebtPlan | None:
+        normalized_period = period.replace(day=1)
+        if amount_plan is None:
+            self.debt_plan_repository.delete(
+                loan=loan,
+                account=account,
+                period=normalized_period,
+                currency=currency,
+            )
+            return None
+        return self.debt_plan_repository.upsert(
+            user=user,
+            loan=loan,
+            account=account,
+            period=normalized_period,
+            currency=currency,
+            amount_plan=amount_plan,
+        )
+
+    def _month_debts(
+        self,
+        user: User,
+        scope_users: list[User],
+        month: date,
+        currency: str,
+    ) -> list[MonthDebtDict]:
+        month_start = month.replace(day=1)
+        last_day = monthrange(month_start.year, month_start.month)[1]
+        month_end = month_start.replace(day=last_day)
+        start, end = _month_bounds(month_start)
+        plans = list(
+            self.debt_plan_repository.get_for_period(
+                scope_users,
+                month_start,
+                currency,
+            ),
+        )
+        plan_by_loan: dict[int, DebtPlan] = {}
+        plan_by_account: dict[int, DebtPlan] = {}
+        for plan in plans:
+            if plan.loan_id is not None:
+                plan_by_loan[plan.loan_id] = plan
+            if plan.account_id is not None:
+                plan_by_account[plan.account_id] = plan
+        return [
+            *self._loan_debts(
+                user=user,
+                scope_users=scope_users,
+                currency=currency,
+                start=start,
+                end=end,
+                plan_by_loan=plan_by_loan,
+            ),
+            *self._credit_card_debts(
+                user=user,
+                scope_users=scope_users,
+                currency=currency,
+                month_start=month_start,
+                month_end=month_end,
+                start=start,
+                end=end,
+                plan_by_account=plan_by_account,
+            ),
+        ]
+
+    def _loan_debts(
+        self,
+        *,
+        user: User,
+        scope_users: list[User],
+        currency: str,
+        start: datetime,
+        end: datetime,
+        plan_by_loan: dict[int, DebtPlan],
+    ) -> list[MonthDebtDict]:
+        loans = list(
+            self.loan_repository.filter(
+                user__in=scope_users,
+                account__currency=currency,
+            )
+            .select_related('user', 'account')
+            .order_by('pk'),
+        )
+        if not loans:
+            return []
+        loan_ids = [loan.pk for loan in loans]
+        schedule_totals: dict[int, Decimal] = defaultdict(
+            lambda: Decimal('0.00'),
+        )
+        scheduled_ids: set[int] = set()
+        for schedule_row in self.payment_schedule_repository.filter(
+            loan_id__in=loan_ids,
+            date__range=(start, end),
+        ).values('loan_id', 'monthly_payment'):
+            loan_id = int(schedule_row['loan_id'])
+            scheduled_ids.add(loan_id)
+            schedule_totals[loan_id] += Decimal(
+                str(schedule_row['monthly_payment']),
+            )
+        payment_totals: dict[int, Decimal] = defaultdict(
+            lambda: Decimal('0.00'),
+        )
+        payment_ids: set[int] = set()
+        for payment_row in self.payment_make_loan_repository.filter(
+            loan_id__in=loan_ids,
+            date__range=(start, end),
+        ).values('loan_id', 'amount'):
+            loan_id = int(payment_row['loan_id'])
+            payment_ids.add(loan_id)
+            payment_totals[loan_id] += Decimal(str(payment_row['amount']))
+        debts: list[MonthDebtDict] = []
+        for loan in loans:
+            if (
+                loan.pk not in scheduled_ids
+                and loan.pk not in payment_ids
+                and loan.pk not in plan_by_loan
+            ):
+                continue
+            suggested = schedule_totals.get(loan.pk, Decimal('0.00'))
+            fact = payment_totals.get(loan.pk, Decimal('0.00'))
+            saved_plan = plan_by_loan.get(loan.pk)
+            owner = loan.user
+            debts.append(
+                {
+                    'target_type': 'loan',
+                    'target_id': loan.pk,
+                    'name': _('Кредит №%(id)s') % {'id': loan.pk},
+                    'owner_id': owner.pk,
+                    'owner_username': owner.username,
+                    'suggested_amount': suggested,
+                    'total_debt': None,
+                    'plan': (
+                        saved_plan.amount_plan
+                        if saved_plan is not None
+                        else suggested
+                    ),
+                    'fact': fact,
+                    'has_manual_plan': saved_plan is not None,
+                    'is_own': owner.pk == user.pk,
+                },
+            )
+        return debts
+
+    def _credit_card_debts(
+        self,
+        *,
+        user: User,
+        scope_users: list[User],
+        currency: str,
+        month_start: date,
+        month_end: date,
+        start: datetime,
+        end: datetime,
+        plan_by_account: dict[int, DebtPlan],
+    ) -> list[MonthDebtDict]:
+        credit_accounts = self.account_repository.get_credit_accounts_for_users(
+            scope_users,
+        )
+        accounts = [
+            account
+            for account in credit_accounts
+            if account.currency == currency
+        ]
+        if not accounts:
+            return []
+        grace_totals: dict[int, Decimal] = defaultdict(
+            lambda: Decimal('0.00'),
+        )
+        grace_ids: set[int] = set()
+        for obligation in (
+            self.account_service.get_credit_card_grace_obligations_for_accounts(
+                accounts,
+            )
+        ):
+            if month_start <= obligation.due_date <= month_end:
+                grace_ids.add(obligation.account_id)
+                grace_totals[obligation.account_id] += obligation.amount
+        transfer_totals: dict[int, Decimal] = defaultdict(
+            lambda: Decimal('0.00'),
+        )
+        transfer_ids: set[int] = set()
+        for transfer_row in self.transfer_money_log_repository.filter(
+            to_account_id__in=[account.pk for account in accounts],
+            exchange_date__range=(start, end),
+        ).values('to_account_id', 'amount'):
+            account_id = int(transfer_row['to_account_id'])
+            transfer_ids.add(account_id)
+            transfer_totals[account_id] += Decimal(
+                str(transfer_row['amount']),
+            )
+        debts: list[MonthDebtDict] = []
+        for account in accounts:
+            total_debt = card_debt_for_balance(
+                account,
+                account.balance,
+            )
+            if (
+                account.pk not in grace_ids
+                and total_debt <= constants.ZERO
+                and account.pk not in transfer_ids
+                and account.pk not in plan_by_account
+            ):
+                continue
+            suggested = grace_totals.get(account.pk, Decimal('0.00'))
+            fact = transfer_totals.get(account.pk, Decimal('0.00'))
+            saved_plan = plan_by_account.get(account.pk)
+            owner = account.user
+            debts.append(
+                {
+                    'target_type': 'credit_card',
+                    'target_id': account.pk,
+                    'name': account.name_account,
+                    'owner_id': owner.pk,
+                    'owner_username': owner.username,
+                    'suggested_amount': suggested,
+                    'total_debt': total_debt,
+                    'plan': (
+                        saved_plan.amount_plan
+                        if saved_plan is not None
+                        else suggested
+                    ),
+                    'fact': fact,
+                    'has_manual_plan': saved_plan is not None,
+                    'is_own': owner.pk == user.pk,
+                },
+            )
+        return debts
+
+    def _month_debt_totals(
+        self,
+        debts: list[MonthDebtDict],
+        expense_category_ids: set[int],
+        *,
+        month: date,
+        start: datetime,
+        end: datetime,
+    ) -> tuple[Decimal, Decimal, Decimal]:
+        debt_plan = sum((item['plan'] for item in debts), Decimal(0))
+        debt_fact = sum((item['fact'] for item in debts), Decimal(0))
+        credit_card_debts = [
+            item for item in debts if item['target_type'] == 'credit_card'
+        ]
+        credit_accounts = list(
+            self.account_repository.filter(
+                pk__in=[item['target_id'] for item in credit_card_debts],
+            ),
+        )
+        covered_by_card = self._credit_card_covered_repayments(
+            credit_accounts,
+            expense_category_ids,
+            month_start=month.replace(day=1),
+            start=start,
+            end=end,
+        )
+        card_purchases_covered = sum(
+            (
+                min(
+                    item['fact'],
+                    covered_by_card.get(item['target_id'], Decimal(0)),
+                )
+                for item in credit_card_debts
+            ),
+            Decimal(0),
+        )
+        return debt_plan, debt_fact, debt_fact - card_purchases_covered
+
+    def _credit_card_covered_repayments(
+        self,
+        accounts: list[Account],
+        expense_category_ids: set[int],
+        *,
+        month_start: date,
+        start: datetime,
+        end: datetime,
+    ) -> dict[int, Decimal]:
+        if not accounts:
+            return {}
+        account_ids = [account.pk for account in accounts]
+        events_by_account: dict[int, list[tuple[datetime, int, Decimal]]] = (
+            defaultdict(list)
+        )
+        repayment_account_ids: set[int] = set()
+        if expense_category_ids:
+            for purchase_row in self.transaction_repository.filter_analytical(
+                account_id__in=account_ids,
+                category_id__in=list(expense_category_ids),
+                type=TransactionType.EXPENSE,
+                date__gte=start,
+                date__lte=end,
+            ).values('account_id', 'date', 'amount'):
+                events_by_account[int(purchase_row['account_id'])].append(
+                    (
+                        purchase_row['date'],
+                        0,
+                        Decimal(str(purchase_row['amount'] or 0)),
+                    ),
+                )
+        for transfer_row in self.transfer_money_log_repository.filter(
+            to_account_id__in=account_ids,
+            exchange_date__range=(start, end),
+        ).values('to_account_id', 'exchange_date', 'amount'):
+            account_id = int(transfer_row['to_account_id'])
+            repayment_account_ids.add(account_id)
+            events_by_account[account_id].append(
+                (
+                    transfer_row['exchange_date'],
+                    1,
+                    Decimal(str(transfer_row['amount'] or 0)),
+                ),
+            )
+        opening_debts = self._credit_card_opening_debts(
+            [
+                account
+                for account in accounts
+                if account.pk in repayment_account_ids
+            ],
+            month_start=month_start,
+        )
+        covered_by_account: dict[int, Decimal] = defaultdict(
+            lambda: Decimal('0.00'),
+        )
+        for account_id, events in events_by_account.items():
+            events.sort(key=lambda item: (item[0], item[1]))
+            opening_debt = opening_debts.get(account_id, Decimal('0.00'))
+            unpaid_purchases = Decimal('0.00')
+            covered = Decimal('0.00')
+            for _moment, kind, amount in events:
+                if kind == 0:
+                    unpaid_purchases += amount
+                    continue
+                remaining = amount
+                if opening_debt > constants.ZERO:
+                    applied_opening = min(remaining, opening_debt)
+                    opening_debt -= applied_opening
+                    remaining -= applied_opening
+                payment_covered = min(remaining, unpaid_purchases)
+                covered += payment_covered
+                unpaid_purchases -= payment_covered
+            covered_by_account[account_id] = covered
+        return covered_by_account
+
+    def _credit_card_opening_debts(
+        self,
+        accounts: list[Account],
+        *,
+        month_start: date,
+    ) -> dict[int, Decimal]:
+        opening_moment = timezone.make_aware(
+            datetime.combine(month_start - timedelta(days=1), time.max),
+        )
+        opening_debts: dict[int, Decimal] = {}
+        for account in accounts:
+            opening_balance = self.balance_history_service.balance_at(
+                account,
+                opening_moment,
+            )
+            opening_debts[account.pk] = card_debt_for_balance(
+                account,
+                opening_balance,
+            )
+        return opening_debts
 
     def _overall_budget(
         self,
@@ -1859,6 +2298,11 @@ class BudgetService:
             month=normalized_month,
             currency=currency,
         )
+        expense_category_ids = {
+            category.pk
+            for category in categories
+            if category.type == TransactionType.EXPENSE
+        }
         expense_categories = self._build_month_tree(
             expense_roots,
             children_by_parent,
@@ -1877,43 +2321,30 @@ class BudgetService:
             recurring_totals=recurring_totals,
             current_user=user,
         )
-        expense_plan = sum(
-            (node['limit'] for node in expense_categories),
-            Decimal(0),
-        )
-        expense_fact = sum(
-            (node['fact'] for node in expense_categories),
-            Decimal(0),
-        )
+        expense_plan, expense_fact = _category_totals(expense_categories)
         mandatory_categories, flexible_categories = (
             _partition_expense_categories(expense_categories)
         )
-        mandatory_fact = sum(
-            (node['fact'] for node in mandatory_categories),
-            Decimal(0),
+        mandatory_plan, mandatory_fact = _category_totals(
+            mandatory_categories,
         )
-        mandatory_plan = sum(
-            (node['limit'] for node in mandatory_categories),
-            Decimal(0),
-        )
-        flexible_fact = sum(
-            (node['fact'] for node in flexible_categories),
-            Decimal(0),
-        )
-        flexible_plan = sum(
-            (node['limit'] for node in flexible_categories),
-            Decimal(0),
-        )
-        income_plan = sum(
-            (node['limit'] for node in income_categories),
-            Decimal(0),
-        )
-        income_fact = sum(
-            (node['fact'] for node in income_categories),
-            Decimal(0),
-        )
+        flexible_plan, flexible_fact = _category_totals(flexible_categories)
+        income_plan, income_fact = _category_totals(income_categories)
         effective_expense_plan = (
             overall_limit if overall_limit is not None else expense_plan
+        )
+        debts = self._month_debts(
+            user,
+            scope_users,
+            normalized_month,
+            currency,
+        )
+        debt_plan, debt_fact, debt_fact_for_free = self._month_debt_totals(
+            debts,
+            expense_category_ids,
+            month=normalized_month,
+            start=start,
+            end=end,
         )
         return {
             'period': normalized_month,
@@ -1925,8 +2356,12 @@ class BudgetService:
             'overall_limit': overall_limit,
             'overall_alert_threshold': overall_alert_threshold,
             'effective_expense_plan': effective_expense_plan,
-            'free_balance_plan': income_plan - effective_expense_plan,
-            'free_balance_fact': income_fact - expense_fact,
+            'free_balance_plan': income_plan
+            - effective_expense_plan
+            - debt_plan,
+            'free_balance_fact': (
+                income_fact - expense_fact - debt_fact_for_free
+            ),
             'expense_categories': expense_categories,
             'mandatory_categories': mandatory_categories,
             'flexible_categories': flexible_categories,
@@ -1935,6 +2370,10 @@ class BudgetService:
             'flexible_fact': flexible_fact,
             'flexible_plan': flexible_plan,
             'income_categories': income_categories,
+            'debts': debts,
+            'debt_plan': debt_plan,
+            'debt_fact': debt_fact,
+            'has_debts': bool(debts),
         }
 
     def _get_fact_map_decimal(

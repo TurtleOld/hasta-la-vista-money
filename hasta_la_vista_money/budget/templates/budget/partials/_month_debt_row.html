@@ -1,0 +1,21 @@
+{% load i18n %}
+
+<article id="budget-debt-row-{{ item.target_type }}-{{ item.target_id }}" class="budget-debt-row" data-debt-type="{{ item.target_type }}" data-target-id="{{ item.target_id }}">
+    <div class="budget-debt-row-main">
+        <div class="budget-debt-title">
+            <strong>{{ item.name }}</strong>
+            {% if show_owner_badges and item.owner_username %}
+                <span class="budget-owner-badge">{{ item.owner_username }}</span>
+            {% endif %}
+        </div>
+        {% include 'budget/partials/_month_debt_metrics.html' with item=item oob=False %}
+        {% include 'budget/partials/_month_debt_form.html' with item=item %}
+        <div class="budget-debt-action">
+            {% if item.target_type == 'loan' %}
+                <a class="budget-button budget-button-secondary budget-debt-link" href="{% url 'loan:list' %}">{% translate 'Оплатить' %}</a>
+            {% elif item.is_own %}
+                <a class="budget-button budget-button-secondary budget-debt-link" href="{% url 'finance_account:transfer_money' %}?to_account={{ item.target_id }}">{% translate 'Перевести' %}</a>
+            {% endif %}
+        </div>
+    </div>
+</article>

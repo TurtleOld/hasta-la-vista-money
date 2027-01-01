@@ -1,0 +1,35 @@
+{% load i18n comma %}
+
+<form
+    id="budget-debt-form-{{ item.target_type }}-{{ item.target_id }}"
+    class="budget-limit-form budget-debt-form"
+    hx-history="false"
+    hx-post="{% url 'budget:save_debt_plan' %}"
+    hx-trigger="change delay:250ms"
+    hx-include="closest form"
+    hx-target="#budget-debt-row-{{ item.target_type }}-{{ item.target_id }}"
+    hx-swap="outerHTML"
+>
+    {% csrf_token %}
+    <input type="hidden" name="month" value="{{ selected_month|date:'Y-m-d' }}">
+    <input type="hidden" name="target_type" value="{{ item.target_type }}">
+    <input type="hidden" name="target_id" value="{{ item.target_id }}">
+    <input type="hidden" name="scope" value="{{ budget_scope }}">
+    {% if selected_group_id %}<input type="hidden" name="group_id" value="{{ selected_group_id }}">{% endif %}
+    <input type="hidden" name="owner" value="{{ selected_owner }}">
+    <input type="hidden" name="currency" value="{{ analytics_currency.currency }}">
+    <label class="budget-limit-field budget-debt-field">
+        <span class="sr-only">{% translate 'План погашения' %}</span>
+        <input
+            id="budget-debt-input-{{ item.target_type }}-{{ item.target_id }}"
+            type="text"
+            inputmode="decimal"
+            name="amount_plan"
+            value="{{ item.plan|comma }}"
+            placeholder="{{ item.suggested_amount|comma }}"
+            autocomplete="off"
+        >
+        <span data-budget-amount-error role="alert" class="budget-field-error"></span>
+    </label>
+    {% include 'budget/partials/_month_debt_plan_state.html' with item=item oob=False %}
+</form>

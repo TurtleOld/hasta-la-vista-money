@@ -342,6 +342,14 @@
   margin-bottom: 1rem;
 }
 
+.budget-summary-with-debts {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.budget-summary-no-debts {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
 .budget-summary-cell {
   background: var(--budget-surface);
   border: 1px solid var(--budget-border);
@@ -464,6 +472,85 @@
 
 .budget-category-title strong {
   overflow-wrap: anywhere;
+}
+
+.budget-debt-row {
+  border-bottom: 1px solid var(--budget-border);
+}
+
+.budget-debt-row:last-child {
+  border-bottom: 0;
+}
+
+.budget-debt-row-main {
+  align-items: center;
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: minmax(11rem, 1.1fr) minmax(12rem, 1.3fr) minmax(10rem, 0.8fr) auto;
+  padding: 0.45rem 1rem;
+}
+
+.budget-debt-title {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+.budget-debt-title strong {
+  overflow-wrap: anywhere;
+}
+
+.budget-debt-metrics {
+  min-width: 0;
+}
+
+.budget-debt-hint {
+  color: var(--budget-muted);
+  font-size: 0.76rem;
+}
+
+.budget-debt-form {
+  align-items: center;
+  display: flex;
+  gap: 0.5rem;
+  margin: 0;
+  min-width: 0;
+}
+
+.budget-debt-field {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.budget-debt-mode {
+  background: var(--budget-surface-2);
+  border: 1px solid var(--budget-border);
+  border-radius: 999px;
+  color: var(--budget-muted);
+  font-size: 0.68rem;
+  font-weight: 800;
+  padding: 0.15rem 0.5rem;
+  white-space: nowrap;
+}
+
+.budget-debt-mode.is-manual {
+  background: color-mix(in oklab, var(--budget-accent) 10%, var(--budget-surface));
+  border-color: color-mix(in oklab, var(--budget-accent) 28%, var(--budget-border));
+  color: var(--budget-accent);
+}
+
+.budget-debt-action {
+  display: flex;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+.budget-debt-link {
+  font-size: 0.78rem;
+  padding: 0.35rem 0.65rem;
+  white-space: nowrap;
 }
 
 .budget-mandatory-form {
@@ -1329,11 +1416,14 @@
 }
 
 @media (max-width: 1100px) {
-  .budget-summary {
+  .budget-summary,
+  .budget-summary-with-debts,
+  .budget-summary-no-debts {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .budget-category-row-main {
+  .budget-category-row-main,
+  .budget-debt-row-main {
     grid-template-columns: minmax(0, 1fr);
   }
 

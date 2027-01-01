@@ -4,6 +4,7 @@ from hasta_la_vista_money.budget.apis import (
     AutofillApplyAPIView,
     AutofillPreviewAPIView,
     SaveBudgetLimitAPIView,
+    SaveDebtPlanAPIView,
     SavePlanningAPIView,
     ToggleMandatoryAPIView,
 )
@@ -41,5 +42,10 @@ urlpatterns = [
         'toggle-mandatory/',
         ToggleMandatoryAPIView.as_view(),
         name='toggle_mandatory',
+    ),
+    path(
+        'save-debt-plan/',
+        SaveDebtPlanAPIView.as_view(),
+        name='save_debt_plan',
     ),
 ]

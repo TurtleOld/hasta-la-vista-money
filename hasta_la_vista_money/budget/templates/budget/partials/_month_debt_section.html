@@ -1,0 +1,11 @@
+{% load i18n %}
+
+<section id="budget-debt-section" class="budget-expense-section budget-debt-section">
+    <header class="budget-section-head">
+        <h3 class="budget-section-title">{% translate 'Обязательства и долги' %}</h3>
+        {% include 'budget/partials/_month_debt_totals.html' with oob=False %}
+    </header>
+    {% for item in month_budget.debts %}
+        {% include 'budget/partials/_month_debt_row.html' %}
+    {% endfor %}
+</section>

@@ -898,6 +898,65 @@ def render_month_budget_save_response(
     )
 
 
+def render_month_debt_save_response(
+    request: Any,
+    *,
+    user: User,
+    target_type: str,
+    target_id: int,
+    selected_month: date,
+    budget_scope: str,
+    scope_users: list[User],
+    selected_group: Group | None,
+    selected_group_id: str | None,
+    currency: str,
+) -> Any:
+    month_users, selected_owner, owner_choices = _resolve_owner_filter(
+        request,
+        user,
+        budget_scope,
+        scope_users,
+    )
+    currencies = get_analytics_currency(
+        cast('HttpRequest', request),
+        scope_users,
+        remember=False,
+    ).currencies
+    analytics_currency = AnalyticsCurrency(
+        currency=currency,
+        currencies=currencies,
+    )
+    context = month_workspace_context(
+        request,
+        user=user,
+        selected_month=selected_month,
+        analytics_currency=analytics_currency,
+        budget_scope=budget_scope,
+        scope_users=scope_users,
+        month_users=month_users,
+        selected_group=selected_group,
+        selected_group_id=selected_group_id,
+        selected_owner=selected_owner,
+        owner_choices=owner_choices,
+    )
+    context['saved_debt'] = next(
+        (
+            item
+            for item in context['month_budget']['debts']
+            if item['target_type'] == target_type
+            and item['target_id'] == target_id
+        ),
+        None,
+    )
+    context['target_type'] = target_type
+    context['target_id'] = target_id
+    return render(
+        request,
+        'budget/partials/_month_debt_save_response.html',
+        context,
+    )
+
+
 def month_node_index(
     month_budget: MonthBudgetDict,
 ) -> dict[int, tuple[MonthBudgetCategoryDict, str]]:

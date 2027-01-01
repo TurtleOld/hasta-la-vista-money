@@ -48,6 +48,7 @@ from hasta_la_vista_money.budget.views import (
     render_budget_matrix_save_response,
     render_month_autofill_response,
     render_month_budget_save_response,
+    render_month_debt_save_response,
     render_month_workspace_response,
 )
 from hasta_la_vista_money.core.decimal_fields import DecimalField
@@ -59,6 +60,8 @@ from hasta_la_vista_money.core.mixins import (
 from hasta_la_vista_money.finance_account.analytics_currency import (
     get_analytics_currency,
 )
+from hasta_la_vista_money.finance_account.models import Account
+from hasta_la_vista_money.loan.models import Loan
 from hasta_la_vista_money.transactions.models import (
     Category,
     TransactionType,
@@ -983,3 +986,191 @@ class AutofillApplyAPIView(APIView, UserAuthMixin, FormErrorHandlingMixin):
         payload['message'] = notice
         payload['success'] = not result['source_empty']
         return Response(payload, status=status.HTTP_200_OK)
+
+
+def _debt_target_input(data: Mapping[str, Any]) -> tuple[str, int]:
+    target_type = str(data.get('target_type') or '').strip()
+    if target_type not in ('loan', 'credit_card'):
+        raise ValidationError(
+            detail=_('Некорректный тип обязательства.'),
+            code='invalid_target_type',
+        )
+    target_id = positive_int(str(data.get('target_id') or ''))
+    if target_id is None:
+        raise ValidationError(
+            detail=_('Некорректный идентификатор обязательства.'),
+            code='invalid_target_id',
+        )
+    return target_type, target_id
+
+
+def _find_debt_loan(
+    *,
+    target_id: int,
+    user: User,
+    scope_users: list[User],
+    budget_scope: str,
+) -> Loan:
+    lookup: dict[str, Any] = {'pk': target_id}
+    if budget_scope == constants.FAMILY_SCOPE:
+        lookup['user__in'] = scope_users
+    else:
+        lookup['user'] = user
+    return get_object_or_404(Loan, **lookup)
+
+
+def _find_debt_account(
+    *,
+    target_id: int,
+    user: User,
+    scope_users: list[User],
+    budget_scope: str,
+) -> Account:
+    lookup: dict[str, Any] = {
+        'pk': target_id,
+        'type_account__in': constants.CREDIT_ACCOUNT_TYPES,
+    }
+    if budget_scope == constants.FAMILY_SCOPE:
+        lookup['user__in'] = scope_users
+    else:
+        lookup['user'] = user
+    return get_object_or_404(Account, **lookup)
+
+
+@extend_schema(
+    tags=['budget'],
+    summary='Сохранить план погашения долга',
+    description=(
+        'Сохраняет ручной план погашения кредита или кредитной карты '
+        'на выбранный месяц; пустое значение возвращает авто-подстановку.'
+    ),
+    request={
+        'type': 'object',
+        'properties': {
+            'month': {'type': 'string', 'format': 'date'},
+            'target_type': {
+                'type': 'string',
+                'enum': ['loan', 'credit_card'],
+            },
+            'target_id': {'type': 'integer'},
+            'amount_plan': {'type': 'string'},
+            'scope': {'type': 'string', 'enum': ['my', 'family']},
+            'group_id': {'type': 'integer', 'nullable': True},
+            'currency': {'type': 'string'},
+        },
+        'required': ['month', 'target_type', 'target_id', 'amount_plan'],
+    },
+    responses={
+        200: OpenApiResponse(description='План погашения сохранён'),
+        400: OpenApiResponse(description='Неверные данные запроса'),
+        404: OpenApiResponse(description='Кредит или счёт не найдены'),
+    },
+)
+class SaveDebtPlanAPIView(APIView, UserAuthMixin, FormErrorHandlingMixin):
+    """Save a manual debt repayment plan for a month."""
+
+    schema = AutoSchema()
+    authentication_classes = (CookieJWTAuthentication, SessionAuthentication)
+    permission_classes = (IsAuthenticated,)
+    throttle_classes = (UserRateThrottle,)
+
+    def post(
+        self,
+        request: Request,
+        *args: Any,
+        **kwargs: Any,
+    ) -> Response | Any:
+        user = cast('User', request.user)
+        data = _request_data(request)
+        month = parse_budget_month(data.get('month'))
+        if month is None:
+            raise ValidationError(
+                detail=_(
+                    'Некорректный формат месяца. '
+                    'Ожидается ISO-формат (YYYY-MM или YYYY-MM-DD).',
+                ),
+                code='invalid_month_format',
+            )
+        target_type, target_id = _debt_target_input(data)
+        if 'amount_plan' not in data:
+            raise ValidationError(
+                detail=_('Поле amount_plan обязательно.'),
+                code='invalid_request_data',
+            )
+        raw_amount = data['amount_plan']
+        amount_plan: Decimal | None = None
+        if isinstance(raw_amount, str) and raw_amount.strip() == '':
+            amount_plan = None
+        else:
+            try:
+                amount_plan = _clean_budget_amount(
+                    raw_amount,
+                    required=True,
+                )
+            except FormValidationError as e:
+                return _budget_amount_error(request, 'amount_plan', e)
+
+        budget_scope, scope_users, selected_group, group_id = _autofill_scope(
+            user,
+            request,
+        )
+        currency = _requested_currency(request, scope_users)
+        container = cast('RequestWithContainer', request).container
+        budget_service = cast(
+            'BudgetServiceProtocol',
+            container.budget.budget_service(),
+        )
+        loan: Loan | None = None
+        account: Account | None = None
+        if target_type == 'loan':
+            loan = _find_debt_loan(
+                target_id=target_id,
+                user=user,
+                scope_users=scope_users,
+                budget_scope=budget_scope,
+            )
+            plan_user = loan.user
+        else:
+            account = _find_debt_account(
+                target_id=target_id,
+                user=user,
+                scope_users=scope_users,
+                budget_scope=budget_scope,
+            )
+            plan_user = account.user
+        try:
+            budget_service.save_debt_plan(
+                user=plan_user,
+                loan=loan,
+                account=account,
+                period=month,
+                currency=currency,
+                amount_plan=amount_plan,
+            )
+        except FormValidationError as e:
+            return _budget_validation_error_response(e)
+
+        if _is_htmx_request(request):
+            return render_month_debt_save_response(
+                request,
+                user=user,
+                target_type=target_type,
+                target_id=target_id,
+                selected_month=month,
+                budget_scope=budget_scope,
+                scope_users=scope_users,
+                selected_group=selected_group,
+                selected_group_id=group_id,
+                currency=currency,
+            )
+        return Response(
+            {
+                'success': True,
+                'target_type': target_type,
+                'target_id': target_id,
+                'amount_plan': (
+                    str(amount_plan) if amount_plan is not None else None
+                ),
+            },
+            status=status.HTTP_200_OK,
+        )

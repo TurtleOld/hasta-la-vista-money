@@ -210,7 +210,7 @@ class MonthWorkspaceViewTest(TestCase):
             '85 000.00 RUB',
         ):
             self.assertContains(response, amount)
-        self.assertContains(response, 'Итог месяца')
+        self.assertContains(response, 'Свободно')
         self.assertContains(response, 'По плану: 70 000.00 RUB')
         self.assertNotContains(response, 'План доходов не задан')
         self.assertRegex(
@@ -225,9 +225,9 @@ class MonthWorkspaceViewTest(TestCase):
 
         self.assertEqual(response.status_code, constants.SUCCESS_CODE)
         self.assertContains(response, 'Мой потолок расходов')
-        self.assertRegex(
-            response.content.decode(),
-            r'<p class="budget-label">Мой потолок</p>',
+        self.assertNotContains(
+            response,
+            '<p class="budget-label">Мой потолок</p>',
         )
         self.assertNotContains(
             response,
@@ -255,9 +255,9 @@ class MonthWorkspaceViewTest(TestCase):
 
         self.assertEqual(response.status_code, constants.SUCCESS_CODE)
         self.assertContains(response, 'Семейный потолок расходов')
-        self.assertRegex(
-            response.content.decode(),
-            r'<p class="budget-label">Семейный потолок</p>',
+        self.assertNotContains(
+            response,
+            '<p class="budget-label">Семейный потолок</p>',
         )
         self.assertNotContains(
             response,
@@ -290,7 +290,7 @@ class MonthWorkspaceViewTest(TestCase):
         )
 
         self.assertEqual(response.status_code, constants.SUCCESS_CODE)
-        self.assertContains(response, 'Итог месяца')
+        self.assertContains(response, 'Свободно')
         self.assertContains(response, '-5 000.00 RUB')
         self.assertContains(response, 'План доходов не задан')
         self.assertNotContains(response, 'По плану')
