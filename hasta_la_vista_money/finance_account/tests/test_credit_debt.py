@@ -7,6 +7,7 @@ user's tracking, or falls outside the selected period, still counts.
 
 from datetime import UTC, date, datetime
 from decimal import Decimal
+from typing import TYPE_CHECKING, ClassVar
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase
@@ -33,16 +34,25 @@ from hasta_la_vista_money.transactions.models import (
 
 User = get_user_model()
 
+if TYPE_CHECKING:
+    from hasta_la_vista_money.users.models import User as UserType
+else:
+    UserType = get_user_model()
+
 
 class CardDebtForBalanceTest(TestCase):
     """Unit tests for the balance-based debt primitives."""
 
-    def setUp(self) -> None:
-        self.user = User.objects.create_user(
+    user: ClassVar[UserType]
+    sberbank: ClassVar[Bank]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='debtuser',
             password='testpass123',  # nosec B106: test-only password
         )
-        self.sberbank = Bank.objects.get(code='SBERBANK')
+        cls.sberbank = Bank.objects.get(code='SBERBANK')
 
     def _card(
         self,
@@ -193,24 +203,31 @@ class CardDebtForBalanceTest(TestCase):
 class CashWithdrawalDebtTest(TestCase):
     """FIN-14: cash withdrawals are debt without a grace period."""
 
-    def setUp(self) -> None:
-        self.user = User.objects.create_user(
+    user: ClassVar[UserType]
+    debit: ClassVar[Account]
+    category: ClassVar[Category]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='cashuser',
             password='testpass123',  # nosec B106: test-only password
         )
-        self.debit = Account.objects.create(
-            user=self.user,
+        cls.debit = Account.objects.create(
+            user=cls.user,
             name_account='Дебетовая карта',
             balance=Decimal('0.00'),
             currency='RUB',
             type_account=ACCOUNT_TYPE_DEBIT_CARD,
             bank=Bank.objects.get(code='SBERBANK'),
         )
-        self.category = Category.objects.create(
-            user=self.user,
+        cls.category = Category.objects.create(
+            user=cls.user,
             name='Покупки',
             type=TransactionType.EXPENSE,
         )
+
+    def setUp(self) -> None:
         self.account_service = (
             ApplicationContainer().finance_account.account_service()
         )

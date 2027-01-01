@@ -1,6 +1,7 @@
 """Tests for finance account serializers."""
 
 from decimal import Decimal
+from typing import ClassVar
 
 from django.contrib.auth.models import AnonymousUser
 from django.test import TestCase
@@ -15,22 +16,29 @@ from hasta_la_vista_money.users.models import User
 class TestAccountSerializer(TestCase):
     """Test cases for AccountSerializer."""
 
-    def setUp(self) -> None:
-        """Set up test data."""
-        self.request_factory = RequestFactory()
-        self.user = User.objects.create_user(
+    user: ClassVar[User]
+    bank: ClassVar[Bank]
+    account: ClassVar[Account]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='testuser',
             password='testpass123',  # nosec B106: test-only password
         )
-        self.bank = Bank.objects.get(code='SBERBANK')
-        self.account = Account.objects.create(
-            user=self.user,
+        cls.bank = Bank.objects.get(code='SBERBANK')
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Test Account',
             balance=Decimal('1000.50'),
             currency='RUB',
             type_account='Debit',
-            bank=self.bank,
+            bank=cls.bank,
         )
+
+    def setUp(self) -> None:
+        """Set up test data."""
+        self.request_factory = RequestFactory()
 
     def test_account_serializer_fields(self) -> None:
         """Test AccountSerializer field structure."""

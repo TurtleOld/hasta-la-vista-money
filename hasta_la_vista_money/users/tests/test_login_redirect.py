@@ -1,4 +1,5 @@
 from collections.abc import Sequence
+from typing import Any, ClassVar
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase
@@ -14,13 +15,18 @@ class LoginRedirectTest(TestCase):
 
     fixtures: Sequence[str] = ['users.yaml']
 
-    def setUp(self) -> None:
+    user: ClassVar[Any]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
         user = User.objects.first()
         if user is None:
-            self.fail('No user found in fixtures')
-        self.user = user
-        self.user.set_password(TEST_PASSWORD)
-        self.user.save()
+            raise AssertionError('No user found in fixtures')
+        cls.user = user
+        cls.user.set_password(TEST_PASSWORD)
+        cls.user.save()
+
+    def setUp(self) -> None:
         self.url = reverse('login')
 
     def _post_login(self, next_url: str) -> str:

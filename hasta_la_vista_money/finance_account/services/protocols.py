@@ -14,6 +14,7 @@ from hasta_la_vista_money.finance_account.services.types import (
     BalanceTrendData,
     CreditCardGraceObligation,
     FinancialMovement,
+    LedgerEvent,
     RaiffeisenbankScheduleDict,
 )
 
@@ -207,6 +208,14 @@ class BalanceHistoryServiceProtocol(Protocol):
         """Account balance immediately after `moment`."""
         ...
 
+    def balances_at(
+        self,
+        accounts: Sequence[Account],
+        moment: datetime,
+    ) -> dict[int, Decimal]:
+        """Balances of `accounts` immediately after `moment`."""
+        ...
+
     def daily_balances(
         self,
         accounts: Sequence[Account],
@@ -214,6 +223,15 @@ class BalanceHistoryServiceProtocol(Protocol):
         end: date,
     ) -> dict[date, Decimal]:
         """Summed end-of-day balance of `accounts`, `start` to `end`."""
+        ...
+
+    def events_between(
+        self,
+        accounts: Sequence[Account],
+        start: datetime,
+        end: datetime,
+    ) -> list[LedgerEvent]:
+        """Signed account movements within the inclusive period."""
         ...
 
 

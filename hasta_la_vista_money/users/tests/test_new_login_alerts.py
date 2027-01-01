@@ -6,7 +6,7 @@ import importlib
 import threading
 import time
 from datetime import timedelta
-from typing import Any, Final
+from typing import Any, ClassVar, Final
 from unittest.mock import patch
 
 from django.apps import apps
@@ -102,23 +102,29 @@ class _FakeBot:
     TRUSTED_PROXY_COUNT=0,
 )
 class NewLoginAlertsBaseTestCase(TestCase):
-    def setUp(self) -> None:
-        super().setUp()
-        cache.clear()
-        self.addCleanup(cache.clear)
-        self.user = User.objects.create_user(
+    user: ClassVar[User]
+    connection: ClassVar[TelegramConnection]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='owner',
             password=PASSWORD,
             first_name='Александр',
             email='owner@example.com',
         )
-        self.connection = TelegramConnection.objects.create(
-            user=self.user,
+        cls.connection = TelegramConnection.objects.create(
+            user=cls.user,
             chat_id=PERSONAL_CHAT_ID,
             telegram_username='owner',
             is_active=True,
             connected_at=timezone.now(),
         )
+
+    def setUp(self) -> None:
+        super().setUp()
+        cache.clear()
+        self.addCleanup(cache.clear)
         self.bot = _FakeBot()
         self.patcher = patch.object(
             TelegramBotClient,

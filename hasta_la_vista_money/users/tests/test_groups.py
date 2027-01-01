@@ -1,6 +1,6 @@
 from datetime import timedelta
 from decimal import Decimal
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
@@ -73,14 +73,20 @@ class GroupsServiceTest(TestCase):
 
     fixtures: list[str] = ['users.yaml']
 
-    def setUp(self) -> None:
+    user: ClassVar[UserType]
+    group: ClassVar[Group]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
         user = User.objects.first()
         if user is None:
             msg: str = 'No user found in fixtures'
             raise ValueError(msg)
-        self.assertIsInstance(user, User)
-        self.user: UserType = user
-        self.group: Group = Group.objects.create(name='TestGroup')
+        if not isinstance(user, User):
+            msg = 'Fixture user is not a User instance'
+            raise AssertionError(msg)
+        cls.user = user
+        cls.group = Group.objects.create(name='TestGroup')
 
     def test_get_user_groups(self) -> None:
         FamilyGroupMembership.objects.create(group=self.group, user=self.user)
@@ -163,12 +169,16 @@ class GroupsServiceTest(TestCase):
 class ExplicitFamilyGroupTest(TestCase):
     """Groups appear only on explicit create/accept, never on GET."""
 
-    def setUp(self) -> None:
-        self.alice: UserType = User.objects.create_user(
+    alice: ClassVar[UserType]
+    mallory: ClassVar[UserType]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.alice = User.objects.create_user(
             username='alice',
             password='testpass123',  # nosec B106: test-only password
         )
-        self.mallory: UserType = User.objects.create_user(
+        cls.mallory = User.objects.create_user(
             username='mallory',
             password='testpass123',  # nosec B106: test-only password
         )
@@ -334,25 +344,32 @@ class ExplicitFamilyGroupTest(TestCase):
 class DirectGroupMembershipTest(TestCase):
     """Membership changes only via invites; removal is scoped by role."""
 
-    def setUp(self) -> None:
-        self.owner: UserType = User.objects.create_user(
+    owner: ClassVar[UserType]
+    viewer: ClassVar[UserType]
+    stranger: ClassVar[UserType]
+    group: ClassVar[Group]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.owner = User.objects.create_user(
             username='owner',
             password='testpass123',  # nosec B106: test-only password
         )
-        self.viewer: UserType = User.objects.create_user(
+        cls.viewer = User.objects.create_user(
             username='viewer',
             password='testpass123',  # nosec B106: test-only password
         )
-        self.stranger: UserType = User.objects.create_user(
+        cls.stranger = User.objects.create_user(
             username='stranger',
             password='testpass123',  # nosec B106: test-only password
         )
         form = GroupCreateForm(data={'name': 'Family'})
-        form.current_user = self.owner
-        self.assertTrue(form.is_valid())
-        self.group: Group = create_group(form)
-        invite = get_or_create_family_invite(self.group, self.owner)
-        accept_family_invite(self.viewer, invite.token)
+        form.current_user = cls.owner
+        if not form.is_valid():
+            raise AssertionError('group form should be valid')
+        cls.group = create_group(form)
+        invite = get_or_create_family_invite(cls.group, cls.owner)
+        accept_family_invite(cls.viewer, invite.token)
 
     def _remove(self, who: UserType, target: UserType) -> None:
         self.client.force_login(who)
@@ -405,25 +422,32 @@ class DirectGroupMembershipTest(TestCase):
 class GroupRenameTest(TestCase):
     """Renaming a family group is owner-only and validated."""
 
-    def setUp(self) -> None:
-        self.owner: UserType = User.objects.create_user(
+    owner: ClassVar[UserType]
+    viewer: ClassVar[UserType]
+    stranger: ClassVar[UserType]
+    group: ClassVar[Group]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.owner = User.objects.create_user(
             username='rename-owner',
             password='testpass123',  # nosec B106: test-only password
         )
-        self.viewer: UserType = User.objects.create_user(
+        cls.viewer = User.objects.create_user(
             username='rename-viewer',
             password='testpass123',  # nosec B106: test-only password
         )
-        self.stranger: UserType = User.objects.create_user(
+        cls.stranger = User.objects.create_user(
             username='rename-stranger',
             password='testpass123',  # nosec B106: test-only password
         )
         form = GroupCreateForm(data={'name': 'Family'})
-        form.current_user = self.owner
-        self.assertTrue(form.is_valid())
-        self.group: Group = create_group(form)
-        invite = get_or_create_family_invite(self.group, self.owner)
-        accept_family_invite(self.viewer, invite.token)
+        form.current_user = cls.owner
+        if not form.is_valid():
+            raise AssertionError('group form should be valid')
+        cls.group = create_group(form)
+        invite = get_or_create_family_invite(cls.group, cls.owner)
+        accept_family_invite(cls.viewer, invite.token)
 
     def _post_rename(
         self,
@@ -548,16 +572,20 @@ class InviteExpiryTest(TestCase):
 
     fixtures: list[str] = ['users.yaml']
 
-    def setUp(self) -> None:
+    user: ClassVar[UserType]
+    group: ClassVar[Group]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
         user = User.objects.first()
         if user is None:
             raise ValueError('No user found in fixtures')
-        self.user: UserType = user
-        self.group: Group = Group.objects.create(name='ExpiryTestGroup')
-        self.user.groups.add(self.group)
+        cls.user = user
+        cls.group = Group.objects.create(name='ExpiryTestGroup')
+        cls.user.groups.add(cls.group)
         FamilyGroupMembership.objects.create(
-            group=self.group,
-            user=self.user,
+            group=cls.group,
+            user=cls.user,
             role=FamilyGroupMembership.Role.OWNER,
         )
 
@@ -615,19 +643,24 @@ class RegisterByInviteViewTest(TestCase):
 
     fixtures: list[str] = ['users.yaml']
 
-    def setUp(self) -> None:
+    owner: ClassVar[UserType]
+    group: ClassVar[Group]
+    invite: ClassVar[Any]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
         owner = User.objects.first()
         if owner is None:
             raise ValueError('No user found in fixtures')
-        self.owner: UserType = owner
-        self.group: Group = Group.objects.create(name='ViewTestGroup')
-        self.owner.groups.add(self.group)
+        cls.owner = owner
+        cls.group = Group.objects.create(name='ViewTestGroup')
+        cls.owner.groups.add(cls.group)
         FamilyGroupMembership.objects.create(
-            group=self.group,
-            user=self.owner,
+            group=cls.group,
+            user=cls.owner,
             role=FamilyGroupMembership.Role.OWNER,
         )
-        self.invite = get_or_create_family_invite(self.group, self.owner)
+        cls.invite = get_or_create_family_invite(cls.group, cls.owner)
 
     def test_get_shows_registration_form(self) -> None:
         url = f'/users/groups/register/{self.invite.token}/'
@@ -669,16 +702,20 @@ class FamilyInviteTtlTest(TestCase):
 
     fixtures: list[str] = ['users.yaml']
 
-    def setUp(self) -> None:
+    owner: ClassVar[UserType]
+    group: ClassVar[Group]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
         owner = User.objects.first()
         if owner is None:
-            self.fail('No user found in fixtures')
-        self.owner: UserType = owner
-        self.group: Group = Group.objects.create(name='TtlGroup')
-        self.owner.groups.add(self.group)
+            raise AssertionError('No user found in fixtures')
+        cls.owner = owner
+        cls.group = Group.objects.create(name='TtlGroup')
+        cls.owner.groups.add(cls.group)
         FamilyGroupMembership.objects.create(
-            group=self.group,
-            user=self.owner,
+            group=cls.group,
+            user=cls.owner,
             role=FamilyGroupMembership.Role.OWNER,
         )
 
@@ -734,20 +771,26 @@ class JoinFamilyGroupViewTest(TestCase):
 
     fixtures: list[str] = ['users.yaml']
 
-    def setUp(self) -> None:
+    owner: ClassVar[UserType]
+    group: ClassVar[Group]
+    invite: ClassVar[Any]
+    joiner: ClassVar[UserType]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
         owner = User.objects.first()
         if owner is None:
-            self.fail('No user found in fixtures')
-        self.owner: UserType = owner
-        self.group: Group = Group.objects.create(name='JoinGroup')
-        self.owner.groups.add(self.group)
+            raise AssertionError('No user found in fixtures')
+        cls.owner = owner
+        cls.group = Group.objects.create(name='JoinGroup')
+        cls.owner.groups.add(cls.group)
         FamilyGroupMembership.objects.create(
-            group=self.group,
-            user=self.owner,
+            group=cls.group,
+            user=cls.owner,
             role=FamilyGroupMembership.Role.OWNER,
         )
-        self.invite = get_or_create_family_invite(self.group, self.owner)
-        self.joiner: UserType = User.objects.create_user(
+        cls.invite = get_or_create_family_invite(cls.group, cls.owner)
+        cls.joiner = User.objects.create_user(
             username='joiner',
             email='joiner@example.com',
             password='testpass123',  # nosec B106: test-only password

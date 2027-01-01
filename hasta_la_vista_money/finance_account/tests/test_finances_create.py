@@ -1,7 +1,7 @@
 """The new-operation composer shows balances, currency, and transfers."""
 
 from decimal import Decimal
-from typing import Any
+from typing import Any, ClassVar
 from urllib.parse import parse_qs, urlsplit
 
 from django.contrib.messages import get_messages
@@ -21,29 +21,37 @@ from hasta_la_vista_money.users.models import User
 class FinancesCreateComposerTest(TestCase):
     """Transfer tab and account presentation of the composer."""
 
-    def setUp(self) -> None:
-        self.user = User.objects.create_user(username='composer-user')
-        self.account = Account.objects.create(
-            user=self.user,
+    user: ClassVar[User]
+    account: ClassVar[Account]
+    savings: ClassVar[Account]
+    dollar: ClassVar[Account]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(username='composer-user')
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Основной',
             type_account=constants.ACCOUNT_TYPE_DEBIT_CARD,
             balance=Decimal('1000.00'),
             currency='RUB',
         )
-        self.savings = Account.objects.create(
-            user=self.user,
+        cls.savings = Account.objects.create(
+            user=cls.user,
             name_account='Накопления',
             type_account=constants.ACCOUNT_TYPE_DEBIT,
             balance=Decimal('500.00'),
             currency='RUB',
         )
-        self.dollar = Account.objects.create(
-            user=self.user,
+        cls.dollar = Account.objects.create(
+            user=cls.user,
             name_account='Долларовый',
             type_account=constants.ACCOUNT_TYPE_DEBIT,
             balance=Decimal('250.00'),
             currency='USD',
         )
+
+    def setUp(self) -> None:
         self.client.force_login(self.user)
 
     def payload(self, **overrides: object) -> dict[str, object]:

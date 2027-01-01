@@ -1,6 +1,6 @@
 from datetime import UTC, datetime
 from decimal import Decimal
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
@@ -204,34 +204,43 @@ class ProfileTimezoneAffectsLocalDateTest(TestCase):
 
     fixtures = ['users.yaml']
 
-    def setUp(self) -> None:
+    user: ClassVar[UserType]
+    account: ClassVar[Account]
+    category: ClassVar[Category]
+    moment: ClassVar[datetime]
+    transaction: ClassVar[Transaction]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
         user = User.objects.first()
         if user is None:
             msg: str = 'No user found in fixtures'
             raise ValueError(msg)
-        self.user: UserType = user
-        self.account = Account.objects.create(
-            user=self.user,
+        cls.user = user
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Card',
             balance=Decimal('1000.00'),
             currency='RUB',
         )
-        self.category = Category.objects.create(
-            user=self.user,
+        cls.category = Category.objects.create(
+            user=cls.user,
             name='Food',
             type=TransactionType.EXPENSE,
         )
         # 2026-03-10 20:00 UTC is still 2026-03-10 in Europe/Moscow (+3,
         # 23:00) but already 2026-03-11 in Asia/Tokyo (+9, 05:00).
-        self.moment = datetime(2026, 3, 10, 20, 0, tzinfo=UTC)
-        self.transaction = Transaction.objects.create(
+        cls.moment = datetime(2026, 3, 10, 20, 0, tzinfo=UTC)
+        cls.transaction = Transaction.objects.create(
             type=TransactionType.EXPENSE,
-            user=self.user,
-            account=self.account,
-            category=self.category,
+            user=cls.user,
+            account=cls.account,
+            category=cls.category,
             amount=Decimal('42.00'),
-            date=self.moment,
+            date=cls.moment,
         )
+
+    def setUp(self) -> None:
         self.client.force_login(self.user)
 
     def _includes_transaction(self, local_day: str) -> bool:
@@ -284,11 +293,16 @@ class ProfileTimezoneAffectsLocalDateTest(TestCase):
 class ProfileFamilyAccessTest(TestCase):
     """Profile family controls follow the user's role in family groups."""
 
-    def setUp(self) -> None:
-        self.user: UserType = User.objects.create_user(
+    user: ClassVar[UserType]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='profile-user',
             password='testpass123',  # nosec B106: test-only password
         )
+
+    def setUp(self) -> None:
         self.client.force_login(self.user)
 
     def _profile_url(self, user: UserType | None = None) -> str:

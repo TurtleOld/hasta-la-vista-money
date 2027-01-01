@@ -5,7 +5,9 @@ from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING, cast
 
+from django.db import connection
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 
 from hasta_la_vista_money.deposits.models import (
     Deposit,
@@ -218,3 +220,33 @@ class DepositMovementSourceTests(TestCase):
         )
 
         self.assertEqual(movements, [])
+
+    def test_capitalization_query_count_does_not_grow_with_events(self) -> None:
+        def create_event(day: int) -> None:
+            DepositCapitalizationEvent.objects.create(
+                deposit=self.deposit,
+                destination=(
+                    DepositCapitalizationEvent.Destination.CAPITALIZATION
+                ),
+                gross=Decimal('10.00'),
+                withholding=Decimal('0.00'),
+                net=Decimal('10.00'),
+                posting_on=date(2026, 2, day),
+                value_on=date(2026, 2, day),
+            )
+
+        create_event(1)
+        with CaptureQueriesContext(connection) as single_queries:
+            self.source.list_financial_movements(
+                [self.deposit.account],
+                since=date(2026, 1, 1),
+            )
+
+        create_event(2)
+        create_event(3)
+
+        with self.assertNumQueries(len(single_queries.captured_queries)):
+            self.source.list_financial_movements(
+                [self.deposit.account],
+                since=date(2026, 1, 1),
+            )

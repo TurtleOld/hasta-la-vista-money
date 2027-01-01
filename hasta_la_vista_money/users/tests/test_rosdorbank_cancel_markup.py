@@ -2,7 +2,7 @@
 
 from datetime import datetime
 from decimal import Decimal
-from typing import Any, cast
+from typing import Any, ClassVar, cast
 from unittest.mock import patch
 
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -34,14 +34,20 @@ class RosDorBankCancelMarkupTest(TestCase):
     cancels, so no row pair is proven and none is closed.
     """
 
-    def setUp(self) -> None:
-        self.user = cast('User', UserFactory())
-        self.account = Account.objects.create(
-            user=self.user,
+    user: ClassVar[User]
+    account: ClassVar[Account]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cast('User', UserFactory())
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='РосДорБанк',
             balance=Decimal('1000.00'),
             currency='RUB',
         )
+
+    def setUp(self) -> None:
         self.import_service = (
             ApplicationContainer().users.bank_statement_import_service()
         )

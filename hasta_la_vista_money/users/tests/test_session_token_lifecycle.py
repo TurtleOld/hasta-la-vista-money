@@ -1,4 +1,4 @@
-from typing import Final
+from typing import TYPE_CHECKING, ClassVar, Final
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
@@ -11,16 +11,26 @@ from hasta_la_vista_money import constants
 
 User = get_user_model()
 
+if TYPE_CHECKING:
+    from hasta_la_vista_money.users.models import User as UserType
+else:
+    UserType = get_user_model()
+
 OLD_PASSWORD: Final = 'old-secret-pass-123'
 NEW_PASSWORD: Final = 'new-secret-pass-456'
 
 
 class SessionTokenLifecycleTest(TestCase):
-    def setUp(self) -> None:
-        self.user = User.objects.create_user(
+    user: ClassVar[UserType]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='lifecycle-user',
             password=OLD_PASSWORD,
         )
+
+    def setUp(self) -> None:
         self.client.force_login(self.user)
 
     def _set_refresh_cookie(self) -> RefreshToken:

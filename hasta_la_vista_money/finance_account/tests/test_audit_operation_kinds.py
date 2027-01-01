@@ -1,7 +1,7 @@
 """Each finance_account action gives an audit operation of its own kind."""
 
 from decimal import Decimal
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, ClassVar, cast
 
 from django.test import TestCase
 from django.urls import reverse
@@ -25,19 +25,26 @@ TRANSFER_LABEL = 'finance_account.TransferMoneyLog'
 
 
 class TransferAuditOperationKindTests(TestCase):
+    user: ClassVar[UserType]
+    from_account: ClassVar[Account]
+    to_account: ClassVar[Account]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cast('UserType', UserFactory())
+        cls.from_account = cast(
+            'Account',
+            AccountFactory(user=cls.user, balance=Decimal('1000.00')),
+        )
+        cls.to_account = cast(
+            'Account',
+            AccountFactory(user=cls.user, balance=Decimal('500.00')),
+        )
+
     def setUp(self) -> None:
-        self.user: UserType = cast('UserType', UserFactory())
         self.container = ApplicationContainer()
         self.transfer_service = (
             self.container.finance_account.transfer_service()
-        )
-        self.from_account: Account = cast(
-            'Account',
-            AccountFactory(user=self.user, balance=Decimal('1000.00')),
-        )
-        self.to_account: Account = cast(
-            'Account',
-            AccountFactory(user=self.user, balance=Decimal('500.00')),
         )
 
     def test_transfer_gives_one_transfer_operation_covering_both_balances(
@@ -102,9 +109,13 @@ class TransferAuditOperationKindTests(TestCase):
 
 
 class AccountAuditOperationKindTests(TestCase):
-    def setUp(self) -> None:
-        self.user: UserType = cast('UserType', UserFactory())
-        self.account: Account = cast('Account', AccountFactory(user=self.user))
+    user: ClassVar[UserType]
+    account: ClassVar[Account]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cast('UserType', UserFactory())
+        cls.account = cast('Account', AccountFactory(user=cls.user))
 
     def test_create_account_gives_one_account_edit_operation(self) -> None:
         self.client.force_login(self.user)

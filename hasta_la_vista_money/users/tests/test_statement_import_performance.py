@@ -87,20 +87,27 @@ def _transactions(count: int) -> list[dict[str, Any]]:
 class StatementImportPerformanceTest(TestCase):
     fixtures: ClassVar[list[str]] = ['users.yaml']  # type: ignore[misc]
 
-    def setUp(self) -> None:
-        self.user = User.objects.get(pk=1)
-        self.account = Account.objects.create(
-            user=self.user,
+    user: ClassVar[User]
+    account: ClassVar[Account]
+    upload: ClassVar[BankStatementUpload]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.get(pk=1)
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Счёт',
             balance=Decimal('10000.00'),
             currency='RUB',
         )
-        self.upload = BankStatementUpload.objects.create(
-            user=self.user,
-            account=self.account,
+        cls.upload = BankStatementUpload.objects.create(
+            user=cls.user,
+            account=cls.account,
             pdf_file='statement.pdf',
             celery_task_id='run-1',
         )
+
+    def setUp(self) -> None:
         self.service = (
             ApplicationContainer().users.bank_statement_import_service()
         )
@@ -239,25 +246,30 @@ class StatementImportPerformanceTest(TestCase):
 class MirroringTransferQueryTest(TestCase):
     fixtures: ClassVar[list[str]] = ['users.yaml']  # type: ignore[misc]
 
-    def setUp(self) -> None:
-        self.user = User.objects.get(pk=1)
-        self.source = Account.objects.create(
-            user=self.user,
+    user: ClassVar[User]
+    source: ClassVar[Account]
+    target: ClassVar[Account]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.get(pk=1)
+        cls.source = Account.objects.create(
+            user=cls.user,
             name_account='Дебет',
             balance=Decimal('1000.00'),
             currency='RUB',
         )
-        self.target = Account.objects.create(
-            user=self.user,
+        cls.target = Account.objects.create(
+            user=cls.user,
             name_account='Накопительный',
             balance=Decimal('0.00'),
             currency='RUB',
         )
         for minute in (0, 10):
             TransferMoneyLog.objects.create(
-                user=self.user,
-                from_account=self.source,
-                to_account=self.target,
+                user=cls.user,
+                from_account=cls.source,
+                to_account=cls.target,
                 amount=Decimal('100.00'),
                 exchange_date=WHEN + timedelta(minutes=minute),
             )
@@ -643,10 +655,15 @@ class DepositPrincipalMirrorCandidateTest(TestCase):
 
     fixtures: ClassVar[list[str]] = ['users.yaml']  # type: ignore[misc]
 
-    def setUp(self) -> None:
-        self.user = User.objects.get(pk=1)
-        self.wallet = Account.objects.create(
-            user=self.user,
+    user: ClassVar[User]
+    wallet: ClassVar[Account]
+    deposit_account: ClassVar[Account]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.get(pk=1)
+        cls.wallet = Account.objects.create(
+            user=cls.user,
             name_account='Дебет',
             balance=Decimal('1000.00'),
             currency='RUB',
@@ -655,15 +672,15 @@ class DepositPrincipalMirrorCandidateTest(TestCase):
             code='SBERBANK',
             defaults={'name': 'Сбербанк', 'is_system': True},
         )
-        self.deposit_account = Account.objects.create_deposit(
-            user=self.user,
+        cls.deposit_account = Account.objects.create_deposit(
+            user=cls.user,
             name_account='Вклад',
             bank=bank,
             currency='RUB',
             balance=Decimal('0.00'),
         )
         deposit = Deposit.objects.create(
-            account=self.deposit_account,
+            account=cls.deposit_account,
             name='Вклад',
             bank=bank,
         )
@@ -672,12 +689,12 @@ class DepositPrincipalMirrorCandidateTest(TestCase):
             type=DepositPrincipalEvent.Type.FUNDING,
             amount=Decimal('400.00'),
             effective_on=WHEN.date(),
-            source_account=self.wallet,
+            source_account=cls.wallet,
         )
         TransferMoneyLog.objects.create(
-            user=self.user,
-            from_account=self.wallet,
-            to_account=self.deposit_account,
+            user=cls.user,
+            from_account=cls.wallet,
+            to_account=cls.deposit_account,
             amount=Decimal('400.00'),
             exchange_date=WHEN,
             deposit_principal_event=funding,

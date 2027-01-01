@@ -1,6 +1,6 @@
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
-from typing import Final
+from typing import ClassVar, Final
 from unittest.mock import patch
 
 from django.db import connection
@@ -37,28 +37,36 @@ NO_MATCHING_MOVEMENTS: Final = (
 class StatementCandidateFixture(TestCase):
     fixtures: list[str] = ['users.yaml']
 
-    def setUp(self) -> None:
-        self.user: User = User.objects.get(pk=1)
-        self.client = Client()
-        self.client.force_login(self.user)
-        self.account = Account.objects.create(
-            user=self.user,
+    user: ClassVar[User]
+    account: ClassVar[Account]
+    category: ClassVar[Category]
+    upload: ClassVar[BankStatementUpload]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.get(pk=1)
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='РосДорБанк *** 0281',
             balance=Decimal('1000.00'),
             currency='RUB',
         )
-        self.category = Category.objects.create(
-            user=self.user,
+        cls.category = Category.objects.create(
+            user=cls.user,
             name='Кешбэк',
             type='income',
         )
-        self.upload = BankStatementUpload.objects.create(
-            user=self.user,
-            account=self.account,
+        cls.upload = BankStatementUpload.objects.create(
+            user=cls.user,
+            account=cls.account,
             pdf_file='bank_statements/rosdorbank.pdf',
             status=BankStatementUpload.Status.AWAITING_CONFIRMATION,
             total_transactions=1,
         )
+
+    def setUp(self) -> None:
+        self.client = Client()
+        self.client.force_login(self.user)
         self.service = (
             ApplicationContainer().users.bank_statement_reconciliation_service()
         )

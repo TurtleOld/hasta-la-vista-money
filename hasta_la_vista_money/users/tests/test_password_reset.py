@@ -2,7 +2,7 @@ import json
 import re
 import threading
 from collections.abc import Callable
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
@@ -333,14 +333,19 @@ class PasswordResetAvailabilityTest(TestCase):
     BASE_URL='https://money.example.com/',
 )
 class PasswordResetFlowTest(TestCase):
-    def setUp(self) -> None:
-        cache.clear()
-        self.addCleanup(cache.clear)
-        self.user: UserType = User.objects.create_user(
+    user: ClassVar[UserType]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='reset-user',
             email='reset@example.com',
             password=OLD_PASSWORD,
         )
+
+    def setUp(self) -> None:
+        cache.clear()
+        self.addCleanup(cache.clear)
 
     def _confirm_url(
         self,
@@ -570,8 +575,11 @@ class PasswordResetFlowTest(TestCase):
     BASE_URL='https://money.example.com/',
 )
 class PasswordResetServiceDeliveryTest(TestCase):
-    def setUp(self) -> None:
-        self.user: UserType = User.objects.create_user(
+    user: ClassVar[UserType]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='delivery-user',
             email='shared@example.com',
             password=OLD_PASSWORD,
@@ -786,14 +794,19 @@ class PasswordResetSchedulerQueueTest(TestCase):
     AXES_COOLOFF_TIME=1,
 )
 class PasswordResetRequestRateLimitTest(TestCase):
-    def setUp(self) -> None:
-        cache.clear()
-        self.addCleanup(cache.clear)
-        self.user: UserType = User.objects.create_user(
+    user: ClassVar[UserType]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='limit-user',
             email='limit@example.com',
             password=OLD_PASSWORD,
         )
+
+    def setUp(self) -> None:
+        cache.clear()
+        self.addCleanup(cache.clear)
 
     def test_blocks_repeated_requests_from_same_ip(self) -> None:
         url = reverse('users:password_reset')
@@ -897,15 +910,20 @@ class PasswordResetRequestRateLimitTest(TestCase):
     EMAIL_HOST='smtp.example.com',
 )
 class PasswordResetAxesIntegrationTest(TestCase):
-    def setUp(self) -> None:
-        cache.clear()
-        self.addCleanup(cache.clear)
-        self.factory = RequestFactory()
-        self.user: UserType = User.objects.create_user(
+    user: ClassVar[UserType]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='axes-user',
             email='axes@example.com',
             password=OLD_PASSWORD,
         )
+
+    def setUp(self) -> None:
+        cache.clear()
+        self.addCleanup(cache.clear)
+        self.factory = RequestFactory()
 
     def _fail_login(self) -> None:
         for _ in range(2):
@@ -1010,20 +1028,26 @@ class PasswordResetAxesIntegrationTest(TestCase):
     AXES_COOLOFF_TIME=1,
 )
 class TelegramPasswordResetTest(TestCase):
-    def setUp(self) -> None:
-        cache.clear()
-        self.addCleanup(cache.clear)
-        self.user: UserType = User.objects.create_user(
+    user: ClassVar[UserType]
+    connection: ClassVar[TelegramConnection]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='tg-user',
             email='',
             password=OLD_PASSWORD,
         )
-        self.connection = TelegramConnection.objects.create(
-            user=self.user,
+        cls.connection = TelegramConnection.objects.create(
+            user=cls.user,
             chat_id=123456789,
             telegram_username='tguser',
             is_active=True,
         )
+
+    def setUp(self) -> None:
+        cache.clear()
+        self.addCleanup(cache.clear)
 
     def _channel(
         self,

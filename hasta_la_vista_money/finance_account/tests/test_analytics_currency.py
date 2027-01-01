@@ -1,6 +1,6 @@
 """Analytics currency: available set, default and remembered choice."""
 
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, ClassVar, cast
 
 from django.contrib.auth.models import Group
 from django.contrib.sessions.backends.db import SessionStore
@@ -28,8 +28,13 @@ if TYPE_CHECKING:
 
 
 class AnalyticsCurrencyServiceTest(TestCase):
+    user: ClassVar[User]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cast('User', UserFactory())
+
     def setUp(self) -> None:
-        self.user = cast('User', UserFactory())
         self.service: AnalyticsCurrencyServiceProtocol = (
             ApplicationContainer().finance_account.analytics_currency_service()
         )
@@ -100,8 +105,13 @@ SWITCHER = 'includes/analytics_currency_switcher.html'
 
 
 class AnalyticsCurrencyViewHelperTest(TestCase):
+    user: ClassVar[User]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cast('User', UserFactory())
+
     def setUp(self) -> None:
-        self.user = cast('User', UserFactory())
         self.session = SessionStore()
 
     def _request(self, query: str = '') -> HttpRequest:

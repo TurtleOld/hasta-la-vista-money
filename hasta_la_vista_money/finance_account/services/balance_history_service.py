@@ -23,6 +23,7 @@ from hasta_la_vista_money.finance_account.models import (
 from hasta_la_vista_money.finance_account.services.protocols import (
     FinancialMovementSourceProtocol,
 )
+from hasta_la_vista_money.finance_account.services.types import LedgerEvent
 from hasta_la_vista_money.receipts.models import Receipt
 from hasta_la_vista_money.receipts.services.receipt_creator import (
     receipt_balance_delta,
@@ -61,10 +62,42 @@ class BalanceHistoryService:
             The account's balance immediately after `moment`.
         """
         later = sum(
-            (delta for _, delta in self._events_after([account], moment)),
+            (
+                delta
+                for account_id, _day, delta in self._events_after_by_account(
+                    [account],
+                    moment,
+                )
+                if account_id == account.pk
+            ),
             Decimal(constants.ZERO),
         )
         return account.balance - later
+
+    def balances_at(
+        self,
+        accounts: Sequence[Account],
+        moment: datetime,
+    ) -> dict[int, Decimal]:
+        """Return balances of `accounts` immediately after `moment`.
+
+        Reads later events once for all accounts instead of per account.
+        """
+        accounts_list = list(accounts)
+        if not accounts_list:
+            return {}
+        later_by_account: defaultdict[int, Decimal] = defaultdict(
+            lambda: Decimal(constants.ZERO),
+        )
+        for account_id, _day, delta in self._events_after_by_account(
+            accounts_list,
+            moment,
+        ):
+            later_by_account[account_id] += delta
+        return {
+            account.pk: account.balance - later_by_account[account.pk]
+            for account in accounts_list
+        }
 
     def daily_balances(
         self,
@@ -87,7 +120,10 @@ class BalanceHistoryService:
         """
         start_moment = timezone.make_aware(datetime.combine(start, time.max))
         by_day: defaultdict[date, Decimal] = defaultdict(Decimal)
-        for day, delta in self._events_after(accounts, start_moment):
+        for _account_id, day, delta in self._events_after_by_account(
+            accounts,
+            start_moment,
+        ):
             by_day[day] += delta
         balance = sum(
             (account.balance for account in accounts),
@@ -105,47 +141,241 @@ class BalanceHistoryService:
             day -= timedelta(days=1)
         return dict(reversed(balances.items()))
 
-    def _events_after(
+    def events_between(
+        self,
+        accounts: Sequence[Account],
+        start: datetime,
+        end: datetime,
+    ) -> list[LedgerEvent]:
+        """Return signed account movements within the inclusive period."""
+        accounts_list = list(accounts)
+        account_ids = {account.pk for account in accounts_list}
+        if not account_ids:
+            return []
+        events: list[LedgerEvent] = []
+        events.extend(
+            self._period_receipt_events(account_ids, start, end),
+        )
+        events.extend(
+            self._period_transaction_events(account_ids, start, end),
+        )
+        events.extend(
+            self._period_transfer_events(account_ids, start, end),
+        )
+        events.extend(
+            self._period_movement_events(accounts_list, start, end),
+        )
+        return events
+
+    @staticmethod
+    def _period_receipt_events(
+        account_ids: set[int],
+        start: datetime,
+        end: datetime,
+    ) -> Iterator[LedgerEvent]:
+        receipts = (
+            Receipt.objects.filter(
+                account_id__in=account_ids,
+                receipt_date__gte=start,
+                receipt_date__lte=end,
+            )
+            .order_by()
+            .values_list(
+                'account_id',
+                'receipt_date',
+                'operation_type',
+                'total_sum',
+            )
+        )
+        for account_id, at, operation_type, total_sum in receipts:
+            yield LedgerEvent(
+                account_id=account_id,
+                at=at,
+                delta=receipt_balance_delta(operation_type, total_sum),
+                source='receipt',
+            )
+
+    @staticmethod
+    def _period_transaction_events(
+        account_ids: set[int],
+        start: datetime,
+        end: datetime,
+    ) -> Iterator[LedgerEvent]:
+        transactions = (
+            Transaction.objects.filter(
+                account_id__in=account_ids,
+                date__gte=start,
+                date__lte=end,
+            )
+            .order_by()
+            .values_list(
+                'account_id',
+                'date',
+                'type',
+                'amount',
+                'category_id',
+            )
+        )
+        for (
+            account_id,
+            at,
+            transaction_type,
+            amount,
+            category_id,
+        ) in transactions:
+            yield LedgerEvent(
+                account_id=account_id,
+                at=at,
+                delta=(
+                    amount
+                    if transaction_type == TransactionType.INCOME
+                    else -amount
+                ),
+                source='transaction',
+                category_id=category_id,
+            )
+
+    @staticmethod
+    def _period_transfer_events(
+        account_ids: set[int],
+        start: datetime,
+        end: datetime,
+    ) -> Iterator[LedgerEvent]:
+        transfers = (
+            TransferMoneyLog.objects.filter(
+                Q(from_account_id__in=account_ids)
+                | Q(to_account_id__in=account_ids),
+                exchange_date__gte=start,
+                exchange_date__lte=end,
+            )
+            .order_by()
+            .values_list(
+                'exchange_date',
+                'from_account_id',
+                'to_account_id',
+                'amount',
+            )
+        )
+        for at, from_id, to_id, amount in transfers:
+            if from_id in account_ids:
+                yield LedgerEvent(
+                    account_id=from_id,
+                    at=at,
+                    delta=-amount,
+                    source='transfer',
+                )
+            if to_id in account_ids:
+                yield LedgerEvent(
+                    account_id=to_id,
+                    at=at,
+                    delta=amount,
+                    source='transfer',
+                )
+
+    def _period_movement_events(
+        self,
+        accounts: Sequence[Account],
+        start: datetime,
+        end: datetime,
+    ) -> Iterator[LedgerEvent]:
+        account_ids = {account.pk for account in accounts}
+        end_day = end.date()
+        for source in self.movement_sources:
+            for movement in source.list_financial_movements(
+                accounts,
+                since=start.date(),
+            ):
+                if movement.effective_on > end_day:
+                    continue
+                movement_at = timezone.make_aware(
+                    datetime.combine(movement.effective_on, time.min),
+                )
+                if movement.account_id is not None:
+                    if movement.account_id in account_ids:
+                        yield LedgerEvent(
+                            account_id=movement.account_id,
+                            at=movement_at,
+                            delta=movement.delta,
+                            source='movement',
+                        )
+                    continue
+                for account in accounts:
+                    yield LedgerEvent(
+                        account_id=account.pk,
+                        at=movement_at,
+                        delta=movement.delta,
+                        source='movement',
+                    )
+
+    def _events_after_by_account(
         self,
         accounts: Sequence[Account],
         moment: datetime,
-    ) -> Iterator[tuple[date, Decimal]]:
-        """Yield `(day, balance delta)` of every event later than `moment`.
+    ) -> Iterator[tuple[int, date, Decimal]]:
+        """Yield `(account_id, day, balance delta)` of events after `moment`.
 
         Timestamped events are compared with `moment` exactly; movement
         source events from the day after `moment`'s calendar day.
         """
-        account_ids = {account.pk for account in accounts}
+        accounts_list = list(accounts)
+        account_ids = {account.pk for account in accounts_list}
+        yield from self._receipt_deltas_after(account_ids, moment)
+        yield from self._transaction_deltas_after(account_ids, moment)
+        yield from self._transfer_deltas_after(account_ids, moment)
+        yield from self._movement_deltas_after(accounts_list, moment)
+
+    @staticmethod
+    def _receipt_deltas_after(
+        account_ids: set[int],
+        moment: datetime,
+    ) -> Iterator[tuple[int, date, Decimal]]:
         receipts = (
             Receipt.objects.filter(
                 account_id__in=account_ids,
                 receipt_date__gt=moment,
             )
             .order_by()
-            .values_list('receipt_date', 'operation_type', 'total_sum')
+            .values_list(
+                'account_id',
+                'receipt_date',
+                'operation_type',
+                'total_sum',
+            )
         )
-        for at, operation_type, total_sum in receipts:
+        for account_id, at, operation_type, total_sum in receipts:
             yield (
+                account_id,
                 timezone.localdate(at),
                 receipt_balance_delta(operation_type, total_sum),
             )
 
+    @staticmethod
+    def _transaction_deltas_after(
+        account_ids: set[int],
+        moment: datetime,
+    ) -> Iterator[tuple[int, date, Decimal]]:
         transactions = (
             Transaction.objects.filter(
                 account_id__in=account_ids,
                 date__gt=moment,
             )
             .order_by()
-            .values_list('date', 'type', 'amount')
+            .values_list('account_id', 'date', 'type', 'amount')
         )
-        for at, transaction_type, amount in transactions:
+        for account_id, at, transaction_type, amount in transactions:
             yield (
+                account_id,
                 timezone.localdate(at),
                 amount
                 if transaction_type == TransactionType.INCOME
                 else -amount,
             )
 
+    @staticmethod
+    def _transfer_deltas_after(
+        account_ids: set[int],
+        moment: datetime,
+    ) -> Iterator[tuple[int, date, Decimal]]:
         transfers = (
             TransferMoneyLog.objects.filter(
                 Q(from_account_id__in=account_ids)
@@ -161,17 +391,39 @@ class BalanceHistoryService:
             )
         )
         for at, from_id, to_id, amount in transfers:
-            delta = Decimal(constants.ZERO)
+            day = timezone.localdate(at)
             if from_id in account_ids:
-                delta -= amount
+                yield from_id, day, -amount
             if to_id in account_ids:
-                delta += amount
-            yield timezone.localdate(at), delta
+                yield to_id, day, amount
 
+    def _movement_deltas_after(
+        self,
+        accounts: Sequence[Account],
+        moment: datetime,
+    ) -> Iterator[tuple[int, date, Decimal]]:
+        account_ids = {account.pk for account in accounts}
         since = moment.date() + timedelta(days=1)
         for source in self.movement_sources:
-            for movement in source.list_financial_movements(
+            movements = source.list_financial_movements(
                 accounts,
                 since=since,
-            ):
-                yield movement.effective_on, movement.delta
+            )
+            if any(movement.account_id is None for movement in movements):
+                for account in accounts:
+                    for movement in source.list_financial_movements(
+                        [account],
+                        since=since,
+                    ):
+                        yield account.pk, movement.effective_on, movement.delta
+                continue
+            for movement in movements:
+                if (
+                    movement.account_id is not None
+                    and movement.account_id in account_ids
+                ):
+                    yield (
+                        movement.account_id,
+                        movement.effective_on,
+                        movement.delta,
+                    )

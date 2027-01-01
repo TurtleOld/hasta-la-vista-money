@@ -5,6 +5,7 @@ import uuid
 from collections.abc import Callable
 from datetime import timedelta
 from decimal import Decimal
+from typing import Any, ClassVar
 
 from django.contrib.auth.models import Group
 from django.contrib.messages.storage.fallback import FallbackStorage
@@ -261,33 +262,43 @@ def _project_url_names(
 
 
 class AccessPolicyTest(TestCase):
-    def setUp(self) -> None:
+    owner: ClassVar[User]
+    viewer: ClassVar[User]
+    outsider: ClassVar[User]
+    excluded: ClassVar[User]
+    group: ClassVar[Group]
+    accounts: ClassVar[Any]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
         names = iter(('owner', 'viewer', 'outsider', 'excluded'))
-        self.owner = User.objects.create_user(username=next(names))
-        self.viewer = User.objects.create_user(username=next(names))
-        self.outsider = User.objects.create_user(username=next(names))
-        self.excluded = User.objects.create_user(username=next(names))
-        self.group = Group.objects.create(name='Family')
+        cls.owner = User.objects.create_user(username=next(names))
+        cls.viewer = User.objects.create_user(username=next(names))
+        cls.outsider = User.objects.create_user(username=next(names))
+        cls.excluded = User.objects.create_user(username=next(names))
+        cls.group = Group.objects.create(name='Family')
         for user, role in (
-            (self.owner, FamilyGroupMembership.Role.OWNER),
-            (self.viewer, FamilyGroupMembership.Role.VIEWER),
+            (cls.owner, FamilyGroupMembership.Role.OWNER),
+            (cls.viewer, FamilyGroupMembership.Role.VIEWER),
         ):
             FamilyGroupMembership.objects.create(
-                group=self.group,
+                group=cls.group,
                 user=user,
                 role=role,
             )
         # исключённый остался в user.groups, но членства уже нет
-        self.excluded.groups.add(self.group)
-        self.accounts = {
+        cls.excluded.groups.add(cls.group)
+        cls.accounts = {
             user.pk: Account.objects.create(
                 user=user,
                 name_account=f'acc-{user.pk}',
                 balance=Decimal('10.00'),
                 currency='RUB',
             )
-            for user in (self.owner, self.viewer, self.outsider, self.excluded)
+            for user in (cls.owner, cls.viewer, cls.outsider, cls.excluded)
         }
+
+    def setUp(self) -> None:
         self.account_service = (
             ApplicationContainer().finance_account.account_service()
         )

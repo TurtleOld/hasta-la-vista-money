@@ -2,7 +2,7 @@
 
 from datetime import date, timedelta
 from decimal import Decimal
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
 
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
@@ -100,16 +100,22 @@ class CalculateLinearTrendTest(TestCase):
 class GetPeriodComparisonTest(TestCase):
     """Test cases for get_period_comparison function."""
 
-    def setUp(self) -> None:
-        self.user = User.objects.create_user(
+    user: ClassVar[UserType]
+    account: ClassVar[Account]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='analytics-user',
             password='pass',  # nosec B106: test-only password
         )
-        self.account = Account.objects.create(
-            user=self.user,
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Main',
             balance=Decimal('1000.00'),
         )
+
+    def setUp(self) -> None:
         cache.clear()
 
     def test_get_period_comparison_month(self) -> None:
@@ -199,18 +205,23 @@ class GetPeriodComparisonTest(TestCase):
 class GetDrillDownDataTest(TestCase):
     """Test cases for get_drill_down_data function."""
 
-    def setUp(self) -> None:
-        self.user = User.objects.create_user(
+    user: ClassVar[UserType]
+    expense_category: ClassVar[Category]
+    income_category: ClassVar[Category]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='drill-down-user',
             password='pass',  # nosec B106: test-only password
         )
-        self.expense_category = Category.objects.create(
-            user=self.user,
+        cls.expense_category = Category.objects.create(
+            user=cls.user,
             name='Groceries',
             type=TransactionType.EXPENSE,
         )
-        self.income_category = Category.objects.create(
-            user=self.user,
+        cls.income_category = Category.objects.create(
+            user=cls.user,
             name='Salary',
             type=TransactionType.INCOME,
         )

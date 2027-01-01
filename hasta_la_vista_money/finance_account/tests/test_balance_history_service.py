@@ -3,7 +3,7 @@ from receipts, transactions, transfers, and registered movement sources."""
 
 from datetime import timedelta
 from decimal import Decimal
-from typing import TYPE_CHECKING, cast
+from typing import ClassVar, cast
 
 from django.test import TestCase
 from django.utils import timezone
@@ -25,20 +25,24 @@ from hasta_la_vista_money.transactions.models import (
     TransactionType,
 )
 from hasta_la_vista_money.users.factories import UserFactory
-
-if TYPE_CHECKING:
-    from hasta_la_vista_money.users.models import User
+from hasta_la_vista_money.users.models import User
 
 
 class BalanceHistoryServiceTests(TestCase):
-    def setUp(self) -> None:
-        self.user = cast('User', UserFactory())
-        self.account = Account.objects.create(
-            user=self.user,
+    user: ClassVar[User]
+    account: ClassVar[Account]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cast('User', UserFactory())
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Wallet',
             currency='RUB',
             balance=Decimal('1000.00'),
         )
+
+    def setUp(self) -> None:
         self.moment = timezone.now() - timedelta(days=2)
         self.service = BalanceHistoryService(movement_sources=[])
 

@@ -37,14 +37,20 @@ class StatementWideRuleMarkupTest(TestCase):
 
     fixtures: ClassVar[list[str]] = ['users.yaml']  # type: ignore[misc]
 
-    def setUp(self) -> None:
-        self.user = User.objects.get(pk=1)
-        self.account = Account.objects.create(
-            user=self.user,
+    user: ClassVar[User]
+    account: ClassVar[Account]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.get(pk=1)
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Основной',
             balance=Decimal('10000.00'),
             currency='RUB',
         )
+
+    def setUp(self) -> None:
         self.service = (
             ApplicationContainer().users.bank_statement_import_service()
         )

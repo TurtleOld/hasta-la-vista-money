@@ -33,6 +33,18 @@ class FinancialMovement:
     effective_on: date
     delta: Decimal
     description: str
+    account_id: int | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class LedgerEvent:
+    """One signed account movement within a period."""
+
+    account_id: int
+    at: datetime
+    delta: Decimal
+    source: str
+    category_id: int | None = None
 
 
 class BalanceTrendPoint(TypedDict):

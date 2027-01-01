@@ -1,7 +1,7 @@
 import importlib
 from datetime import date, timedelta
 from decimal import Decimal
-from typing import TYPE_CHECKING, cast
+from typing import ClassVar, cast
 
 from django.apps import apps
 from django.test import TestCase
@@ -10,9 +10,7 @@ from django.utils import timezone
 from hasta_la_vista_money.deposits.models import Deposit, DepositTerm
 from hasta_la_vista_money.finance_account.models import Account, Bank
 from hasta_la_vista_money.users.factories import UserFactory
-
-if TYPE_CHECKING:
-    from hasta_la_vista_money.users.models import User
+from hasta_la_vista_money.users.models import User
 
 MIGRATION_MODULE = (
     'hasta_la_vista_money.finance_account.migrations.'
@@ -23,12 +21,18 @@ MIGRATION_MODULE = (
 class ClosedDepositAccountArchivingMigrationTests(TestCase):
     """Closed deposits' accounts are archived by the data migration."""
 
-    def setUp(self) -> None:
-        self.user = cast('User', UserFactory())
-        self.bank = Bank.objects.create(
+    user: ClassVar[User]
+    bank: ClassVar[Bank]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cast('User', UserFactory())
+        cls.bank = Bank.objects.create(
             code='MIGRATION-BANK',
             name='Банк миграции',
         )
+
+    def setUp(self) -> None:
         self.migration = importlib.import_module(MIGRATION_MODULE)
 
     def _deposit(

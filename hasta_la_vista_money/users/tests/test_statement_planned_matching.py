@@ -8,7 +8,7 @@ closes one with a movement the import already created.
 
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
-from typing import Any, cast
+from typing import Any, ClassVar, cast
 
 from django.http import QueryDict
 from django.test import TestCase
@@ -52,30 +52,38 @@ def cache_weekend_calendar(*years: int) -> None:
 class StatementPlannedMatchFixture(TestCase):
     """One owner, one bank account and one monthly expense schedule."""
 
+    user: ClassVar[User]
+    account: ClassVar[Account]
+    category: ClassVar[Category]
+    upload: ClassVar[BankStatementUpload]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cast('User', UserFactory())
+        cls.account = Account.objects.create(
+            user=cls.user,
+            name_account='РосДорБанк',
+            balance=Decimal('1000.00'),
+            currency='RUB',
+        )
+        cls.category = Category.objects.create(
+            user=cls.user,
+            name='Связь',
+            type=TransactionType.EXPENSE,
+        )
+        cls.upload = BankStatementUpload.objects.create(
+            user=cls.user,
+            account=cls.account,
+            pdf_file='rosdorbank.pdf',
+            status=BankStatementUpload.Status.AWAITING_CONFIRMATION,
+        )
+
     def setUp(self) -> None:
         self.today = timezone.localdate()
         cache_weekend_calendar(
             self.today.year,
             self.today.year + 1,
             self.today.year + 2,
-        )
-        self.user = cast('User', UserFactory())
-        self.account = Account.objects.create(
-            user=self.user,
-            name_account='РосДорБанк',
-            balance=Decimal('1000.00'),
-            currency='RUB',
-        )
-        self.category = Category.objects.create(
-            user=self.user,
-            name='Связь',
-            type=TransactionType.EXPENSE,
-        )
-        self.upload = BankStatementUpload.objects.create(
-            user=self.user,
-            account=self.account,
-            pdf_file='rosdorbank.pdf',
-            status=BankStatementUpload.Status.AWAITING_CONFIRMATION,
         )
         self.schedules = (
             ApplicationContainer().recurring.recurring_operation_service()

@@ -2,7 +2,7 @@
 
 from datetime import UTC, date, datetime
 from decimal import Decimal
-from typing import cast
+from typing import ClassVar, cast
 
 from django.core.exceptions import ValidationError
 from django.test import TestCase
@@ -29,46 +29,57 @@ from hasta_la_vista_money.users.models import (
 
 
 class StatementRowLinkedMovementTest(TestCase):
-    def setUp(self) -> None:
-        self.user = cast('User', UserFactory())
-        container = ApplicationContainer()
-        self.transaction_service = container.transactions.transaction_service()
-        self.transfer_service = container.finance_account.transfer_service()
-        self.account = cast(
+    user: ClassVar[User]
+    account: ClassVar[Account]
+    other_account: ClassVar[Account]
+    category: ClassVar[Category]
+    income_category: ClassVar[Category]
+    upload: ClassVar[BankStatementUpload]
+    expense: ClassVar[Transaction]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cast('User', UserFactory())
+        cls.account = cast(
             'Account',
-            AccountFactory(user=self.user, balance=Decimal('1000.00')),
+            AccountFactory(user=cls.user, balance=Decimal('1000.00')),
         )
-        self.other_account = cast(
+        cls.other_account = cast(
             'Account',
             AccountFactory(
-                user=self.user,
+                user=cls.user,
                 balance=Decimal('500.00'),
-                currency=self.account.currency,
+                currency=cls.account.currency,
             ),
         )
-        self.category = Category.objects.create(
-            user=self.user,
+        cls.category = Category.objects.create(
+            user=cls.user,
             name='Еда',
             type=TransactionType.EXPENSE,
         )
-        self.income_category = Category.objects.create(
-            user=self.user,
+        cls.income_category = Category.objects.create(
+            user=cls.user,
             name='Зарплата',
             type=TransactionType.INCOME,
         )
-        self.upload = BankStatementUpload.objects.create(
-            user=self.user,
-            account=self.account,
+        cls.upload = BankStatementUpload.objects.create(
+            user=cls.user,
+            account=cls.account,
             pdf_file='statement.pdf',
         )
-        self.expense = Transaction.objects.create(
-            user=self.user,
-            account=self.account,
-            category=self.category,
+        cls.expense = Transaction.objects.create(
+            user=cls.user,
+            account=cls.account,
+            category=cls.category,
             amount=Decimal('100.00'),
             date=datetime(2026, 4, 1, tzinfo=UTC),
             type=TransactionType.EXPENSE,
         )
+
+    def setUp(self) -> None:
+        container = ApplicationContainer()
+        self.transaction_service = container.transactions.transaction_service()
+        self.transfer_service = container.finance_account.transfer_service()
 
     def _row(self, **kwargs: object) -> BankStatementRow:
         return BankStatementRow.objects.create(

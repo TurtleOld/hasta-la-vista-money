@@ -1,5 +1,6 @@
 from datetime import UTC, date, datetime
 from decimal import Decimal
+from typing import ClassVar
 
 from django.contrib.auth.models import Group
 from django.core.cache import cache
@@ -39,25 +40,32 @@ class StatisticsVersionResetTest(TestCase):
 
 
 class StatisticsCacheInvalidationTest(TestCase):
-    def setUp(self) -> None:
-        self.a = User.objects.create_user(username='cache-a', password='x')
-        self.b = User.objects.create_user(username='cache-b', password='x')
-        self.outsider = User.objects.create_user(
+    a: ClassVar[User]
+    b: ClassVar[User]
+    outsider: ClassVar[User]
+    group: ClassVar[Group]
+    category: ClassVar[Category]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.a = User.objects.create_user(username='cache-a', password='x')
+        cls.b = User.objects.create_user(username='cache-b', password='x')
+        cls.outsider = User.objects.create_user(
             username='cache-out',
             password='x',
         )
-        self.group = Group.objects.create(name='cache-family')
+        cls.group = Group.objects.create(name='cache-family')
         for user, role in (
-            (self.a, FamilyGroupMembership.Role.OWNER),
-            (self.b, FamilyGroupMembership.Role.VIEWER),
+            (cls.a, FamilyGroupMembership.Role.OWNER),
+            (cls.b, FamilyGroupMembership.Role.VIEWER),
         ):
             FamilyGroupMembership.objects.create(
-                group=self.group,
+                group=cls.group,
                 user=user,
                 role=role,
             )
-        self.category = Category.objects.create(
-            user=self.b,
+        cls.category = Category.objects.create(
+            user=cls.b,
             name='cache-category',
             type=TransactionType.EXPENSE,
         )

@@ -75,13 +75,24 @@
         );
     }
 
+    function clearInputDirtyIfSubmitted(input) {
+        if (!input || !input.dataset) return;
+        const currentRev = input.dataset.budgetEditRev || '';
+        const submittedRev = input.dataset.budgetSubmittedRev || '';
+        if (currentRev === submittedRev) {
+            delete input.dataset.budgetDirty;
+        }
+    }
+
     function clearFormDirty(form) {
         for (const input of formInputs(form)) {
-            if (!input.dataset) continue;
-            const currentRev = input.dataset.budgetEditRev || '';
-            const submittedRev = input.dataset.budgetSubmittedRev || '';
-            if (currentRev === submittedRev) {
-                delete input.dataset.budgetDirty;
+            clearInputDirtyIfSubmitted(input);
+            const id = focusedElementId(input);
+            if (id && typeof document.getElementById === 'function') {
+                const current = document.getElementById(id);
+                if (current && current !== input) {
+                    clearInputDirtyIfSubmitted(current);
+                }
             }
         }
     }
@@ -262,21 +273,43 @@
         return incomingForm.querySelector(`input[name="${fieldName}"]`);
     }
 
+    function isDebtInputId(id) {
+        return (
+            typeof id === 'string' &&
+            id.startsWith('budget-debt-input-')
+        );
+    }
+
     function carryDirtyFieldState(target, fragment) {
-        if (!target || typeof target.querySelectorAll !== 'function') return;
+        if (!target || typeof target.querySelectorAll !== 'function') {
+            return true;
+        }
+        let canSwap = true;
         for (const input of target.querySelectorAll(
             'input[data-budget-dirty="1"]',
         )) {
-            if (!hasPendingEdit(input)) continue;
+            const id = focusedElementId(input);
+            const pending = hasPendingEdit(input);
+            const inFlightDebt = Boolean(
+                id &&
+                    isDebtInputId(id) &&
+                    inFlightFieldIds.has(id),
+            );
+            if (!pending && !inFlightDebt) continue;
             const destination = incomingField(fragment, input);
+            if (!destination) {
+                if (pending) canSwap = false;
+                continue;
+            }
             copyDirtyFieldState(input, destination);
             if (
-                destination &&
-                input.dataset.budgetPendingChange === '1'
+                input.dataset.budgetPendingChange === '1' ||
+                inFlightDebt
             ) {
                 destination.dataset.budgetResend = '1';
             }
         }
+        return canSwap;
     }
 
     let pendingWorkspaceDrafts = null;
@@ -351,6 +384,8 @@
         }
     }
 
+    let pendingWorkspaceFocusId = null;
+
     document.addEventListener('htmx:beforeSwap', (event) => {
         const detail = event.detail;
         if (!detail) return;
@@ -360,6 +395,26 @@
         ) {
             return;
         }
+        if (isWorkspaceTarget(detail.target)) {
+            const active = document.activeElement;
+            const activeId = focusedElementId(active);
+            if (
+                activeId &&
+                activeId.startsWith('budget-mandatory-toggle-') &&
+                active &&
+                (detail.target === active ||
+                    (typeof detail.target.contains === 'function' &&
+                        detail.target.contains(active)))
+            ) {
+                pendingWorkspaceFocusId = activeId;
+            }
+        }
+        if (
+            isDebtRowTarget(detail.target) &&
+            hasPendingEditInside(detail.target)
+        ) {
+            detail.swapOverride = 'none';
+        }
         const drafts = snapshotWorkspaceDrafts(detail.target, {
             includeInFlight: !isDebtRowTarget(detail.target),
         });
@@ -367,6 +422,26 @@
     });
 
     let pendingExpenseListFocusId = null;
+
+    function hasPendingEditInside(target) {
+        if (!target || typeof target.querySelectorAll !== 'function') {
+            return false;
+        }
+        for (const input of target.querySelectorAll(
+            'input[data-budget-dirty="1"]',
+        )) {
+            if (hasPendingEdit(input)) return true;
+        }
+        return false;
+    }
+
+    function isDebtStructureTarget(element) {
+        if (!element) return false;
+        return (
+            isDebtRowTarget(element) ||
+            focusedElementId(element) === 'budget-debt-section'
+        );
+    }
 
     function focusedElementId(element) {
         if (!element) return null;
@@ -382,6 +457,12 @@
         if (!detail) return;
         const target = detail.target;
         if (!target) return;
+        if (isDebtStructureTarget(target)) {
+            if (hasPendingEditInside(target)) {
+                detail.shouldSwap = false;
+            }
+            return;
+        }
         if (!isProtectedOobTarget(target)) {
             if (target.id === 'budget-expense-list') {
                 const active = document.activeElement;
@@ -391,7 +472,13 @@
                     target.contains(active)
                         ? focusedElementId(active)
                         : null;
-                carryDirtyFieldState(target, detail.fragment);
+                if (!carryDirtyFieldState(target, detail.fragment)) {
+                    detail.shouldSwap = false;
+                    const drafts = snapshotWorkspaceDrafts(target, {
+                        includeInFlight: false,
+                    });
+                    if (drafts.length) pendingWorkspaceDrafts = drafts;
+                }
             }
             return;
         }
@@ -436,6 +523,7 @@
         if (
             !expenseListSwapped &&
             !pendingExpenseListFocusId &&
+            !pendingWorkspaceFocusId &&
             !pendingWorkspaceDrafts
         ) {
             return;
@@ -459,6 +547,21 @@
             }
         }
         restoreWorkspaceDrafts();
+        if (pendingWorkspaceFocusId) {
+            const workspaceFocusId = pendingWorkspaceFocusId;
+            pendingWorkspaceFocusId = null;
+            if (typeof document.getElementById === 'function') {
+                const workspaceTarget =
+                    document.getElementById(workspaceFocusId);
+                if (
+                    workspaceTarget &&
+                    typeof workspaceTarget.focus === 'function'
+                ) {
+                    openContainingDetails(workspaceTarget);
+                    workspaceTarget.focus();
+                }
+            }
+        }
         if (!pendingExpenseListFocusId) return;
         const focusId = pendingExpenseListFocusId;
         pendingExpenseListFocusId = null;

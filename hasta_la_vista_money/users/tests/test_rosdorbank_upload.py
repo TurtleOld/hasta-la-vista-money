@@ -1,5 +1,6 @@
 from decimal import Decimal
 from pathlib import Path
+from typing import ClassVar
 
 from django.core.files import File
 from django.test import TestCase
@@ -22,17 +23,22 @@ STATEMENT_ACCOUNT_NUMBER = '40817810000000000001'
 class RosDorBankUploadTest(TestCase):
     fixtures: list[str] = ['users.yaml']
 
-    def setUp(self) -> None:
-        self.user: User = User.objects.get(pk=1)
-        self.account = self._create_account('РосДорБанк')
+    user: ClassVar[User]
+    account: ClassVar[Account]
 
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.get(pk=1)
+        cls.account = cls._create_account('РосДорБанк')
+
+    @classmethod
     def _create_account(
-        self,
+        cls,
         name: str,
         account_number: str | None = None,
     ) -> Account:
         return Account.objects.create(
-            user=self.user,
+            user=cls.user,
             name_account=name,
             balance=Decimal('1000.00'),
             currency='RUB',

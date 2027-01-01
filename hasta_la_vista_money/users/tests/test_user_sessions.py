@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import importlib
 from datetime import datetime, timedelta
-from typing import Final
+from typing import TYPE_CHECKING, ClassVar, Final
 from unittest.mock import patch
 
 from django.conf import settings
@@ -45,6 +45,11 @@ from hasta_la_vista_money.users.utils.user_agent import (
 )
 
 User = get_user_model()
+
+if TYPE_CHECKING:
+    from hasta_la_vista_money.users.models import User as UserType
+else:
+    UserType = get_user_model()
 
 PASSWORD: Final = 'strong-session-pass-123'
 CHROME_MAC_UA: Final = (
@@ -92,27 +97,33 @@ class UserAgentAndSubnetHelpersTest(TestCase):
 
 
 class UserSessionsEndToEndTest(TestCase):
-    def setUp(self) -> None:
-        cache.clear()
-        self.user = User.objects.create_user(
+    user: ClassVar[UserType]
+    other_user: ClassVar[UserType]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='session-owner',
             password=PASSWORD,
         )
-        self.other_user = User.objects.create_user(
+        cls.other_user = User.objects.create_user(
             username='family-member',
             password=PASSWORD,
         )
         group = Group.objects.create(name='Family')
         FamilyGroupMembership.objects.create(
             group=group,
-            user=self.user,
+            user=cls.user,
             role=FamilyGroupMembership.Role.OWNER,
         )
         FamilyGroupMembership.objects.create(
             group=group,
-            user=self.other_user,
+            user=cls.other_user,
             role=FamilyGroupMembership.Role.VIEWER,
         )
+
+    def setUp(self) -> None:
+        cache.clear()
 
     def _login(
         self,

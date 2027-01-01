@@ -2,7 +2,7 @@
 
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from typing import Final
+from typing import ClassVar, Final
 from unittest.mock import patch
 
 from django.core.cache import cache
@@ -46,34 +46,42 @@ WHEN: Final = datetime(2026, 2, 10, 12, 0, tzinfo=UTC)
 class TransferDedupeBaseTest(TestCase):
     """Shared accounts, classifier, and import helpers."""
 
-    def setUp(self) -> None:
-        cache.clear()
-        self.user = User.objects.create_user(
+    user: ClassVar[User]
+    source: ClassVar[Account]
+    target: ClassVar[Account]
+    card: ClassVar[Account]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='transferowner',
             password='testpass123',  # nosec B106: test-only password
         )
-        self.source = Account.objects.create(
-            user=self.user,
+        cls.source = Account.objects.create(
+            user=cls.user,
             name_account='Дебет',
             type_account=ACCOUNT_TYPE_DEBIT_CARD,
             balance=Decimal('5000.00'),
             currency='RUB',
         )
-        self.target = Account.objects.create(
-            user=self.user,
+        cls.target = Account.objects.create(
+            user=cls.user,
             name_account='Накопительный',
             type_account=ACCOUNT_TYPE_DEBIT,
             balance=Decimal('1000.00'),
             currency='RUB',
         )
-        self.card = Account.objects.create(
-            user=self.user,
+        cls.card = Account.objects.create(
+            user=cls.user,
             name_account='Кредитка',
             type_account=ACCOUNT_TYPE_CREDIT_CARD,
             balance=Decimal('0.00'),
             limit_credit=Decimal('100000.00'),
             currency='RUB',
         )
+
+    def setUp(self) -> None:
+        cache.clear()
         self.service = BankStatementReconciliationService()
 
     def tearDown(self) -> None:

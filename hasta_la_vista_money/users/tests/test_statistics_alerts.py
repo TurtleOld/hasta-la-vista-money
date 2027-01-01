@@ -1,6 +1,6 @@
 from datetime import UTC, date, datetime
 from decimal import Decimal
-from typing import Any, cast
+from typing import Any, ClassVar, cast
 from unittest import mock
 from unittest.mock import patch
 
@@ -97,12 +97,15 @@ class StatisticsAlertsGraceSyncTest(TestCase):
 
 
 class StatisticsAlertsPreferenceAndFilterTest(TestCase):
-    def setUp(self) -> None:
-        cache.clear()
-        self.user = UserFactory.create()
+    user: ClassVar[Any]
+    card: ClassVar[Account]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = UserFactory.create()
         bank = Bank.objects.get(code='SBERBANK')
-        self.card = Account.objects.create(
-            user=self.user,
+        cls.card = Account.objects.create(
+            user=cls.user,
             name_account='Кредитная карта',
             type_account=ACCOUNT_TYPE_CREDIT_CARD,
             balance=Decimal('90000.00'),
@@ -111,23 +114,26 @@ class StatisticsAlertsPreferenceAndFilterTest(TestCase):
             limit_credit=Decimal('100000.00'),
         )
         category = Category.objects.create(
-            user=self.user,
+            user=cls.user,
             name='Покупки',
             type=TransactionType.EXPENSE,
         )
         Transaction.objects.create(
-            user=self.user,
-            account=self.card,
+            user=cls.user,
+            account=cls.card,
             category=category,
             amount=Decimal('10000.00'),
             date=datetime(2026, 7, 15, 12, 0, tzinfo=UTC),
             type=TransactionType.EXPENSE,
         )
         preference, _ = NotificationPreference.objects.get_or_create(
-            user=self.user,
+            user=cls.user,
         )
         preference.grace_remind_days = 2
         preference.save(update_fields=['grace_remind_days'])
+
+    def setUp(self) -> None:
+        cache.clear()
         self.now = datetime(2026, 10, 27, 12, 0, tzinfo=UTC)
 
     def tearDown(self) -> None:

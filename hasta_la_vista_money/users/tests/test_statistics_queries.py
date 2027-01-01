@@ -1,7 +1,7 @@
 from collections import defaultdict
 from datetime import UTC, date, datetime
 from decimal import Decimal
-from typing import Any
+from typing import TYPE_CHECKING, Any, ClassVar
 from unittest import mock
 
 from dateutil.relativedelta import relativedelta
@@ -34,23 +34,34 @@ from hasta_la_vista_money.users.services.summary_statistics_service import (
 
 User = get_user_model()
 
+if TYPE_CHECKING:
+    from hasta_la_vista_money.users.models import User as UserType
+else:
+    UserType = get_user_model()
+
 
 class BudgetsDataQueriesTest(TestCase):
-    def setUp(self) -> None:
-        self.user = User.objects.create_user(username='budget-user')
-        self.account = Account.objects.create(
-            user=self.user,
+    user: ClassVar[UserType]
+    account: ClassVar[Account]
+    food: ClassVar[Category]
+    taxi: ClassVar[Category]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(username='budget-user')
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Main',
             balance=Decimal('0.00'),
             currency='RUB',
         )
-        self.food = Category.objects.create(
-            user=self.user,
+        cls.food = Category.objects.create(
+            user=cls.user,
             name='Food',
             type=TransactionType.EXPENSE,
         )
-        self.taxi = Category.objects.create(
-            user=self.user,
+        cls.taxi = Category.objects.create(
+            user=cls.user,
             name='Taxi',
             type=TransactionType.EXPENSE,
         )
@@ -160,26 +171,34 @@ class RaiffeisenScheduleCallsTest(TestCase):
 
 
 class CategoryDrilldownTest(TestCase):
-    def setUp(self) -> None:
-        self.user = User.objects.create_user(username='drill-user')
-        self.account = Account.objects.create(
-            user=self.user,
+    user: ClassVar[UserType]
+    account: ClassVar[Account]
+    parent: ClassVar[Category]
+    child: ClassVar[Category]
+    other: ClassVar[Category]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(username='drill-user')
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Main',
             balance=Decimal('0.00'),
             currency='RUB',
         )
-        self.parent = self._category('Parent')
-        self.child = Category.objects.create(
-            user=self.user,
+        cls.parent = cls._category('Parent')
+        cls.child = Category.objects.create(
+            user=cls.user,
             name='Child',
             type=TransactionType.EXPENSE,
-            parent_category=self.parent,
+            parent_category=cls.parent,
         )
-        self.other = self._category('Other')
+        cls.other = cls._category('Other')
 
-    def _category(self, name: str) -> Category:
+    @classmethod
+    def _category(cls, name: str) -> Category:
         return Category.objects.create(
-            user=self.user,
+            user=cls.user,
             name=name,
             type=TransactionType.EXPENSE,
         )
