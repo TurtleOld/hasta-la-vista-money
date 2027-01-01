@@ -246,6 +246,7 @@ class FinancesFilter:
     q: str = ''
     group_id: str = 'my'
     currency: str = ''
+    owner_tz: bool = False
     page: int = 1
 
     @classmethod
@@ -283,6 +284,7 @@ class FinancesFilter:
             q=query.get('q', '').strip(),
             group_id=query.get('group_id', 'my'),
             currency=currency,
+            owner_tz=query.get('owner_tz') == '1',
             page=int(query.get('page', '1') or 1),
         )
 
@@ -330,6 +332,8 @@ class FinancesFilter:
             params.append(('group_id', self.group_id))
         if include_currency and self.currency:
             params.append(('currency', self.currency))
+        if self.owner_tz:
+            params.append(('owner_tz', '1'))
         params.extend(
             ('account', account_id) for account_id in self.account_ids
         )
@@ -378,6 +382,34 @@ class FinancesFilter:
 
         if self.selected_date:
             return self.selected_date.strftime('%d.%m.%Y')
+        if self.date_from is not None or self.date_to is not None:
+            today = timezone.localdate()
+            month_start = today.replace(day=1)
+            month_end = today.replace(
+                day=monthrange(today.year, today.month)[1],
+            )
+            if self.date_from != month_start or self.date_to != month_end:
+                if (
+                    self.date_from is not None
+                    and self.date_to is not None
+                    and self.date_from.day == 1
+                    and self.date_to.year == self.date_from.year
+                    and self.date_to.month == self.date_from.month
+                    and self.date_to.day
+                    == monthrange(self.date_from.year, self.date_from.month)[1]
+                ):
+                    return self.date_from.strftime('%m.%Y')
+                start = (
+                    self.date_from.strftime('%d.%m.%Y')
+                    if self.date_from is not None
+                    else '…'
+                )
+                end = (
+                    self.date_to.strftime('%d.%m.%Y')
+                    if self.date_to is not None
+                    else '…'
+                )
+                return f'{start} – {end}'
 
         labels = {
             'd': _('Сегодня'),
@@ -1503,7 +1535,7 @@ def _typed_sources(
         and date_to.day == monthrange(date_from.year, date_from.month)[1]
     )
     if (
-        finances_filter.currency
+        finances_filter.owner_tz
         and category_ids
         and is_full_month
         and date_from is not None

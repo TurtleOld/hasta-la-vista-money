@@ -112,20 +112,24 @@
 
     <div class="finances-pop-wrap">
         <button type="button" class="finances-chip {% if finances_filter.min_amount %}is-active{% endif %}" data-finances-pop-button="amount" aria-haspopup="true" aria-expanded="false">
-            {% translate 'Сумма' %}: {% if finances_filter.min_amount %}≥ {{ finances_filter.min_amount|floatformat:2 }} ₽{% else %}{% translate 'любая' %}{% endif %}
+            {% translate 'Сумма' %}: {% if finances_filter.min_amount %}≥ {{ finances_filter.min_amount|floatformat:2 }} {% if finances_filter.currency %}{{ finances_filter.currency }}{% else %}₽{% endif %}{% else %}{% translate 'любая' %}{% endif %}
         </button>
         <div class="finances-pop" data-finances-pop="amount">
             <div class="finances-pop-title">{% translate 'Минимум' %}</div>
             <div class="finances-pop-body">
-                <button type="button" class="finances-pop-option" data-finances-set="finances-min-amount" data-finances-value="500">≥ 500 ₽</button>
-                <button type="button" class="finances-pop-option" data-finances-set="finances-min-amount" data-finances-value="1000">≥ 1 000 ₽</button>
-                <button type="button" class="finances-pop-option" data-finances-set="finances-min-amount" data-finances-value="5000">≥ 5 000 ₽</button>
-                <button type="button" class="finances-pop-option" data-finances-set="finances-min-amount" data-finances-value="10000">≥ 10 000 ₽</button>
+                <button type="button" class="finances-pop-option" data-finances-set="finances-min-amount" data-finances-value="500">≥ 500 {% if finances_filter.currency %}{{ finances_filter.currency }}{% else %}₽{% endif %}</button>
+                <button type="button" class="finances-pop-option" data-finances-set="finances-min-amount" data-finances-value="1000">≥ 1 000 {% if finances_filter.currency %}{{ finances_filter.currency }}{% else %}₽{% endif %}</button>
+                <button type="button" class="finances-pop-option" data-finances-set="finances-min-amount" data-finances-value="5000">≥ 5 000 {% if finances_filter.currency %}{{ finances_filter.currency }}{% else %}₽{% endif %}</button>
+                <button type="button" class="finances-pop-option" data-finances-set="finances-min-amount" data-finances-value="10000">≥ 10 000 {% if finances_filter.currency %}{{ finances_filter.currency }}{% else %}₽{% endif %}</button>
                 <button type="button" class="finances-pop-option" data-finances-set="finances-min-amount" data-finances-value="">{% translate 'Без ограничения' %}</button>
             </div>
         </div>
         <input id="finances-min-amount" type="hidden" name="min_amount" value="{{ finances_filter.min_amount|default_if_none:'' }}">
     </div>
+
+    {% if finances_filter.owner_tz %}
+        <input id="finances-owner-tz" type="hidden" name="owner_tz" value="1">
+    {% endif %}
 
     {% if finances_filter.currency %}
         <input id="finances-currency" type="hidden" name="currency" value="{{ finances_filter.currency }}">

@@ -2270,6 +2270,8 @@ class BudgetService:
                 ('currency', currency),
                 ('group_id', group_id),
             ]
+            if group_id != 'my':
+                params.append(('owner_tz', '1'))
             params.extend(
                 ('category', f'{tx_type}-{pk}') for pk in category_ids
             )
