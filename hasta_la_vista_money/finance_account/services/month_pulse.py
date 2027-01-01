@@ -10,9 +10,6 @@ from django.urls import reverse
 from django.utils import timezone
 
 from hasta_la_vista_money import constants
-from hasta_la_vista_money.budget.protocols.services import (
-    BudgetServiceProtocol,
-)
 from hasta_la_vista_money.core.ids import positive_int
 from hasta_la_vista_money.users.models import User
 from hasta_la_vista_money.users.services.dashboard_kpis import (
@@ -22,6 +19,10 @@ from hasta_la_vista_money.users.services.groups import readable_groups
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import Group
+
+    from hasta_la_vista_money.budget.protocols.services import (
+        BudgetServiceProtocol,
+    )
 
 
 class MonthPulseDict(TypedDict):
@@ -57,7 +58,7 @@ def _budget_url(currency: str, group_id: str | None) -> str:
 class MonthPulseService:
     """Build current-month KPIs and total budget progress."""
 
-    def __init__(self, budget_service: BudgetServiceProtocol) -> None:
+    def __init__(self, budget_service: 'BudgetServiceProtocol') -> None:
         self.budget_service = budget_service
 
     def build_context(

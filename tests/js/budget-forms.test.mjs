@@ -847,3 +847,92 @@ test('workspace swap keeps in-flight limit value and resends it after settle', (
   assert.equal(movedAgain.dispatchedEvents.length, 1);
   globalThis.document.getElementById = originalGetElementById;
 });
+
+test('debt row swap keeps fresher in-flight value after server response', () => {
+  const row = makeBudgetForm();
+  row.form.setAttribute('id', 'budget-debt-form-loan-1');
+  row.input.setAttribute('id', 'budget-debt-input-loan-1');
+  row.input.value = '1500';
+  emit('input', { target: row.input });
+  emit('change', { target: row.input });
+  emit('htmx:beforeRequest', {
+    detail: { elt: row.form },
+    target: row.form,
+  });
+  assert.equal(row.input.dataset.budgetEditRev, '1');
+  assert.equal(row.input.dataset.budgetSubmittedRev, '1');
+
+  row.input.value = '1800';
+  emit('input', { target: row.input });
+  assert.equal(row.input.dataset.budgetEditRev, '2');
+
+  const debtRow = new FakeElement();
+  debtRow.setAttribute('id', 'budget-debt-row-loan-1');
+  debtRow.querySelectorAll = (selector) =>
+    selector === 'input[data-budget-dirty="1"]' ? [row.input] : [];
+  emit('htmx:beforeSwap', {
+    detail: { target: debtRow, shouldSwap: true },
+  });
+
+  const replaced = new FakeElement();
+  replaced.setAttribute('id', 'budget-debt-input-loan-1');
+  replaced.value = '1500';
+  const originalGetElementById = globalThis.document.getElementById;
+  globalThis.document.getElementById = (id) =>
+    id === 'budget-debt-input-loan-1' ? replaced : null;
+
+  emit('htmx:afterSettle', { detail: { target: debtRow } });
+  emit('htmx:afterRequest', {
+    detail: { successful: true, elt: row.form },
+    target: row.form,
+  });
+
+  assert.equal(replaced.value, '1800');
+  assert.equal(replaced.dataset.budgetDirty, '1');
+  assert.equal(replaced.dataset.budgetEditRev, '2');
+  assert.equal(replaced.dataset.budgetSubmittedRev, '1');
+  assert.equal(replaced.dispatchedEvents.length, 1);
+  assert.equal(replaced.dispatchedEvents[0].type, 'change');
+  globalThis.document.getElementById = originalGetElementById;
+});
+
+test('debt row swap without fresher edit does not resend change', () => {
+  const row = makeBudgetForm();
+  row.form.setAttribute('id', 'budget-debt-form-loan-2');
+  row.input.setAttribute('id', 'budget-debt-input-loan-2');
+  row.input.value = '1500';
+  emit('input', { target: row.input });
+  emit('change', { target: row.input });
+  emit('htmx:beforeRequest', {
+    detail: { elt: row.form },
+    target: row.form,
+  });
+  assert.equal(row.input.dataset.budgetEditRev, '1');
+  assert.equal(row.input.dataset.budgetSubmittedRev, '1');
+
+  const debtRow = new FakeElement();
+  debtRow.setAttribute('id', 'budget-debt-row-loan-2');
+  debtRow.querySelectorAll = (selector) =>
+    selector === 'input[data-budget-dirty="1"]' ? [row.input] : [];
+  emit('htmx:beforeSwap', {
+    detail: { target: debtRow, shouldSwap: true },
+  });
+
+  const replaced = new FakeElement();
+  replaced.setAttribute('id', 'budget-debt-input-loan-2');
+  replaced.value = '1500';
+  const originalGetElementById = globalThis.document.getElementById;
+  globalThis.document.getElementById = (id) =>
+    id === 'budget-debt-input-loan-2' ? replaced : null;
+
+  emit('htmx:afterSettle', { detail: { target: debtRow } });
+  emit('htmx:afterRequest', {
+    detail: { successful: true, elt: row.form },
+    target: row.form,
+  });
+
+  assert.equal(replaced.value, '1500');
+  assert.equal(replaced.dataset.budgetDirty, undefined);
+  assert.equal(replaced.dispatchedEvents.length, 0);
+  globalThis.document.getElementById = originalGetElementById;
+});

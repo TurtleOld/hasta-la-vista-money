@@ -290,7 +290,13 @@
         );
     }
 
-    function snapshotWorkspaceDrafts(root) {
+    function isDebtRowTarget(element) {
+        if (!element) return false;
+        const id = focusedElementId(element);
+        return typeof id === 'string' && id.startsWith('budget-debt-row-');
+    }
+
+    function snapshotWorkspaceDrafts(root, { includeInFlight = true } = {}) {
         const drafts = [];
         if (!root || typeof root.querySelectorAll !== 'function') {
             return drafts;
@@ -300,7 +306,10 @@
         )) {
             const id = focusedElementId(input);
             if (!id) continue;
-            if (!hasPendingEdit(input) && !inFlightFieldIds.has(id)) {
+            if (
+                !hasPendingEdit(input) &&
+                !(includeInFlight && inFlightFieldIds.has(id))
+            ) {
                 continue;
             }
             drafts.push({
@@ -344,8 +353,16 @@
 
     document.addEventListener('htmx:beforeSwap', (event) => {
         const detail = event.detail;
-        if (!detail || !isWorkspaceTarget(detail.target)) return;
-        const drafts = snapshotWorkspaceDrafts(detail.target);
+        if (!detail) return;
+        if (
+            !isWorkspaceTarget(detail.target) &&
+            !isDebtRowTarget(detail.target)
+        ) {
+            return;
+        }
+        const drafts = snapshotWorkspaceDrafts(detail.target, {
+            includeInFlight: !isDebtRowTarget(detail.target),
+        });
         if (drafts.length) pendingWorkspaceDrafts = drafts;
     });
 

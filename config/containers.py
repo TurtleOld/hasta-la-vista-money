@@ -96,12 +96,17 @@ class ApplicationContainer(containers.DeclarativeContainer):
     budget = providers.Container(
         BudgetContainer,
         transactions=transactions,
+        core=core,
         recurring=recurring,
+        loan=providers.DependenciesContainer(),
+        finance_account=finance_account,
     )
 
     finance_account.budget.override(budget)
 
     loan = providers.Container(LoanContainer, core=core)
+
+    budget.loan.override(loan)
 
     notifications = providers.Container(
         NotificationsContainer,

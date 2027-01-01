@@ -1,0 +1,13 @@
+{% load i18n comma %}
+
+<div id="budget-debt-metrics-{{ item.target_type }}-{{ item.target_id }}" class="budget-debt-metrics"{% if oob %} hx-swap-oob="true"{% endif %}>
+    <div class="budget-category-figures">
+        {% if item.target_type == 'loan' %}
+            <span class="budget-debt-hint">{% translate 'График' %}: {{ item.suggested_amount|comma }} {{ analytics_currency.currency }}</span>
+            <span class="budget-category-fact">{% translate 'Оплачено' %}: {{ item.fact|comma }} {{ analytics_currency.currency }}</span>
+        {% else %}
+            <span class="budget-debt-hint">{% translate 'Грейс' %}: {{ item.suggested_amount|comma }} {{ analytics_currency.currency }} · {% translate 'Всего долг' %}: {{ item.total_debt|comma }} {{ analytics_currency.currency }}</span>
+            <span class="budget-category-fact">{% translate 'Переведено' %}: {{ item.fact|comma }} {{ analytics_currency.currency }}</span>
+        {% endif %}
+    </div>
+</div>

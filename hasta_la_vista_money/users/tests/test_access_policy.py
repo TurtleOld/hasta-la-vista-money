@@ -80,6 +80,7 @@ OWN_ONLY_SURFACES = frozenset(
         'budget:autofill',
         'budget:autofill_preview',
         'budget:save_budget',
+        'budget:save_debt_plan',
         'budget:save_limit',
         'budget:save_planning',
         'budget:toggle_mandatory',
