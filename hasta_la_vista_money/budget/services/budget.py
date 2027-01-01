@@ -33,6 +33,9 @@ from hasta_la_vista_money.budget.services.category_tree import (
     drop_shadowed_category_budgets,
     subtree_ids,
 )
+from hasta_la_vista_money.recurring.repositories import (
+    PlannedOperationRepository,
+)
 from hasta_la_vista_money.transactions.models import Category, TransactionType
 from hasta_la_vista_money.transactions.repositories import TransactionRepository
 from hasta_la_vista_money.users.models import User
@@ -165,6 +168,7 @@ class MonthBudgetCategoryDict(TypedDict):
     has_child_limits: bool
     has_ancestor_plan: bool
     avg_3m: Decimal
+    recurring_amount: Decimal
     remaining: Decimal | None
     percent: float
     progress_width: float
@@ -340,6 +344,30 @@ def _round_autofill_amount(amount: Decimal) -> Decimal:
         rounding=ROUND_HALF_UP,
     ) * step
     return rounded.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+
+
+def _autofill_entry(category: Category, amount: Decimal) -> AutofillEntryDict:
+    return {
+        'category_id': category.pk,
+        'name': category.name,
+        'type': category.type,
+        'amount_limit': amount,
+        'alert_threshold': constants.EIGHTY,
+    }
+
+
+def _validate_autofill_amounts(
+    entries: list[AutofillEntryDict],
+    overall_limit: Decimal | None,
+) -> None:
+    for entry in entries:
+        if entry['amount_limit'] > constants.BUDGET_MAX_AMOUNT:
+            raise BudgetDataError(_('Слишком большая сумма лимита бюджета.'))
+    if (
+        overall_limit is not None
+        and overall_limit > constants.BUDGET_MAX_AMOUNT
+    ):
+        raise BudgetDataError(_('Слишком большая сумма лимита бюджета.'))
 
 
 def _month_bounds(month: date) -> tuple[datetime, datetime]:
@@ -583,11 +611,23 @@ def _direct_expense_node(
         remaining = None
         status = 'empty'
         progress_width = 0.0
+    child_recurring_total = sum(
+        (
+            child['recurring_amount']
+            for child in node['children']
+            if not child['is_other']
+        ),
+        Decimal(0),
+    )
+    direct_recurring = node['recurring_amount'] - child_recurring_total
+    if direct_recurring < constants.ZERO:
+        direct_recurring = Decimal(0)
     direct = dict(node)
     direct.update(
         {
             'fact': direct_fact,
             'limit': direct_limit,
+            'recurring_amount': direct_recurring,
             'remaining': remaining,
             'percent': percent,
             'progress_width': progress_width,
@@ -669,9 +709,11 @@ class BudgetService:
         self,
         transaction_repository: TransactionRepository,
         budget_repository: BudgetRepository,
+        planned_operation_repository: PlannedOperationRepository,
     ) -> None:
         self.transaction_repository = transaction_repository
         self.budget_repository = budget_repository
+        self.planned_operation_repository = planned_operation_repository
 
     def upsert_category_budget(
         self,
@@ -814,6 +856,9 @@ class BudgetService:
         category_by_id: dict[int, Category],
         children_by_id: dict[int, set[int]],
         totals: dict[int, Decimal],
+        recurring_totals: dict[int, Decimal],
+        *,
+        occupied_ancestors: set[int],
     ) -> tuple[list[AutofillEntryDict], bool]:
         child_entries: list[AutofillEntryDict] = []
         has_child_activity = False
@@ -825,32 +870,38 @@ class BudgetService:
                 category_by_id,
                 children_by_id,
                 totals,
+                recurring_totals,
+                occupied_ancestors=occupied_ancestors,
             )
             child_entries.extend(nested_entries)
             has_child_activity = has_child_activity or nested_activity
-        if has_child_activity:
-            return child_entries, True
         raw_total = totals.get(category_id, Decimal(0))
-        if raw_total <= constants.ZERO:
+        recurring_amount = recurring_totals.get(category_id, Decimal(0))
+        parent_amount = max(
+            _round_autofill_amount(raw_total / Decimal(constants.THREE)),
+            recurring_amount,
+        )
+        if has_child_activity:
+            if (
+                recurring_amount <= constants.ZERO
+                or category_id in occupied_ancestors
+            ):
+                return child_entries, True
+            category = category_by_id[category_id]
+            child_total = sum(
+                (entry['amount_limit'] for entry in child_entries),
+                Decimal(0),
+            )
+            amount = parent_amount + child_total
+            if amount <= constants.ZERO:
+                return [], True
+            return [_autofill_entry(category, amount)], True
+        if raw_total <= constants.ZERO and recurring_amount <= constants.ZERO:
             return [], False
         category = category_by_id[category_id]
-        amount = _round_autofill_amount(
-            raw_total / Decimal(constants.THREE),
-        )
-        if amount <= constants.ZERO:
+        if parent_amount <= constants.ZERO:
             return [], True
-        return (
-            [
-                {
-                    'category_id': category.pk,
-                    'name': category.name,
-                    'type': category.type,
-                    'amount_limit': amount,
-                    'alert_threshold': constants.EIGHTY,
-                },
-            ],
-            True,
-        )
+        return [_autofill_entry(category, parent_amount)], True
 
     def _avg_3m_source(
         self,
@@ -858,6 +909,7 @@ class BudgetService:
         month: date,
         currency: str,
         scope_users: list[User],
+        occupied_category_ids: set[int] | None = None,
     ) -> tuple[list[AutofillEntryDict], Budget | None]:
         categories = list(
             Category.objects.filter(
@@ -889,9 +941,21 @@ class BudgetService:
             if category is None or category.type != row['type']:
                 continue
             totals[row['category_id']] += Decimal(str(row['total'] or 0))
-        _parent_by_id, children_by_id = category_tree_maps_from_categories(
+        recurring_totals = self._tree_recurring(
+            scope_users,
+            category_by_id,
+            month=month,
+            currency=currency,
+        )
+        parent_by_id, children_by_id = category_tree_maps_from_categories(
             categories,
         )
+        occupied_ancestors: set[int] = set()
+        for occupied_id in occupied_category_ids or ():
+            if occupied_id in category_by_id:
+                occupied_ancestors.update(
+                    ancestor_ids(occupied_id, parent_by_id),
+                )
         roots = [
             category
             for category in categories
@@ -905,6 +969,8 @@ class BudgetService:
                 category_by_id,
                 children_by_id,
                 totals,
+                recurring_totals,
+                occupied_ancestors=occupied_ancestors,
             )
             entries.extend(root_entries)
         entries.sort(key=lambda entry: (entry['name'], entry['category_id']))
@@ -963,6 +1029,13 @@ class BudgetService:
         group: Group | None,
         is_family: bool,
     ) -> tuple[list[AutofillEntryDict], Decimal | None, int | None, bool]:
+        target_category_ids: set[int] = set()
+        if mode == constants.BUDGET_AUTOFILL_MODE_EMPTY_ONLY:
+            target_category_ids = self._existing_target_category_ids(
+                scope_users,
+                month,
+                currency,
+            )
         if source == constants.BUDGET_AUTOFILL_SOURCE_PREVIOUS_MONTH:
             source_entries, source_overall = self._previous_month_source(
                 user=user,
@@ -977,6 +1050,7 @@ class BudgetService:
                 month=month,
                 currency=currency,
                 scope_users=scope_users,
+                occupied_category_ids=target_category_ids,
             )
         source_overall_limit = (
             source_overall.amount_limit
@@ -988,11 +1062,7 @@ class BudgetService:
         if mode == constants.BUDGET_AUTOFILL_MODE_EMPTY_ONLY:
             entries = self._filter_empty_only_entries(
                 source_entries,
-                self._existing_target_category_ids(
-                    scope_users,
-                    month,
-                    currency,
-                ),
+                target_category_ids,
                 scope_users,
             )
             overall_limit = source_overall_limit
@@ -1155,6 +1225,7 @@ class BudgetService:
                 is_family=is_family,
             )
         )
+        _validate_autofill_amounts(entries, overall_limit)
         expense_entries = [
             entry
             for entry in entries
@@ -1485,6 +1556,32 @@ class BudgetService:
                 plan['overall_applied'] = False
         return plan
 
+    def _tree_recurring(
+        self,
+        scope_users: list[User],
+        category_by_id: dict[int, Category],
+        *,
+        month: date,
+        currency: str,
+    ) -> dict[int, Decimal]:
+        if not category_by_id:
+            return {}
+        month_start = month.replace(day=1)
+        last_day = monthrange(month_start.year, month_start.month)[1]
+        rows = self.planned_operation_repository.category_totals(
+            scope_users,
+            start_date=month_start,
+            end_date=month_start.replace(day=last_day),
+            currency=currency,
+        )
+        totals: dict[int, Decimal] = defaultdict(lambda: Decimal(0))
+        for row in rows:
+            category = category_by_id.get(row['category_id'])
+            if category is None or category.type != row['recurring__type']:
+                continue
+            totals[row['category_id']] += Decimal(str(row['total'] or 0))
+        return dict(totals)
+
     def _tree_facts(
         self,
         scope_users: list[User],
@@ -1523,13 +1620,14 @@ class BudgetService:
         avg_totals: dict[int, Decimal],
         budgets: dict[int, Budget],
         *,
+        recurring_totals: dict[int, Decimal],
         current_user: User,
     ) -> list[MonthBudgetCategoryDict]:
         def build_node(
             category: Category,
             *,
             ancestor_has_plan: bool = False,
-        ) -> tuple[MonthBudgetCategoryDict, Decimal]:
+        ) -> tuple[MonthBudgetCategoryDict, Decimal, Decimal]:
             budget = budgets.get(category.pk)
             own_limit = (
                 budget.amount_limit if budget is not None else Decimal(0)
@@ -1543,15 +1641,26 @@ class BudgetService:
                 )
                 for child in children_by_parent.get(category.pk, [])
             ]
-            child_nodes = [node for node, _total in child_results]
+            child_nodes = [node for node, _total, _recurring in child_results]
             direct_fact = facts.get(category.pk, Decimal(0))
             direct_3m = avg_totals.get(category.pk, Decimal(0))
+            direct_recurring = recurring_totals.get(category.pk, Decimal(0))
             fact = direct_fact + sum(
                 (node['fact'] for node in child_nodes),
                 Decimal(0),
             )
             total_3m = direct_3m + sum(
-                (child_total for _node, child_total in child_results),
+                (
+                    child_total
+                    for _node, child_total, _recurring in child_results
+                ),
+                Decimal(0),
+            )
+            total_recurring = direct_recurring + sum(
+                (
+                    child_recurring
+                    for _node, _child_total, child_recurring in child_results
+                ),
                 Decimal(0),
             )
             child_limits = sum(
@@ -1605,6 +1714,7 @@ class BudgetService:
                         'has_child_limits': False,
                         'has_ancestor_plan': False,
                         'avg_3m': _average_3m(direct_3m),
+                        'recurring_amount': direct_recurring,
                         'remaining': None,
                         'percent': 0.0,
                         'progress_width': 0.0,
@@ -1629,6 +1739,7 @@ class BudgetService:
                 'has_child_limits': has_child_limits,
                 'has_ancestor_plan': ancestor_has_plan,
                 'avg_3m': _average_3m(total_3m),
+                'recurring_amount': total_recurring,
                 'remaining': remaining,
                 'percent': percent,
                 'progress_width': progress_width,
@@ -1642,7 +1753,7 @@ class BudgetService:
                 ),
                 'children': children,
             }
-            return node, total_3m
+            return node, total_3m, total_recurring
 
         return [build_node(root)[0] for root in roots]
 
@@ -1742,12 +1853,19 @@ class BudgetService:
                 end=avg_end,
                 currency=currency,
             )
+        recurring_totals = self._tree_recurring(
+            scope_users,
+            category_by_id,
+            month=normalized_month,
+            currency=currency,
+        )
         expense_categories = self._build_month_tree(
             expense_roots,
             children_by_parent,
             facts,
             avg_totals,
             budgets,
+            recurring_totals=recurring_totals,
             current_user=user,
         )
         income_categories = self._build_month_tree(
@@ -1756,6 +1874,7 @@ class BudgetService:
             facts,
             avg_totals,
             budgets,
+            recurring_totals=recurring_totals,
             current_user=user,
         )
         expense_plan = sum(

@@ -13,6 +13,11 @@ from django.utils import timezone
 from hasta_la_vista_money import constants
 from hasta_la_vista_money.budget.models import Budget
 from hasta_la_vista_money.finance_account.models import Account
+from hasta_la_vista_money.recurring.models import (
+    PlannedOperation,
+    PlannedOperationStatus,
+    RecurringOperation,
+)
 from hasta_la_vista_money.transactions.models import (
     Category,
     Transaction,
@@ -85,6 +90,34 @@ class MonthWorkspaceViewTest(TestCase):
             type=TransactionType.INCOME,
             amount=Decimal(amount),
             date=self._moment(month),
+        )
+
+    def _planned(
+        self,
+        category: Category,
+        amount: str,
+        month: date,
+        *,
+        status: str = PlannedOperationStatus.EXPECTED,
+    ) -> PlannedOperation:
+        operation = RecurringOperation.objects.create(
+            user=self.user,
+            name=f'Recurring {category.name}',
+            type=category.type,
+            amount=Decimal(amount),
+            account=self.account,
+            category=category,
+            start_date=month,
+        )
+        planned_date = month.replace(day=15)
+        return PlannedOperation.objects.create(
+            recurring=operation,
+            anchor_date=planned_date,
+            due_date=planned_date,
+            amount=Decimal(amount),
+            category=category,
+            currency='RUB',
+            status=status,
         )
 
     def test_defaults_to_current_calendar_month(self) -> None:
@@ -614,6 +647,33 @@ class MonthWorkspaceViewTest(TestCase):
         self.assertContains(response, 'Среднее за 3 мес.')
         self.assertContains(response, '300.00 RUB')
         self.assertContains(response, '1 000.00 RUB')
+
+    def test_month_page_shows_recurring_hints_for_expenses_and_income(
+        self,
+    ) -> None:
+        month = date(2026, 2, 1)
+        self._planned(self.child, '1250.00', month)
+        self._planned(self.income, '5000.00', month)
+
+        response = self.client.get(
+            reverse('budget:list'),
+            {'month': '2026-02'},
+        )
+
+        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+        self.assertContains(response, 'Регулярные: 1 250.00 RUB')
+        self.assertContains(response, 'Регулярные: 5 000.00 RUB')
+
+    def test_month_page_hides_recurring_hint_without_operations(
+        self,
+    ) -> None:
+        response = self.client.get(
+            reverse('budget:list'),
+            {'month': '2026-02'},
+        )
+
+        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+        self.assertNotContains(response, 'Регулярные:')
 
     def test_income_block_is_collapsible_and_editable(self) -> None:
         month = date(2026, 2, 1)

@@ -53,6 +53,9 @@
                     </select>
                 </label>
             </div>
+            {% if source == 'avg_3m' %}
+                <p class="budget-dialog-hint">{% translate 'Учитываются среднее за 3 завершённых месяца и регулярные операции месяца: берётся большая сумма.' %}</p>
+            {% endif %}
         </form>
         <div id="budget-autofill-preview" class="budget-autofill-preview" aria-live="polite">
             {% if preview.source_empty %}

@@ -549,6 +549,11 @@
   margin: 0;
 }
 
+.budget-category-sub .budget-recurring-hint {
+  color: var(--budget-accent);
+  font-weight: 700;
+}
+
 .budget-category-limit,
 .budget-category-remaining,
 .budget-avg-hint,
@@ -1174,7 +1179,8 @@
 }
 
 .budget-autofill-group-required,
-.budget-autofill-reset {
+.budget-autofill-reset,
+.budget-dialog-hint {
   color: var(--budget-muted);
   font-size: 0.82rem;
   margin: 0;

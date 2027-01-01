@@ -41,6 +41,7 @@ from hasta_la_vista_money.budget.views import (
     _budget_group_for_write,
     _explicit_budget_group,
     _resolve_budget_scope,
+    _resolve_owner_filter,
     _validate_requested_budget_scope,
     expense_section_signature_for_request,
     parse_budget_month,
@@ -852,6 +853,12 @@ class AutofillPreviewAPIView(APIView, UserAuthMixin, FormErrorHandlingMixin):
             user,
             request,
         )
+        autofill_users, _owner, _choices = _resolve_owner_filter(
+            request,
+            user,
+            budget_scope,
+            scope_users,
+        )
         currency = _autofill_currency(request, scope_users)
         container = cast('RequestWithContainer', request).container
         service = cast(
@@ -865,7 +872,7 @@ class AutofillPreviewAPIView(APIView, UserAuthMixin, FormErrorHandlingMixin):
                 currency=currency,
                 source=source,
                 mode=mode,
-                users=scope_users,
+                users=autofill_users,
                 group=group,
                 family_scope=budget_scope == constants.FAMILY_SCOPE,
             )
@@ -931,6 +938,12 @@ class AutofillApplyAPIView(APIView, UserAuthMixin, FormErrorHandlingMixin):
             user,
             request,
         )
+        autofill_users, _owner, _choices = _resolve_owner_filter(
+            request,
+            user,
+            budget_scope,
+            scope_users,
+        )
         currency = _autofill_currency(request, scope_users)
         container = cast('RequestWithContainer', request).container
         service = cast(
@@ -944,7 +957,7 @@ class AutofillApplyAPIView(APIView, UserAuthMixin, FormErrorHandlingMixin):
                 currency=currency,
                 source=source,
                 mode=mode,
-                users=scope_users,
+                users=autofill_users,
                 group=group,
                 family_scope=budget_scope == constants.FAMILY_SCOPE,
             )
