@@ -1573,3 +1573,125 @@
 .budget-category-fact-link:focus-visible {
   text-decoration: underline;
 }
+
+.budget-closed-review {
+  background: var(--budget-surface);
+  border: 1px solid var(--budget-border);
+  border-radius: 1rem;
+  display: grid;
+  gap: 0.85rem;
+  padding: 1rem 1.15rem;
+}
+
+.budget-closed-review-head {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  justify-content: space-between;
+}
+
+.budget-closed-review-title {
+  font-size: 1rem;
+  font-weight: 800;
+  margin: 0.15rem 0 0;
+}
+
+.budget-closed-review-badge {
+  border-radius: 999px;
+  font-family: var(--font-family-mono);
+  font-size: 0.82rem;
+  font-weight: 800;
+  padding: 0.3rem 0.75rem;
+  white-space: nowrap;
+}
+
+.budget-closed-review-badge.is-ok {
+  background: color-mix(in oklab, var(--budget-positive) 14%, transparent);
+  color: var(--budget-positive);
+}
+
+.budget-closed-review-badge.is-over {
+  background: color-mix(in oklab, var(--budget-negative) 14%, transparent);
+  color: var(--budget-negative);
+}
+
+.budget-closed-review-badge.is-neutral {
+  background: var(--budget-surface-2);
+  color: var(--budget-muted);
+}
+
+.budget-closed-review-grid {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.budget-closed-review-col-title {
+  color: var(--budget-muted);
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  margin: 0 0 0.45rem;
+  text-transform: uppercase;
+}
+
+.budget-closed-review-list {
+  display: grid;
+  gap: 0.35rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.budget-closed-review-item {
+  align-items: center;
+  display: flex;
+  gap: 0.5rem;
+  justify-content: space-between;
+}
+
+.budget-closed-review-name {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.budget-closed-review-link {
+  color: inherit;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.budget-closed-review-link:hover {
+  text-decoration: underline;
+}
+
+.budget-closed-review-delta {
+  font-family: var(--font-family-mono);
+  font-size: 0.82rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.budget-closed-review-delta.is-ok {
+  color: var(--budget-positive);
+}
+
+.budget-closed-review-delta.is-over {
+  color: var(--budget-negative);
+}
+
+.budget-closed-review-empty {
+  color: var(--budget-muted);
+  font-size: 0.82rem;
+  margin: 0;
+}
+
+@media (max-width: 768px) {
+  .budget-closed-review-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

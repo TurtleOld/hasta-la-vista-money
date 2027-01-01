@@ -8,6 +8,7 @@ from threading import Barrier, Thread
 from typing import ClassVar
 from urllib.parse import parse_qs, urlparse
 
+from dateutil.relativedelta import relativedelta
 from django.contrib.auth.models import Group
 from django.db import close_old_connections, connection
 from django.test import SimpleTestCase, TestCase, TransactionTestCase
@@ -1163,3 +1164,190 @@ class BudgetTransactionsUrlIntegrationTest(TestCase):
         )
         self.assertEqual(htmx_resp.status_code, 200)
         self.assertContains(htmx_resp, f'category=expense-{self.cat_c.pk}')
+
+
+class ClosedMonthReviewServiceTest(TestCase):
+    user: ClassVar[User]
+    account: ClassVar[Account]
+    root: ClassVar[Category]
+    child: ClassVar[Category]
+    extra_1: ClassVar[Category]
+    extra_2: ClassVar[Category]
+    extra_3: ClassVar[Category]
+    extra_4: ClassVar[Category]
+    past_month: ClassVar[date]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
+            username='closed-review-user',
+            password='pass',  # nosec B106: test-only password
+        )
+        cls.account = Account.objects.create(
+            user=cls.user,
+            name_account='Main',
+            currency='RUB',
+        )
+        cls.root = Category.objects.create(
+            user=cls.user,
+            name='Food',
+            type=TransactionType.EXPENSE,
+        )
+        cls.child = Category.objects.create(
+            user=cls.user,
+            name='Cafe',
+            type=TransactionType.EXPENSE,
+            parent_category=cls.root,
+        )
+        cls.extra_1 = Category.objects.create(
+            user=cls.user,
+            name='Transport',
+            type=TransactionType.EXPENSE,
+        )
+        cls.extra_2 = Category.objects.create(
+            user=cls.user,
+            name='Books',
+            type=TransactionType.EXPENSE,
+        )
+        cls.extra_3 = Category.objects.create(
+            user=cls.user,
+            name='Sport',
+            type=TransactionType.EXPENSE,
+        )
+        cls.extra_4 = Category.objects.create(
+            user=cls.user,
+            name='Travel',
+            type=TransactionType.EXPENSE,
+        )
+        cls.past_month = date(2020, 5, 1)
+
+    def setUp(self) -> None:
+        self.container = ApplicationContainer()
+        self.service = self.container.budget.budget_service()
+
+    def _plan(self, category: Category, amount: str, month: date) -> None:
+        Budget.objects.create(
+            user=self.user,
+            category=category,
+            period=month,
+            currency='RUB',
+            amount_limit=Decimal(amount),
+        )
+
+    def _expense(self, category: Category, amount: str, month: date) -> None:
+        Transaction.objects.create(
+            user=self.user,
+            account=self.account,
+            category=category,
+            type=TransactionType.EXPENSE,
+            amount=Decimal(amount),
+            date=datetime(
+                month.year,
+                month.month,
+                15,
+                12,
+                0,
+                tzinfo=timezone.get_current_timezone(),
+            ),
+        )
+
+    def test_current_and_future_months_return_none(self) -> None:
+        current_month = timezone.localdate().replace(day=1)
+        next_month = current_month + relativedelta(months=1)
+        for month in (current_month, next_month):
+            with self.subTest(month=month):
+                self._plan(self.extra_1, '1000.00', month)
+                result = self.service.get_month_budget(
+                    self.user,
+                    month,
+                    'RUB',
+                )
+                self.assertIsNone(result['closed_month_review'])
+
+    def test_past_month_without_plans_returns_none(self) -> None:
+        self._expense(self.extra_1, '500.00', self.past_month)
+        result = self.service.get_month_budget(
+            self.user,
+            self.past_month,
+            'RUB',
+        )
+        self.assertIsNone(result['closed_month_review'])
+
+    def test_past_month_review_no_double_count_and_top_three(self) -> None:
+        # child plan should be counted without counting parent root
+        self._plan(self.child, '1000.00', self.past_month)
+        self._expense(self.child, '400.00', self.past_month)  # saved 600
+        self._plan(self.extra_1, '1000.00', self.past_month)
+        self._expense(self.extra_1, '0.00', self.past_month)
+        self._plan(self.extra_2, '500.00', self.past_month)
+        self._expense(self.extra_2, '100.00', self.past_month)  # saved 400
+        self._plan(self.extra_3, '500.00', self.past_month)
+        self._expense(self.extra_3, '200.00', self.past_month)  # saved 300
+        self._plan(self.extra_4, '500.00', self.past_month)
+        self._expense(self.extra_4, '900.00', self.past_month)  # overspent 400
+
+        result = self.service.get_month_budget(
+            self.user,
+            self.past_month,
+            'RUB',
+        )
+        review = result['closed_month_review']
+        if review is None:
+            self.fail('Expected closed_month_review to be populated')
+
+        self.assertEqual(review['planned_count'], 5)
+        self.assertEqual(review['within_budget_count'], 4)
+        self.assertEqual(review['planned_total'], Decimal('3500.00'))
+        self.assertEqual(review['actual_total'], Decimal('1600.00'))
+        self.assertEqual(review['diff'], Decimal('-1900.00'))
+        self.assertEqual(review['abs_diff'], Decimal('1900.00'))
+
+        self.assertEqual(
+            [item['name'] for item in review['top_saved']],
+            ['Transport', 'Cafe', 'Books'],
+        )
+        # Transport has fact == 0 -> no drill-down URL
+        self.assertIsNone(review['top_saved'][0]['transactions_url'])
+        cafe_url = review['top_saved'][1]['transactions_url']
+        if cafe_url is None:
+            self.fail('Expected transactions_url for Cafe')
+        self.assertIn(reverse('finances'), cafe_url)
+        self.assertIn('type=expense', cafe_url)
+        self.assertIn('date_from=2020-05-01', cafe_url)
+        self.assertIn('date_to=2020-05-31', cafe_url)
+        self.assertIn('currency=RUB', cafe_url)
+        self.assertIn(f'category=expense-{self.child.pk}', cafe_url)
+
+        self.assertEqual(
+            [item['name'] for item in review['top_overspent']],
+            ['Travel'],
+        )
+        self.assertEqual(review['top_overspent'][0]['delta'], Decimal('400.00'))
+
+    def test_top_overspent_sorted_and_capped_at_three(self) -> None:
+        self._plan(self.child, '100.00', self.past_month)
+        self._expense(self.child, '600.00', self.past_month)  # over 500
+        self._plan(self.extra_1, '100.00', self.past_month)
+        self._expense(self.extra_1, '400.00', self.past_month)  # over 300
+        self._plan(self.extra_2, '100.00', self.past_month)
+        self._expense(self.extra_2, '800.00', self.past_month)  # over 700
+        self._plan(self.extra_3, '100.00', self.past_month)
+        self._expense(self.extra_3, '200.00', self.past_month)  # over 100
+
+        result = self.service.get_month_budget(
+            self.user,
+            self.past_month,
+            'RUB',
+        )
+        review = result['closed_month_review']
+        if review is None:
+            self.fail('Expected closed_month_review to be populated')
+
+        self.assertEqual(
+            [item['name'] for item in review['top_overspent']],
+            ['Books', 'Cafe', 'Transport'],
+        )
+        self.assertEqual(
+            [item['delta'] for item in review['top_overspent']],
+            [Decimal('700.00'), Decimal('500.00'), Decimal('300.00')],
+        )

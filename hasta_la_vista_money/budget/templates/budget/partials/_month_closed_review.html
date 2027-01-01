@@ -1,0 +1,83 @@
+{% load i18n comma %}
+<div id="budget-closed-month-review"{% if oob %} hx-swap-oob="true"{% endif %}>
+{% if month_budget.closed_month_review %}
+<section
+    class="budget-closed-review"
+    aria-labelledby="budget-closed-review-title"
+>
+    <div class="budget-closed-review-head">
+        <div>
+            <p class="budget-kicker">{% translate 'Итоги месяца' %}</p>
+            <h2 id="budget-closed-review-title" class="budget-closed-review-title">
+                {% blocktranslate with within=month_budget.closed_month_review.within_budget_count total=month_budget.closed_month_review.planned_count %}Уложились в бюджет по {{ within }} из {{ total }} категорий{% endblocktranslate %}
+            </h2>
+        </div>
+        {% if month_budget.closed_month_review.diff < 0 %}
+            <span class="budget-closed-review-badge is-ok">
+                {% blocktranslate with amount=month_budget.closed_month_review.abs_diff|comma currency=analytics_currency.currency %}Сэкономили {{ amount }} {{ currency }}{% endblocktranslate %}
+            </span>
+        {% elif month_budget.closed_month_review.diff > 0 %}
+            <span class="budget-closed-review-badge is-over">
+                {% blocktranslate with amount=month_budget.closed_month_review.abs_diff|comma currency=analytics_currency.currency %}Перерасход {{ amount }} {{ currency }}{% endblocktranslate %}
+            </span>
+        {% else %}
+            <span class="budget-closed-review-badge is-neutral">
+                {% translate 'Точно по плану' %}
+            </span>
+        {% endif %}
+    </div>
+    {% if month_budget.closed_month_review.top_saved or month_budget.closed_month_review.top_overspent %}
+        <div class="budget-closed-review-grid">
+            <div class="budget-closed-review-col">
+                <h3 class="budget-closed-review-col-title">{% translate 'Топ экономии' %}</h3>
+                {% if month_budget.closed_month_review.top_saved %}
+                    <ul class="budget-closed-review-list">
+                        {% for item in month_budget.closed_month_review.top_saved %}
+                            <li class="budget-closed-review-item">
+                                <span class="budget-closed-review-name">
+                                    {% if item.transactions_url %}
+                                        <a href="{{ item.transactions_url }}" class="budget-closed-review-link" title="{% translate 'Показать операции категории за этот месяц' %}">{{ item.name }}</a>
+                                    {% else %}
+                                        {{ item.name }}
+                                    {% endif %}
+                                    {% if budget_scope == 'family' and item.owner_username %}
+                                        <span class="budget-owner-badge">{{ item.owner_username }}</span>
+                                    {% endif %}
+                                </span>
+                                <span class="budget-closed-review-delta is-ok">−{{ item.delta|comma }} {{ analytics_currency.currency }}</span>
+                            </li>
+                        {% endfor %}
+                    </ul>
+                {% else %}
+                    <p class="budget-closed-review-empty">{% translate 'Нет категорий с экономией' %}</p>
+                {% endif %}
+            </div>
+            <div class="budget-closed-review-col">
+                <h3 class="budget-closed-review-col-title">{% translate 'Топ перерасхода' %}</h3>
+                {% if month_budget.closed_month_review.top_overspent %}
+                    <ul class="budget-closed-review-list">
+                        {% for item in month_budget.closed_month_review.top_overspent %}
+                            <li class="budget-closed-review-item">
+                                <span class="budget-closed-review-name">
+                                    {% if item.transactions_url %}
+                                        <a href="{{ item.transactions_url }}" class="budget-closed-review-link" title="{% translate 'Показать операции категории за этот месяц' %}">{{ item.name }}</a>
+                                    {% else %}
+                                        {{ item.name }}
+                                    {% endif %}
+                                    {% if budget_scope == 'family' and item.owner_username %}
+                                        <span class="budget-owner-badge">{{ item.owner_username }}</span>
+                                    {% endif %}
+                                </span>
+                                <span class="budget-closed-review-delta is-over">+{{ item.delta|comma }} {{ analytics_currency.currency }}</span>
+                            </li>
+                        {% endfor %}
+                    </ul>
+                {% else %}
+                    <p class="budget-closed-review-empty">{% translate 'Нет категорий с перерасходом' %}</p>
+                {% endif %}
+            </div>
+        </div>
+    {% endif %}
+</section>
+{% endif %}
+</div>

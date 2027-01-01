@@ -235,6 +235,30 @@ class MonthDebtDict(TypedDict):
     is_own: bool
 
 
+class ClosedMonthReviewItemDict(TypedDict):
+    """Category entry in the closed-month review."""
+
+    name: str
+    owner_username: str | None
+    fact: Decimal
+    plan: Decimal
+    delta: Decimal
+    transactions_url: str | None
+
+
+class ClosedMonthReviewDict(TypedDict):
+    """Retrospective summary for a past calendar month."""
+
+    planned_count: int
+    within_budget_count: int
+    planned_total: Decimal
+    actual_total: Decimal
+    diff: Decimal
+    abs_diff: Decimal
+    top_saved: list[ClosedMonthReviewItemDict]
+    top_overspent: list[ClosedMonthReviewItemDict]
+
+
 class MonthBudgetDict(TypedDict):
     """Aggregated budget for one calendar month."""
 
@@ -263,6 +287,7 @@ class MonthBudgetDict(TypedDict):
     debt_plan: Decimal
     debt_fact: Decimal
     has_debts: bool
+    closed_month_review: ClosedMonthReviewDict | None
 
 
 class AutofillEntryDict(TypedDict):
@@ -746,6 +771,83 @@ def _category_totals(
     limit = sum((node['limit'] for node in categories), Decimal(0))
     fact = sum((node['fact'] for node in categories), Decimal(0))
     return limit, fact
+
+
+def _collect_planned_expense_nodes(
+    categories: list[MonthBudgetCategoryDict],
+) -> list[MonthBudgetCategoryDict]:
+    planned: list[MonthBudgetCategoryDict] = []
+    for node in categories:
+        if node['is_other']:
+            continue
+        if node['has_child_limits']:
+            planned.extend(_collect_planned_expense_nodes(node['children']))
+        elif node['limit'] > constants.ZERO:
+            planned.append(node)
+    return planned
+
+
+def _build_closed_month_review(
+    *,
+    expense_categories: list[MonthBudgetCategoryDict],
+    month: date,
+    user: User,
+) -> ClosedMonthReviewDict | None:
+    current_month = local_date(user).replace(day=1)
+    if month >= current_month:
+        return None
+    planned_nodes = _collect_planned_expense_nodes(expense_categories)
+    planned_count = len(planned_nodes)
+    if planned_count == 0:
+        return None
+    within_budget_count = sum(
+        1 for node in planned_nodes if node['fact'] <= node['limit']
+    )
+    planned_total = sum((node['limit'] for node in planned_nodes), Decimal(0))
+    actual_total = sum((node['fact'] for node in planned_nodes), Decimal(0))
+    diff = actual_total - planned_total
+
+    def to_item(
+        node: MonthBudgetCategoryDict,
+        delta: Decimal,
+    ) -> ClosedMonthReviewItemDict:
+        return {
+            'name': node['name'],
+            'owner_username': node['owner_username'],
+            'fact': node['fact'],
+            'plan': node['limit'],
+            'delta': delta,
+            'transactions_url': node['transactions_url'],
+        }
+
+    saved_nodes = sorted(
+        (
+            (node['limit'] - node['fact'], node)
+            for node in planned_nodes
+            if node['limit'] - node['fact'] > constants.ZERO
+        ),
+        key=lambda pair: (-pair[0], pair[1]['name']),
+    )[: constants.THREE]
+    overspent_nodes = sorted(
+        (
+            (node['fact'] - node['limit'], node)
+            for node in planned_nodes
+            if node['fact'] - node['limit'] > constants.ZERO
+        ),
+        key=lambda pair: (-pair[0], pair[1]['name']),
+    )[: constants.THREE]
+    return {
+        'planned_count': planned_count,
+        'within_budget_count': within_budget_count,
+        'planned_total': planned_total,
+        'actual_total': actual_total,
+        'diff': diff,
+        'abs_diff': abs(diff),
+        'top_saved': [to_item(node, delta) for delta, node in saved_nodes],
+        'top_overspent': [
+            to_item(node, delta) for delta, node in overspent_nodes
+        ],
+    }
 
 
 def _partition_expense_categories(
@@ -2640,6 +2742,11 @@ class BudgetService:
             expense_category_ids,
             month=normalized_month,
         )
+        closed_month_review = _build_closed_month_review(
+            expense_categories=expense_categories,
+            month=normalized_month,
+            user=user,
+        )
         return {
             'period': normalized_month,
             'currency': currency,
@@ -2670,6 +2777,7 @@ class BudgetService:
             'debt_plan': debt_plan,
             'debt_fact': debt_fact,
             'has_debts': bool(debts),
+            'closed_month_review': closed_month_review,
         }
 
     def _get_fact_map_decimal(
