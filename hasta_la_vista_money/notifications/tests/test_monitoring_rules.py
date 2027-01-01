@@ -458,6 +458,86 @@ class BudgetLimitRuleTest(MonitoringRulesTestCase):
         )
         self.assertNotIn('550', notifications[0].masked_message)
 
+    def test_mandatory_category_skips_burn_rate_but_keeps_threshold(
+        self,
+    ) -> None:
+        account = self.make_account(self.user)
+        category = self.make_category()
+        category.is_mandatory = True
+        category.save(update_fields=['is_mandatory'])
+        Budget.objects.create(
+            user=self.user,
+            category=category,
+            period=date(2026, 9, 1),
+            amount_limit=Decimal('1000.00'),
+            currency='RUB',
+            alert_threshold=80,
+        )
+        self.make_transaction(
+            account=account,
+            category=category,
+            amount='550.00',
+            moment=datetime(2026, 9, 6, 12, 0, tzinfo=UTC),
+        )
+        now = datetime(2026, 9, 6, 13, 0, tzinfo=UTC)
+
+        self.evaluate(now=now)
+
+        self.assertEqual(
+            self.notifications(kind=Notification.Kind.BUDGET_LIMIT),
+            [],
+        )
+
+        self.make_transaction(
+            account=account,
+            category=category,
+            amount='300.00',
+            moment=datetime(2026, 9, 6, 13, 30, tzinfo=UTC),
+        )
+        self.evaluate(now=now)
+
+        notifications = self.notifications(
+            kind=Notification.Kind.BUDGET_LIMIT,
+        )
+        self.assertEqual(len(notifications), 1)
+        self.assertEqual(
+            notifications[0].severity,
+            Notification.Severity.WARNING,
+        )
+        self.assertEqual(notifications[0].payload['state'], 'threshold')
+
+    def test_mandatory_category_still_reports_exceeded(self) -> None:
+        account = self.make_account(self.user)
+        category = self.make_category()
+        category.is_mandatory = True
+        category.save(update_fields=['is_mandatory'])
+        Budget.objects.create(
+            user=self.user,
+            category=category,
+            period=date(2026, 9, 1),
+            amount_limit=Decimal('1000.00'),
+            currency='RUB',
+            alert_threshold=80,
+        )
+        self.make_transaction(
+            account=account,
+            category=category,
+            amount='1200.00',
+            moment=datetime(2026, 9, 6, 12, 0, tzinfo=UTC),
+        )
+
+        self.evaluate(now=datetime(2026, 9, 6, 13, 0, tzinfo=UTC))
+
+        notifications = self.notifications(
+            kind=Notification.Kind.BUDGET_LIMIT,
+        )
+        self.assertEqual(len(notifications), 1)
+        self.assertEqual(
+            notifications[0].severity,
+            Notification.Severity.DANGER,
+        )
+        self.assertEqual(notifications[0].payload['state'], 'exceeded')
+
     def test_currency_isolation_ignores_other_currency_expenses(self) -> None:
         rub_account = self.make_account(self.user, currency='RUB')
         usd_account = self.make_account(

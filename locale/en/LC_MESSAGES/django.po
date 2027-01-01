@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Hasta La Vista Money\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2027-01-01 15:29+0300\n"
+"POT-Creation-Date: 2027-01-01 16:23+0300\n"
 "PO-Revision-Date: 2026-12-05 11:06+0300\n"
 "Last-Translator: \n"
 "Language-Team: English\n"
@@ -152,7 +152,7 @@ msgid "Группа не найдена или недоступна."
 msgstr "Group was not found or is unavailable."
 
 #: hasta_la_vista_money/budget/apis.py:263
-#: hasta_la_vista_money/budget/services/budget.py:1638
+#: hasta_la_vista_money/budget/services/budget.py:1708
 #: hasta_la_vista_money/budget/views.py:122
 #: hasta_la_vista_money/notifications/services/telegram_webhook_service.py:1019
 msgid "Семейная группа недоступна."
@@ -353,8 +353,8 @@ msgid "Общий бюджет задаётся либо пользовател�
 msgstr "An overall budget is set either for a user or for a group."
 
 #: hasta_la_vista_money/budget/models.py:192
-#: hasta_la_vista_money/budget/services/budget.py:2533
-#: hasta_la_vista_money/notifications/services/rules/budget_limit.py:283
+#: hasta_la_vista_money/budget/services/budget.py:2606
+#: hasta_la_vista_money/notifications/services/rules/budget_limit.py:288
 #: hasta_la_vista_money/notifications/services/telegram_command_service.py:524
 #: hasta_la_vista_money/users/services/monthly_statistics_service.py:890
 msgid "Общий лимит"
@@ -434,17 +434,17 @@ msgstr "The plan currency must match the account currency."
 msgid "Неизвестная валюта."
 msgstr "Unknown currency."
 
-#: hasta_la_vista_money/budget/services/budget.py:408
-#: hasta_la_vista_money/budget/services/budget.py:413
+#: hasta_la_vista_money/budget/services/budget.py:418
+#: hasta_la_vista_money/budget/services/budget.py:423
 msgid "Слишком большая сумма лимита бюджета."
 msgstr "The budget limit amount is too large."
 
-#: hasta_la_vista_money/budget/services/budget.py:966
+#: hasta_la_vista_money/budget/services/budget.py:1029
 #, python-format
 msgid "Кредит №%(id)s"
 msgstr "Loan #%(id)s"
 
-#: hasta_la_vista_money/budget/services/budget.py:2130
+#: hasta_la_vista_money/budget/services/budget.py:2200
 #, python-format
 msgid "Прочее в %(category)s"
 msgstr "Other in %(category)s"
@@ -759,16 +759,25 @@ msgstr "Next month window"
 msgid "Остаток"
 msgstr "Balance"
 
-#: hasta_la_vista_money/budget/templates/budget/partials/_month_category_metrics.html:21
+#: hasta_la_vista_money/budget/templates/budget/partials/_month_category_metrics.html:22
+#, python-format
+msgid "~%(amount)s %(currency)s/день"
+msgstr "~%(amount)s %(currency)s/day"
+
+#: hasta_la_vista_money/budget/templates/budget/partials/_month_category_metrics.html:26
+msgid "Быстрее темпа"
+msgstr "Faster than pace"
+
+#: hasta_la_vista_money/budget/templates/budget/partials/_month_category_metrics.html:29
 #: hasta_la_vista_money/budget/templates/budget/partials/_overall_status.html:14
 msgid "Не задан"
 msgstr "Not set"
 
-#: hasta_la_vista_money/budget/templates/budget/partials/_month_category_metrics.html:32
+#: hasta_la_vista_money/budget/templates/budget/partials/_month_category_metrics.html:40
 msgid "Среднее за 3 мес."
 msgstr "3-month average"
 
-#: hasta_la_vista_money/budget/templates/budget/partials/_month_category_metrics.html:35
+#: hasta_la_vista_money/budget/templates/budget/partials/_month_category_metrics.html:43
 msgid "Регулярные"
 msgstr "Recurring"
 
@@ -888,6 +897,11 @@ msgstr "Planned"
 #: hasta_la_vista_money/budget/templates/budget/partials/_month_summary.html:37
 msgid "План доходов не задан"
 msgstr "Income plan not set"
+
+#: hasta_la_vista_money/budget/templates/budget/partials/_month_summary.html:42
+#, python-format
+msgid "~%(amount)s %(currency)s/день · %(days)s дн."
+msgstr "~%(amount)s %(currency)s/day · %(days)s d"
 
 #: hasta_la_vista_money/budget/templates/budget/partials/_month_workspace.html:13
 msgid "Бюджет на этот месяц ещё не заполнен"
@@ -4885,7 +4899,7 @@ msgid "Общий лимит:"
 msgstr "Total limit:"
 
 #: hasta_la_vista_money/finance_account/templates/finance_account/_month_pulse.html:34
-#: hasta_la_vista_money/notifications/services/rules/budget_limit.py:379
+#: hasta_la_vista_money/notifications/services/rules/budget_limit.py:390
 msgid "Открыть бюджет"
 msgstr "Open budget"
 
@@ -7679,7 +7693,7 @@ msgid "Кассовый разрыв"
 msgstr "Cash gap"
 
 #: hasta_la_vista_money/notifications/models.py:35
-#: hasta_la_vista_money/notifications/services/rules/budget_limit.py:371
+#: hasta_la_vista_money/notifications/services/rules/budget_limit.py:382
 msgid "Лимит бюджета"
 msgstr "Budget limit"
 
@@ -8310,28 +8324,28 @@ msgstr "The action link must be an internal path."
 msgid "Отложить уведомление можно на 1 или 3 дня."
 msgstr "A notification can be snoozed for 1 or 3 days."
 
-#: hasta_la_vista_money/notifications/services/rules/budget_limit.py:318
+#: hasta_la_vista_money/notifications/services/rules/budget_limit.py:323
 #, python-format
 msgid "Лимит «%(label)s» превышен: %(fact)s из %(limit)s (%(percent).1f%%)."
 msgstr "«%(label)s» limit exceeded: %(fact)s of %(limit)s (%(percent).1f%%)."
 
-#: hasta_la_vista_money/notifications/services/rules/budget_limit.py:326
+#: hasta_la_vista_money/notifications/services/rules/budget_limit.py:331
 #, python-format
 msgid "Лимит «%(label)s» превышен."
 msgstr "«%(label)s» limit exceeded."
 
-#: hasta_la_vista_money/notifications/services/rules/budget_limit.py:334
+#: hasta_la_vista_money/notifications/services/rules/budget_limit.py:339
 #, python-format
 msgid ""
 "Лимит «%(label)s» использован на %(percent).1f%%: %(fact)s из %(limit)s."
 msgstr "«%(label)s» limit is %(percent).1f%% used: %(fact)s of %(limit)s."
 
-#: hasta_la_vista_money/notifications/services/rules/budget_limit.py:343
+#: hasta_la_vista_money/notifications/services/rules/budget_limit.py:348
 #, python-format
 msgid "Лимит «%(label)s» достиг порога предупреждения."
 msgstr "«%(label)s» limit reached the warning threshold."
 
-#: hasta_la_vista_money/notifications/services/rules/budget_limit.py:351
+#: hasta_la_vista_money/notifications/services/rules/budget_limit.py:362
 #, python-format
 msgid ""
 "Лимит «%(label)s» расходуется быстрее месяца: %(percent).1f%% за "
@@ -8340,7 +8354,7 @@ msgstr ""
 "«%(label)s» limit is burning faster than the month: %(percent).1f%% over "
 "%(elapsed).1f%% of elapsed days (%(fact)s of %(limit)s)."
 
-#: hasta_la_vista_money/notifications/services/rules/budget_limit.py:362
+#: hasta_la_vista_money/notifications/services/rules/budget_limit.py:373
 #, python-format
 msgid "Лимит «%(label)s» расходуется быстрее месяца."
 msgstr "«%(label)s» limit is burning faster than the month."

@@ -17,6 +17,14 @@
                         {% translate 'Остаток' %}: {{ item.remaining|comma }} {{ analytics_currency.currency }}
                     </span>
                 {% endif %}
+                {% if item.daily_allowance is not None %}
+                    <span class="budget-category-daily">
+                        {% blocktranslate with amount=item.daily_allowance|comma currency=analytics_currency.currency %}~{{ amount }} {{ currency }}/день{% endblocktranslate %}
+                    </span>
+                {% endif %}
+                {% if item.is_fast_pace and item.status != 'warning' and item.status != 'over' %}
+                    <span class="budget-fast-pace-badge">{% translate 'Быстрее темпа' %}</span>
+                {% endif %}
             {% else %}
                 <span class="budget-category-no-limit">{% translate 'Не задан' %}</span>
             {% endif %}

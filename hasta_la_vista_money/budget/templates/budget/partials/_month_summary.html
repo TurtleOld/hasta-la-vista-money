@@ -37,5 +37,10 @@
                 {% translate 'План доходов не задан' %}
             {% endif %}
         </p>
+        {% if month_budget.header_daily_allowance is not None %}
+            <p class="budget-summary-meta budget-summary-pace">
+                {% blocktranslate with amount=month_budget.header_daily_allowance|comma currency=analytics_currency.currency days=month_budget.remaining_days %}~{{ amount }} {{ currency }}/день · {{ days }} дн.{% endblocktranslate %}
+            </p>
+        {% endif %}
     </article>
 </section>
