@@ -252,10 +252,10 @@
         csrfToken: "{{ csrf_token }}",
         defaultAccount: "{% if drawer_accounts %}{{ drawer_accounts.0.id }}{% endif %}",
         incomeCategories: [
-            {% for cat in drawer_income_categories %}{"id": {{ cat.id }}, "name": "{{ cat.name|escapejs }}"}{% if not forloop.last %},{% endif %}{% endfor %}
+            {% for cat in drawer_income_categories %}{"id": {{ cat.id }}, "name": "{{ cat.display_name|escapejs }}"}{% if not forloop.last %},{% endif %}{% endfor %}
         ],
         expenseCategories: [
-            {% for cat in drawer_expense_categories %}{"id": {{ cat.id }}, "name": "{{ cat.name|escapejs }}"}{% if not forloop.last %},{% endif %}{% endfor %}
+            {% for cat in drawer_expense_categories %}{"id": {{ cat.id }}, "name": "{{ cat.display_name|escapejs }}"}{% if not forloop.last %},{% endif %}{% endfor %}
         ],
     };
 </script>
