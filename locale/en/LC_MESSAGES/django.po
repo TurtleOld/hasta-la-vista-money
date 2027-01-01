@@ -14175,3 +14175,24 @@ msgstr "Clear currency filter"
 
 msgid "Показать операции категории за этот месяц"
 msgstr "Show category transactions for this month"
+
+msgid "Уложились в бюджет по %(within)s из %(total)s категорий"
+msgstr "Stayed within budget in %(within)s of %(total)s categories"
+
+msgid "Сэкономили %(amount)s %(currency)s"
+msgstr "Saved %(amount)s %(currency)s"
+
+msgid "Перерасход %(amount)s %(currency)s"
+msgstr "Overspent %(amount)s %(currency)s"
+
+msgid "Топ экономии"
+msgstr "Top savings"
+
+msgid "Нет категорий с экономией"
+msgstr "No categories with savings"
+
+msgid "Топ перерасхода"
+msgstr "Top overspending"
+
+msgid "Нет категорий с перерасходом"
+msgstr "No overspent categories"
