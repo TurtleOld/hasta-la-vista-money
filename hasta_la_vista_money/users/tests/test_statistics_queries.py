@@ -162,7 +162,7 @@ class RaiffeisenScheduleCallsTest(TestCase):
             defaultdict(lambda: defaultdict(Decimal)),
             card,
             account_service,
-            datetime(2026, 4, 1, tzinfo=UTC),
+            now=datetime(2026, 4, 1, tzinfo=UTC),
         )
 
         self.assertEqual(schedule_mock.call_count, 1)
@@ -220,7 +220,7 @@ class CategoryDrilldownTest(TestCase):
             StatisticsFilters(),
             date(2026, 1, 1),
             date(2026, 1, 31),
-            ids,
+            category_ids=ids,
         )
 
     def test_children_are_included_and_limited_to_page_size(self) -> None:

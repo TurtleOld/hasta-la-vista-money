@@ -60,6 +60,7 @@ class ReceiptUpdaterService:
 
     def __init__(
         self,
+        *,
         account_service: AccountServiceProtocol,
         account_repository: 'AccountRepository',
         product_repository: ProductRepositoryProtocol,

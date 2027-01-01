@@ -362,6 +362,7 @@ def _build_chart(
     stats_filter: StatisticsFilters,
     start: date,
     end: date,
+    *,
     forecast: CashflowForecastDict | None = None,
     months_data: list[MonthDataDict] | None = None,
 ) -> ChartDataDict:
@@ -774,6 +775,7 @@ def _build_single_card_month(
     receipts_dict: dict[date, dict[int, Decimal]],
     card: Account,
     account_service: AccountServiceProtocol,
+    *,
     now: datetime,
 ) -> tuple[CardMonthDict, Decimal]:
     """Build data for single card month.
@@ -941,7 +943,7 @@ def _card_months_block(
             receipts_dict,
             card,
             account_service,
-            current,
+            now=current,
         )
         month_data['cash_debt'] = cash_by_month.get(month_date, Decimal(0))
         months.append(month_data)

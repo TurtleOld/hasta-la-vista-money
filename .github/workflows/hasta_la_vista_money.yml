@@ -27,7 +27,7 @@ jobs:
       - name: Install ruff
         uses: astral-sh/ruff-action@d7f6ad639a4c5114cf48e4459cc6fad582915895
         with:
-          version: '0.15.4'
+          version: '0.17.7'
 
       - name: Install reviewdog
         uses: reviewdog/action-setup@d8a7baabd7f3e8544ee4dbde3ee41d0011c3a93f
@@ -109,7 +109,7 @@ jobs:
         if: matrix.python-version == '3.12'
         uses: astral-sh/ruff-action@d7f6ad639a4c5114cf48e4459cc6fad582915895
         with:
-          version: "0.15.4"
+          version: "0.17.7"
 
       - name: Run ruff check
         if: matrix.python-version == '3.12'
