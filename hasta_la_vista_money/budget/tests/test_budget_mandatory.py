@@ -327,6 +327,32 @@ class BudgetMandatoryServiceTest(TestCase):
             data['expense_plan'],
         )
 
+    def test_mixed_branch_parent_row_shows_direct_avg_3m(self) -> None:
+        self.child.is_mandatory = True
+        self.child.save(update_fields=['is_mandatory'])
+        for month in (
+            date(2025, 11, 1),
+            date(2025, 12, 1),
+            date(2026, 1, 1),
+        ):
+            self._expense(self.root, '200.00', month)
+            self._expense(self.child, '100.00', month)
+
+        data = self._month_budget()
+
+        parent = next(
+            node
+            for node in data['flexible_categories']
+            if node['category_id'] == self.root.pk
+        )
+        child_node = next(
+            node
+            for node in data['mandatory_categories']
+            if node['category_id'] == self.child.pk
+        )
+        self.assertEqual(parent['avg_3m'], Decimal('200.00'))
+        self.assertEqual(child_node['avg_3m'], Decimal('100.00'))
+
     def test_can_toggle_flag_only_for_own_categories(self) -> None:
         member = User.objects.create_user(
             username='mandatory-foreign',
