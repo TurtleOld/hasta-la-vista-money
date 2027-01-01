@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Hasta La Vista Money\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2027-01-01 12:22+0300\n"
+"POT-Creation-Date: 2027-01-01 12:25+0300\n"
 "PO-Revision-Date: 2026-12-05 11:06+0300\n"
 "Last-Translator: \n"
 "Language-Team: English\n"
@@ -111,73 +111,79 @@ msgstr "Tokens updated successfully"
 msgid "Невалидный или истёкший refresh токен"
 msgstr "Invalid or expired refresh token"
 
-#: hasta_la_vista_money/budget/apis.py:166
+#: hasta_la_vista_money/budget/apis.py:119
+#: hasta_la_vista_money/budget/apis.py:176
 msgid "Некорректный формат данных запроса."
 msgstr "Invalid request data format."
 
-#: hasta_la_vista_money/budget/apis.py:179
+#: hasta_la_vista_money/budget/apis.py:189
 msgid ""
 "Некорректный формат месяца. Ожидается ISO-формат (YYYY-MM или YYYY-MM-DD)."
 msgstr "Invalid month format. Expected ISO format (YYYY-MM or YYYY-MM-DD)."
 
-#: hasta_la_vista_money/budget/apis.py:190
+#: hasta_la_vista_money/budget/apis.py:200
 msgid "Некорректный источник заполнения."
 msgstr "Invalid autofill source."
 
-#: hasta_la_vista_money/budget/apis.py:199
+#: hasta_la_vista_money/budget/apis.py:209
 msgid "Некорректный режим заполнения."
 msgstr "Invalid autofill mode."
 
-#: hasta_la_vista_money/budget/apis.py:209
+#: hasta_la_vista_money/budget/apis.py:219
 msgid "Некорректный месяц для выбранного источника."
 msgstr "Invalid month for the selected source."
 
-#: hasta_la_vista_money/budget/apis.py:222
+#: hasta_la_vista_money/budget/apis.py:232
 msgid "Некорректная область бюджета."
 msgstr "Invalid budget scope."
 
-#: hasta_la_vista_money/budget/apis.py:231
+#: hasta_la_vista_money/budget/apis.py:241
 msgid "Некорректное значение group_id."
 msgstr "Invalid group_id value."
 
-#: hasta_la_vista_money/budget/apis.py:237
+#: hasta_la_vista_money/budget/apis.py:247
 msgid "Группа не разрешена для личного бюджета."
 msgstr "Group is not allowed for personal budget."
 
-#: hasta_la_vista_money/budget/apis.py:245
+#: hasta_la_vista_money/budget/apis.py:255
 #: hasta_la_vista_money/budget/views.py:192
 msgid "Группа не найдена или недоступна."
 msgstr "Group was not found or is unavailable."
 
-#: hasta_la_vista_money/budget/apis.py:249
+#: hasta_la_vista_money/budget/apis.py:259
 #: hasta_la_vista_money/budget/services/budget.py:1144
 #: hasta_la_vista_money/budget/views.py:122
 #: hasta_la_vista_money/notifications/services/telegram_webhook_service.py:1019
 msgid "Семейная группа недоступна."
 msgstr "Family group is not available."
 
-#: hasta_la_vista_money/budget/apis.py:252
+#: hasta_la_vista_money/budget/apis.py:262
 msgid "Выберите семейную группу."
 msgstr "Select a family group."
 
-#: hasta_la_vista_money/budget/apis.py:315
+#: hasta_la_vista_money/budget/apis.py:325
 #: hasta_la_vista_money/budget/templates/budget/partials/_autofill_dialog.html:59
 msgid "В источнике нет данных для заполнения."
 msgstr "The source has no data to fill."
 
-#: hasta_la_vista_money/budget/apis.py:317
+#: hasta_la_vista_money/budget/apis.py:327
 #: hasta_la_vista_money/budget/templates/budget/partials/_autofill_dialog.html:61
 msgid "Все бюджеты уже заполнены."
 msgstr "All budgets are already filled."
 
-#: hasta_la_vista_money/budget/apis.py:319
+#: hasta_la_vista_money/budget/apis.py:329
 #, python-format
 msgid "Заполнено категорий: %(count)d."
 msgstr "Categories filled: %(count)d."
 
-#: hasta_la_vista_money/budget/apis.py:322
+#: hasta_la_vista_money/budget/apis.py:332
 msgid "Общий потолок заполнен."
 msgstr "Overall ceiling filled."
+
+#: hasta_la_vista_money/budget/apis.py:790
+#: hasta_la_vista_money/notifications/services/telegram_quick_entry_service.py:627
+msgid "Категория не найдена."
+msgstr "Category not found."
 
 #: hasta_la_vista_money/budget/models.py:27
 #: hasta_la_vista_money/deposits/forms.py:348
@@ -8674,10 +8680,6 @@ msgstr "Transaction is older than 24 hours and cannot be modified."
 #: hasta_la_vista_money/notifications/services/telegram_quick_entry_service.py:605
 msgid "Выберите новую категорию:"
 msgstr "Choose a new category:"
-
-#: hasta_la_vista_money/notifications/services/telegram_quick_entry_service.py:627
-msgid "Категория не найдена."
-msgstr "Category not found."
 
 #: hasta_la_vista_money/notifications/services/telegram_quick_entry_service.py:661
 msgid "Категория обновлена."

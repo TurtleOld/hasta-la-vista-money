@@ -674,3 +674,113 @@ test('cancelled OOB swap syncs hx-confirm and keeps active input', () => {
   assert.equal(globalThis.document.activeElement, input);
   globalThis.document.activeElement = null;
 });
+
+test('mandatory toggle keeps pending limit edit in refreshed workspace', () => {
+  const row = makeBudgetForm();
+  row.form.setAttribute('id', 'budget-row-form-7');
+  row.input.setAttribute('id', 'budget-row-input-7');
+  row.input.value = '1 500';
+  emit('input', { target: row.input });
+  assert.equal(row.input.dataset.budgetDirty, '1');
+
+  const workspace = new FakeElement();
+  workspace.setAttribute('id', 'budget-month-workspace');
+  workspace.querySelectorAll = (selector) =>
+    selector === 'input[data-budget-dirty="1"]' ? [row.input] : [];
+  emit('htmx:beforeSwap', {
+    detail: { target: workspace, shouldSwap: true },
+  });
+
+  const moved = new FakeElement();
+  moved.setAttribute('id', 'budget-row-input-7');
+  const originalGetElementById = globalThis.document.getElementById;
+  globalThis.document.getElementById = (id) =>
+    id === 'budget-row-input-7' ? moved : null;
+
+  emit('htmx:afterSettle', { detail: { target: workspace } });
+
+  assert.equal(moved.value, '1 500');
+  assert.equal(moved.dataset.budgetDirty, '1');
+  assert.equal(moved.dataset.budgetEditRev, '1');
+  assert.equal(moved.dispatchedEvents.length, 1);
+  assert.equal(moved.dispatchedEvents[0].type, 'change');
+  globalThis.document.getElementById = originalGetElementById;
+});
+
+test('second sequential save does not recarry stale value into zeroed field', () => {
+  const row = makeBudgetForm();
+  row.form.setAttribute('id', 'budget-row-form-2');
+  row.input.setAttribute('id', 'budget-row-input-2');
+  row.input.value = '1000';
+  emit('input', { target: row.input });
+  emit('change', { target: row.input });
+  emit('htmx:beforeRequest', {
+    detail: { elt: row.form },
+    target: row.form,
+  });
+  assert.equal(row.input.dataset.budgetSubmittedRev, '1');
+
+  emit('input', { target: row.input });
+  assert.equal(row.input.dataset.budgetEditRev, '2');
+
+  const oldList = new FakeElement();
+  oldList.id = 'budget-expense-list';
+  oldList.setAttribute('id', 'budget-expense-list');
+  oldList.querySelectorAll = (selector) =>
+    selector === 'input[data-budget-dirty="1"]' ? [row.input] : [];
+  globalThis.document.activeElement = new FakeElement();
+
+  const firstIncoming = makeBudgetForm();
+  firstIncoming.input.setAttribute('id', 'budget-row-input-2');
+  firstIncoming.input.value = '';
+  emit('htmx:oobBeforeSwap', {
+    detail: {
+      shouldSwap: true,
+      target: oldList,
+      fragment: {
+        querySelector: (selector) =>
+          selector === '#budget-row-input-2' ? firstIncoming.input : null,
+      },
+    },
+  });
+  assert.equal(firstIncoming.input.value, '1000');
+  assert.equal(firstIncoming.input.dataset.budgetDirty, '1');
+  assert.equal(firstIncoming.input.dataset.budgetEditRev, '2');
+  assert.equal(firstIncoming.input.dataset.budgetSubmittedRev, '1');
+
+  const saveForm = new FakeElement({
+    [BUDGET_FORM_SELECTOR]: true,
+    form: true,
+  });
+  saveForm.querySelectorAll = (selector) =>
+    selector === 'input' ? [firstIncoming.input] : [];
+  emit('htmx:beforeRequest', {
+    detail: { elt: saveForm },
+    target: saveForm,
+  });
+  assert.equal(firstIncoming.input.dataset.budgetSubmittedRev, '2');
+
+  const staleList = new FakeElement();
+  staleList.id = 'budget-expense-list';
+  staleList.setAttribute('id', 'budget-expense-list');
+  staleList.querySelectorAll = (selector) =>
+    selector === 'input[data-budget-dirty="1"]' ? [firstIncoming.input] : [];
+
+  const secondIncoming = makeBudgetForm();
+  secondIncoming.input.setAttribute('id', 'budget-row-input-2');
+  secondIncoming.input.value = '';
+  emit('htmx:oobBeforeSwap', {
+    detail: {
+      shouldSwap: true,
+      target: staleList,
+      fragment: {
+        querySelector: (selector) =>
+          selector === '#budget-row-input-2' ? secondIncoming.input : null,
+      },
+    },
+  });
+
+  assert.equal(secondIncoming.input.value, '');
+  assert.equal(secondIncoming.input.dataset.budgetDirty, undefined);
+  globalThis.document.activeElement = null;
+});

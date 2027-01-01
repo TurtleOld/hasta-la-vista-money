@@ -1,7 +1,9 @@
 """Tests for the mandatory flag on categories."""
 
 from django.contrib.auth import get_user_model
+from django.db import connection
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from config.containers import ApplicationContainer
@@ -219,3 +221,38 @@ class CategoryMandatoryFormTest(TestCase):
         self.assertTrue(update_form.is_valid(), msg=update_form.errors)
         updated = service.update_category(self.user, created, update_form)
         self.assertFalse(updated.is_mandatory)
+
+    def test_update_view_persists_mandatory_through_locked_service(
+        self,
+    ) -> None:
+        category = Category.objects.create(
+            user=self.user,
+            name='Rent',
+            type=TransactionType.EXPENSE,
+        )
+
+        with CaptureQueriesContext(connection) as queries:
+            response = self.client.post(
+                reverse('transactions:update_category', args=[category.pk]),
+                data={
+                    'name': 'Rent',
+                    'type': TransactionType.EXPENSE,
+                    'parent_category': '',
+                    'is_mandatory': 'on',
+                },
+            )
+
+        self.assertRedirects(
+            response,
+            reverse('finances_categories'),
+            fetch_redirect_response=False,
+        )
+        sqls = [query['sql'] for query in queries]
+        self.assertTrue(
+            any(
+                'FOR UPDATE' in sql.upper() and '"users_user"' in sql
+                for sql in sqls
+            ),
+        )
+        category.refresh_from_db()
+        self.assertTrue(category.is_mandatory)

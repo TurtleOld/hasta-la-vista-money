@@ -801,3 +801,26 @@ class ToggleMandatoryAPITest(TestCase):
         self.assertEqual(response.status_code, 400)
         self.expense.refresh_from_db()
         self.assertFalse(self.expense.is_mandatory)
+
+
+class BudgetAPIInvalidBodyTest(TestCase):
+    def setUp(self) -> None:
+        self.user = User.objects.create_user(
+            username='budget-invalid-body-user',
+            password='pass',  # nosec B106: test-only password
+        )
+        self.client.force_login(self.user)
+
+    def test_json_array_body_returns_400_for_write_endpoints(self) -> None:
+        for url_name in (
+            'budget:save_planning',
+            'budget:save_limit',
+            'budget:toggle_mandatory',
+        ):
+            with self.subTest(url_name=url_name):
+                response = self.client.post(
+                    reverse(url_name),
+                    data='[]',
+                    content_type='application/json',
+                )
+                self.assertEqual(response.status_code, 400)

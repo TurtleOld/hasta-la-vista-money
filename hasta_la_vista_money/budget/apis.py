@@ -112,6 +112,16 @@ def _clean_category_id(value: object, *, required: bool) -> int | None:
     return category_id
 
 
+def _request_data(request: Request) -> Mapping[str, Any]:
+    data = request.data
+    if not isinstance(data, Mapping):
+        raise ValidationError(
+            detail=_('Некорректный формат данных запроса.'),
+            code='invalid_request_data',
+        )
+    return data
+
+
 def _budget_amount_error(
     request: Request,
     field: str,
@@ -398,6 +408,7 @@ class SavePlanningAPIView(APIView, UserAuthMixin, FormErrorHandlingMixin):
         """
         request_with_container = cast('RequestWithContainer', request)
         user = cast('User', request.user)
+        data = _request_data(request)
         budget_scope, scope_users, _choices, _selected_group_id = (
             _resolve_budget_scope(
                 user,
@@ -411,7 +422,7 @@ class SavePlanningAPIView(APIView, UserAuthMixin, FormErrorHandlingMixin):
             return _budget_validation_error_response(e)
 
         try:
-            month = date.fromisoformat(request.data['month'])
+            month = date.fromisoformat(data['month'])
         except (ValueError, KeyError) as e:
             raise ValidationError(
                 detail='Invalid month format. Expected ISO format (YYYY-MM-DD)',
@@ -420,15 +431,15 @@ class SavePlanningAPIView(APIView, UserAuthMixin, FormErrorHandlingMixin):
 
         try:
             amount = _clean_budget_amount(
-                request.data.get('amount'),
+                data.get('amount'),
                 required=False,
             )
         except FormValidationError as e:
             return _budget_amount_error(request, 'amount', e)
 
-        type_ = request.data.get('type')
+        type_ = data.get('type')
         category_id = _clean_category_id(
-            request.data.get('category_id'),
+            data.get('category_id'),
             required=True,
         )
         budget_service = (
@@ -517,6 +528,7 @@ class SaveBudgetLimitAPIView(APIView, UserAuthMixin, FormErrorHandlingMixin):
         **kwargs: Any,
     ) -> Response | Any:
         user = cast('User', request.user)
+        data = _request_data(request)
         budget_scope, scope_users, _choices, selected_group_id = (
             _resolve_budget_scope(
                 user,
@@ -524,7 +536,7 @@ class SaveBudgetLimitAPIView(APIView, UserAuthMixin, FormErrorHandlingMixin):
             )
         )
 
-        month = parse_budget_month(request.data.get('month'))
+        month = parse_budget_month(data.get('month'))
         if month is None:
             raise ValidationError(
                 detail=(
@@ -536,18 +548,18 @@ class SaveBudgetLimitAPIView(APIView, UserAuthMixin, FormErrorHandlingMixin):
 
         try:
             amount_limit = _clean_budget_amount(
-                request.data.get('amount_limit'),
+                data.get('amount_limit'),
             )
         except FormValidationError as e:
             return _budget_amount_error(request, 'amount_limit', e)
 
         category_id = _clean_category_id(
-            request.data.get('category_id'),
+            data.get('category_id'),
             required=False,
         )
 
         try:
-            alert_threshold = int(request.data.get('alert_threshold') or 80)
+            alert_threshold = int(data.get('alert_threshold') or 80)
         except (TypeError, ValueError) as e:
             raise ValidationError(
                 detail='Invalid alert_threshold value',
@@ -717,8 +729,9 @@ class ToggleMandatoryAPIView(APIView, UserAuthMixin, FormErrorHandlingMixin):
         **kwargs: Any,
     ) -> Response | Any:
         user = cast('User', request.user)
+        data = _request_data(request)
         category_id = _clean_category_id(
-            request.data.get('category_id'),
+            data.get('category_id'),
             required=True,
         )
         category = get_object_or_404(Category, pk=category_id, user=user)
@@ -734,7 +747,7 @@ class ToggleMandatoryAPIView(APIView, UserAuthMixin, FormErrorHandlingMixin):
             | None
         ) = None
         if _is_htmx_request(request):
-            month = parse_budget_month(request.data.get('month'))
+            month = parse_budget_month(data.get('month'))
             if month is None:
                 raise ValidationError(
                     detail=(
@@ -773,6 +786,8 @@ class ToggleMandatoryAPIView(APIView, UserAuthMixin, FormErrorHandlingMixin):
             category = category_service.toggle_mandatory(user, category)
         except FormValidationError as e:
             return _budget_validation_error_response(e)
+        except Category.DoesNotExist as exc:
+            raise Http404(_('Категория не найдена.')) from exc
 
         if workspace_context is not None:
             (

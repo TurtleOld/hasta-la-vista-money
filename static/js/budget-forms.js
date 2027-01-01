@@ -66,6 +66,15 @@
         }
     }
 
+    function hasPendingEdit(input) {
+        if (!input || !input.dataset) return false;
+        if (input.dataset.budgetDirty !== '1') return false;
+        return (
+            (input.dataset.budgetEditRev || '') !==
+            (input.dataset.budgetSubmittedRev || '')
+        );
+    }
+
     function clearFormDirty(form) {
         for (const input of formInputs(form)) {
             if (!input.dataset) continue;
@@ -238,6 +247,7 @@
         for (const input of target.querySelectorAll(
             'input[data-budget-dirty="1"]',
         )) {
+            if (!hasPendingEdit(input)) continue;
             const destination = incomingField(fragment, input);
             copyDirtyFieldState(input, destination);
             if (
@@ -248,6 +258,67 @@
             }
         }
     }
+
+    let pendingWorkspaceDrafts = null;
+
+    function isWorkspaceTarget(element) {
+        if (!element) return false;
+        if (element.id === 'budget-month-workspace') return true;
+        return Boolean(
+            typeof element.getAttribute === 'function' &&
+                element.getAttribute('id') === 'budget-month-workspace',
+        );
+    }
+
+    function snapshotWorkspaceDrafts(root) {
+        const drafts = [];
+        if (!root || typeof root.querySelectorAll !== 'function') {
+            return drafts;
+        }
+        for (const input of root.querySelectorAll(
+            'input[data-budget-dirty="1"]',
+        )) {
+            if (!hasPendingEdit(input)) continue;
+            const id = focusedElementId(input);
+            if (!id) continue;
+            drafts.push({
+                id,
+                value: input.value,
+                editRev: input.dataset.budgetEditRev,
+                submittedRev: input.dataset.budgetSubmittedRev,
+            });
+        }
+        return drafts;
+    }
+
+    function restoreWorkspaceDrafts() {
+        if (!pendingWorkspaceDrafts) return;
+        const drafts = pendingWorkspaceDrafts;
+        pendingWorkspaceDrafts = null;
+        if (typeof document.getElementById !== 'function') return;
+        for (const draft of drafts) {
+            const input = document.getElementById(draft.id);
+            if (!input || !input.dataset) continue;
+            input.value = draft.value;
+            input.dataset.budgetDirty = '1';
+            if (draft.editRev !== undefined) {
+                input.dataset.budgetEditRev = draft.editRev;
+            }
+            if (draft.submittedRev !== undefined) {
+                input.dataset.budgetSubmittedRev = draft.submittedRev;
+            }
+            if (typeof input.dispatchEvent === 'function') {
+                input.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+        }
+    }
+
+    document.addEventListener('htmx:beforeSwap', (event) => {
+        const detail = event.detail;
+        if (!detail || !isWorkspaceTarget(detail.target)) return;
+        const drafts = snapshotWorkspaceDrafts(detail.target);
+        if (drafts.length) pendingWorkspaceDrafts = drafts;
+    });
 
     let pendingExpenseListFocusId = null;
 
@@ -316,7 +387,13 @@
     }
 
     document.addEventListener('htmx:afterSettle', () => {
-        if (!expenseListSwapped && !pendingExpenseListFocusId) return;
+        if (
+            !expenseListSwapped &&
+            !pendingExpenseListFocusId &&
+            !pendingWorkspaceDrafts
+        ) {
+            return;
+        }
         if (expenseListSwapped) {
             expenseListSwapped = false;
             if (typeof document.getElementById === 'function') {
@@ -335,6 +412,7 @@
                 }
             }
         }
+        restoreWorkspaceDrafts();
         if (!pendingExpenseListFocusId) return;
         const focusId = pendingExpenseListFocusId;
         pendingExpenseListFocusId = null;
