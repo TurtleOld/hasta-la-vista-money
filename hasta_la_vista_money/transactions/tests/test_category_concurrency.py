@@ -153,6 +153,23 @@ class CategoryReparentingLockValidationTest(TestCase):
         branch.refresh_from_db()
         self.assertIsNone(branch.parent_category_id)
 
+    def test_toggle_mandatory_locks_single_category_row(self) -> None:
+        category = Category.objects.create(
+            user=self.user,
+            name='Категория переключателя',
+            type=TransactionType.EXPENSE,
+        )
+        with CaptureQueriesContext(connection) as queries:
+            self.service.toggle_mandatory(self.user, category)
+        lock_sqls = [
+            query['sql']
+            for query in queries
+            if 'FOR UPDATE' in query['sql'].upper()
+        ]
+        self.assertEqual(len(lock_sqls), 1)
+        self.assertIn('"transactions_category"', lock_sqls[0])
+        self.assertNotIn('"users_user"', lock_sqls[0])
+
     def test_update_revalidates_cycle_under_lock(self) -> None:
         category = Category.objects.create(
             user=self.user,
@@ -312,3 +329,51 @@ class ConcurrentCategoryReparentingTest(TransactionTestCase):
         ).exists()
         self.assertTrue(moved or child_created)
         self.assertFalse(moved and child_created)
+
+
+class ConcurrentCategoryMandatoryToggleTest(TransactionTestCase):
+    def setUp(self) -> None:
+        self.user = User.objects.create_user(
+            username='concurrent-mandatory-user',
+            password='pass',  # nosec B106: test-only password
+        )
+        self.category = Category.objects.create(
+            user=self.user,
+            name='Обязательная категория',
+            type=TransactionType.EXPENSE,
+        )
+
+    def test_concurrent_toggle_flips_flag_twice(self) -> None:
+        if connection.vendor != 'postgresql':
+            self.skipTest('PostgreSQL row locks are required')
+        barrier = threading.Barrier(2, timeout=10)
+        results: list[bool | None] = [None, None]
+        errors: list[BaseException | None] = [None, None]
+
+        def toggle(index: int) -> None:
+            try:
+                category = Category.objects.get(pk=self.category.pk)
+                barrier.wait(timeout=10)
+                updated = CategoryService(
+                    category_repository=CategoryRepository(),
+                ).toggle_mandatory(self.user, category)
+                results[index] = updated.is_mandatory
+            except BaseException as error:
+                errors[index] = error
+            finally:
+                connections.close_all()
+
+        threads = [
+            threading.Thread(target=toggle, args=(index,)) for index in range(2)
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=15)
+        self.assertEqual(errors, [None, None])
+        self.assertEqual(
+            sorted(bool(value) for value in results),
+            [False, True],
+        )
+        self.category.refresh_from_db()
+        self.assertFalse(self.category.is_mandatory)

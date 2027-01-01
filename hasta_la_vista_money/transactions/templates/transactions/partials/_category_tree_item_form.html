@@ -30,6 +30,12 @@
             {% if form.parent_category.errors %}
                 <span class="finance-category-inline-error">{{ form.parent_category.errors|join:', ' }}</span>
             {% endif %}
+            {% if form.is_mandatory %}
+                <label class="finance-category-mandatory">
+                    {{ form.is_mandatory }}
+                    <span>{{ form.is_mandatory.label }}</span>
+                </label>
+            {% endif %}
             {{ form.non_field_errors }}
         </div>
         <div class="finance-category-actions">

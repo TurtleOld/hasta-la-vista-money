@@ -66,6 +66,15 @@
         }
     }
 
+    function hasPendingEdit(input) {
+        if (!input || !input.dataset) return false;
+        if (input.dataset.budgetDirty !== '1') return false;
+        return (
+            (input.dataset.budgetEditRev || '') !==
+            (input.dataset.budgetSubmittedRev || '')
+        );
+    }
+
     function clearFormDirty(form) {
         for (const input of formInputs(form)) {
             if (!input.dataset) continue;
@@ -190,9 +199,26 @@
         }
     });
 
+    const inFlightFieldIds = new Set();
+
+    function markFieldsInFlight(form) {
+        for (const input of formInputs(form)) {
+            const id = focusedElementId(input);
+            if (id) inFlightFieldIds.add(id);
+        }
+    }
+
+    function clearFieldsInFlight(form) {
+        for (const input of formInputs(form)) {
+            const id = focusedElementId(input);
+            if (id) inFlightFieldIds.delete(id);
+        }
+    }
+
     document.addEventListener('htmx:beforeRequest', (event) => {
         const form = requestForm(event);
         snapshotSubmittedRevisions(form);
+        markFieldsInFlight(form);
         for (const input of formInputs(form)) {
             if (input.dataset) delete input.dataset.budgetPendingChange;
         }
@@ -200,8 +226,11 @@
 
     document.addEventListener('htmx:afterRequest', (event) => {
         const detail = event.detail;
-        if (!detail || detail.successful !== true) return;
-        clearFormDirty(requestForm(event));
+        if (!detail) return;
+        const form = requestForm(event);
+        clearFieldsInFlight(form);
+        if (detail.successful !== true) return;
+        clearFormDirty(form);
     });
 
     function copyDirtyFieldState(source, destination) {
@@ -238,6 +267,7 @@
         for (const input of target.querySelectorAll(
             'input[data-budget-dirty="1"]',
         )) {
+            if (!hasPendingEdit(input)) continue;
             const destination = incomingField(fragment, input);
             copyDirtyFieldState(input, destination);
             if (
@@ -249,6 +279,87 @@
         }
     }
 
+    let pendingWorkspaceDrafts = null;
+
+    function isWorkspaceTarget(element) {
+        if (!element) return false;
+        if (element.id === 'budget-month-workspace') return true;
+        return Boolean(
+            typeof element.getAttribute === 'function' &&
+                element.getAttribute('id') === 'budget-month-workspace',
+        );
+    }
+
+    function snapshotWorkspaceDrafts(root) {
+        const drafts = [];
+        if (!root || typeof root.querySelectorAll !== 'function') {
+            return drafts;
+        }
+        for (const input of root.querySelectorAll(
+            'input[data-budget-dirty="1"]',
+        )) {
+            const id = focusedElementId(input);
+            if (!id) continue;
+            if (!hasPendingEdit(input) && !inFlightFieldIds.has(id)) {
+                continue;
+            }
+            drafts.push({
+                id,
+                value: input.value,
+                editRev: input.dataset.budgetEditRev,
+                submittedRev: input.dataset.budgetSubmittedRev,
+            });
+        }
+        return drafts;
+    }
+
+    function restoreWorkspaceDrafts() {
+        if (!pendingWorkspaceDrafts) return;
+        const drafts = pendingWorkspaceDrafts;
+        pendingWorkspaceDrafts = null;
+        if (typeof document.getElementById !== 'function') return;
+        for (const draft of drafts) {
+            const input = document.getElementById(draft.id);
+            if (!input || !input.dataset) continue;
+            input.value = draft.value;
+            input.dataset.budgetDirty = '1';
+            let editRev = draft.editRev;
+            if (
+                draft.submittedRev !== undefined &&
+                (editRev || '') === (draft.submittedRev || '')
+            ) {
+                editRev = String((Number(editRev) || 0) + 1);
+            }
+            if (editRev !== undefined) {
+                input.dataset.budgetEditRev = editRev;
+            }
+            if (draft.submittedRev !== undefined) {
+                input.dataset.budgetSubmittedRev = draft.submittedRev;
+            }
+            if (typeof input.dispatchEvent === 'function') {
+                input.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+        }
+    }
+
+    document.addEventListener('htmx:beforeSwap', (event) => {
+        const detail = event.detail;
+        if (!detail || !isWorkspaceTarget(detail.target)) return;
+        const drafts = snapshotWorkspaceDrafts(detail.target);
+        if (drafts.length) pendingWorkspaceDrafts = drafts;
+    });
+
+    let pendingExpenseListFocusId = null;
+
+    function focusedElementId(element) {
+        if (!element) return null;
+        if (typeof element.getAttribute === 'function') {
+            const id = element.getAttribute('id');
+            if (id) return id;
+        }
+        return element.id || null;
+    }
+
     document.addEventListener('htmx:oobBeforeSwap', (event) => {
         const detail = event.detail;
         if (!detail) return;
@@ -256,6 +367,13 @@
         if (!target) return;
         if (!isProtectedOobTarget(target)) {
             if (target.id === 'budget-expense-list') {
+                const active = document.activeElement;
+                pendingExpenseListFocusId =
+                    active &&
+                    typeof target.contains === 'function' &&
+                    target.contains(active)
+                        ? focusedElementId(active)
+                        : null;
                 carryDirtyFieldState(target, detail.fragment);
             }
             return;
@@ -282,19 +400,56 @@
         expenseListSwapped = true;
     });
 
-    document.addEventListener('htmx:afterSettle', () => {
-        if (!expenseListSwapped) return;
-        expenseListSwapped = false;
-        if (typeof document.getElementById !== 'function') return;
-        const list = document.getElementById('budget-expense-list');
-        if (!list || typeof list.querySelectorAll !== 'function') return;
-        for (const input of list.querySelectorAll(
-            'input[data-budget-resend="1"]',
-        )) {
-            delete input.dataset.budgetResend;
-            if (typeof input.dispatchEvent === 'function') {
-                input.dispatchEvent(new Event('change', { bubbles: true }));
+    function openContainingDetails(element) {
+        let parent = element ? element.parentElement : null;
+        while (parent) {
+            if (
+                (parent.tagName &&
+                    String(parent.tagName).toLowerCase() === 'details') ||
+                (typeof parent.matches === 'function' &&
+                    parent.matches('details'))
+            ) {
+                parent.open = true;
             }
+            parent = parent.parentElement;
+        }
+    }
+
+    document.addEventListener('htmx:afterSettle', () => {
+        if (
+            !expenseListSwapped &&
+            !pendingExpenseListFocusId &&
+            !pendingWorkspaceDrafts
+        ) {
+            return;
+        }
+        if (expenseListSwapped) {
+            expenseListSwapped = false;
+            if (typeof document.getElementById === 'function') {
+                const list = document.getElementById('budget-expense-list');
+                if (list && typeof list.querySelectorAll === 'function') {
+                    for (const input of list.querySelectorAll(
+                        'input[data-budget-resend="1"]',
+                    )) {
+                        delete input.dataset.budgetResend;
+                        if (typeof input.dispatchEvent === 'function') {
+                            input.dispatchEvent(
+                                new Event('change', { bubbles: true }),
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        restoreWorkspaceDrafts();
+        if (!pendingExpenseListFocusId) return;
+        const focusId = pendingExpenseListFocusId;
+        pendingExpenseListFocusId = null;
+        if (typeof document.getElementById !== 'function') return;
+        const target = document.getElementById(focusId);
+        if (target && typeof target.focus === 'function') {
+            openContainingDetails(target);
+            target.focus();
         }
     });
 

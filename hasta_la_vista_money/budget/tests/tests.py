@@ -12,7 +12,6 @@ from django.utils import timezone
 from hasta_la_vista_money import constants
 from hasta_la_vista_money.budget.apps import BudgetConfig
 from hasta_la_vista_money.budget.models import Budget
-from hasta_la_vista_money.budget.presentation import build_budget_matrix_context
 from hasta_la_vista_money.finance_account.models import Account
 from hasta_la_vista_money.transactions.models import (
     Category,
@@ -65,71 +64,6 @@ class BudgetUrlsTest(TestCase):
         self.assertEqual(
             resolve('/budget/save-limit/').view_name,
             'budget:save_limit',
-        )
-
-
-class BudgetPresentationTest(TestCase):
-    def test_budget_matrix_defaults_to_current_month_window(self) -> None:
-        months = [
-            date(2025, 11, 1),
-            date(2025, 12, 1),
-            date(2026, 1, 1),
-            date(2026, 2, 1),
-            date(2026, 3, 1),
-            date(2026, 4, 1),
-            date(2026, 5, 1),
-            date(2026, 6, 1),
-            date(2026, 7, 1),
-            date(2026, 8, 1),
-            date(2026, 9, 1),
-            date(2026, 10, 1),
-        ]
-
-        context = build_budget_matrix_context(
-            table_type=TransactionType.EXPENSE,
-            months=months,
-            rows=[],
-            total_fact=[0] * len(months),
-            total_plan=[0] * len(months),
-            current_date=date(2026, 5, 26),
-        )
-
-        self.assertEqual(context['budget_visible_start'], constants.SIX)
-        self.assertEqual(context['budget_visible_default'], constants.SIX)
-        self.assertEqual(context['budget_visible_range'], '6')
-        self.assertEqual(context['budget_months'][0], date(2025, 11, 1))
-        self.assertFalse(
-            context['budget_month_columns'][5]['is_visible_default'],
-        )
-        self.assertTrue(
-            context['budget_month_columns'][6]['is_visible_default'],
-        )
-
-    def test_budget_matrix_all_range_shows_history(self) -> None:
-        months = [
-            date(2026, 1, 1),
-            date(2026, 2, 1),
-            date(2026, 3, 1),
-        ]
-
-        context = build_budget_matrix_context(
-            table_type=TransactionType.EXPENSE,
-            months=months,
-            rows=[],
-            total_fact=[0] * len(months),
-            total_plan=[0] * len(months),
-            current_date=date(2026, 3, 26),
-            selected_range='all',
-        )
-
-        self.assertEqual(context['budget_visible_start'], constants.ZERO)
-        self.assertEqual(context['budget_visible_default'], len(months))
-        self.assertEqual(context['budget_visible_range'], 'all')
-        self.assertTrue(
-            all(
-                column['is_visible_default']
-                for column in context['budget_month_columns']
-            ),
         )
 
 

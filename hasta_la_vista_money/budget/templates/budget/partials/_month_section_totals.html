@@ -1,0 +1,4 @@
+{% load comma %}
+
+<span id="budget-section-totals-mandatory" class="budget-section-totals" hx-swap-oob="true">{{ month_budget.mandatory_fact|comma }} / {{ month_budget.mandatory_plan|comma }} {{ analytics_currency.currency }}</span>
+<span id="budget-section-totals-flexible" class="budget-section-totals" hx-swap-oob="true">{{ month_budget.flexible_fact|comma }} / {{ month_budget.flexible_plan|comma }} {{ analytics_currency.currency }}</span>

@@ -540,6 +540,89 @@ def _split_empty_expense_categories(
     return active, empty
 
 
+SectionNodeKey = tuple[str, int | None]
+ExpenseSectionSignature = tuple[
+    tuple[SectionNodeKey, ...],
+    tuple[SectionNodeKey, ...],
+    tuple[SectionNodeKey, ...],
+    tuple[SectionNodeKey, ...],
+]
+
+
+def _month_expense_section_context(
+    month_budget: MonthBudgetDict,
+) -> dict[str, Any]:
+    mandatory_active, mandatory_empty = _split_empty_expense_categories(
+        month_budget['mandatory_categories'],
+    )
+    flexible_active, flexible_empty = _split_empty_expense_categories(
+        month_budget['flexible_categories'],
+    )
+    return {
+        'mandatory_categories_active': mandatory_active,
+        'mandatory_categories_empty': mandatory_empty,
+        'flexible_categories_active': flexible_active,
+        'flexible_categories_empty': flexible_empty,
+    }
+
+
+def _section_node_keys(
+    nodes: list[MonthBudgetCategoryDict],
+) -> tuple[SectionNodeKey, ...]:
+    return tuple(
+        ('other', node['parent_id'])
+        if node['is_other']
+        else ('category', node['category_id'])
+        for node in nodes
+    )
+
+
+def expense_section_signature(
+    month_budget: MonthBudgetDict,
+) -> ExpenseSectionSignature:
+    mandatory_active, mandatory_empty = _split_empty_expense_categories(
+        month_budget['mandatory_categories'],
+    )
+    flexible_active, flexible_empty = _split_empty_expense_categories(
+        month_budget['flexible_categories'],
+    )
+    return (
+        _section_node_keys(mandatory_active),
+        _section_node_keys(mandatory_empty),
+        _section_node_keys(flexible_active),
+        _section_node_keys(flexible_empty),
+    )
+
+
+def expense_section_signature_for_request(
+    request: Any,
+    *,
+    user: User,
+    selected_month: date,
+    currency: str,
+    budget_scope: str,
+    scope_users: list[User],
+    selected_group: Group | None,
+) -> ExpenseSectionSignature:
+    request_with_container = cast('RequestWithContainer', request)
+    month_users, _owner, _choices = _resolve_owner_filter(
+        request,
+        user,
+        budget_scope,
+        scope_users,
+    )
+    service = request_with_container.container.budget.budget_service()
+    month_budget = service.get_month_budget(
+        user=user,
+        month=selected_month,
+        currency=currency,
+        users=month_users,
+        group=selected_group,
+        family_scope=budget_scope == 'family',
+    )
+    return expense_section_signature(month_budget)
+
+
 def month_workspace_context(
     request: Any,
     *,
@@ -569,9 +652,6 @@ def month_workspace_context(
         family_scope=budget_scope == 'family',
     )
     overall_progress = _overall_progress(month_budget)
-    expense_active, expense_empty = _split_empty_expense_categories(
-        month_budget['expense_categories'],
-    )
     has_any_plan = (
         month_budget['expense_plan'] > constants.ZERO
         or month_budget['income_plan'] > constants.ZERO
@@ -579,8 +659,7 @@ def month_workspace_context(
     )
     return {
         'month_budget': month_budget,
-        'expense_categories_active': expense_active,
-        'expense_categories_empty': expense_empty,
+        **_month_expense_section_context(month_budget),
         'overall_progress': overall_progress,
         'selected_month': selected_month,
         'month': selected_month,
@@ -604,7 +683,7 @@ def month_workspace_context(
     }
 
 
-def render_month_autofill_response(
+def render_month_workspace_response(
     request: Any,
     *,
     user: User,
@@ -615,6 +694,8 @@ def render_month_autofill_response(
     selected_group_id: str | None,
     currency: str,
     notice: str | None = None,
+    clear_autofill_dialog: bool = False,
+    refresh_overall_form: bool = False,
 ) -> Any:
     month_users, selected_owner, owner_choices = _resolve_owner_filter(
         request,
@@ -643,8 +724,8 @@ def render_month_autofill_response(
         selected_owner=selected_owner,
         owner_choices=owner_choices,
         notice=notice,
-        clear_autofill_dialog=True,
-        refresh_overall_form=True,
+        clear_autofill_dialog=clear_autofill_dialog,
+        refresh_overall_form=refresh_overall_form,
     )
     return render(
         request,
@@ -653,27 +734,31 @@ def render_month_autofill_response(
     )
 
 
-def _should_refresh_expense_list(
-    month_budget: MonthBudgetDict,
+def render_month_autofill_response(
+    request: Any,
     *,
-    saved_kind: str,
-    previous_expense_active: bool | None,
-    root_node: MonthBudgetCategoryDict,
-) -> bool:
-    if saved_kind != 'expense' or previous_expense_active is None:
-        return False
-    if len(month_budget['expense_categories']) <= (
-        constants.BUDGET_EMPTY_CATEGORY_COLLAPSE_MIN
-    ):
-        return False
-    current_active = (
-        root_node['limit'] > constants.ZERO
-        or root_node['fact'] > constants.ZERO
+    user: User,
+    selected_month: date,
+    budget_scope: str,
+    scope_users: list[User],
+    selected_group: Group | None,
+    selected_group_id: str | None,
+    currency: str,
+    notice: str | None = None,
+) -> Any:
+    return render_month_workspace_response(
+        request,
+        user=user,
+        selected_month=selected_month,
+        budget_scope=budget_scope,
+        scope_users=scope_users,
+        selected_group=selected_group,
+        selected_group_id=selected_group_id,
+        currency=currency,
+        notice=notice,
+        clear_autofill_dialog=True,
+        refresh_overall_form=True,
     )
-    previous_active = (
-        previous_expense_active or root_node['fact'] > constants.ZERO
-    )
-    return previous_active != current_active
 
 
 def render_month_budget_save_response(
@@ -682,7 +767,7 @@ def render_month_budget_save_response(
     user: User,
     saved_budget: Budget,
     currency: str,
-    previous_expense_active: bool | None = None,
+    previous_section_signature: ExpenseSectionSignature | None = None,
 ) -> Any:
     request_with_container = cast('RequestWithContainer', request)
     budget_scope, scope_users, _choices, selected_group_id = (
@@ -719,13 +804,9 @@ def render_month_budget_save_response(
         family_scope=budget_scope == 'family',
     )
     overall_progress = _overall_progress(month_budget)
-    expense_active, expense_empty = _split_empty_expense_categories(
-        month_budget['expense_categories'],
-    )
     context: dict[str, Any] = {
         'month_budget': month_budget,
-        'expense_categories_active': expense_active,
-        'expense_categories_empty': expense_empty,
+        **_month_expense_section_context(month_budget),
         'oob_expense_list': False,
         'overall_progress': overall_progress,
         'analytics_currency': analytics_currency,
@@ -746,6 +827,12 @@ def render_month_budget_save_response(
         saved_entry = node_index.get(saved_budget.category_id)
         if saved_entry is not None:
             saved_node, saved_kind = saved_entry
+            section_node_index = (
+                month_section_node_index(month_budget)
+                if saved_kind == 'expense'
+                else {}
+            )
+
             ancestors: list[MonthBudgetCategoryDict] = []
             parent_id = saved_node['parent_id']
             while parent_id is not None:
@@ -756,7 +843,7 @@ def render_month_budget_save_response(
                 ancestors.append(parent_node)
                 parent_id = parent_node['parent_id']
             child_nodes: list[MonthBudgetCategoryDict] = [
-                child
+                _month_display_node(child, section_node_index)
                 for child in saved_node['children']
                 if not child['is_other'] and child['category_id'] is not None
             ]
@@ -780,19 +867,28 @@ def render_month_budget_save_response(
 
             branch_root = ancestors[-1] if ancestors else saved_node
             collect_sibling_nodes([branch_root])
-            context['oob_expense_list'] = _should_refresh_expense_list(
-                month_budget,
-                saved_kind=saved_kind,
-                previous_expense_active=previous_expense_active,
-                root_node=branch_root,
+            context['oob_expense_list'] = (
+                saved_kind == 'expense'
+                and previous_section_signature is not None
+                and previous_section_signature
+                != expense_section_signature(month_budget)
             )
             context.update(
                 {
-                    'saved_node': saved_node,
+                    'saved_node': _month_display_node(
+                        saved_node,
+                        section_node_index,
+                    ),
                     'saved_is_income': saved_kind == 'income',
-                    'ancestor_nodes': ancestors,
+                    'ancestor_nodes': [
+                        _month_display_node(ancestor, section_node_index)
+                        for ancestor in ancestors
+                    ],
                     'child_nodes': child_nodes,
-                    'sibling_nodes': sibling_nodes,
+                    'sibling_nodes': [
+                        _month_display_node(sibling, section_node_index)
+                        for sibling in sibling_nodes
+                    ],
                 },
             )
     return render(
@@ -818,6 +914,34 @@ def month_node_index(
 
     walk(month_budget['expense_categories'], 'expense')
     walk(month_budget['income_categories'], 'income')
+    return index
+
+
+def _month_display_node(
+    node: MonthBudgetCategoryDict,
+    section_node_index: dict[int, MonthBudgetCategoryDict],
+) -> MonthBudgetCategoryDict:
+    node_id = node['category_id']
+    if node_id is None:
+        return node
+    return section_node_index.get(node_id, node)
+
+
+def month_section_node_index(
+    month_budget: MonthBudgetDict,
+) -> dict[int, MonthBudgetCategoryDict]:
+    index: dict[int, MonthBudgetCategoryDict] = {}
+
+    def walk(
+        nodes: list[MonthBudgetCategoryDict],
+    ) -> None:
+        for node in nodes:
+            if node['category_id'] is not None:
+                index[node['category_id']] = node
+            walk(node['children'])
+
+    walk(month_budget['mandatory_categories'])
+    walk(month_budget['flexible_categories'])
     return index
 
 

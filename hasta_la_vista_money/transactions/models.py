@@ -66,6 +66,10 @@ class Category(models.Model):
         blank=True,
         default='',
     )
+    is_mandatory = models.BooleanField(
+        default=False,
+        verbose_name=_('Обязательная категория'),
+    )
     created_at = models.DateTimeField(auto_now_add=True, null=True, blank=True)
 
     class Meta:

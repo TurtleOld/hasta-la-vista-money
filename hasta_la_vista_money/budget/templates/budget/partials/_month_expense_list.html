@@ -1,23 +1,11 @@
 {% load i18n %}
 
 <div id="budget-expense-list" class="budget-tree-list"{% if oob %} hx-swap-oob="true"{% endif %}>
-    {% if expense_categories_active %}
-        {% include 'budget/partials/_month_list_header.html' with is_income=False %}
-        {% for item in expense_categories_active %}
-            {% include 'budget/partials/_month_category_node.html' with item=item is_income=False %}
-        {% endfor %}
-        {% if expense_categories_empty %}
-            <details class="budget-empty-categories">
-                <summary class="budget-empty-categories-toggle">
-                    {% blocktranslate count counter=expense_categories_empty|length %}Ещё {{ counter }} категория без бюджета{% plural %}Ещё {{ counter }} категорий без бюджета{% endblocktranslate %}
-                </summary>
-                <div class="budget-empty-categories-list">
-                    {% for item in expense_categories_empty %}
-                        {% include 'budget/partials/_month_category_node.html' with item=item is_income=False %}
-                    {% endfor %}
-                </div>
-            </details>
-        {% endif %}
+    {% if month_budget.expense_categories %}
+        <div class="budget-expense-sections">
+            {% include 'budget/partials/_month_expense_section.html' with section_key='mandatory' section_fact=month_budget.mandatory_fact section_plan=month_budget.mandatory_plan section_active=mandatory_categories_active section_empty=mandatory_categories_empty %}
+            {% include 'budget/partials/_month_expense_section.html' with section_key='flexible' section_fact=month_budget.flexible_fact section_plan=month_budget.flexible_plan section_active=flexible_categories_active section_empty=flexible_categories_empty %}
+        </div>
     {% else %}
         <div class="budget-empty">{% translate 'Создайте категории расходов, чтобы настроить бюджет.' %}</div>
     {% endif %}

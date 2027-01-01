@@ -114,6 +114,29 @@ class CategoryRepository:
         """Create a category."""
         return Category.objects.create(**kwargs)
 
+    def lock_for_update(
+        self,
+        category_id: int,
+        user: User,
+    ) -> Category | None:
+        """Lock a single category row owned by the user."""
+        return (
+            Category.objects.select_for_update(of=('self',))
+            .order_by('pk')
+            .filter(pk=category_id, user=user)
+            .first()
+        )
+
+    def set_mandatory(
+        self,
+        category: Category,
+        is_mandatory: bool,
+    ) -> Category:
+        """Persist the mandatory flag of a category."""
+        category.is_mandatory = is_mandatory
+        category.save(update_fields=['is_mandatory'])
+        return category
+
     def ensure_system_category(
         self,
         user: User,

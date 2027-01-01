@@ -35,20 +35,19 @@ from hasta_la_vista_money.budget.services.budget import (
     BudgetAutofillPreviewDict,
     BudgetDataError,
 )
-from hasta_la_vista_money.budget.services.category_tree import (
-    branch_root_id,
-    category_tree_maps,
-    subtree_ids,
-)
 from hasta_la_vista_money.budget.views import (
+    ExpenseSectionSignature,
+    _budget_group,
     _budget_group_for_write,
     _explicit_budget_group,
     _resolve_budget_scope,
     _validate_requested_budget_scope,
+    expense_section_signature_for_request,
     parse_budget_month,
     render_budget_matrix_save_response,
     render_month_autofill_response,
     render_month_budget_save_response,
+    render_month_workspace_response,
 )
 from hasta_la_vista_money.core.decimal_fields import DecimalField
 from hasta_la_vista_money.core.ids import positive_int
@@ -77,6 +76,9 @@ if TYPE_CHECKING:
     )
     from hasta_la_vista_money.budget.repositories import BudgetRepository
     from hasta_la_vista_money.core.types import RequestWithContainer
+    from hasta_la_vista_money.transactions.protocols.services import (
+        CategoryServiceProtocol,
+    )
 
 
 def _is_htmx_request(request: Request) -> bool:
@@ -108,6 +110,16 @@ def _clean_category_id(value: object, *, required: bool) -> int | None:
             code='invalid_category_id',
         )
     return category_id
+
+
+def _request_data(request: Request) -> Mapping[str, Any]:
+    data = request.data
+    if not isinstance(data, Mapping):
+        raise ValidationError(
+            detail=_('Некорректный формат данных запроса.'),
+            code='invalid_request_data',
+        )
+    return data
 
 
 def _budget_amount_error(
@@ -396,6 +408,7 @@ class SavePlanningAPIView(APIView, UserAuthMixin, FormErrorHandlingMixin):
         """
         request_with_container = cast('RequestWithContainer', request)
         user = cast('User', request.user)
+        data = _request_data(request)
         budget_scope, scope_users, _choices, _selected_group_id = (
             _resolve_budget_scope(
                 user,
@@ -409,7 +422,7 @@ class SavePlanningAPIView(APIView, UserAuthMixin, FormErrorHandlingMixin):
             return _budget_validation_error_response(e)
 
         try:
-            month = date.fromisoformat(request.data['month'])
+            month = date.fromisoformat(data['month'])
         except (ValueError, KeyError) as e:
             raise ValidationError(
                 detail='Invalid month format. Expected ISO format (YYYY-MM-DD)',
@@ -418,15 +431,15 @@ class SavePlanningAPIView(APIView, UserAuthMixin, FormErrorHandlingMixin):
 
         try:
             amount = _clean_budget_amount(
-                request.data.get('amount'),
+                data.get('amount'),
                 required=False,
             )
         except FormValidationError as e:
             return _budget_amount_error(request, 'amount', e)
 
-        type_ = request.data.get('type')
+        type_ = data.get('type')
         category_id = _clean_category_id(
-            request.data.get('category_id'),
+            data.get('category_id'),
             required=True,
         )
         budget_service = (
@@ -515,14 +528,15 @@ class SaveBudgetLimitAPIView(APIView, UserAuthMixin, FormErrorHandlingMixin):
         **kwargs: Any,
     ) -> Response | Any:
         user = cast('User', request.user)
-        budget_scope, scope_users, _choices, _selected_group_id = (
+        data = _request_data(request)
+        budget_scope, scope_users, _choices, selected_group_id = (
             _resolve_budget_scope(
                 user,
                 request,
             )
         )
 
-        month = parse_budget_month(request.data.get('month'))
+        month = parse_budget_month(data.get('month'))
         if month is None:
             raise ValidationError(
                 detail=(
@@ -534,18 +548,18 @@ class SaveBudgetLimitAPIView(APIView, UserAuthMixin, FormErrorHandlingMixin):
 
         try:
             amount_limit = _clean_budget_amount(
-                request.data.get('amount_limit'),
+                data.get('amount_limit'),
             )
         except FormValidationError as e:
             return _budget_amount_error(request, 'amount_limit', e)
 
         category_id = _clean_category_id(
-            request.data.get('category_id'),
+            data.get('category_id'),
             required=False,
         )
 
         try:
-            alert_threshold = int(request.data.get('alert_threshold') or 80)
+            alert_threshold = int(data.get('alert_threshold') or 80)
         except (TypeError, ValueError) as e:
             raise ValidationError(
                 detail='Invalid alert_threshold value',
@@ -572,10 +586,11 @@ class SaveBudgetLimitAPIView(APIView, UserAuthMixin, FormErrorHandlingMixin):
             currency=currency,
             amount_limit=amount_limit,
             alert_threshold=alert_threshold,
+            selected_group_id=selected_group_id,
         )
         if isinstance(saved_result, Response):
             return saved_result
-        saved, previous_expense_active = saved_result
+        saved, previous_section_signature = saved_result
 
         if _is_htmx_request(request):
             return render_month_budget_save_response(
@@ -583,7 +598,7 @@ class SaveBudgetLimitAPIView(APIView, UserAuthMixin, FormErrorHandlingMixin):
                 user=user,
                 saved_budget=saved,
                 currency=currency,
-                previous_expense_active=previous_expense_active,
+                previous_section_signature=previous_section_signature,
             )
 
         return Response(
@@ -603,7 +618,8 @@ class SaveBudgetLimitAPIView(APIView, UserAuthMixin, FormErrorHandlingMixin):
         currency: str,
         amount_limit: Decimal,
         alert_threshold: int,
-    ) -> tuple[Budget, bool | None] | Response:
+        selected_group_id: str | None,
+    ) -> tuple[Budget, ExpenseSectionSignature | None] | Response:
         container = cast('RequestWithContainer', request).container
         budget_repository: BudgetRepository = (
             container.budget.budget_repository()
@@ -628,20 +644,25 @@ class SaveBudgetLimitAPIView(APIView, UserAuthMixin, FormErrorHandlingMixin):
                 'BudgetServiceProtocol',
                 container.budget.budget_service(),
             )
-            previous_expense_active: bool | None = None
-            if category.type == TransactionType.EXPENSE:
-                parent_by_id, children_by_id = category_tree_maps(
-                    [category.user],
+            previous_section_signature: ExpenseSectionSignature | None = None
+            if category.type == TransactionType.EXPENSE and _is_htmx_request(
+                request,
+            ):
+                previous_section_signature = (
+                    expense_section_signature_for_request(
+                        request,
+                        user=user,
+                        selected_month=month,
+                        currency=currency,
+                        budget_scope=budget_scope,
+                        scope_users=scope_users,
+                        selected_group=_budget_group(
+                            user,
+                            budget_scope,
+                            selected_group_id,
+                        ),
+                    )
                 )
-                branch_root = branch_root_id(category.pk, parent_by_id)
-                branch_ids = subtree_ids(branch_root, children_by_id)
-                previous_expense_active = budget_repository.filter(
-                    user=category.user,
-                    category_id__in=branch_ids,
-                    period=month,
-                    currency=currency,
-                    amount_limit__gt=constants.ZERO,
-                ).exists()
             try:
                 saved_budget = budget_service.upsert_category_budget(
                     user=category.user,
@@ -653,7 +674,7 @@ class SaveBudgetLimitAPIView(APIView, UserAuthMixin, FormErrorHandlingMixin):
                 )
             except FormValidationError as e:
                 return _budget_validation_error_response(e)
-            return saved_budget, previous_expense_active
+            return saved_budget, previous_section_signature
         if selected_group is not None:
             saved_overall = budget_repository.upsert_overall_budget_for_group(
                 group=selected_group,
@@ -671,6 +692,131 @@ class SaveBudgetLimitAPIView(APIView, UserAuthMixin, FormErrorHandlingMixin):
             alert_threshold=alert_threshold,
         )
         return saved_overall, None
+
+
+@extend_schema(
+    tags=['budget'],
+    summary='Переключить обязательность категории',
+    description=(
+        'Переключает признак обязательности собственной расходной категории'
+    ),
+    request={
+        'type': 'object',
+        'properties': {
+            'category_id': {'type': 'integer'},
+            'month': {'type': 'string', 'format': 'date'},
+        },
+        'required': ['category_id'],
+    },
+    responses={
+        200: OpenApiResponse(description='Признак переключён'),
+        400: OpenApiResponse(description='Неверные данные запроса'),
+        404: OpenApiResponse(description='Категория не найдена'),
+    },
+)
+class ToggleMandatoryAPIView(APIView, UserAuthMixin, FormErrorHandlingMixin):
+    """Toggle the mandatory flag of an expense category."""
+
+    schema = AutoSchema()
+    authentication_classes = (CookieJWTAuthentication, SessionAuthentication)
+    permission_classes = (IsAuthenticated,)
+    throttle_classes = (UserRateThrottle,)
+
+    def post(
+        self,
+        request: Request,
+        *args: Any,
+        **kwargs: Any,
+    ) -> Response | Any:
+        user = cast('User', request.user)
+        data = _request_data(request)
+        category_id = _clean_category_id(
+            data.get('category_id'),
+            required=True,
+        )
+        category = get_object_or_404(Category, pk=category_id, user=user)
+        workspace_context: (
+            tuple[
+                date,
+                str,
+                list[User],
+                Group | None,
+                str | None,
+                str,
+            ]
+            | None
+        ) = None
+        if _is_htmx_request(request):
+            month = parse_budget_month(data.get('month'))
+            if month is None:
+                raise ValidationError(
+                    detail=(
+                        'Invalid month format. '
+                        'Expected ISO format (YYYY-MM or YYYY-MM-DD)'
+                    ),
+                    code='invalid_month_format',
+                )
+            budget_scope, scope_users, _choices, selected_group_id = (
+                _resolve_budget_scope(user, request)
+            )
+            try:
+                _validate_requested_budget_scope(request, budget_scope)
+            except FormValidationError as e:
+                return _budget_validation_error_response(e)
+            selected_group = _budget_group(
+                user,
+                budget_scope,
+                selected_group_id,
+            )
+            currency = _requested_currency(request, scope_users)
+            workspace_context = (
+                month,
+                budget_scope,
+                scope_users,
+                selected_group,
+                selected_group_id,
+                currency,
+            )
+        container = cast('RequestWithContainer', request).container
+        category_service = cast(
+            'CategoryServiceProtocol',
+            container.transactions.category_service(),
+        )
+        try:
+            category = category_service.toggle_mandatory(user, category)
+        except FormValidationError as e:
+            return _budget_validation_error_response(e)
+        except Category.DoesNotExist as exc:
+            raise Http404(_('Категория не найдена.')) from exc
+
+        if workspace_context is not None:
+            (
+                month,
+                budget_scope,
+                scope_users,
+                selected_group,
+                selected_group_id,
+                currency,
+            ) = workspace_context
+            return render_month_workspace_response(
+                request,
+                user=user,
+                selected_month=month,
+                budget_scope=budget_scope,
+                scope_users=scope_users,
+                selected_group=selected_group,
+                selected_group_id=selected_group_id,
+                currency=currency,
+            )
+
+        return Response(
+            {
+                'success': True,
+                'category_id': category.pk,
+                'is_mandatory': category.is_mandatory,
+            },
+            status=status.HTTP_200_OK,
+        )
 
 
 @extend_schema(

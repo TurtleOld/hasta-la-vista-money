@@ -82,6 +82,7 @@ OWN_ONLY_SURFACES = frozenset(
         'budget:save_budget',
         'budget:save_limit',
         'budget:save_planning',
+        'budget:toggle_mandatory',
         'deposits:add-rate-period',
         'deposits:capitalize',
         'deposits:close',

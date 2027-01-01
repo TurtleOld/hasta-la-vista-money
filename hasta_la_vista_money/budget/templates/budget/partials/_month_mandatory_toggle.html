@@ -1,0 +1,32 @@
+{% load i18n %}
+
+{% if not is_income and not item.is_other %}
+    {% if item.can_toggle_mandatory %}
+        <form
+            class="budget-mandatory-form"
+            hx-history="false"
+            hx-post="{% url 'budget:toggle_mandatory' %}"
+            hx-target="#budget-month-workspace"
+            hx-swap="outerHTML"
+        >
+            {% csrf_token %}
+            <input type="hidden" name="month" value="{{ selected_month|date:'Y-m-d' }}">
+            <input type="hidden" name="category_id" value="{{ item.category_id }}">
+            <input type="hidden" name="scope" value="{{ budget_scope }}">
+            {% if selected_group_id %}<input type="hidden" name="group_id" value="{{ selected_group_id }}">{% endif %}
+            <input type="hidden" name="owner" value="{{ selected_owner }}">
+            <input type="hidden" name="currency" value="{{ analytics_currency.currency }}">
+            <button
+                type="submit"
+                class="budget-mandatory-toggle{% if item.is_mandatory %} is-mandatory{% endif %}"
+                aria-pressed="{% if item.is_mandatory %}true{% else %}false{% endif %}"
+            >
+                {% if item.is_mandatory %}{% translate 'Обязательная' %}{% else %}{% translate 'Гибкая' %}{% endif %}
+            </button>
+        </form>
+    {% else %}
+        <span class="budget-mandatory-badge{% if item.is_mandatory %} is-mandatory{% endif %}">
+            {% if item.is_mandatory %}{% translate 'Обязательная' %}{% else %}{% translate 'Гибкая' %}{% endif %}
+        </span>
+    {% endif %}
+{% endif %}
