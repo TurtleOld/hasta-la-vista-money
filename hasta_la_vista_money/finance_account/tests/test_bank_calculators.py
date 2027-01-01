@@ -26,7 +26,7 @@ from hasta_la_vista_money.finance_account.services.bank_calculators import (
 from hasta_la_vista_money.users.factories import UserFactory
 
 
-def _aware_datetime(  # noqa: PLR0917
+def _aware_datetime(
     year: int,
     month: int,
     day: int,
