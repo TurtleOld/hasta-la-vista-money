@@ -14196,3 +14196,69 @@ msgstr "Top overspending"
 
 msgid "Нет категорий с перерасходом"
 msgstr "No overspent categories"
+
+msgid "Где сэкономить"
+msgstr "Where to save"
+
+msgid "По плану не хватает"
+msgstr "Planned shortfall"
+
+msgid "Подобрать, где ужать"
+msgstr "Find where to cut"
+
+msgid "Нет гибких категорий расходов с заданным бюджетом."
+msgstr "No flexible expense categories with a set budget."
+
+msgid "Сколько нужно высвободить"
+msgstr "Amount to free up"
+
+msgid "Высвобождено"
+msgstr "Freed up"
+
+msgid "Свободный остаток"
+msgstr "Free balance"
+
+msgid "Лучший"
+msgstr "Best"
+
+msgid "Новый план для"
+msgstr "New plan for"
+
+msgid "Некорректный идентификатор категории."
+msgstr "Invalid category identifier."
+
+msgid "Некорректный формат изменений."
+msgstr "Invalid changes format."
+
+msgid "Некорректная сумма."
+msgstr "Invalid amount."
+
+msgid "Категория недоступна для изменения."
+msgstr "Category is not available for editing."
+
+msgid "Изменять можно только гибкие расходные категории."
+msgstr "Only flexible expense categories can be modified."
+
+msgid "План категории не может быть отрицательным."
+msgstr "Category plan cannot be negative."
+
+msgid "Нельзя задавать план для категории, у которой настроены планы подкатегорий."
+msgstr "Cannot set a plan for a category that has subcategory plans."
+
+msgid "Обновлено категорий: %(count)d · высвобождено %(saved)s %(currency)s"
+msgstr "Updated categories: %(count)d · freed up %(saved)s %(currency)s"
+
+msgid "Некорректный владелец бюджета."
+msgstr "Invalid budget owner."
+
+msgid "Допустимо не более двух знаков после запятой."
+msgstr "At most two decimal places are allowed."
+
+msgid "Сумма превышает допустимый предел."
+msgstr "Amount exceeds the maximum allowed limit."
+
+msgid "осталось"
+msgstr "remaining"
+
+msgid "Свободный остаток не изменится, пока действует общий потолок расходов."
+msgstr "Free balance will not change while an overall spending cap is active."

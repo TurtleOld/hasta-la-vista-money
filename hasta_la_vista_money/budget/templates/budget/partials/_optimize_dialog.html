@@ -1,0 +1,177 @@
+{% load i18n comma %}
+
+<div class="budget-dialog-backdrop">
+    <section
+        id="budget-optimize-dialog-content"
+        class="budget-dialog budget-optimize-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="budget-optimize-title"
+        data-budget-optimizer
+        data-currency="{{ preview.currency }}"
+        data-free-balance="{{ preview.current_free_balance_plan }}"
+        data-target="{{ preview.default_target }}"
+        data-has-spending-cap="{% if preview.overall_limit is not None %}1{% else %}0{% endif %}"
+        data-label-progress="{% translate 'Высвобождено' %} {saved} {% translate 'из' %} {target} {currency} ({% translate 'осталось' %} {remaining})"
+        data-label-freed="{% translate 'Высвобождено' %}: {saved} {currency}"
+        data-label-forecast="{% translate 'Свободный остаток' %}: {balance} {currency}"
+        data-label-cap-note="{% translate 'Свободный остаток не изменится, пока действует общий потолок расходов.' %}"
+    >
+        <div class="budget-dialog-head">
+            <div>
+                <h2 id="budget-optimize-title" class="budget-panel-title">{% translate 'Где сэкономить' %}</h2>
+                <p class="budget-dialog-lead">{{ month|date:'F Y' }} · {{ currency }}</p>
+            </div>
+            <button
+                type="button"
+                class="budget-dialog-close"
+                hx-get="{% url 'budget:optimize_preview' %}?close=1"
+                hx-target="#budget-optimize-dialog"
+                hx-swap="innerHTML"
+                hx-history="false"
+                aria-label="{% translate 'Закрыть' %}"
+            >×</button>
+        </div>
+
+        {% if not preview.has_candidates %}
+            <div class="budget-autofill-preview">
+                <p class="budget-autofill-empty">{% translate 'Нет гибких категорий расходов с заданным бюджетом.' %}</p>
+            </div>
+            <div class="budget-dialog-actions">
+                <button
+                    type="button"
+                    class="budget-button budget-button-secondary"
+                    hx-get="{% url 'budget:optimize_preview' %}?close=1"
+                    hx-target="#budget-optimize-dialog"
+                    hx-swap="innerHTML"
+                    hx-history="false"
+                >{% translate 'Закрыть' %}</button>
+            </div>
+        {% else %}
+            <form
+                id="budget-optimize-form"
+                class="budget-optimize-form"
+                hx-post="{% url 'budget:optimize_apply' %}"
+                hx-target="#budget-month-workspace"
+                hx-swap="outerHTML"
+                hx-disabled-elt="#budget-optimize-apply-button"
+                hx-history="false"
+            >
+                {% csrf_token %}
+                <input type="hidden" name="month" value="{{ preview.month|date:'Y-m-d' }}">
+                <input type="hidden" name="scope" value="{{ scope }}">
+                {% if group_id %}<input type="hidden" name="group_id" value="{{ group_id }}">{% endif %}
+                {% if owner %}<input type="hidden" name="owner" value="{{ owner }}">{% endif %}
+                <input type="hidden" name="currency" value="{{ preview.currency }}">
+
+                <div class="budget-optimize-summary">
+                    <label class="budget-dialog-field">
+                        <span>{% translate 'Сколько нужно высвободить' %} ({{ preview.currency }})</span>
+                        <input
+                            type="text"
+                            inputmode="decimal"
+                            class="budget-optimize-target-input"
+                            data-optimizer-target
+                            value="{{ preview.default_target|comma }}"
+                            aria-label="{% translate 'Сколько нужно высвободить' %}"
+                        >
+                    </label>
+                    <div class="budget-optimize-progress-meta" aria-live="polite">
+                        <span data-optimizer-progress-text>
+                            {% translate 'Высвобождено' %}: 0 {{ preview.currency }}
+                        </span>
+                        <span data-optimizer-forecast-text>
+                            {% translate 'Свободный остаток' %}: {{ preview.current_free_balance_plan|comma }} {{ preview.currency }}
+                        </span>
+                    </div>
+                    <div class="budget-optimize-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" data-optimizer-progress-bar>
+                        <div class="budget-optimize-progress-fill" data-optimizer-progress-fill></div>
+                    </div>
+                </div>
+
+                <div class="budget-optimize-list">
+                    {% for item in preview.candidates %}
+                        <article
+                            class="budget-optimize-row"
+                            data-optimizer-row
+                            data-category-id="{{ item.category_id }}"
+                            data-current-plan="{{ item.current_plan }}"
+                        >
+                            <div class="budget-optimize-row-info">
+                                <div class="budget-optimize-row-title">
+                                    <strong>{% if item.parent_name %}{{ item.parent_name }} / {% endif %}{{ item.name }}</strong>
+                                    {% if is_family_scope %}
+                                        <span class="budget-owner-badge">{{ item.owner_username }}</span>
+                                    {% endif %}
+                                </div>
+                                <p class="budget-optimize-row-meta">
+                                    {% translate 'План' %}: {{ item.current_plan|comma }} {{ preview.currency }}
+                                    · {% translate 'Среднее за 3 мес.' %}: {{ item.avg_3m|comma }} {{ preview.currency }}
+                                </p>
+                            </div>
+                            <div class="budget-optimize-row-controls">
+                                <div class="budget-optimize-presets">
+                                    <button
+                                        type="button"
+                                        class="budget-button budget-button-secondary budget-optimize-preset"
+                                        data-optimizer-preset
+                                        data-value="{{ item.step_minus_10 }}"
+                                    >−10%</button>
+                                    <button
+                                        type="button"
+                                        class="budget-button budget-button-secondary budget-optimize-preset"
+                                        data-optimizer-preset
+                                        data-value="{{ item.step_minus_20 }}"
+                                    >−20%</button>
+                                    {% if item.best_month_target is not None %}
+                                        <button
+                                            type="button"
+                                            class="budget-button budget-button-secondary budget-optimize-preset"
+                                            data-optimizer-preset
+                                            data-value="{{ item.best_month_target }}"
+                                        >{% translate 'Лучший' %}: {{ item.best_month_target|comma }}</button>
+                                    {% endif %}
+                                </div>
+                                <div class="budget-optimize-input-wrap">
+                                    <input
+                                        type="text"
+                                        inputmode="decimal"
+                                        name="plan_{{ item.category_id }}"
+                                        value="{{ item.current_plan }}"
+                                        class="budget-optimize-plan-input"
+                                        data-optimizer-input
+                                        aria-label="{% translate 'Новый план для' %} {{ item.name }}"
+                                    >
+                                    <button
+                                        type="button"
+                                        class="budget-button budget-button-secondary budget-optimize-reset"
+                                        data-optimizer-reset
+                                        aria-label="{% translate 'Сбросить' %} {{ item.name }}"
+                                    >↺</button>
+                                </div>
+                            </div>
+                        </article>
+                    {% endfor %}
+                </div>
+
+                <div class="budget-dialog-actions">
+                    <button
+                        type="button"
+                        class="budget-button budget-button-secondary"
+                        hx-get="{% url 'budget:optimize_preview' %}?close=1"
+                        hx-target="#budget-optimize-dialog"
+                        hx-swap="innerHTML"
+                        hx-history="false"
+                    >{% translate 'Отмена' %}</button>
+                    <button
+                        id="budget-optimize-apply-button"
+                        type="submit"
+                        class="budget-button budget-button-primary"
+                        data-optimizer-apply
+                        disabled
+                    >{% translate 'Применить' %}</button>
+                </div>
+            </form>
+        {% endif %}
+    </section>
+</div>
