@@ -2,7 +2,7 @@
 
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
-from typing import TYPE_CHECKING, cast
+from typing import ClassVar, cast
 from unittest.mock import patch
 
 from django.contrib.auth.models import Group
@@ -25,23 +25,30 @@ from hasta_la_vista_money.transactions.models import (
     TransactionType,
 )
 from hasta_la_vista_money.users.factories import UserFactory
-from hasta_la_vista_money.users.models import FamilyGroupMembership
-
-if TYPE_CHECKING:
-    from hasta_la_vista_money.users.models import User
+from hasta_la_vista_money.users.models import (
+    FamilyGroupMembership,
+    User,
+)
 
 
 class AccountDashboardBase(TestCase):
-    def setUp(self) -> None:
-        self.user = cast('User', UserFactory())
-        self.client.force_login(self.user)
-        self.bank = Bank.objects.get(code='SBERBANK')
-        self.url = reverse('finance_account:list')
-        self.category = Category.objects.create(
-            user=self.user,
+    user: ClassVar[User]
+    bank: ClassVar[Bank]
+    category: ClassVar[Category]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cast('User', UserFactory())
+        cls.bank = Bank.objects.get(code='SBERBANK')
+        cls.category = Category.objects.create(
+            user=cls.user,
             name='Покупки',
             type=TransactionType.EXPENSE,
         )
+
+    def setUp(self) -> None:
+        self.client.force_login(self.user)
+        self.url = reverse('finance_account:list')
 
     def _debit(
         self,

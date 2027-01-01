@@ -2,7 +2,7 @@
 
 from datetime import date, datetime, timedelta
 from decimal import Decimal
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, ClassVar, cast
 from unittest import mock
 
 from django.contrib.auth.models import Group
@@ -67,24 +67,32 @@ else:
 class TestAccountServices(TestCase):
     """Test cases for account service functions."""
 
+    user1: ClassVar[UserType]
+    user2: ClassVar[UserType]
+    account1: ClassVar[Account]
+    account2: ClassVar[Account]
+    account3: ClassVar[Account]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user1 = cast('UserType', UserFactory())
+        cls.user2 = cast('UserType', UserFactory())
+        cls.account1 = cast(
+            'Account',
+            AccountFactory(user=cls.user1, balance=Decimal('1000.00')),
+        )
+        cls.account2 = cast(
+            'Account',
+            AccountFactory(user=cls.user1, balance=Decimal('500.00')),
+        )
+        cls.account3 = cast(
+            'Account',
+            AccountFactory(user=cls.user2, balance=Decimal('2000.00')),
+        )
+
     def setUp(self) -> None:
-        self.user1: UserType = cast('UserType', UserFactory())
-        self.user2: UserType = cast('UserType', UserFactory())
         self.container = ApplicationContainer()
         self.account_service = self.container.finance_account.account_service()
-
-        self.account1: Account = cast(
-            'Account',
-            AccountFactory(user=self.user1, balance=Decimal('1000.00')),
-        )
-        self.account2: Account = cast(
-            'Account',
-            AccountFactory(user=self.user1, balance=Decimal('500.00')),
-        )
-        self.account3: Account = cast(
-            'Account',
-            AccountFactory(user=self.user2, balance=Decimal('2000.00')),
-        )
 
     def test_get_accounts_for_user_or_group_none(self) -> None:
         """Test get_accounts_for_user_or_group with None group_id."""
@@ -2225,25 +2233,32 @@ class TestAccountServices(TestCase):
 class TestTransferService(TestCase):
     """Test cases for TransferService."""
 
-    def setUp(self) -> None:
-        self.user: UserType = cast('UserType', UserFactory())
-        self.container = ApplicationContainer()
-        self.transfer_service = (
-            self.container.finance_account.transfer_service()
-        )
-        self.from_account: Account = cast(
+    user: ClassVar[UserType]
+    from_account: ClassVar[Account]
+    to_account: ClassVar[Account]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cast('UserType', UserFactory())
+        cls.from_account = cast(
             'Account',
             AccountFactory(
-                user=self.user,
+                user=cls.user,
                 balance=Decimal('1000.00'),
             ),
         )
-        self.to_account: Account = cast(
+        cls.to_account = cast(
             'Account',
             AccountFactory(
-                user=self.user,
+                user=cls.user,
                 balance=Decimal('500.00'),
             ),
+        )
+
+    def setUp(self) -> None:
+        self.container = ApplicationContainer()
+        self.transfer_service = (
+            self.container.finance_account.transfer_service()
         )
 
     def test_transfer_service_execute_transfer(self) -> None:

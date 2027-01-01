@@ -1,7 +1,7 @@
 """Tests for finance account validators."""
 
 from decimal import Decimal, InvalidOperation
-from typing import cast
+from typing import ClassVar, cast
 
 from django.core.exceptions import ValidationError
 from django.test import TestCase
@@ -91,18 +91,24 @@ class TestValidatePositiveAmount(TestCase):
 class TestValidateAccountBalance(TestCase):
     """Test cases for validate_account_balance validator."""
 
-    def setUp(self) -> None:
-        """Set up test data."""
-        self.user = User.objects.create_user(
+    user: ClassVar[User]
+    account: ClassVar[Account]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='testuser',
             password='testpass123',  # nosec B106: test-only password
         )
-        self.account = Account.objects.create(
-            user=self.user,
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Test Account',
             balance=Decimal('1000.00'),
             currency='RUB',
         )
+
+    def setUp(self) -> None:
+        """Set up test data."""
 
     def test_validate_account_balance_sufficient(self) -> None:
         """Test account balance validation with sufficient funds."""
@@ -152,24 +158,31 @@ class TestValidateAccountBalance(TestCase):
 class TestValidateDifferentAccounts(TestCase):
     """Test cases for validate_different_accounts validator."""
 
-    def setUp(self) -> None:
-        """Set up test data."""
-        self.user = User.objects.create_user(
+    user: ClassVar[User]
+    account1: ClassVar[Account]
+    account2: ClassVar[Account]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='testuser',
             password='testpass123',  # nosec B106: test-only password
         )
-        self.account1 = Account.objects.create(
-            user=self.user,
+        cls.account1 = Account.objects.create(
+            user=cls.user,
             name_account='Test Account 1',
             balance=Decimal('1000.00'),
             currency='RUB',
         )
-        self.account2 = Account.objects.create(
-            user=self.user,
+        cls.account2 = Account.objects.create(
+            user=cls.user,
             name_account='Test Account 2',
             balance=Decimal('500.00'),
             currency='RUB',
         )
+
+    def setUp(self) -> None:
+        """Set up test data."""
 
     def test_validate_different_accounts_valid(self) -> None:
         """Test different accounts validation with different accounts."""

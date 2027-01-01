@@ -3,7 +3,7 @@
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 from unittest.mock import MagicMock, patch
 
 import pandas as pd
@@ -60,27 +60,34 @@ SBERBANK_FIXTURE = Path(__file__).parent / 'fixtures' / 'sberbank_statement.pdf'
 class CreditCardStatementBaseTest(TestCase):
     """Shared setup for credit-card statement tests."""
 
-    def setUp(self) -> None:
-        cache.clear()
-        self.user = User.objects.create_user(
+    user: ClassVar[User]
+    card: ClassVar[Account]
+    debit: ClassVar[Account]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='cardowner',
             password='testpass123',  # nosec B106: test-only password
         )
-        self.card = Account.objects.create(
-            user=self.user,
+        cls.card = Account.objects.create(
+            user=cls.user,
             name_account='Кредитка',
             type_account=ACCOUNT_TYPE_CREDIT_CARD,
             balance=Decimal('1000.00'),
             limit_credit=Decimal('100000.00'),
             currency='RUB',
         )
-        self.debit = Account.objects.create(
-            user=self.user,
+        cls.debit = Account.objects.create(
+            user=cls.user,
             name_account='Дебет',
             type_account=ACCOUNT_TYPE_DEBIT_CARD,
             balance=Decimal('1000.00'),
             currency='RUB',
         )
+
+    def setUp(self) -> None:
+        cache.clear()
         self.service = BankStatementReconciliationService()
         self.link_service = (
             ApplicationContainer().users.statement_row_link_service()
@@ -90,13 +97,14 @@ class CreditCardStatementBaseTest(TestCase):
         cache.clear()
         super().tearDown()
 
+    @classmethod
     def _create_upload(
-        self,
+        cls,
         account: Account | None = None,
     ) -> BankStatementUpload:
         return BankStatementUpload.objects.create(
-            user=self.user,
-            account=account or self.card,
+            user=cls.user,
+            account=account or cls.card,
             pdf_file=SimpleUploadedFile(
                 'pending.pdf',
                 b'%PDF-1.4 mock pdf',
@@ -104,8 +112,9 @@ class CreditCardStatementBaseTest(TestCase):
             ),
         )
 
+    @classmethod
     def _create_pending_row(
-        self,
+        cls,
         *,
         upload: BankStatementUpload,
         amount: Decimal,
@@ -657,14 +666,21 @@ class RepaymentLinkTest(CreditCardStatementBaseTest):
 
     ROW_DATE = datetime(2026, 2, 9, 12, 0, tzinfo=UTC)
 
+    upload: ClassVar[Any]
+    row: ClassVar[Any]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        super().setUpTestData()
+        cls.upload = cls._create_upload()
+        cls.row = cls._create_pending_row(
+            upload=cls.upload,
+            amount=Decimal('199.00'),
+            when=cls.ROW_DATE,
+        )
+
     def setUp(self) -> None:
         super().setUp()
-        self.upload = self._create_upload()
-        self.row = self._create_pending_row(
-            upload=self.upload,
-            amount=Decimal('199.00'),
-            when=self.ROW_DATE,
-        )
 
     def _transfer(
         self,
@@ -828,18 +844,26 @@ class RepaymentLinkTest(CreditCardStatementBaseTest):
 class RepaymentLinkViewTest(CreditCardStatementBaseTest):
     """The link action is a POST of the row owner."""
 
-    def setUp(self) -> None:
-        super().setUp()
-        self.upload = self._create_upload()
-        self.row = self._create_pending_row(
-            upload=self.upload,
+    upload: ClassVar[Any]
+    row: ClassVar[Any]
+    url: ClassVar[str]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        super().setUpTestData()
+        cls.upload = cls._create_upload()
+        cls.row = cls._create_pending_row(
+            upload=cls.upload,
             amount=Decimal('199.00'),
             when=datetime(2026, 2, 9, 12, 0, tzinfo=UTC),
         )
-        self.url = reverse(
+        cls.url = reverse(
             'finance_account:bank_statement_pending_transfer_link',
-            args=[self.upload.pk, self.row.pk],
+            args=[cls.upload.pk, cls.row.pk],
         )
+
+    def setUp(self) -> None:
+        super().setUp()
 
     def _transfer(self, amount: str = '199.00') -> TransferMoneyLog:
         return TransferMoneyLog.objects.create(
@@ -935,9 +959,15 @@ class PendingRepaymentListQueriesTest(CreditCardStatementBaseTest):
 
     WHEN = datetime(2026, 2, 9, 12, 0, tzinfo=UTC)
 
+    upload: ClassVar[Any]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        super().setUpTestData()
+        cls.upload = cls._create_upload()
+
     def setUp(self) -> None:
         super().setUp()
-        self.upload = self._create_upload()
 
     def _row_with_candidate(self, position: int) -> None:
         amount = Decimal('100.00') + position

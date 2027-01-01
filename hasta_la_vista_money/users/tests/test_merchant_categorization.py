@@ -1,6 +1,6 @@
 """Tests for merchant category memory rules and statement suggestions."""
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
 
 from django.contrib.auth.models import Group
 from django.core.exceptions import ValidationError
@@ -35,30 +35,39 @@ if TYPE_CHECKING:
 
 
 class MerchantCategorizationFixture(TestCase):
-    def setUp(self) -> None:
-        self.user: User = User.objects.create_user(
+    user: ClassVar[User]
+    other_user: ClassVar[User]
+    groceries: ClassVar[Category]
+    pharmacy: ClassVar[Category]
+    cashback: ClassVar[Category]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='merchant-categorization',
             password='pass',  # nosec B106: test-only password
         )
-        self.other_user: User = User.objects.create_user(
+        cls.other_user = User.objects.create_user(
             username='merchant-categorization-other',
             password='pass',  # nosec B106: test-only password
         )
-        self.groceries = Category.objects.create(
-            user=self.user,
+        cls.groceries = Category.objects.create(
+            user=cls.user,
             name='Продукты',
             type='expense',
         )
-        self.pharmacy = Category.objects.create(
-            user=self.user,
+        cls.pharmacy = Category.objects.create(
+            user=cls.user,
             name='Аптека',
             type='expense',
         )
-        self.cashback = Category.objects.create(
-            user=self.user,
+        cls.cashback = Category.objects.create(
+            user=cls.user,
             name='Кэшбэк',
             type='income',
         )
+
+    def setUp(self) -> None:
         self.service: MerchantCategorizationServiceProtocol = (
             ApplicationContainer().users.merchant_categorization_service()
         )

@@ -5,7 +5,7 @@ statistics retrieval and cache invalidation.
 """
 
 from decimal import Decimal
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
 
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
@@ -94,11 +94,13 @@ class UserStatisticsServiceTest(TestCase):
 class UserStatisticsCurrencyTest(TestCase):
     """Profile statistics never mix currencies in one figure."""
 
-    def setUp(self) -> None:
-        cache.clear()
-        self.user = User.objects.create_user(username='profile-currency')
+    user: ClassVar[UserType]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(username='profile-currency')
         category = Category.objects.create(
-            user=self.user,
+            user=cls.user,
             name='Food',
             type=TransactionType.EXPENSE,
         )
@@ -107,19 +109,22 @@ class UserStatisticsCurrencyTest(TestCase):
             ('USD', '5.00', '7.00'),
         ):
             account = Account.objects.create(
-                user=self.user,
+                user=cls.user,
                 name_account=currency,
                 currency=currency,
                 balance=Decimal(balance),
             )
             Transaction.objects.create(
-                user=self.user,
+                user=cls.user,
                 account=account,
                 category=category,
                 type=TransactionType.EXPENSE,
                 amount=Decimal(spent),
                 date=timezone.now(),
             )
+
+    def setUp(self) -> None:
+        cache.clear()
 
     def test_sums_only_requested_currency(self) -> None:
         service = ApplicationContainer().users.user_statistics_service()

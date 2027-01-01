@@ -1,6 +1,6 @@
 """Tests for finance account mixins."""
 
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, ClassVar, cast
 
 from django.contrib.auth.models import Group
 from django.test import RequestFactory, TestCase
@@ -19,51 +19,59 @@ if TYPE_CHECKING:
 class TestGroupAccountMixin(TestCase):
     """Test cases for GroupAccountMixin."""
 
-    def setUp(self) -> None:
-        """Set up test data."""
-        self.user1 = User.objects.create_user(
+    user1: ClassVar[User]
+    user2: ClassVar[User]
+    user3: ClassVar[User]
+    group: ClassVar[Group]
+    account1: ClassVar[Account]
+    account2: ClassVar[Account]
+    account3: ClassVar[Account]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user1 = User.objects.create_user(
             username='user1',
             password='testpass123',  # nosec B106: test-only password
         )
-        self.user2 = User.objects.create_user(
+        cls.user2 = User.objects.create_user(
             username='user2',
             password='testpass123',  # nosec B106: test-only password
         )
-        self.user3 = User.objects.create_user(
+        cls.user3 = User.objects.create_user(
             username='user3',
             password='testpass123',  # nosec B106: test-only password
         )
-
-        self.group = Group.objects.create(name='Test Group')
-        self.user1.groups.add(self.group)
-        self.user2.groups.add(self.group)
+        cls.group = Group.objects.create(name='Test Group')
+        cls.user1.groups.add(cls.group)
+        cls.user2.groups.add(cls.group)
         FamilyGroupMembership.objects.create(
-            group=self.group,
-            user=self.user1,
+            group=cls.group,
+            user=cls.user1,
             role=FamilyGroupMembership.Role.OWNER,
         )
         FamilyGroupMembership.objects.create(
-            group=self.group,
-            user=self.user2,
+            group=cls.group,
+            user=cls.user2,
             role=FamilyGroupMembership.Role.VIEWER,
         )
-
-        self.account1 = Account.objects.create(
-            user=self.user1,
+        cls.account1 = Account.objects.create(
+            user=cls.user1,
             name_account='User1 Account',
             currency='RUB',
         )
-        self.account2 = Account.objects.create(
-            user=self.user2,
+        cls.account2 = Account.objects.create(
+            user=cls.user2,
             name_account='User2 Account',
             currency='RUB',
         )
-        self.account3 = Account.objects.create(
-            user=self.user3,
+        cls.account3 = Account.objects.create(
+            user=cls.user3,
             name_account='User3 Account',
             currency='RUB',
         )
 
+    def setUp(self) -> None:
+        """Set up test data."""
         self.factory = RequestFactory()
 
     def test_get_accounts_user_only(self) -> None:

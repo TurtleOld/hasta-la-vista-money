@@ -2,6 +2,7 @@
 
 from datetime import UTC, datetime
 from decimal import Decimal
+from typing import ClassVar
 
 from django.test import TestCase
 from django.urls import reverse
@@ -29,23 +30,30 @@ from hasta_la_vista_money.users.models import (
 class CreditCardIncomeBanViewTest(TestCase):
     """The income form rejects a credit card with a transfer link."""
 
-    def setUp(self) -> None:
-        self.user = User.objects.create_user(
+    user: ClassVar[User]
+    card: ClassVar[Account]
+    income_category: ClassVar[Category]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='banuser',
             password='testpass123',  # nosec B106: test-only password
         )
-        self.card = Account.objects.create(
-            user=self.user,
+        cls.card = Account.objects.create(
+            user=cls.user,
             name_account='Кредитка',
             type_account=ACCOUNT_TYPE_CREDIT_CARD,
             balance=Decimal('1000.00'),
             currency='RUB',
         )
-        self.income_category = Category.objects.create(
-            user=self.user,
+        cls.income_category = Category.objects.create(
+            user=cls.user,
             name='Зарплата',
             type=TransactionType.INCOME,
         )
+
+    def setUp(self) -> None:
         self.client.force_login(self.user)
 
     def test_create_income_on_credit_card_shows_transfer_link(self) -> None:
@@ -74,32 +82,39 @@ class CreditCardIncomeBanViewTest(TestCase):
 class PendingTransferViewTest(TestCase):
     """The card page shows reminders and conducts repayments."""
 
-    def setUp(self) -> None:
-        self.user = User.objects.create_user(
+    user: ClassVar[User]
+    card: ClassVar[Account]
+    debit: ClassVar[Account]
+    upload: ClassVar[BankStatementUpload]
+    row: ClassVar[BankStatementRow]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='pendinguser',
             password='testpass123',  # nosec B106: test-only password
         )
-        self.card = Account.objects.create(
-            user=self.user,
+        cls.card = Account.objects.create(
+            user=cls.user,
             name_account='Кредитка',
             type_account=ACCOUNT_TYPE_CREDIT_CARD,
             balance=Decimal('1000.00'),
             currency='RUB',
         )
-        self.debit = Account.objects.create(
-            user=self.user,
+        cls.debit = Account.objects.create(
+            user=cls.user,
             name_account='Дебет',
             type_account=ACCOUNT_TYPE_DEBIT_CARD,
             balance=Decimal('1000.00'),
             currency='RUB',
         )
-        self.upload = BankStatementUpload.objects.create(
-            user=self.user,
-            account=self.card,
+        cls.upload = BankStatementUpload.objects.create(
+            user=cls.user,
+            account=cls.card,
             pdf_file='bank_statements/pending.pdf',
         )
-        self.row = BankStatementRow.objects.create(
-            upload=self.upload,
+        cls.row = BankStatementRow.objects.create(
+            upload=cls.upload,
             source_row_position=0,
             transaction_type=BankStatementRow.TransactionType.INCOME,
             transaction_date=datetime(2026, 2, 9, 12, 0, tzinfo=UTC),
@@ -107,6 +122,8 @@ class PendingTransferViewTest(TestCase):
             description='Перевод на карту',
             decision=BankStatementRow.Decision.NEEDS_TRANSFER,
         )
+
+    def setUp(self) -> None:
         self.client.force_login(self.user)
 
     def test_card_page_shows_pending_repayment(self) -> None:

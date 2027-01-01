@@ -2,7 +2,7 @@
 
 from calendar import monthrange
 from datetime import datetime, time
-from typing import TYPE_CHECKING, cast
+from typing import Any, ClassVar, cast
 from unittest.mock import MagicMock
 
 from dateutil.relativedelta import relativedelta
@@ -16,7 +16,7 @@ from hasta_la_vista_money.finance_account.bank_constants import (
     BANK_SBERBANK,
 )
 from hasta_la_vista_money.finance_account.factories import AccountFactory
-from hasta_la_vista_money.finance_account.models import Bank
+from hasta_la_vista_money.finance_account.models import Account, Bank
 from hasta_la_vista_money.finance_account.services.bank_calculators import (
     DefaultBankCalculator,
     RaiffeisenbankCalculator,
@@ -24,9 +24,6 @@ from hasta_la_vista_money.finance_account.services.bank_calculators import (
     create_bank_calculator,
 )
 from hasta_la_vista_money.users.factories import UserFactory
-
-if TYPE_CHECKING:
-    from hasta_la_vista_money.finance_account.models import Account
 
 
 def _aware_datetime(
@@ -51,18 +48,24 @@ def _aware_datetime(
 class TestSberbankCalculator(TestCase):
     """Test cases for SberbankCalculator."""
 
-    def setUp(self) -> None:
-        """Set up test fixtures."""
-        self.user = UserFactory()
+    user: ClassVar[Any]
+    account: ClassVar[Account]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = UserFactory()
         bank = Bank.objects.get(code=BANK_SBERBANK)
-        self.account = cast(
+        cls.account = cast(
             'Account',
             AccountFactory(
-                user=self.user,
+                user=cls.user,
                 bank=bank,
                 type_account='CreditCard',
             ),
         )
+
+    def setUp(self) -> None:
+        """Set up test fixtures."""
         self.calculator = SberbankCalculator()
         self.purchase_start = _aware_datetime(2024, 1, 1, 0, 0, 0)
         self.purchase_end = _aware_datetime(2024, 1, 31, 23, 59, 59)
@@ -106,18 +109,24 @@ class TestSberbankCalculator(TestCase):
 class TestRaiffeisenbankCalculator(TestCase):
     """Test cases for RaiffeisenbankCalculator."""
 
-    def setUp(self) -> None:
-        """Set up test fixtures."""
-        self.user = UserFactory()
+    user: ClassVar[Any]
+    account: ClassVar[Account]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = UserFactory()
         bank = Bank.objects.get(code=BANK_RAIFFEISENBANK)
-        self.account = cast(
+        cls.account = cast(
             'Account',
             AccountFactory(
-                user=self.user,
+                user=cls.user,
                 bank=bank,
                 type_account='CreditCard',
             ),
         )
+
+    def setUp(self) -> None:
+        """Set up test fixtures."""
         self.transaction_repository = MagicMock()
         self.receipt_repository = MagicMock()
         self.calculator = RaiffeisenbankCalculator(
@@ -190,14 +199,20 @@ class TestRaiffeisenbankCalculator(TestCase):
 class TestDefaultBankCalculator(TestCase):
     """Test cases for DefaultBankCalculator."""
 
+    user: ClassVar[Any]
+    account: ClassVar[Account]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = UserFactory()
+        bank = Bank.objects.get(code=BANK_DEFAULT)
+        cls.account = cast(
+            'Account',
+            AccountFactory(user=cls.user, bank=bank),
+        )
+
     def setUp(self) -> None:
         """Set up test fixtures."""
-        self.user = UserFactory()
-        bank = Bank.objects.get(code=BANK_DEFAULT)
-        self.account = cast(
-            'Account',
-            AccountFactory(user=self.user, bank=bank),
-        )
         self.calculator = DefaultBankCalculator()
         self.purchase_start = _aware_datetime(2024, 1, 1, 0, 0, 0)
         self.purchase_end = _aware_datetime(2024, 1, 31, 23, 59, 59)

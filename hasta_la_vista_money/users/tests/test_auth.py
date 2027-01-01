@@ -1,5 +1,5 @@
 from collections.abc import Sequence
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
 from unittest.mock import MagicMock, patch
 
 from django.contrib.auth import authenticate as real_authenticate
@@ -36,16 +36,23 @@ class LoginUserServiceTest(TestCase):
 
     fixtures: Sequence[str] = ['users.yaml']
 
-    def setUp(self) -> None:
-        self.factory: RequestFactory = RequestFactory()
+    user: ClassVar[UserType]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
         user = User.objects.first()
         if user is None:
             error_msg: str = 'No user found in fixtures'
             raise ValueError(error_msg)
-        self.assertIsInstance(user, User)
-        self.user: UserType = user
-        self.user.set_password(TEST_PASSWORD)
-        self.user.save()
+        if not isinstance(user, User):
+            error_msg = 'Fixture user is not a User instance'
+            raise AssertionError(error_msg)
+        cls.user = user
+        cls.user.set_password(TEST_PASSWORD)
+        cls.user.save()
+
+    def setUp(self) -> None:
+        self.factory: RequestFactory = RequestFactory()
 
     def get_request(self) -> HttpRequest:
         request: HttpRequest = self.factory.post('/login/')

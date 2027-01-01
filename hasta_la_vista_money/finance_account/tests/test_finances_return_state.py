@@ -1,6 +1,7 @@
 """Deleting or editing an operation returns to the same finances view."""
 
 from decimal import Decimal
+from typing import ClassVar
 from urllib.parse import quote
 
 from django.test import TestCase
@@ -20,28 +21,36 @@ from hasta_la_vista_money.users.models import User
 class FinancesReturnStateTest(TestCase):
     """Filters and page survive delete and edit round trips."""
 
-    def setUp(self) -> None:
-        self.user = User.objects.create_user(username='return-user')
-        self.account = Account.objects.create(
-            user=self.user,
+    user: ClassVar[User]
+    account: ClassVar[Account]
+    category: ClassVar[Category]
+    transaction: ClassVar[Transaction]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(username='return-user')
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Debit',
             type_account=ACCOUNT_TYPE_DEBIT_CARD,
             balance=Decimal('1000.00'),
             currency='RUB',
         )
-        self.category = Category.objects.create(
-            user=self.user,
+        cls.category = Category.objects.create(
+            user=cls.user,
             name='Food',
             type=TransactionType.EXPENSE,
         )
-        self.transaction = Transaction.objects.create(
-            user=self.user,
-            account=self.account,
-            category=self.category,
+        cls.transaction = Transaction.objects.create(
+            user=cls.user,
+            account=cls.account,
+            category=cls.category,
             type=TransactionType.EXPENSE,
             amount=Decimal('100.00'),
             date=timezone.now(),
         )
+
+    def setUp(self) -> None:
         self.finances_url = f'{reverse("finances")}?period=y&q=Food&page=1'
         self.client.force_login(self.user)
 

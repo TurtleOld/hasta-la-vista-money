@@ -1,6 +1,6 @@
 from datetime import timedelta
 from decimal import Decimal
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from django.contrib import messages
 from django.forms import ModelChoiceField, ValidationError
@@ -65,12 +65,54 @@ class TestAccount(TestCase):
 
     factory: RequestFactory
 
+    user: ClassVar[User]
+    account1: ClassVar[Account]
+    account2: ClassVar[Account]
+    expense_category: ClassVar[Category]
+    income_category: ClassVar[Category]
+    expense1: ClassVar[Transaction]
+    income1: ClassVar[Transaction]
+
     @classmethod
     def setUpTestData(cls) -> None:
         cls.factory = RequestFactory()
+        cls.user = User.objects.get(id=1)
+        cls.account1 = Account.objects.get(name_account='Банковская карта')
+        cls.account1.user = cls.user
+        cls.account1.save()
+
+        cls.account2 = Account.objects.get(name_account='Основной счёт')
+        cls.account2.user = cls.user
+        cls.account2.save()
+
+        cls.expense_category = Category.objects.create(
+            user=cls.user,
+            name='Test expense category',
+            type=TransactionType.EXPENSE,
+        )
+        cls.income_category = Category.objects.create(
+            user=cls.user,
+            name='Test income category',
+            type=TransactionType.INCOME,
+        )
+        cls.expense1 = Transaction.objects.create(
+            user=cls.user,
+            account=cls.account1,
+            category=cls.expense_category,
+            amount=Decimal('100.00'),
+            date=timezone.now(),
+            type=TransactionType.EXPENSE,
+        )
+        cls.income1 = Transaction.objects.create(
+            user=cls.user,
+            account=cls.account1,
+            category=cls.income_category,
+            amount=Decimal('100.00'),
+            date=timezone.now(),
+            type=TransactionType.INCOME,
+        )
 
     def setUp(self) -> None:
-        self.user = User.objects.get(id=1)
         self.container = ApplicationContainer()
         self.account_service = self.container.finance_account.account_service()
         self.transfer_service = (
@@ -78,41 +120,6 @@ class TestAccount(TestCase):
         )
         self.account_repository = (
             self.container.finance_account.account_repository()
-        )
-
-        self.account1 = Account.objects.get(name_account='Банковская карта')
-        self.account1.user = self.user
-        self.account1.save()
-
-        self.account2 = Account.objects.get(name_account='Основной счёт')
-        self.account2.user = self.user
-        self.account2.save()
-
-        self.expense_category = Category.objects.create(
-            user=self.user,
-            name='Test expense category',
-            type=TransactionType.EXPENSE,
-        )
-        self.income_category = Category.objects.create(
-            user=self.user,
-            name='Test income category',
-            type=TransactionType.INCOME,
-        )
-        self.expense1 = Transaction.objects.create(
-            user=self.user,
-            account=self.account1,
-            category=self.expense_category,
-            amount=Decimal('100.00'),
-            date=timezone.now(),
-            type=TransactionType.EXPENSE,
-        )
-        self.income1 = Transaction.objects.create(
-            user=self.user,
-            account=self.account1,
-            category=self.income_category,
-            amount=Decimal('100.00'),
-            date=timezone.now(),
-            type=TransactionType.INCOME,
         )
 
     def test_account_list(self) -> None:
@@ -742,17 +749,24 @@ class TestAccountBusinessLogic(TestCase):
         'transactions.yaml',
     ]
 
-    def setUp(self) -> None:
-        self.user = User.objects.get(id=1)
-        self.account1 = Account.objects.get(name_account='Банковская карта')
-        self.account2 = Account.objects.get(name_account='Основной счёт')
-        self.account1.user = self.user
-        self.account2.user = self.user
+    user: ClassVar[User]
+    account1: ClassVar[Account]
+    account2: ClassVar[Account]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.get(id=1)
+        cls.account1 = Account.objects.get(name_account='Банковская карта')
+        cls.account2 = Account.objects.get(name_account='Основной счёт')
+        cls.account1.user = cls.user
+        cls.account2.user = cls.user
         bank = Bank.objects.get(code='SBERBANK')
-        self.account1.bank = bank
-        self.account2.bank = bank
-        self.account1.save()
-        self.account2.save()
+        cls.account1.bank = bank
+        cls.account2.bank = bank
+        cls.account1.save()
+        cls.account2.save()
+
+    def setUp(self) -> None:
         self.container = ApplicationContainer()
         self.account_service = self.container.finance_account.account_service()
 
@@ -768,19 +782,24 @@ class TestAccountBusinessLogic(TestCase):
 class TestValidatorsRefactored(TestCase):
     """Test custom validators for finance account forms."""
 
-    def setUp(self) -> None:
-        self.user = User.objects.create_user(
+    user: ClassVar[User]
+    account1: ClassVar[Account]
+    account2: ClassVar[Account]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='testuser',
             password='testpass123',  # nosec B106: test-only password
         )
-        self.account1 = Account.objects.create(
-            user=self.user,
+        cls.account1 = Account.objects.create(
+            user=cls.user,
             name_account='Test Account 1',
             balance=Decimal('1000.00'),
             currency=get_default_currency(),
         )
-        self.account2 = Account.objects.create(
-            user=self.user,
+        cls.account2 = Account.objects.create(
+            user=cls.user,
             name_account='Test Account 2',
             balance=Decimal('500.00'),
             currency='RUB',
@@ -852,12 +871,16 @@ class TestValidatorsRefactored(TestCase):
 class TestAddAccountFormRefactored(TestCase):
     """Test refactored AddAccountForm."""
 
-    def setUp(self) -> None:
-        self.user = User.objects.create_user(
+    user: ClassVar[User]
+    sberbank: ClassVar[Bank]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='testuser',
             password='testpass123',  # nosec B106: test-only password
         )
-        self.sberbank = Bank.objects.get(code='SBERBANK')
+        cls.sberbank = Bank.objects.get(code='SBERBANK')
 
     def test_form_initialization(self) -> None:
         """Test form initialization with default values."""
@@ -936,23 +959,30 @@ class TestAddAccountFormRefactored(TestCase):
 class TestTransferMoneyAccountFormRefactored(TestCase):
     """Test refactored TransferMoneyAccountForm."""
 
-    def setUp(self) -> None:
-        self.user = User.objects.create_user(
+    user: ClassVar[User]
+    account1: ClassVar[Account]
+    account2: ClassVar[Account]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='testuser',
             password='testpass123',  # nosec B106: test-only password
         )
-        self.account1 = Account.objects.create(
-            user=self.user,
+        cls.account1 = Account.objects.create(
+            user=cls.user,
             name_account='Test Account 1',
             balance=Decimal('1000.00'),
             currency=get_default_currency(),
         )
-        self.account2 = Account.objects.create(
-            user=self.user,
+        cls.account2 = Account.objects.create(
+            user=cls.user,
             name_account='Test Account 2',
             balance=Decimal('500.00'),
             currency=get_default_currency(),
         )
+
+    def setUp(self) -> None:
         self.container = ApplicationContainer()
         self.transfer_service = (
             self.container.finance_account.transfer_service()

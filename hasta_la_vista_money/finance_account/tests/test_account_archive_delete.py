@@ -2,7 +2,7 @@
 
 from datetime import date
 from decimal import Decimal
-from typing import Any, cast
+from typing import Any, ClassVar, cast
 from unittest import mock
 
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -40,13 +40,20 @@ ACCOUNT_LABEL = 'finance_account.Account'
 
 
 class AccountArchiveDeleteBase(TestCase):
-    def setUp(self) -> None:
-        self.user = cast('User', UserFactory())
-        self.other = cast('User', UserFactory())
-        self.account = cast(
+    user: ClassVar[User]
+    other: ClassVar[User]
+    account: ClassVar[Account]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cast('User', UserFactory())
+        cls.other = cast('User', UserFactory())
+        cls.account = cast(
             'Account',
-            AccountFactory(user=self.user, balance=Decimal('0.00')),
+            AccountFactory(user=cls.user, balance=Decimal('0.00')),
         )
+
+    def setUp(self) -> None:
         self.service = ApplicationContainer().finance_account.account_service()
         self.client.force_login(self.user)
 

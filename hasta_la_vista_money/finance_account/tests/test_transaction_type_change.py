@@ -1,6 +1,7 @@
 """Editing an operation can turn an expense into an income and back."""
 
 from decimal import Decimal
+from typing import ClassVar
 
 from django.test import TestCase
 from django.urls import reverse
@@ -19,38 +20,48 @@ from hasta_la_vista_money.users.models import User
 class TransactionTypeChangeTest(TestCase):
     """The category chosen on the edit page decides the operation type."""
 
-    def setUp(self) -> None:
-        self.user = User.objects.create_user(username='type-user')
-        self.account = Account.objects.create(
-            user=self.user,
+    user: ClassVar[User]
+    account: ClassVar[Account]
+    food: ClassVar[Category]
+    gift: ClassVar[Category]
+    transaction: ClassVar[Transaction]
+    url: ClassVar[str]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(username='type-user')
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Debit',
             type_account=ACCOUNT_TYPE_DEBIT_CARD,
             balance=Decimal('1000.00'),
             currency='RUB',
         )
-        self.food = Category.objects.create(
-            user=self.user,
+        cls.food = Category.objects.create(
+            user=cls.user,
             name='Food',
             type=TransactionType.EXPENSE,
         )
-        self.gift = Category.objects.create(
-            user=self.user,
+        cls.gift = Category.objects.create(
+            user=cls.user,
             name='Gift',
             type=TransactionType.INCOME,
         )
         # Balance 1000 already reflects this expense of 100.
-        self.transaction = Transaction.objects.create(
-            user=self.user,
-            account=self.account,
-            category=self.food,
+        cls.transaction = Transaction.objects.create(
+            user=cls.user,
+            account=cls.account,
+            category=cls.food,
             type=TransactionType.EXPENSE,
             amount=Decimal('100.00'),
             date=timezone.now(),
         )
-        self.url = reverse(
+        cls.url = reverse(
             'finance_account:transaction_change',
-            args=[self.transaction.pk],
+            args=[cls.transaction.pk],
         )
+
+    def setUp(self) -> None:
         self.client.force_login(self.user)
 
     def _post(self, category: Category) -> None:

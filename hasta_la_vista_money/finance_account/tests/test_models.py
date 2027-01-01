@@ -2,6 +2,7 @@
 
 from datetime import timedelta
 from decimal import Decimal
+from typing import ClassVar
 
 from django.test import TestCase
 from django.utils import timezone
@@ -24,12 +25,17 @@ from hasta_la_vista_money.users.models import User
 class TestAccountModel(TestCase):
     """Test cases for Account model."""
 
-    def setUp(self) -> None:
-        """Set up test data."""
-        self.user = User.objects.create_user(
+    user: ClassVar[User]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='testuser',
             password='testpass123',  # nosec B106: test-only password
         )
+
+    def setUp(self) -> None:
+        """Set up test data."""
 
     def test_account_creation(self) -> None:
         """Test account creation with default values."""
@@ -120,24 +126,31 @@ class TestAccountModel(TestCase):
 class TestTransferMoneyLogModel(TestCase):
     """Test cases for TransferMoneyLog model."""
 
-    def setUp(self) -> None:
-        """Set up test data."""
-        self.user = User.objects.create_user(
+    user: ClassVar[User]
+    account1: ClassVar[Account]
+    account2: ClassVar[Account]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='testuser',
             password='testpass123',  # nosec B106: test-only password
         )
-        self.account1 = Account.objects.create(
-            user=self.user,
+        cls.account1 = Account.objects.create(
+            user=cls.user,
             name_account='Account 1',
             balance=Decimal('1000.00'),
             currency='RUB',
         )
-        self.account2 = Account.objects.create(
-            user=self.user,
+        cls.account2 = Account.objects.create(
+            user=cls.user,
             name_account='Account 2',
             balance=Decimal('500.00'),
             currency='RUB',
         )
+
+    def setUp(self) -> None:
+        """Set up test data."""
 
     def test_transfer_money_log_creation(self) -> None:
         """Test TransferMoneyLog creation."""
@@ -215,27 +228,34 @@ class TestTransferMoneyLogModel(TestCase):
 class TestAccountManagers(TestCase):
     """Test cases for Account model managers."""
 
-    def setUp(self) -> None:
-        """Set up test data."""
-        self.user1 = User.objects.create_user(
+    user1: ClassVar[User]
+    user2: ClassVar[User]
+    account1: ClassVar[Account]
+    account2: ClassVar[Account]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user1 = User.objects.create_user(
             username='user1',
             password='testpass123',  # nosec B106: test-only password
         )
-        self.user2 = User.objects.create_user(
+        cls.user2 = User.objects.create_user(
             username='user2',
             password='testpass123',  # nosec B106: test-only password
         )
-
-        self.account1 = Account.objects.create(
-            user=self.user1,
+        cls.account1 = Account.objects.create(
+            user=cls.user1,
             name_account='User1 Account',
             currency='RUB',
         )
-        self.account2 = Account.objects.create(
-            user=self.user2,
+        cls.account2 = Account.objects.create(
+            user=cls.user2,
             name_account='User2 Account',
             currency='RUB',
         )
+
+    def setUp(self) -> None:
+        """Set up test data."""
 
     def test_by_user_manager(self) -> None:
         """Test by_user manager method."""

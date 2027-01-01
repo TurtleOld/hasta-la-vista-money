@@ -1,6 +1,7 @@
 """Copying a transaction prepares a new operation without posting it."""
 
 from decimal import Decimal
+from typing import ClassVar
 from urllib.parse import parse_qs, urlsplit
 
 from django.test import TestCase
@@ -20,32 +21,41 @@ from hasta_la_vista_money.users.models import User
 class TransactionCopyViewTest(TestCase):
     """Copy initiation must not create a financial movement."""
 
-    def setUp(self) -> None:
-        self.user = User.objects.create_user(username='copy-user')
-        self.account = Account.objects.create(
-            user=self.user,
+    user: ClassVar[User]
+    account: ClassVar[Account]
+    category: ClassVar[Category]
+    original: ClassVar[Transaction]
+    url: ClassVar[str]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(username='copy-user')
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Debit',
             type_account=ACCOUNT_TYPE_DEBIT_CARD,
             balance=Decimal('1000.00'),
             currency='RUB',
         )
-        self.category = Category.objects.create(
-            user=self.user,
+        cls.category = Category.objects.create(
+            user=cls.user,
             name='Food',
             type=TransactionType.EXPENSE,
         )
-        self.original = Transaction.objects.create(
-            user=self.user,
-            account=self.account,
-            category=self.category,
+        cls.original = Transaction.objects.create(
+            user=cls.user,
+            account=cls.account,
+            category=cls.category,
             type=TransactionType.EXPENSE,
             amount=Decimal('125.50'),
             date=timezone.now(),
         )
-        self.url = reverse(
+        cls.url = reverse(
             'finance_account:transaction_copy',
-            args=[self.original.pk],
+            args=[cls.original.pk],
         )
+
+    def setUp(self) -> None:
         self.client.force_login(self.user)
 
     def test_copy_prefills_creation_without_changing_balance(self) -> None:

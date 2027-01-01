@@ -2,6 +2,7 @@
 
 from datetime import UTC, date, datetime, time
 from decimal import Decimal
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
@@ -33,29 +34,42 @@ from hasta_la_vista_money.users.services.summary_statistics_service import (
 
 User = get_user_model()
 
+if TYPE_CHECKING:
+    from hasta_la_vista_money.users.models import User as UserType
+else:
+    UserType = get_user_model()
+
 
 class StatisticsBudgetTreeTestCase(TestCase):
-    def setUp(self) -> None:
-        self.user = User.objects.create_user(
+    user: ClassVar[UserType]
+    account: ClassVar[Account]
+    root: ClassVar[Category]
+    child: ClassVar[Category]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='stats-tree-user',
             password='pass',  # nosec B106: test-only password
         )
-        self.account = Account.objects.create(
-            user=self.user,
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Main',
             currency='RUB',
         )
-        self.root = Category.objects.create(
-            user=self.user,
+        cls.root = Category.objects.create(
+            user=cls.user,
             name='Food',
             type=TransactionType.EXPENSE,
         )
-        self.child = Category.objects.create(
-            user=self.user,
+        cls.child = Category.objects.create(
+            user=cls.user,
             name='Cafe',
             type=TransactionType.EXPENSE,
-            parent_category=self.root,
+            parent_category=cls.root,
         )
+
+    def setUp(self) -> None:
         self.month_start = date(2026, 2, 1)
         self.month_end = date(2026, 2, 28)
 
@@ -390,44 +404,54 @@ class StatisticsBudgetTreeTestCase(TestCase):
 
 
 class StatisticsGroupCeilingViewTestCase(TestCase):
-    def setUp(self) -> None:
-        cache.clear()
-        self.user = User.objects.create_user(
+    user: ClassVar[UserType]
+    member: ClassVar[UserType]
+    group: ClassVar[Group]
+    month: ClassVar[Any]
+    personal_budget: ClassVar[Budget]
+    group_budget: ClassVar[Budget]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='stats-group-owner',
             password='pass',  # nosec B106: test-only password
         )
-        self.member = User.objects.create_user(
+        cls.member = User.objects.create_user(
             username='stats-group-member',
             password='pass',  # nosec B106: test-only password
         )
-        self.group = Group.objects.create(name='Stats family')
+        cls.group = Group.objects.create(name='Stats family')
         FamilyGroupMembership.objects.create(
-            group=self.group,
-            user=self.user,
+            group=cls.group,
+            user=cls.user,
         )
         FamilyGroupMembership.objects.create(
-            group=self.group,
-            user=self.member,
+            group=cls.group,
+            user=cls.member,
         )
-        for user in (self.user, self.member):
+        for user in (cls.user, cls.member):
             Account.objects.create(
                 user=user,
                 name_account=f'{user.username} RUB',
                 currency='RUB',
             )
-        self.month = timezone.localdate().replace(day=1)
-        self.personal_budget = Budget.objects.create(
-            user=self.user,
-            period=self.month,
+        cls.month = timezone.localdate().replace(day=1)
+        cls.personal_budget = Budget.objects.create(
+            user=cls.user,
+            period=cls.month,
             currency='RUB',
             amount_limit=Decimal('10000.00'),
         )
-        self.group_budget = Budget.objects.create(
-            group=self.group,
-            period=self.month,
+        cls.group_budget = Budget.objects.create(
+            group=cls.group,
+            period=cls.month,
             currency='RUB',
             amount_limit=Decimal('50000.00'),
         )
+
+    def setUp(self) -> None:
+        cache.clear()
         self.client.force_login(self.user)
 
     def _overall_limits(self, member: str) -> list[float]:
