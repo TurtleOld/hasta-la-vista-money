@@ -1,4 +1,4 @@
-{% load i18n %}
+{% load i18n comma %}
 
 <article class="finances-row swipe-touch-only" data-swipe-row>
     {% if tx.can_edit and tx.is_transfer %}
@@ -88,7 +88,7 @@
             {% endif %}
         </div>
         <div class="finances-row-amount {% if tx.is_transfer %}finances-muted{% elif tx.amount > 0 %}finances-positive{% else %}finances-negative{% endif %}">
-            <span class="finances-money">{% if tx.is_transfer %}{{ tx.abs_amount|floatformat:2 }} ₽{% elif tx.amount > 0 %}+{{ tx.abs_amount|floatformat:2 }} ₽{% else %}-{{ tx.abs_amount|floatformat:2 }} ₽{% endif %}</span>
+            <span class="finances-money">{% if tx.is_transfer %}{{ tx.abs_amount|comma }} {% if finances_filter.currency %}{{ finances_filter.currency }}{% else %}₽{% endif %}{% elif tx.amount > 0 %}+{{ tx.abs_amount|comma }} {% if finances_filter.currency %}{{ finances_filter.currency }}{% else %}₽{% endif %}{% else %}-{{ tx.abs_amount|comma }} {% if finances_filter.currency %}{{ finances_filter.currency }}{% else %}₽{% endif %}{% endif %}</span>
             <span class="finances-money-hidden">•••</span>
         </div>
         <div class="finances-row-date finances-muted">{{ tx.date|date:'d.m.Y' }}</div>

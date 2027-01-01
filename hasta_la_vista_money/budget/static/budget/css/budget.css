@@ -1516,3 +1516,14 @@
     white-space: normal;
   }
 }
+
+.budget-category-fact-link {
+  color: inherit;
+  text-decoration: none;
+  text-underline-offset: 2px;
+}
+
+.budget-category-fact-link:hover,
+.budget-category-fact-link:focus-visible {
+  text-decoration: underline;
+}

@@ -14169,3 +14169,9 @@ msgstr "All other sessions have been ended."
 #: hasta_la_vista_money/users/views/sessions.py:102
 msgid "Других активных сессий не найдено."
 msgstr "No other active sessions found."
+
+msgid "Сбросить фильтр валюты"
+msgstr "Clear currency filter"
+
+msgid "Показать операции категории за этот месяц"
+msgstr "Show category transactions for this month"

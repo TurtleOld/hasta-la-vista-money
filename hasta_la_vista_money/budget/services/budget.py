@@ -11,12 +11,14 @@ from collections.abc import Iterable
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import TYPE_CHECKING, Any, cast
+from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
 from dateutil.relativedelta import relativedelta
 from django.contrib.auth.models import Group
 from django.db import transaction
 from django.db.models import QuerySet, Sum
 from django.db.models.functions import TruncMonth
+from django.urls import reverse
 from django.utils import timezone
 from django.utils.translation import gettext as _
 from typing_extensions import TypedDict
@@ -213,6 +215,7 @@ class MonthBudgetCategoryDict(TypedDict):
     is_other: bool
     is_mandatory: bool
     can_toggle_mandatory: bool
+    transactions_url: str | None
     children: list['MonthBudgetCategoryDict']
 
 
@@ -680,6 +683,21 @@ def _direct_expense_node(
     direct_recurring = node['recurring_amount'] - child_recurring_total
     if direct_recurring < constants.ZERO:
         direct_recurring = Decimal(0)
+    direct_url: str | None = None
+    if direct_fact > constants.ZERO and node['category_id'] is not None:
+        base_url = node['transactions_url']
+        if base_url:
+            parsed = urlparse(base_url)
+            params = [
+                (key, value)
+                for key, value in parse_qsl(
+                    parsed.query,
+                    keep_blank_values=True,
+                )
+                if key != 'category'
+            ]
+            params.append(('category', f'expense-{node["category_id"]}'))
+            direct_url = urlunparse(parsed._replace(query=urlencode(params)))
     direct = dict(node)
     direct.update(
         {
@@ -691,6 +709,7 @@ def _direct_expense_node(
             'percent': percent,
             'progress_width': progress_width,
             'status': status,
+            'transactions_url': direct_url,
             'children': [],
         },
     )
@@ -2234,12 +2253,35 @@ class BudgetService:
         *,
         recurring_totals: dict[int, Decimal],
         current_user: User,
+        month: date,
+        currency: str,
+        group_id: str,
     ) -> list[MonthBudgetCategoryDict]:
+        date_from = month.isoformat()
+        last_day = monthrange(month.year, month.month)[1]
+        date_to = month.replace(day=last_day).isoformat()
+        finances_url = reverse('finances')
+
+        def make_url(tx_type: str, category_ids: list[int]) -> str:
+            params: list[tuple[str, str]] = [
+                ('type', tx_type),
+                ('date_from', date_from),
+                ('date_to', date_to),
+                ('currency', currency),
+                ('group_id', group_id),
+            ]
+            if group_id != 'my':
+                params.append(('owner_tz', '1'))
+            params.extend(
+                ('category', f'{tx_type}-{pk}') for pk in category_ids
+            )
+            return f'{finances_url}?{urlencode(params)}'
+
         def build_node(
             category: Category,
             *,
             ancestor_has_plan: bool = False,
-        ) -> tuple[MonthBudgetCategoryDict, Decimal, Decimal]:
+        ) -> tuple[MonthBudgetCategoryDict, Decimal, Decimal, list[int]]:
             budget = budgets.get(category.pk)
             own_limit = (
                 budget.amount_limit if budget is not None else Decimal(0)
@@ -2253,7 +2295,12 @@ class BudgetService:
                 )
                 for child in children_by_parent.get(category.pk, [])
             ]
-            child_nodes = [node for node, _total, _recurring in child_results]
+            child_nodes = [
+                node for node, _total, _recurring, _ids in child_results
+            ]
+            subtree_ids = [category.pk]
+            for _node, _total, _recurring, child_ids in child_results:
+                subtree_ids.extend(child_ids)
             direct_fact = facts.get(category.pk, Decimal(0))
             direct_3m = avg_totals.get(category.pk, Decimal(0))
             direct_recurring = recurring_totals.get(category.pk, Decimal(0))
@@ -2264,15 +2311,12 @@ class BudgetService:
             total_3m = direct_3m + sum(
                 (
                     child_total
-                    for _node, child_total, _recurring in child_results
+                    for _node, child_total, _recurring, _ids in child_results
                 ),
                 Decimal(0),
             )
             total_recurring = direct_recurring + sum(
-                (
-                    child_recurring
-                    for _node, _child_total, child_recurring in child_results
-                ),
+                (child_rec for _node, _tot, child_rec, _ids in child_results),
                 Decimal(0),
             )
             child_limits = sum(
@@ -2338,6 +2382,10 @@ class BudgetService:
                         'is_other': True,
                         'is_mandatory': bool(category.is_mandatory),
                         'can_toggle_mandatory': False,
+                        'transactions_url': make_url(
+                            category.type,
+                            [category.pk],
+                        ),
                         'children': [],
                     },
                 )
@@ -2369,9 +2417,12 @@ class BudgetService:
                     category.type == TransactionType.EXPENSE
                     and category.user_id == current_user.pk
                 ),
+                'transactions_url': (
+                    make_url(category.type, subtree_ids) if fact > 0 else None
+                ),
                 'children': children,
             }
-            return node, total_3m, total_recurring
+            return node, total_3m, total_recurring, subtree_ids
 
         return [build_node(root)[0] for root in roots]
 
@@ -2527,6 +2578,11 @@ class BudgetService:
             for category in categories
             if category.type == TransactionType.EXPENSE
         }
+        group_id = (
+            str(group.pk)
+            if group is not None
+            else ('family' if family_scope else 'my')
+        )
         expense_categories = self._build_month_tree(
             expense_roots,
             children_by_parent,
@@ -2535,6 +2591,9 @@ class BudgetService:
             budgets,
             recurring_totals=recurring_totals,
             current_user=user,
+            month=normalized_month,
+            currency=currency,
+            group_id=group_id,
         )
         income_categories = self._build_month_tree(
             income_roots,
@@ -2544,6 +2603,9 @@ class BudgetService:
             budgets,
             recurring_totals=recurring_totals,
             current_user=user,
+            month=normalized_month,
+            currency=currency,
+            group_id=group_id,
         )
         expense_plan, expense_fact = _category_totals(expense_categories)
         mandatory_categories, flexible_categories = (

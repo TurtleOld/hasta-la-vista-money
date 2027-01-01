@@ -759,6 +759,61 @@ class TestFinancesView(TestCase):
         self.assertIn('period=w', finances_filter.query_string)
         self.assertNotIn('date_from', finances_filter.query_string)
 
+    def test_finances_filter_currency_validation_and_query_string(
+        self,
+    ) -> None:
+        valid_request = self.factory.get('/finance/?currency=USD')
+        valid_filter = FinancesFilter.from_request(valid_request)
+        self.assertEqual(valid_filter.currency, 'USD')
+        self.assertTrue(valid_filter.is_active)
+        self.assertIn('currency=USD', valid_filter.query_string)
+
+        invalid_request = self.factory.get('/finance/?currency=INVALID')
+        invalid_filter = FinancesFilter.from_request(invalid_request)
+        self.assertEqual(invalid_filter.currency, '')
+        self.assertFalse(invalid_filter.is_active)
+        self.assertNotIn('currency=', invalid_filter.query_string)
+
+    def test_finances_view_filters_by_currency_and_renders_chip(self) -> None:
+        self.client.force_login(self.user)
+        usd_account = Account.objects.create(
+            user=self.user,
+            name_account='USD Card',
+            balance=Decimal('100.00'),
+            currency='USD',
+        )
+        rub_tx = Transaction.objects.create(
+            type=TransactionType.EXPENSE,
+            user=self.user,
+            account=self.account,
+            category=self.expense_category,
+            amount=Decimal('111.00'),
+            date=timezone.now(),
+        )
+        usd_tx = Transaction.objects.create(
+            type=TransactionType.EXPENSE,
+            user=self.user,
+            account=usd_account,
+            category=self.expense_category,
+            amount=Decimal('222.00'),
+            date=timezone.now(),
+        )
+
+        response = self.client.get(
+            reverse('finances'),
+            {'currency': 'USD', 'type': 'expense'},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        row_ids = [row.source_id for row in response.context['transactions']]
+        self.assertIn(usd_tx.pk, row_ids)
+        self.assertNotIn(rub_tx.pk, row_ids)
+        self.assertContains(
+            response,
+            f'href="{reverse("finances")}?type=expense"',
+        )
+        self.assertContains(response, 'data-finances-clear-currency')
+
     def test_day_filter_includes_all_sources_and_excludes_neighboring_days(
         self,
     ) -> None:
@@ -2299,3 +2354,63 @@ class TestFinancesPagination(TestCase):
             self._get()
 
         self.assertEqual(len(small), len(large))
+
+
+class FinancesReviewFixesTest(TestCase):
+    def setUp(self) -> None:
+        self.user = User.objects.create_user(
+            username='finances-review-user',
+            password='pass',  # nosec B106: test-only password
+        )
+        self.account = Account.objects.create(
+            user=self.user,
+            name_account='USD Card',
+            currency='USD',
+            balance=Decimal('5000.00'),
+        )
+        self.category = Category.objects.create(
+            user=self.user,
+            name='Travel',
+            type=TransactionType.EXPENSE,
+        )
+        Transaction.objects.create(
+            user=self.user,
+            account=self.account,
+            category=self.category,
+            type=TransactionType.EXPENSE,
+            amount=Decimal('1234.50'),
+            date=timezone.now(),
+        )
+        self.client.force_login(self.user)
+
+    def test_period_label_for_explicit_month_and_range(self) -> None:
+        month_resp = self.client.get(
+            reverse('finances'),
+            {'date_from': '2025-02-01', 'date_to': '2025-02-28'},
+        )
+        self.assertEqual(month_resp.status_code, 200)
+        self.assertEqual(
+            month_resp.context['finances_filter'].period_label,
+            '02.2025',
+        )
+
+        range_resp = self.client.get(
+            reverse('finances'),
+            {'date_from': '2025-02-05', 'date_to': '2025-02-15'},
+        )
+        self.assertEqual(range_resp.status_code, 200)
+        self.assertEqual(
+            range_resp.context['finances_filter'].period_label,
+            '05.02.2025 – 15.02.2025',
+        )
+
+    def test_toolbar_min_amount_uses_active_currency(self) -> None:
+        response = self.client.get(reverse('finances'), {'currency': 'USD'})
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, '≥ 500 USD')
+        self.assertNotContains(response, '≥ 500 ₽')
+
+    def test_summary_and_row_use_comma_formatting(self) -> None:
+        response = self.client.get(reverse('finances'), {'currency': 'USD'})
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, '1 234.50 USD')

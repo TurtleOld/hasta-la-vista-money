@@ -1,9 +1,12 @@
 """Tests for the month budget tree aggregation and category save rules."""
 
-from datetime import date, datetime
+from calendar import monthrange
+from collections.abc import Callable
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from threading import Barrier, Thread
 from typing import ClassVar
+from urllib.parse import parse_qs, urlparse
 
 from django.contrib.auth.models import Group
 from django.db import close_old_connections, connection
@@ -187,6 +190,70 @@ class MonthBudgetServiceTestCase(TestCase):
         self.assertEqual(other['fact'], Decimal('100.00'))
         self.assertEqual(other['limit'], Decimal('0.00'))
         self.assertIsNone(other['remaining'])
+
+    def test_month_node_transactions_urls_for_root_child_and_other(
+        self,
+    ) -> None:
+        self._expense(self.root, '100.00', self._june_moment(self.month))
+        self._expense(self.child, '200.00', self._june_moment(self.month))
+
+        data = self.service.get_month_budget(
+            user=self.user,
+            month=self.month,
+            currency='RUB',
+        )
+        root = data['expense_categories'][0]
+        child = root['children'][0]
+        other = root['children'][1]
+
+        root_url = root.get('transactions_url')
+        if root_url is None:
+            self.fail('Expected root transactions_url to be populated')
+        root_qs = parse_qs(urlparse(root_url).query)
+        expected_start = self.month.replace(day=1).isoformat()
+        expected_end = self.month.replace(
+            day=monthrange(self.month.year, self.month.month)[1],
+        ).isoformat()
+        self.assertEqual(root_qs['type'], ['expense'])
+        self.assertEqual(root_qs['currency'], ['RUB'])
+        self.assertEqual(root_qs['group_id'], ['my'])
+        self.assertEqual(root_qs['date_from'], [expected_start])
+        self.assertEqual(root_qs['date_to'], [expected_end])
+        self.assertEqual(
+            set(root_qs['category']),
+            {f'expense-{self.root.pk}', f'expense-{self.child.pk}'},
+        )
+
+        child_url = child.get('transactions_url')
+        if child_url is None:
+            self.fail('Expected child transactions_url to be populated')
+        child_qs = parse_qs(urlparse(child_url).query)
+        self.assertEqual(child_qs['category'], [f'expense-{self.child.pk}'])
+
+        other_url = other.get('transactions_url')
+        if other_url is None:
+            self.fail('Expected other transactions_url to be populated')
+        other_qs = parse_qs(urlparse(other_url).query)
+        self.assertEqual(other_qs['category'], [f'expense-{self.root.pk}'])
+
+    def test_month_node_transactions_url_is_none_when_fact_is_zero(
+        self,
+    ) -> None:
+        Budget.objects.create(
+            user=self.user,
+            category=self.root,
+            period=self.month,
+            currency='RUB',
+            amount_limit=Decimal('500.00'),
+        )
+        data = self.service.get_month_budget(
+            user=self.user,
+            month=self.month,
+            currency='RUB',
+        )
+        root = data['expense_categories'][0]
+        self.assertEqual(root['fact'], Decimal('0.00'))
+        self.assertIsNone(root.get('transactions_url'))
 
     def test_child_budgets_sum_without_double_count(self) -> None:
         second_child = Category.objects.create(
@@ -872,3 +939,227 @@ class ConcurrentCategoryBudgetSaveTest(TransactionTestCase):
             budget.category_id for budget in budgets if budget.amount_limit > 0
         ]
         self.assertEqual(len(positive), 1)
+
+
+class BudgetTransactionsUrlIntegrationTest(TestCase):
+    def setUp(self) -> None:
+        self.owner = User.objects.create_user(
+            username='owner-drill',
+            password='pass',  # nosec B106: test-only password
+            timezone_name='Asia/Tokyo',
+        )
+        self.viewer = User.objects.create_user(
+            username='viewer-drill',
+            password='pass',  # nosec B106: test-only password
+            timezone_name='UTC',
+        )
+        self.group = Group.objects.create(name='Drill Family')
+        FamilyGroupMembership.objects.create(
+            group=self.group,
+            user=self.owner,
+        )
+        FamilyGroupMembership.objects.create(
+            group=self.group,
+            user=self.viewer,
+        )
+        self.owner_account = Account.objects.create(
+            user=self.owner,
+            name_account='Owner Card',
+            currency='RUB',
+            balance=Decimal('10000.00'),
+        )
+        self.cat_a = Category.objects.create(
+            user=self.owner,
+            name='A',
+            type=TransactionType.EXPENSE,
+        )
+        self.cat_b = Category.objects.create(
+            user=self.owner,
+            name='B',
+            type=TransactionType.EXPENSE,
+            parent_category=self.cat_a,
+        )
+        self.cat_c = Category.objects.create(
+            user=self.owner,
+            name='C',
+            type=TransactionType.EXPENSE,
+            parent_category=self.cat_b,
+        )
+        self.income_cat = Category.objects.create(
+            user=self.owner,
+            name='Salary',
+            type=TransactionType.INCOME,
+        )
+        self.month = date(2026, 3, 1)
+        self.tx_a = Transaction.objects.create(
+            user=self.owner,
+            account=self.owner_account,
+            category=self.cat_a,
+            type=TransactionType.EXPENSE,
+            amount=Decimal('100.25'),
+            date=datetime(2026, 3, 10, 12, 0, tzinfo=UTC),
+        )
+        self.tx_b = Transaction.objects.create(
+            user=self.owner,
+            account=self.owner_account,
+            category=self.cat_b,
+            type=TransactionType.EXPENSE,
+            amount=Decimal('200.50'),
+            date=datetime(2026, 3, 11, 12, 0, tzinfo=UTC),
+        )
+        self.tx_c = Transaction.objects.create(
+            user=self.owner,
+            account=self.owner_account,
+            category=self.cat_c,
+            type=TransactionType.EXPENSE,
+            amount=Decimal('300.75'),
+            date=datetime(2026, 3, 12, 12, 0, tzinfo=UTC),
+        )
+        # 2026-02-28 20:00 UTC is 2026-03-01 05:00 Asia/Tokyo.
+        self.tx_boundary = Transaction.objects.create(
+            user=self.owner,
+            account=self.owner_account,
+            category=self.income_cat,
+            type=TransactionType.INCOME,
+            amount=Decimal('500.00'),
+            date=datetime(2026, 2, 28, 20, 0, tzinfo=UTC),
+        )
+
+    def _find_node(
+        self,
+        nodes: list[dict[str, object]],
+        predicate: Callable[[dict[str, object]], bool],
+    ) -> dict[str, object] | None:
+        for node in nodes:
+            if predicate(node):
+                return node
+            children = node.get('children')
+            if isinstance(children, list):
+                found = self._find_node(children, predicate)
+                if found is not None:
+                    return found
+        return None
+
+    def test_three_level_branch_urls_match_fact_and_transactions(self) -> None:
+        self.client.force_login(self.viewer)
+        service = ApplicationContainer().budget.budget_service()
+        data = service.get_month_budget(
+            user=self.viewer,
+            month=self.month,
+            currency='RUB',
+            users=[self.owner, self.viewer],
+            group=self.group,
+        )
+        categories = data['expense_categories']
+        expected = [
+            (
+                lambda n: n.get('category_id') == self.cat_a.pk,
+                Decimal('601.50'),
+                {
+                    f'expense-{self.tx_a.pk}',
+                    f'expense-{self.tx_b.pk}',
+                    f'expense-{self.tx_c.pk}',
+                },
+            ),
+            (
+                lambda n: n.get('category_id') == self.cat_b.pk,
+                Decimal('501.25'),
+                {f'expense-{self.tx_b.pk}', f'expense-{self.tx_c.pk}'},
+            ),
+            (
+                lambda n: n.get('category_id') == self.cat_c.pk,
+                Decimal('300.75'),
+                {f'expense-{self.tx_c.pk}'},
+            ),
+            (
+                lambda n: (
+                    n.get('is_other') and n.get('parent_id') == self.cat_a.pk
+                ),
+                Decimal('100.25'),
+                {f'expense-{self.tx_a.pk}'},
+            ),
+            (
+                lambda n: (
+                    n.get('is_other') and n.get('parent_id') == self.cat_b.pk
+                ),
+                Decimal('200.50'),
+                {f'expense-{self.tx_b.pk}'},
+            ),
+        ]
+        for predicate, expected_fact, expected_keys in expected:
+            node = self._find_node(categories, predicate)
+            if node is None:
+                self.fail('Expected budget node was not found')
+            self.assertEqual(node['fact'], expected_fact)
+            url = node['transactions_url']
+            if not isinstance(url, str):
+                self.fail('Expected transactions_url string')
+            response = self.client.get(url)
+            self.assertEqual(response.status_code, 200)
+            txs = response.context['transactions']
+            self.assertEqual({tx.key for tx in txs}, expected_keys)
+            self.assertEqual(
+                response.context['summary'].expense,
+                expected_fact,
+            )
+
+    def test_family_income_boundary_url_and_htmx_preservation(self) -> None:
+        self.client.force_login(self.viewer)
+        service = ApplicationContainer().budget.budget_service()
+        data = service.get_month_budget(
+            user=self.viewer,
+            month=self.month,
+            currency='RUB',
+            users=[self.owner, self.viewer],
+            group=self.group,
+        )
+        income_node = self._find_node(
+            data['income_categories'],
+            lambda n: n.get('category_id') == self.income_cat.pk,
+        )
+        if income_node is None:
+            self.fail('Income node was not found')
+        self.assertEqual(income_node['fact'], Decimal('500.00'))
+        url = income_node['transactions_url']
+        if not isinstance(url, str):
+            self.fail('Expected income transactions_url string')
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        txs = response.context['transactions']
+        self.assertEqual(
+            [tx.key for tx in txs],
+            [f'income-{self.tx_boundary.pk}'],
+        )
+        self.assertEqual(response.context['summary'].income, Decimal('500.00'))
+
+        self.assertIn('owner_tz=1', url)
+        # Clearing currency must keep owner-timezone month boundary.
+        no_currency_url = url.replace('&currency=RUB', '')
+        no_currency_resp = self.client.get(no_currency_url)
+        self.assertEqual(no_currency_resp.status_code, 200)
+        self.assertContains(no_currency_resp, 'name="owner_tz" value="1"')
+        self.assertEqual(
+            [tx.key for tx in no_currency_resp.context['transactions']],
+            [f'income-{self.tx_boundary.pk}'],
+        )
+        self.assertEqual(
+            no_currency_resp.context['summary'].income,
+            Decimal('500.00'),
+        )
+
+        # Updating the plan via HTMX preserves the drilldown link.
+        self.client.force_login(self.owner)
+        htmx_resp = self.client.post(
+            reverse('budget:save_limit'),
+            {
+                'category_id': self.cat_c.pk,
+                'month': self.month.strftime('%Y-%m'),
+                'currency': 'RUB',
+                'scope': 'family',
+                'group_id': self.group.pk,
+                'amount_limit': '500.00',
+            },
+            HTTP_HX_REQUEST='true',
+        )
+        self.assertEqual(htmx_resp.status_code, 200)
+        self.assertContains(htmx_resp, f'category=expense-{self.cat_c.pk}')
