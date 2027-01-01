@@ -784,3 +784,66 @@ test('second sequential save does not recarry stale value into zeroed field', ()
   assert.equal(secondIncoming.input.dataset.budgetDirty, undefined);
   globalThis.document.activeElement = null;
 });
+
+test('workspace swap keeps in-flight limit value and resends it after settle', () => {
+  const row = makeBudgetForm();
+  row.form.setAttribute('id', 'budget-row-form-9');
+  row.input.setAttribute('id', 'budget-row-input-9');
+  row.input.value = '1000';
+  emit('input', { target: row.input });
+  emit('change', { target: row.input });
+  emit('htmx:beforeRequest', {
+    detail: { elt: row.form },
+    target: row.form,
+  });
+  assert.equal(row.input.dataset.budgetEditRev, '1');
+  assert.equal(row.input.dataset.budgetSubmittedRev, '1');
+
+  const workspace = new FakeElement();
+  workspace.setAttribute('id', 'budget-month-workspace');
+  workspace.querySelectorAll = (selector) =>
+    selector === 'input[data-budget-dirty="1"]' ? [row.input] : [];
+  emit('htmx:beforeSwap', {
+    detail: { target: workspace, shouldSwap: true },
+  });
+
+  const moved = new FakeElement();
+  moved.setAttribute('id', 'budget-row-input-9');
+  const originalGetElementById = globalThis.document.getElementById;
+  globalThis.document.getElementById = (id) =>
+    id === 'budget-row-input-9' ? moved : null;
+
+  emit('htmx:afterSettle', { detail: { target: workspace } });
+  emit('htmx:afterRequest', {
+    detail: { successful: true, elt: row.form },
+    target: row.form,
+  });
+
+  assert.equal(moved.value, '1000');
+  assert.equal(moved.dataset.budgetDirty, '1');
+  assert.equal(moved.dataset.budgetEditRev, '2');
+  assert.equal(moved.dataset.budgetSubmittedRev, '1');
+  assert.equal(moved.dispatchedEvents.length, 1);
+  assert.equal(moved.dispatchedEvents[0].type, 'change');
+
+  const nextWorkspace = new FakeElement();
+  nextWorkspace.setAttribute('id', 'budget-month-workspace');
+  nextWorkspace.querySelectorAll = (selector) =>
+    selector === 'input[data-budget-dirty="1"]' ? [moved] : [];
+  emit('htmx:beforeSwap', {
+    detail: { target: nextWorkspace, shouldSwap: true },
+  });
+
+  const movedAgain = new FakeElement();
+  movedAgain.setAttribute('id', 'budget-row-input-9');
+  globalThis.document.getElementById = (id) =>
+    id === 'budget-row-input-9' ? movedAgain : null;
+  emit('htmx:afterSettle', { detail: { target: nextWorkspace } });
+
+  assert.equal(movedAgain.value, '1000');
+  assert.equal(movedAgain.dataset.budgetDirty, '1');
+  assert.equal(movedAgain.dataset.budgetEditRev, '2');
+  assert.equal(movedAgain.dataset.budgetSubmittedRev, '1');
+  assert.equal(movedAgain.dispatchedEvents.length, 1);
+  globalThis.document.getElementById = originalGetElementById;
+});

@@ -199,9 +199,26 @@
         }
     });
 
+    const inFlightFieldIds = new Set();
+
+    function markFieldsInFlight(form) {
+        for (const input of formInputs(form)) {
+            const id = focusedElementId(input);
+            if (id) inFlightFieldIds.add(id);
+        }
+    }
+
+    function clearFieldsInFlight(form) {
+        for (const input of formInputs(form)) {
+            const id = focusedElementId(input);
+            if (id) inFlightFieldIds.delete(id);
+        }
+    }
+
     document.addEventListener('htmx:beforeRequest', (event) => {
         const form = requestForm(event);
         snapshotSubmittedRevisions(form);
+        markFieldsInFlight(form);
         for (const input of formInputs(form)) {
             if (input.dataset) delete input.dataset.budgetPendingChange;
         }
@@ -209,8 +226,11 @@
 
     document.addEventListener('htmx:afterRequest', (event) => {
         const detail = event.detail;
-        if (!detail || detail.successful !== true) return;
-        clearFormDirty(requestForm(event));
+        if (!detail) return;
+        const form = requestForm(event);
+        clearFieldsInFlight(form);
+        if (detail.successful !== true) return;
+        clearFormDirty(form);
     });
 
     function copyDirtyFieldState(source, destination) {
@@ -278,9 +298,11 @@
         for (const input of root.querySelectorAll(
             'input[data-budget-dirty="1"]',
         )) {
-            if (!hasPendingEdit(input)) continue;
             const id = focusedElementId(input);
             if (!id) continue;
+            if (!hasPendingEdit(input) && !inFlightFieldIds.has(id)) {
+                continue;
+            }
             drafts.push({
                 id,
                 value: input.value,
@@ -301,8 +323,15 @@
             if (!input || !input.dataset) continue;
             input.value = draft.value;
             input.dataset.budgetDirty = '1';
-            if (draft.editRev !== undefined) {
-                input.dataset.budgetEditRev = draft.editRev;
+            let editRev = draft.editRev;
+            if (
+                draft.submittedRev !== undefined &&
+                (editRev || '') === (draft.submittedRev || '')
+            ) {
+                editRev = String((Number(editRev) || 0) + 1);
+            }
+            if (editRev !== undefined) {
+                input.dataset.budgetEditRev = editRev;
             }
             if (draft.submittedRev !== undefined) {
                 input.dataset.budgetSubmittedRev = draft.submittedRev;
