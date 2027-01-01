@@ -936,3 +936,244 @@ test('debt row swap without fresher edit does not resend change', () => {
   assert.equal(replaced.dispatchedEvents.length, 0);
   globalThis.document.getElementById = originalGetElementById;
 });
+
+test('OOB swap of expense list keeps in-flight debt input value', () => {
+  const row = makeBudgetForm();
+  row.form.setAttribute('id', 'budget-debt-form-credit_card-1');
+  row.input.setAttribute('id', 'budget-debt-input-credit_card-1');
+  row.input.value = '1500';
+  emit('input', { target: row.input });
+  emit('change', { target: row.input });
+  emit('htmx:beforeRequest', {
+    detail: { elt: row.form },
+    target: row.form,
+  });
+  assert.equal(row.input.dataset.budgetEditRev, '1');
+  assert.equal(row.input.dataset.budgetSubmittedRev, '1');
+
+  const oldList = new FakeElement();
+  oldList.id = 'budget-expense-list';
+  oldList.setAttribute('id', 'budget-expense-list');
+  oldList.querySelectorAll = (selector) =>
+    selector === 'input[data-budget-dirty="1"]' ? [row.input] : [];
+  globalThis.document.activeElement = new FakeElement();
+
+  const incomingDebt = new FakeElement();
+  incomingDebt.setAttribute('id', 'budget-debt-input-credit_card-1');
+  incomingDebt.value = '1000';
+  const fragment = {
+    querySelector: (selector) =>
+      selector === '#budget-debt-input-credit_card-1' ? incomingDebt : null,
+  };
+  emit('htmx:oobBeforeSwap', {
+    detail: { shouldSwap: true, target: oldList, fragment },
+  });
+
+  assert.equal(incomingDebt.value, '1500');
+  assert.equal(incomingDebt.dataset.budgetDirty, '1');
+  assert.equal(incomingDebt.dataset.budgetEditRev, '1');
+  assert.equal(incomingDebt.dataset.budgetSubmittedRev, '1');
+  assert.equal(incomingDebt.dataset.budgetResend, '1');
+
+  const newList = new FakeElement();
+  newList.id = 'budget-expense-list';
+  newList.setAttribute('id', 'budget-expense-list');
+  newList.querySelectorAll = (selector) =>
+    selector === 'input[data-budget-resend="1"]' ? [incomingDebt] : [];
+  const originalGetElementById = globalThis.document.getElementById;
+  globalThis.document.getElementById = (id) => {
+    if (id === 'budget-expense-list') return newList;
+    if (id === 'budget-debt-input-credit_card-1') return incomingDebt;
+    return null;
+  };
+
+  emit('htmx:oobAfterSwap', {
+    detail: { shouldSwap: true, target: oldList, fragment: {} },
+  });
+  emit('htmx:afterSettle', { detail: { target: oldList } });
+  assert.equal(incomingDebt.dataset.budgetResend, undefined);
+  assert.equal(incomingDebt.dispatchedEvents.length, 1);
+  assert.equal(incomingDebt.dispatchedEvents[0].type, 'change');
+
+  emit('htmx:afterRequest', {
+    detail: { successful: true, elt: row.form },
+    target: row.form,
+  });
+  assert.equal(incomingDebt.dataset.budgetDirty, undefined);
+  globalThis.document.getElementById = originalGetElementById;
+  globalThis.document.activeElement = null;
+});
+
+test('debt row delete OOB is cancelled while a newer debt draft exists', () => {
+  const row = makeBudgetForm();
+  row.form.setAttribute('id', 'budget-debt-form-credit_card-7');
+  row.input.setAttribute('id', 'budget-debt-input-credit_card-7');
+  row.input.value = '';
+  emit('input', { target: row.input });
+  emit('change', { target: row.input });
+  emit('htmx:beforeRequest', {
+    detail: { elt: row.form },
+    target: row.form,
+  });
+  assert.equal(row.input.dataset.budgetSubmittedRev, '1');
+
+  row.input.value = '500';
+  emit('input', { target: row.input });
+  assert.equal(row.input.dataset.budgetEditRev, '2');
+
+  const oldRow = new FakeElement();
+  oldRow.setAttribute('id', 'budget-debt-row-credit_card-7');
+  oldRow.removed = false;
+  oldRow.querySelectorAll = (selector) =>
+    selector === 'input[data-budget-dirty="1"]' ? [row.input] : [];
+  const mainDetail = {
+    target: oldRow,
+    shouldSwap: true,
+    swapOverride: 'outerHTML',
+  };
+  emit('htmx:beforeSwap', { detail: mainDetail });
+  assert.equal(mainDetail.swapOverride, 'none');
+  if (mainDetail.shouldSwap && mainDetail.swapOverride !== 'none') {
+    oldRow.removed = true;
+  }
+  assert.equal(oldRow.removed, false);
+
+  const rowDetail = { shouldSwap: true, target: oldRow, fragment: {} };
+  emit('htmx:oobBeforeSwap', { detail: rowDetail });
+  assert.equal(rowDetail.shouldSwap, false);
+
+  const section = new FakeElement();
+  section.setAttribute('id', 'budget-debt-section');
+  section.querySelectorAll = (selector) =>
+    selector === 'input[data-budget-dirty="1"]' ? [row.input] : [];
+  const sectionDetail = { shouldSwap: true, target: section, fragment: {} };
+  emit('htmx:oobBeforeSwap', { detail: sectionDetail });
+  assert.equal(sectionDetail.shouldSwap, false);
+
+  const originalGetElementById = globalThis.document.getElementById;
+  globalThis.document.getElementById = (id) =>
+    id === 'budget-debt-input-credit_card-7' ? row.input : null;
+
+  emit('htmx:afterSettle', { detail: { target: oldRow } });
+  assert.equal(oldRow.removed, false);
+  assert.equal(row.input.value, '500');
+  assert.equal(row.input.dataset.budgetDirty, '1');
+  assert.equal(row.input.dataset.budgetEditRev, '2');
+  assert.equal(row.input.dataset.budgetSubmittedRev, '1');
+  assert.equal(row.input.dispatchedEvents.length, 1);
+  assert.equal(row.input.dispatchedEvents[0].type, 'change');
+
+  emit('htmx:afterRequest', {
+    detail: { successful: true, elt: row.form },
+    target: row.form,
+  });
+  assert.equal(row.input.dataset.budgetDirty, '1');
+  globalThis.document.getElementById = originalGetElementById;
+  globalThis.document.activeElement = null;
+});
+
+test('debt row delete OOB proceeds without a newer edit', () => {
+  const row = makeBudgetForm();
+  row.form.setAttribute('id', 'budget-debt-form-credit_card-8');
+  row.input.setAttribute('id', 'budget-debt-input-credit_card-8');
+  row.input.value = '';
+  emit('input', { target: row.input });
+  emit('change', { target: row.input });
+  emit('htmx:beforeRequest', {
+    detail: { elt: row.form },
+    target: row.form,
+  });
+
+  const oldRow = new FakeElement();
+  oldRow.setAttribute('id', 'budget-debt-row-credit_card-8');
+  oldRow.querySelectorAll = (selector) =>
+    selector === 'input[data-budget-dirty="1"]' ? [row.input] : [];
+  const rowDetail = { shouldSwap: true, target: oldRow, fragment: {} };
+  emit('htmx:oobBeforeSwap', { detail: rowDetail });
+
+  assert.equal(rowDetail.shouldSwap, true);
+});
+
+test('workspace swap restores focus and opens mandatory toggle details', () => {
+  const workspace = new FakeElement();
+  workspace.setAttribute('id', 'budget-month-workspace');
+  workspace.querySelectorAll = () => [];
+  const toggle = new FakeElement();
+  toggle.setAttribute('id', 'budget-mandatory-toggle-5');
+  workspace.contains = (node) => node === toggle;
+  globalThis.document.activeElement = toggle;
+
+  emit('htmx:beforeSwap', {
+    detail: { target: workspace, shouldSwap: true },
+  });
+
+  const details = new FakeElement();
+  details.tagName = 'DETAILS';
+  details.open = false;
+  const outerDetails = new FakeElement();
+  outerDetails.tagName = 'DETAILS';
+  outerDetails.open = false;
+  details.parentElement = outerDetails;
+  const movedToggle = new FakeElement();
+  movedToggle.setAttribute('id', 'budget-mandatory-toggle-5');
+  movedToggle.parentElement = details;
+  const originalGetElementById = globalThis.document.getElementById;
+  globalThis.document.getElementById = (id) =>
+    id === 'budget-mandatory-toggle-5' ? movedToggle : null;
+
+  emit('htmx:afterSettle', { detail: { target: workspace } });
+
+  assert.equal(details.open, true);
+  assert.equal(outerDetails.open, true);
+  assert.equal(movedToggle.focused, true);
+  globalThis.document.getElementById = originalGetElementById;
+  globalThis.document.activeElement = null;
+});
+
+test('OOB expense list swap waits when a dirty debt row disappears', () => {
+  const row = makeBudgetForm();
+  row.form.setAttribute('id', 'budget-debt-form-credit_card-9');
+  row.input.setAttribute('id', 'budget-debt-input-credit_card-9');
+  row.input.value = '';
+  emit('input', { target: row.input });
+  emit('change', { target: row.input });
+  emit('htmx:beforeRequest', {
+    detail: { elt: row.form },
+    target: row.form,
+  });
+  assert.equal(row.input.dataset.budgetSubmittedRev, '1');
+
+  row.input.value = '500';
+  emit('input', { target: row.input });
+  assert.equal(row.input.dataset.budgetEditRev, '2');
+
+  const oldList = new FakeElement();
+  oldList.id = 'budget-expense-list';
+  oldList.setAttribute('id', 'budget-expense-list');
+  oldList.querySelectorAll = (selector) =>
+    selector === 'input[data-budget-dirty="1"]' ? [row.input] : [];
+  globalThis.document.activeElement = new FakeElement();
+
+  const detail = {
+    shouldSwap: true,
+    target: oldList,
+    fragment: { querySelector: () => null },
+  };
+  emit('htmx:oobBeforeSwap', { detail });
+  assert.equal(detail.shouldSwap, false);
+
+  const originalGetElementById = globalThis.document.getElementById;
+  globalThis.document.getElementById = (id) =>
+    id === 'budget-debt-input-credit_card-9' ? row.input : null;
+
+  emit('htmx:afterSettle', { detail: { target: oldList } });
+
+  assert.equal(row.input.value, '500');
+  assert.equal(row.input.dataset.budgetDirty, '1');
+  assert.equal(row.input.dataset.budgetEditRev, '2');
+  assert.equal(row.input.dataset.budgetSubmittedRev, '1');
+  assert.equal(row.input.dispatchedEvents.length, 1);
+  assert.equal(row.input.dispatchedEvents[0].type, 'change');
+  globalThis.document.getElementById = originalGetElementById;
+  globalThis.document.activeElement = null;
+});

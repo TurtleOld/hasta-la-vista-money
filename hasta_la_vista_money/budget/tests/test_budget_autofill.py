@@ -669,7 +669,9 @@ class BudgetAutofillServiceTestCase(TestCase):
             Decimal('800.00'),
         )
 
-    def test_avg_3m_recurring_subcategory_shadows_parent(self) -> None:
+    def test_avg_3m_recurring_subcategory_keeps_parent_direct_average(
+        self,
+    ) -> None:
         for month_number in (9, 10, 11):
             self._expense(
                 self.root,
@@ -685,12 +687,31 @@ class BudgetAutofillServiceTestCase(TestCase):
             source='avg_3m',
             mode='empty_only',
         )
+        result = self.service.apply_autofill(
+            self.user,
+            self.month,
+            'RUB',
+            source='avg_3m',
+            mode='empty_only',
+        )
 
         entries = {entry['category_id']: entry for entry in preview['entries']}
         self.assertEqual(preview['categories_count'], 1)
-        self.assertNotIn(self.root.pk, entries)
-        self.assertEqual(entries[self.child.pk]['amount_limit'], Decimal(300))
-        self.assertEqual(preview['expense_total'], Decimal(300))
+        self.assertEqual(result['categories_count'], 1)
+        self.assertNotIn(self.child.pk, entries)
+        self.assertEqual(
+            entries[self.root.pk]['amount_limit'],
+            Decimal('1300.00'),
+        )
+        self.assertEqual(preview['expense_total'], Decimal('1300.00'))
+        self.assertEqual(
+            Budget.objects.get(
+                user=self.user,
+                category=self.root,
+                period=self.month,
+            ).amount_limit,
+            Decimal('1300.00'),
+        )
 
     def test_avg_3m_folds_parent_recurring_with_child_average(self) -> None:
         for month_number in (9, 10, 11):

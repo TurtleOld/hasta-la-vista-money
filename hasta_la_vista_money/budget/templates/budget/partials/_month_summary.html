@@ -27,7 +27,7 @@
     {% endif %}
     <article id="budget-summary-free" class="budget-summary-cell budget-summary-card">
         <p class="budget-label">{% translate 'Свободно' %}</p>
-        <strong class="budget-amount {% if month_budget.free_balance_plan < 0 %}budget-negative{% else %}budget-positive{% endif %}">
+        <strong class="budget-amount {% if month_budget.free_balance_fact < 0 %}budget-negative{% else %}budget-positive{% endif %}">
             {{ month_budget.free_balance_fact|comma }} {{ analytics_currency.currency }}
         </strong>
         <p class="budget-summary-meta">

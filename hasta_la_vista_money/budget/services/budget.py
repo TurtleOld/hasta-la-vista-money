@@ -6,9 +6,9 @@ After the income/expense merge this service depends on a single
 """
 
 from calendar import monthrange
-from collections import defaultdict
+from collections import defaultdict, deque
 from collections.abc import Iterable
-from datetime import date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import TYPE_CHECKING, Any, cast
 
@@ -42,7 +42,11 @@ from hasta_la_vista_money.budget.services.pace import (
     is_burn_rate_exceeded,
     remaining_days_in_month,
 )
-from hasta_la_vista_money.core.timezones import local_date
+from hasta_la_vista_money.core.timezones import (
+    local_date,
+    user_month_bounds,
+    user_timezone,
+)
 from hasta_la_vista_money.finance_account.models import Account
 from hasta_la_vista_money.finance_account.repositories import (
     AccountRepository,
@@ -192,6 +196,7 @@ class MonthBudgetCategoryDict(TypedDict):
     owner_username: str | None
     fact: Decimal
     direct_fact: Decimal
+    direct_avg_3m: Decimal
     limit: Decimal
     own_limit: Decimal
     has_child_limits: bool
@@ -679,6 +684,7 @@ def _direct_expense_node(
     direct.update(
         {
             'fact': direct_fact,
+            'avg_3m': node['direct_avg_3m'],
             'limit': direct_limit,
             'recurring_amount': direct_recurring,
             'remaining': remaining,
@@ -745,12 +751,19 @@ def _apply_pace_to_node(
     node: MonthBudgetCategoryDict,
     *,
     period: date,
-    today: date,
-    remaining_days: int,
-    enabled: bool,
+    today_by_owner: dict[int, date],
+    default_today: date,
 ) -> None:
     node['daily_allowance'] = None
     node['is_fast_pace'] = False
+    owner_id = node['owner_id']
+    today = (
+        today_by_owner.get(owner_id, default_today)
+        if owner_id is not None
+        else default_today
+    )
+    enabled = period == today.replace(day=1)
+    remaining_days = remaining_days_in_month(period, today)
     if enabled and not node['is_mandatory'] and node['limit'] > constants.ZERO:
         if node['remaining'] is not None and node['remaining'] > constants.ZERO:
             node['daily_allowance'] = daily_allowance(
@@ -768,9 +781,8 @@ def _apply_pace_to_node(
         _apply_pace_to_node(
             child,
             period=period,
-            today=today,
-            remaining_days=remaining_days,
-            enabled=enabled,
+            today_by_owner=today_by_owner,
+            default_today=default_today,
         )
 
 
@@ -951,8 +963,6 @@ class BudgetService:
                 currency=currency,
                 month_start=month_start,
                 month_end=month_end,
-                start=start,
-                end=end,
                 plan_by_account=plan_by_account,
             ),
         ]
@@ -1043,8 +1053,6 @@ class BudgetService:
         currency: str,
         month_start: date,
         month_end: date,
-        start: datetime,
-        end: datetime,
         plan_by_account: dict[int, DebtPlan],
     ) -> list[MonthDebtDict]:
         credit_accounts = self.account_repository.get_credit_accounts_for_users(
@@ -1069,15 +1077,26 @@ class BudgetService:
             if month_start <= obligation.due_date <= month_end:
                 grace_ids.add(obligation.account_id)
                 grace_totals[obligation.account_id] += obligation.amount
+        bounds_by_account = {
+            account.pk: user_month_bounds(account.user, month_start)
+            for account in accounts
+        }
+        overall_start = min(bound[0] for bound in bounds_by_account.values())
+        overall_end = max(bound[1] for bound in bounds_by_account.values())
         transfer_totals: dict[int, Decimal] = defaultdict(
             lambda: Decimal('0.00'),
         )
         transfer_ids: set[int] = set()
         for transfer_row in self.transfer_money_log_repository.filter(
             to_account_id__in=[account.pk for account in accounts],
-            exchange_date__range=(start, end),
-        ).values('to_account_id', 'amount'):
+            exchange_date__gte=overall_start,
+            exchange_date__lte=overall_end,
+        ).values('to_account_id', 'exchange_date', 'amount'):
             account_id = int(transfer_row['to_account_id'])
+            start, end = bounds_by_account[account_id]
+            exchange_date = transfer_row['exchange_date']
+            if not start <= exchange_date < end:
+                continue
             transfer_ids.add(account_id)
             transfer_totals[account_id] += Decimal(
                 str(transfer_row['amount']),
@@ -1126,8 +1145,6 @@ class BudgetService:
         expense_category_ids: set[int],
         *,
         month: date,
-        start: datetime,
-        end: datetime,
     ) -> tuple[Decimal, Decimal, Decimal]:
         debt_plan = sum((item['plan'] for item in debts), Decimal(0))
         debt_fact = sum((item['fact'] for item in debts), Decimal(0))
@@ -1135,7 +1152,8 @@ class BudgetService:
             item for item in debts if item['target_type'] == 'credit_card'
         ]
         credit_accounts = list(
-            self.account_repository.filter(
+            self.account_repository.filter_with_select_related(
+                'user',
                 pk__in=[item['target_id'] for item in credit_card_debts],
             ),
         )
@@ -1143,8 +1161,6 @@ class BudgetService:
             credit_accounts,
             expense_category_ids,
             month_start=month.replace(day=1),
-            start=start,
-            end=end,
         )
         card_purchases_covered = sum(
             (
@@ -1158,100 +1174,172 @@ class BudgetService:
         )
         return debt_plan, debt_fact, debt_fact - card_purchases_covered
 
+    def _credit_card_repayment_entries(
+        self,
+        accounts: list[Account],
+        expense_category_ids: set[int],
+        *,
+        bounds_by_account: dict[int, tuple[datetime, datetime]],
+    ) -> tuple[
+        dict[int, list[tuple[datetime, int, bool, Decimal]]],
+        set[int],
+    ]:
+        if not accounts:
+            return {}, set()
+        overall_start = min(start for start, _end in bounds_by_account.values())
+        overall_end = max(end for _start, end in bounds_by_account.values())
+        asset_ids = {account.pk for account in accounts}
+        entry_events: dict[
+            int,
+            list[tuple[datetime, int, bool, Decimal]],
+        ] = defaultdict(list)
+        repayment_account_ids: set[int] = set()
+        for event in self.balance_history_service.events_between(
+            accounts,
+            overall_start,
+            overall_end,
+        ):
+            if event.account_id not in asset_ids:
+                continue
+            bounds = bounds_by_account.get(event.account_id)
+            if bounds is None:
+                continue
+            start, end = bounds
+            if not start <= event.at < end:
+                continue
+            amount = abs(event.delta)
+            if amount <= constants.ZERO:
+                continue
+            if event.source == 'transfer' and event.delta > constants.ZERO:
+                repayment_account_ids.add(event.account_id)
+                entry_events[event.account_id].append(
+                    (event.at, 1, False, amount),
+                )
+                continue
+            if event.delta > constants.ZERO:
+                entry_events[event.account_id].append(
+                    (event.at, 2, False, amount),
+                )
+                continue
+            if event.delta >= constants.ZERO:
+                continue
+            covered = (
+                event.source == 'transaction'
+                and event.category_id in expense_category_ids
+            )
+            entry_events[event.account_id].append(
+                (event.at, 0, covered, amount),
+            )
+        return entry_events, repayment_account_ids
+
+    @staticmethod
+    def _consume_fifo_buckets(
+        buckets: deque[list[Any]],
+        amount: Decimal,
+        covered: Decimal,
+        *,
+        count_covered: bool,
+    ) -> Decimal:
+        remaining = amount
+        while remaining > constants.ZERO and buckets:
+            bucket = buckets[0]
+            applied = min(remaining, bucket[1])
+            if count_covered and bucket[0]:
+                covered += applied
+            bucket[1] -= applied
+            remaining -= applied
+            if bucket[1] <= constants.ZERO:
+                buckets.popleft()
+        return covered
+
+    @classmethod
+    def _fifo_covered_amount(
+        cls,
+        events: list[tuple[datetime, int, bool, Decimal]],
+        opening_debt: Decimal,
+    ) -> Decimal:
+        events.sort(key=lambda item: (item[0], item[1]))
+        buckets: deque[list[Any]] = deque()
+        if opening_debt > constants.ZERO:
+            buckets.append([False, opening_debt])
+        covered = Decimal('0.00')
+        for _moment, kind, is_covered, amount in events:
+            if kind == 0:
+                buckets.append([is_covered, amount])
+                continue
+            covered = cls._consume_fifo_buckets(
+                buckets,
+                amount,
+                covered,
+                count_covered=kind == 1,
+            )
+        return covered
+
     def _credit_card_covered_repayments(
         self,
         accounts: list[Account],
         expense_category_ids: set[int],
         *,
         month_start: date,
-        start: datetime,
-        end: datetime,
     ) -> dict[int, Decimal]:
         if not accounts:
             return {}
-        account_ids = [account.pk for account in accounts]
-        events_by_account: dict[int, list[tuple[datetime, int, Decimal]]] = (
-            defaultdict(list)
-        )
-        repayment_account_ids: set[int] = set()
-        if expense_category_ids:
-            for purchase_row in self.transaction_repository.filter_analytical(
-                account_id__in=account_ids,
-                category_id__in=list(expense_category_ids),
-                type=TransactionType.EXPENSE,
-                date__gte=start,
-                date__lte=end,
-            ).values('account_id', 'date', 'amount'):
-                events_by_account[int(purchase_row['account_id'])].append(
-                    (
-                        purchase_row['date'],
-                        0,
-                        Decimal(str(purchase_row['amount'] or 0)),
-                    ),
-                )
-        for transfer_row in self.transfer_money_log_repository.filter(
-            to_account_id__in=account_ids,
-            exchange_date__range=(start, end),
-        ).values('to_account_id', 'exchange_date', 'amount'):
-            account_id = int(transfer_row['to_account_id'])
-            repayment_account_ids.add(account_id)
-            events_by_account[account_id].append(
-                (
-                    transfer_row['exchange_date'],
-                    1,
-                    Decimal(str(transfer_row['amount'] or 0)),
-                ),
+        bounds_by_account = {
+            account.pk: user_month_bounds(account.user, month_start)
+            for account in accounts
+        }
+        entry_events, repayment_account_ids = (
+            self._credit_card_repayment_entries(
+                accounts,
+                expense_category_ids,
+                bounds_by_account=bounds_by_account,
             )
+        )
         opening_debts = self._credit_card_opening_debts(
             [
                 account
                 for account in accounts
                 if account.pk in repayment_account_ids
             ],
-            month_start=month_start,
+            bounds_by_account=bounds_by_account,
         )
-        covered_by_account: dict[int, Decimal] = defaultdict(
-            lambda: Decimal('0.00'),
-        )
-        for account_id, events in events_by_account.items():
-            events.sort(key=lambda item: (item[0], item[1]))
-            opening_debt = opening_debts.get(account_id, Decimal('0.00'))
-            unpaid_purchases = Decimal('0.00')
-            covered = Decimal('0.00')
-            for _moment, kind, amount in events:
-                if kind == 0:
-                    unpaid_purchases += amount
-                    continue
-                remaining = amount
-                if opening_debt > constants.ZERO:
-                    applied_opening = min(remaining, opening_debt)
-                    opening_debt -= applied_opening
-                    remaining -= applied_opening
-                payment_covered = min(remaining, unpaid_purchases)
-                covered += payment_covered
-                unpaid_purchases -= payment_covered
-            covered_by_account[account_id] = covered
-        return covered_by_account
+        return {
+            account_id: self._fifo_covered_amount(
+                events,
+                opening_debts.get(account_id, Decimal('0.00')),
+            )
+            for account_id, events in entry_events.items()
+        }
 
     def _credit_card_opening_debts(
         self,
         accounts: list[Account],
         *,
-        month_start: date,
+        bounds_by_account: dict[int, tuple[datetime, datetime]],
     ) -> dict[int, Decimal]:
-        opening_moment = timezone.make_aware(
-            datetime.combine(month_start - timedelta(days=1), time.max),
-        )
-        opening_debts: dict[int, Decimal] = {}
+        if not accounts:
+            return {}
+        accounts_by_start: dict[datetime, list[Account]] = defaultdict(list)
         for account in accounts:
-            opening_balance = self.balance_history_service.balance_at(
-                account,
+            start, _end = bounds_by_account[account.pk]
+            accounts_by_start[start].append(account)
+        min_boundary = datetime.min.replace(tzinfo=UTC)
+        opening_debts: dict[int, Decimal] = {}
+        for start, group in accounts_by_start.items():
+            if start == min_boundary:
+                for account in group:
+                    opening_debts[account.pk] = Decimal('0.00')
+                continue
+            opening_moment = start - timedelta(microseconds=1)
+            balances = self.balance_history_service.balances_at(
+                group,
                 opening_moment,
             )
-            opening_debts[account.pk] = card_debt_for_balance(
-                account,
-                opening_balance,
-            )
+            for account in group:
+                opening_debts[account.pk] = card_debt_for_balance(
+                    account,
+                    balances.get(account.pk, account.balance),
+                )
         return opening_debts
 
     def _overall_budget(
@@ -1369,7 +1457,8 @@ class BudgetService:
         )
         if has_child_activity:
             if (
-                recurring_amount <= constants.ZERO
+                not child_entries
+                or parent_amount <= constants.ZERO
                 or category_id in occupied_ancestors
             ):
                 return child_entries, True
@@ -2068,6 +2157,43 @@ class BudgetService:
             totals[row['category_id']] += Decimal(str(row['total'] or 0))
         return dict(totals)
 
+    def _tree_facts_for_month(
+        self,
+        scope_users: list[User],
+        category_by_id: dict[int, Category],
+        *,
+        month: date,
+        currency: str,
+    ) -> dict[int, Decimal]:
+        if not category_by_id:
+            return {}
+        users_by_timezone: dict[Any, list[User]] = {}
+        for member in scope_users:
+            users_by_timezone.setdefault(user_timezone(member), []).append(
+                member,
+            )
+        totals: dict[int, Decimal] = defaultdict(lambda: Decimal(0))
+        category_ids = list(category_by_id)
+        for members in users_by_timezone.values():
+            start, end = user_month_bounds(members[0], month)
+            rows = (
+                self.transaction_repository.filter_analytical(
+                    user__in=members,
+                    account__currency=currency,
+                    category_id__in=category_ids,
+                    date__gte=start,
+                    date__lt=end,
+                )
+                .values('category_id', 'type')
+                .annotate(total=Sum('amount'))
+            )
+            for row in rows:
+                category = category_by_id.get(row['category_id'])
+                if category is None or category.type != row['type']:
+                    continue
+                totals[row['category_id']] += Decimal(str(row['total'] or 0))
+        return dict(totals)
+
     def _tree_facts(
         self,
         scope_users: list[User],
@@ -2195,6 +2321,7 @@ class BudgetService:
                         'owner_username': category.user.username,
                         'fact': direct_fact,
                         'direct_fact': direct_fact,
+                        'direct_avg_3m': _average_3m(direct_3m),
                         'limit': Decimal(0),
                         'own_limit': Decimal(0),
                         'has_child_limits': False,
@@ -2222,6 +2349,7 @@ class BudgetService:
                 'owner_username': category.user.username,
                 'fact': fact,
                 'direct_fact': direct_fact,
+                'direct_avg_3m': _average_3m(direct_3m),
                 'limit': limit,
                 'own_limit': own_limit,
                 'has_child_limits': has_child_limits,
@@ -2252,22 +2380,33 @@ class BudgetService:
         *,
         user: User,
         month: date,
+        scope_users: list[User],
         flexible_categories: list[MonthBudgetCategoryDict],
         flexible_plan: Decimal,
         flexible_fact: Decimal,
         overall_limit: Decimal | None,
         expense_fact: Decimal,
     ) -> tuple[int, Decimal | None]:
-        today = local_date(user)
-        remaining_days = remaining_days_in_month(month, today)
-        is_current_month = month == today.replace(day=1)
+        today_by_owner = {
+            member.pk: local_date(member) for member in scope_users
+        }
+        calendar_owner = (
+            min(scope_users, key=lambda member: member.pk)
+            if scope_users
+            else user
+        )
+        overall_today = today_by_owner.get(
+            calendar_owner.pk,
+            local_date(calendar_owner),
+        )
+        remaining_days = remaining_days_in_month(month, overall_today)
+        is_current_month = month == overall_today.replace(day=1)
         for node in flexible_categories:
             _apply_pace_to_node(
                 node,
                 period=month,
-                today=today,
-                remaining_days=remaining_days,
-                enabled=is_current_month,
+                today_by_owner=today_by_owner,
+                default_today=overall_today,
             )
         header_daily_allowance: Decimal | None = None
         if is_current_month:
@@ -2361,12 +2500,10 @@ class BudgetService:
         overall_alert_threshold = (
             overall.alert_threshold if overall is not None else constants.EIGHTY
         )
-        start, end = _month_bounds(normalized_month)
-        facts = self._tree_facts(
+        facts = self._tree_facts_for_month(
             scope_users,
             category_by_id,
-            start=start,
-            end=end,
+            month=normalized_month,
             currency=currency,
         )
         avg_totals: dict[int, Decimal] = {}
@@ -2419,6 +2556,7 @@ class BudgetService:
         remaining_days, header_daily_allowance = self._month_pace(
             user=user,
             month=normalized_month,
+            scope_users=scope_users,
             flexible_categories=flexible_categories,
             flexible_plan=flexible_plan,
             flexible_fact=flexible_fact,
@@ -2439,8 +2577,6 @@ class BudgetService:
             debts,
             expense_category_ids,
             month=normalized_month,
-            start=start,
-            end=end,
         )
         return {
             'period': normalized_month,
