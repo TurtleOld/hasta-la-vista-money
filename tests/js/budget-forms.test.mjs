@@ -963,9 +963,7 @@ test('OOB swap of expense list keeps in-flight debt input value', () => {
   incomingDebt.value = '1000';
   const fragment = {
     querySelector: (selector) =>
-      selector === '#budget-debt-input-credit_card-1'
-        ? incomingDebt
-        : null,
+      selector === '#budget-debt-input-credit_card-1' ? incomingDebt : null,
   };
   emit('htmx:oobBeforeSwap', {
     detail: { shouldSwap: true, target: oldList, fragment },
@@ -1035,10 +1033,7 @@ test('debt row delete OOB is cancelled while a newer debt draft exists', () => {
   };
   emit('htmx:beforeSwap', { detail: mainDetail });
   assert.equal(mainDetail.swapOverride, 'none');
-  if (
-    mainDetail.shouldSwap &&
-    mainDetail.swapOverride !== 'none'
-  ) {
+  if (mainDetail.shouldSwap && mainDetail.swapOverride !== 'none') {
     oldRow.removed = true;
   }
   assert.equal(oldRow.removed, false);
