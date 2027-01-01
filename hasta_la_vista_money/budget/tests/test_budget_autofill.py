@@ -3,6 +3,7 @@
 import re
 from datetime import date, datetime
 from decimal import Decimal
+from typing import Any
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
@@ -18,6 +19,11 @@ from hasta_la_vista_money import constants
 from hasta_la_vista_money.budget.models import Budget
 from hasta_la_vista_money.budget.services.budget import BudgetDataError
 from hasta_la_vista_money.finance_account.models import Account
+from hasta_la_vista_money.recurring.models import (
+    PlannedOperation,
+    PlannedOperationStatus,
+    RecurringOperation,
+)
 from hasta_la_vista_money.transactions.models import (
     Category,
     SystemCategoryKind,
@@ -78,6 +84,36 @@ class BudgetAutofillServiceTestCase(TestCase):
             type=TransactionType.EXPENSE,
             amount=Decimal(amount),
             date=self._moment(month),
+        )
+
+    def _planned(
+        self,
+        category: Category,
+        amount: str,
+        *,
+        status: str = PlannedOperationStatus.EXPECTED,
+        currency: str = 'RUB',
+        owner: Any = None,
+        account: Account | None = None,
+    ) -> PlannedOperation:
+        user = owner or self.user
+        operation = RecurringOperation.objects.create(
+            user=user,
+            name=f'Recurring {category.name}',
+            type=category.type,
+            amount=Decimal(amount),
+            account=account or self.account,
+            category=category,
+            start_date=self.month,
+        )
+        return PlannedOperation.objects.create(
+            recurring=operation,
+            anchor_date=self.month.replace(day=15),
+            due_date=self.month.replace(day=15),
+            amount=Decimal(amount),
+            category=category,
+            currency=currency,
+            status=status,
         )
 
     def test_preview_previous_month_copies_budgets_and_overall(self) -> None:
@@ -542,6 +578,354 @@ class BudgetAutofillServiceTestCase(TestCase):
                 user=self.user,
                 period=self.month,
             ).exists(),
+        )
+
+    def test_avg_3m_uses_max_of_average_and_recurring_operations(
+        self,
+    ) -> None:
+        capped = Category.objects.create(
+            user=self.user,
+            name='Capped',
+            type=TransactionType.EXPENSE,
+        )
+        covered = Category.objects.create(
+            user=self.user,
+            name='Covered',
+            type=TransactionType.EXPENSE,
+        )
+        regular_only = Category.objects.create(
+            user=self.user,
+            name='Regular only',
+            type=TransactionType.EXPENSE,
+        )
+        for month_number in (9, 10, 11):
+            month = date(2026, month_number, 1)
+            self._expense(capped, '100.00', month)
+            self._expense(covered, '500.00', month)
+        self._planned(capped, '250.00')
+        self._planned(covered, '200.00')
+        self._planned(regular_only, '800.00')
+        self._planned(
+            regular_only,
+            '9999.00',
+            status=PlannedOperationStatus.SKIPPED,
+        )
+        self._planned(regular_only, '9999.00', currency='USD')
+        system_category = Category.objects.get(
+            user=self.user,
+            type=TransactionType.EXPENSE,
+            system_kind=SystemCategoryKind.BALANCE_ADJUSTMENT,
+        )
+        self._planned(system_category, '999999.00')
+
+        preview = self.service.preview_autofill(
+            self.user,
+            self.month,
+            'RUB',
+            source='avg_3m',
+            mode='empty_only',
+        )
+        result = self.service.apply_autofill(
+            self.user,
+            self.month,
+            'RUB',
+            source='avg_3m',
+            mode='empty_only',
+        )
+
+        entries = {entry['category_id']: entry for entry in preview['entries']}
+        self.assertEqual(preview['categories_count'], 3)
+        self.assertEqual(result['categories_count'], 3)
+        self.assertEqual(entries[capped.pk]['amount_limit'], Decimal('250.00'))
+        self.assertEqual(entries[covered.pk]['amount_limit'], Decimal('500.00'))
+        self.assertEqual(
+            entries[regular_only.pk]['amount_limit'],
+            Decimal('800.00'),
+        )
+        self.assertNotIn(system_category.pk, entries)
+        self.assertEqual(preview['expense_total'], Decimal('1550.00'))
+        self.assertEqual(
+            Budget.objects.get(
+                user=self.user,
+                category=capped,
+                period=self.month,
+            ).amount_limit,
+            Decimal('250.00'),
+        )
+        self.assertEqual(
+            Budget.objects.get(
+                user=self.user,
+                category=covered,
+                period=self.month,
+            ).amount_limit,
+            Decimal('500.00'),
+        )
+        self.assertEqual(
+            Budget.objects.get(
+                user=self.user,
+                category=regular_only,
+                period=self.month,
+            ).amount_limit,
+            Decimal('800.00'),
+        )
+
+    def test_avg_3m_recurring_subcategory_shadows_parent(self) -> None:
+        for month_number in (9, 10, 11):
+            self._expense(
+                self.root,
+                '1000.00',
+                date(2026, month_number, 1),
+            )
+        self._planned(self.child, '300.00')
+
+        preview = self.service.preview_autofill(
+            self.user,
+            self.month,
+            'RUB',
+            source='avg_3m',
+            mode='empty_only',
+        )
+
+        entries = {entry['category_id']: entry for entry in preview['entries']}
+        self.assertEqual(preview['categories_count'], 1)
+        self.assertNotIn(self.root.pk, entries)
+        self.assertEqual(entries[self.child.pk]['amount_limit'], Decimal(300))
+        self.assertEqual(preview['expense_total'], Decimal(300))
+
+    def test_avg_3m_folds_parent_recurring_with_child_average(self) -> None:
+        for month_number in (9, 10, 11):
+            self._expense(
+                self.child,
+                '300.00',
+                date(2026, month_number, 1),
+            )
+        self._planned(self.root, '1000.00')
+
+        preview = self.service.preview_autofill(
+            self.user,
+            self.month,
+            'RUB',
+            source='avg_3m',
+            mode='empty_only',
+        )
+        result = self.service.apply_autofill(
+            self.user,
+            self.month,
+            'RUB',
+            source='avg_3m',
+            mode='empty_only',
+        )
+
+        entries = {entry['category_id']: entry for entry in preview['entries']}
+        self.assertEqual(preview['categories_count'], 1)
+        self.assertEqual(result['categories_count'], 1)
+        self.assertNotIn(self.child.pk, entries)
+        self.assertEqual(
+            entries[self.root.pk]['amount_limit'],
+            Decimal('1300.00'),
+        )
+        self.assertEqual(preview['expense_total'], Decimal('1300.00'))
+        self.assertEqual(
+            Budget.objects.get(
+                user=self.user,
+                category=self.root,
+                period=self.month,
+            ).amount_limit,
+            Decimal('1300.00'),
+        )
+        self.assertFalse(
+            Budget.objects.filter(
+                user=self.user,
+                category=self.child,
+                period=self.month,
+            ).exists(),
+        )
+
+    def test_avg_3m_folds_parent_average_and_recurring_with_child_average(
+        self,
+    ) -> None:
+        for month_number in (9, 10, 11):
+            month = date(2026, month_number, 1)
+            self._expense(self.root, '2000.00', month)
+            self._expense(self.child, '300.00', month)
+        self._planned(self.root, '1000.00')
+
+        preview = self.service.preview_autofill(
+            self.user,
+            self.month,
+            'RUB',
+            source='avg_3m',
+            mode='empty_only',
+        )
+
+        entries = {entry['category_id']: entry for entry in preview['entries']}
+        self.assertEqual(preview['categories_count'], 1)
+        self.assertNotIn(self.child.pk, entries)
+        self.assertEqual(
+            entries[self.root.pk]['amount_limit'],
+            Decimal('2300.00'),
+        )
+        self.assertEqual(preview['expense_total'], Decimal('2300.00'))
+
+    def test_avg_3m_empty_only_keeps_sibling_with_occupied_subcategory(
+        self,
+    ) -> None:
+        occupied_child = self.child
+        empty_child = Category.objects.create(
+            user=self.user,
+            name='Shop',
+            type=TransactionType.EXPENSE,
+            parent_category=self.root,
+        )
+        for month_number in (9, 10, 11):
+            month = date(2026, month_number, 1)
+            self._expense(occupied_child, '500.00', month)
+            self._expense(empty_child, '300.00', month)
+        self._planned(self.root, '1000.00')
+        Budget.objects.create(
+            user=self.user,
+            category=occupied_child,
+            period=self.month,
+            currency='RUB',
+            amount_limit=Decimal('700.00'),
+        )
+
+        preview = self.service.preview_autofill(
+            self.user,
+            self.month,
+            'RUB',
+            source='avg_3m',
+            mode='empty_only',
+        )
+        result = self.service.apply_autofill(
+            self.user,
+            self.month,
+            'RUB',
+            source='avg_3m',
+            mode='empty_only',
+        )
+
+        entries = {entry['category_id']: entry for entry in preview['entries']}
+        self.assertEqual(preview['categories_count'], 1)
+        self.assertEqual(result['categories_count'], 1)
+        self.assertNotIn(self.root.pk, entries)
+        self.assertNotIn(occupied_child.pk, entries)
+        self.assertEqual(
+            entries[empty_child.pk]['amount_limit'],
+            Decimal('300.00'),
+        )
+        self.assertEqual(preview['expense_total'], Decimal('1000.00'))
+        self.assertEqual(
+            Budget.objects.get(
+                user=self.user,
+                category=empty_child,
+                period=self.month,
+            ).amount_limit,
+            Decimal('300.00'),
+        )
+        self.assertEqual(
+            Budget.objects.get(
+                user=self.user,
+                category=occupied_child,
+                period=self.month,
+            ).amount_limit,
+            Decimal('700.00'),
+        )
+        self.assertFalse(
+            Budget.objects.filter(
+                user=self.user,
+                category=self.root,
+                period=self.month,
+            ).exists(),
+        )
+
+    def test_avg_3m_rejects_amount_over_budget_limit(self) -> None:
+        self._planned(self.root, '10000000000.00')
+
+        with self.assertRaises(BudgetDataError):
+            self.service.preview_autofill(
+                self.user,
+                self.month,
+                'RUB',
+                source='avg_3m',
+                mode='empty_only',
+            )
+        with self.assertRaises(BudgetDataError):
+            self.service.apply_autofill(
+                self.user,
+                self.month,
+                'RUB',
+                source='avg_3m',
+                mode='empty_only',
+            )
+        self.assertFalse(Budget.objects.filter(period=self.month).exists())
+
+    def test_family_avg_3m_includes_member_recurring_operations(
+        self,
+    ) -> None:
+        member = User.objects.create_user(
+            username='autofill-recurring-member',
+            password='pass',  # nosec B106: test-only password
+        )
+        group = Group.objects.create(name='Autofill recurring family')
+        FamilyGroupMembership.objects.create(
+            group=group,
+            user=self.user,
+            role=FamilyGroupMembership.Role.OWNER,
+        )
+        FamilyGroupMembership.objects.create(group=group, user=member)
+        member_account = Account.objects.create(
+            user=member,
+            name_account='Member main',
+            currency='RUB',
+        )
+        member_category = Category.objects.create(
+            user=member,
+            name='Member rent',
+            type=TransactionType.EXPENSE,
+        )
+        self._planned(self.root, '400.00')
+        self._planned(
+            member_category,
+            '700.00',
+            owner=member,
+            account=member_account,
+        )
+
+        preview = self.service.preview_autofill(
+            self.user,
+            self.month,
+            'RUB',
+            source='avg_3m',
+            mode='empty_only',
+            users=[self.user, member],
+            group=group,
+            family_scope=True,
+        )
+        self.service.apply_autofill(
+            self.user,
+            self.month,
+            'RUB',
+            source='avg_3m',
+            mode='empty_only',
+            users=[self.user, member],
+            group=group,
+            family_scope=True,
+        )
+
+        entries = {entry['category_id']: entry for entry in preview['entries']}
+        self.assertEqual(entries[self.root.pk]['amount_limit'], Decimal(400))
+        self.assertEqual(
+            entries[member_category.pk]['amount_limit'],
+            Decimal(700),
+        )
+        self.assertEqual(
+            Budget.objects.get(
+                user=member,
+                category=member_category,
+                period=self.month,
+            ).amount_limit,
+            Decimal(700),
         )
 
     def test_family_previous_month_copies_owners_and_group_ceiling(
@@ -1014,6 +1398,16 @@ class BudgetAutofillViewTestCase(TestCase):
             content,
         )
 
+    def test_avg_3m_preview_mentions_recurring_operations(self) -> None:
+        response = self.client.get(
+            reverse('budget:autofill_preview'),
+            self._preview_params(source='avg_3m'),
+            HTTP_HX_REQUEST='true',
+        )
+
+        self.assertEqual(response.status_code, constants.SUCCESS_CODE)
+        self.assertContains(response, 'регулярные операции')
+
     def test_preview_json_reports_counts_and_totals(self) -> None:
         response = self.client.get(
             reverse('budget:autofill_preview'),
@@ -1316,6 +1710,130 @@ class BudgetAutofillViewTestCase(TestCase):
             period=self.month,
         )
         self.assertEqual(group_budget.amount_limit, Decimal('60000.00'))
+
+    def test_family_autofill_owner_filter_limits_candidates_and_reset(
+        self,
+    ) -> None:
+        member = User.objects.create_user(
+            username='autofill-owner-member',
+            password='pass',  # nosec B106: test-only password
+        )
+        group = Group.objects.create(name='Owner filter family')
+        FamilyGroupMembership.objects.create(
+            group=group,
+            user=self.user,
+            role=FamilyGroupMembership.Role.OWNER,
+        )
+        FamilyGroupMembership.objects.create(group=group, user=member)
+        member_category = Category.objects.create(
+            user=member,
+            name='Member rent',
+            type=TransactionType.EXPENSE,
+        )
+        Budget.objects.filter(
+            user=self.user,
+            category=self.root,
+            period=self.previous,
+            currency='RUB',
+        ).update(amount_limit=Decimal('2000.00'))
+        Budget.objects.create(
+            user=member,
+            category=member_category,
+            period=self.previous,
+            currency='RUB',
+            amount_limit=Decimal('3000.00'),
+        )
+        Budget.objects.create(
+            user=self.user,
+            category=self.root,
+            period=self.month,
+            currency='RUB',
+            amount_limit=Decimal('500.00'),
+        )
+        params = self._preview_params(
+            scope='family',
+            group_id=str(group.pk),
+            owner=str(member.pk),
+            mode='replace_all',
+        )
+
+        preview_response = self.client.get(
+            reverse('budget:autofill_preview'),
+            params,
+        )
+        apply_response = self.client.post(
+            reverse('budget:autofill'),
+            params,
+            HTTP_HX_REQUEST='true',
+        )
+
+        self.assertEqual(
+            preview_response.status_code,
+            constants.SUCCESS_CODE,
+        )
+        preview_payload = preview_response.json()
+        self.assertEqual(preview_payload['categories_count'], 1)
+        self.assertEqual(
+            [entry['category_id'] for entry in preview_payload['entries']],
+            [member_category.pk],
+        )
+        self.assertEqual(
+            apply_response.status_code,
+            constants.SUCCESS_CODE,
+        )
+        self.assertEqual(
+            Budget.objects.get(
+                user=member,
+                category=member_category,
+                period=self.month,
+            ).amount_limit,
+            Decimal('3000.00'),
+        )
+        self.assertEqual(
+            Budget.objects.get(
+                user=self.user,
+                category=self.root,
+                period=self.month,
+            ).amount_limit,
+            Decimal('500.00'),
+        )
+
+    def test_apply_autofill_rejects_overflowing_amount_without_500(
+        self,
+    ) -> None:
+        account = Account.objects.create(
+            user=self.user,
+            name_account='Main',
+            currency='RUB',
+        )
+        operation = RecurringOperation.objects.create(
+            user=self.user,
+            name='Huge rent',
+            type=TransactionType.EXPENSE,
+            amount=Decimal('10000000000.00'),
+            account=account,
+            category=self.root,
+            start_date=self.month,
+        )
+        planned_date = self.month.replace(day=15)
+        PlannedOperation.objects.create(
+            recurring=operation,
+            anchor_date=planned_date,
+            due_date=planned_date,
+            amount=Decimal('10000000000.00'),
+            category=self.root,
+            currency='RUB',
+            status=PlannedOperationStatus.EXPECTED,
+        )
+
+        response = self.client.post(
+            reverse('budget:autofill'),
+            self._preview_params(source='avg_3m'),
+            HTTP_HX_REQUEST='true',
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(Budget.objects.filter(period=self.month).exists())
 
     def test_outsider_cannot_autofill_foreign_group(self) -> None:
         group = Group.objects.create(name='Foreign autofill family')

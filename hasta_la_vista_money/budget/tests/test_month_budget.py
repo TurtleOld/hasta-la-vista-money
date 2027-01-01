@@ -17,6 +17,11 @@ from hasta_la_vista_money.budget.models import Budget
 from hasta_la_vista_money.budget.services.budget import get_categories
 from hasta_la_vista_money.budget.services.category_tree import branch_root_id
 from hasta_la_vista_money.finance_account.models import Account
+from hasta_la_vista_money.recurring.models import (
+    PlannedOperation,
+    PlannedOperationStatus,
+    RecurringOperation,
+)
 from hasta_la_vista_money.transactions.models import (
     Category,
     SystemCategoryKind,
@@ -82,6 +87,35 @@ class MonthBudgetServiceTestCase(TestCase):
             12,
             0,
             tzinfo=timezone.get_current_timezone(),
+        )
+
+    def _planned(
+        self,
+        category: Category,
+        amount: str,
+        *,
+        status: str = PlannedOperationStatus.EXPECTED,
+        due_date: date | None = None,
+        currency: str = 'RUB',
+    ) -> PlannedOperation:
+        planned_date = due_date or self.month.replace(day=10)
+        operation = RecurringOperation.objects.create(
+            user=self.user,
+            name=f'Recurring {category.name}',
+            type=category.type,
+            amount=Decimal(amount),
+            account=self.account,
+            category=category,
+            start_date=self.month,
+        )
+        return PlannedOperation.objects.create(
+            recurring=operation,
+            anchor_date=planned_date,
+            due_date=planned_date,
+            amount=Decimal(amount),
+            category=category,
+            currency=currency,
+            status=status,
         )
 
     def test_get_categories_excludes_system_category(self) -> None:
@@ -308,6 +342,114 @@ class MonthBudgetServiceTestCase(TestCase):
                 parent_category=root,
             )
             self._expense(child, '10.00', self._june_moment(self.month))
+
+        with CaptureQueriesContext(connection) as many_roots_queries:
+            self.service.get_month_budget(
+                user=self.user,
+                month=self.month,
+                currency='RUB',
+            )
+
+        self.assertEqual(
+            len(one_root_queries.captured_queries),
+            len(many_roots_queries.captured_queries),
+        )
+
+    def test_month_budget_aggregates_recurring_amounts_by_branch(self) -> None:
+        system_category = Category.objects.get(
+            user=self.user,
+            type=TransactionType.EXPENSE,
+            system_kind=SystemCategoryKind.BALANCE_ADJUSTMENT,
+        )
+        self._planned(
+            self.child,
+            '300.00',
+            status=PlannedOperationStatus.FULFILLED,
+        )
+        self._planned(self.child, '100.00')
+        self._planned(self.root, '50.00')
+        self._planned(
+            self.child,
+            '999.00',
+            status=PlannedOperationStatus.SKIPPED,
+        )
+        self._planned(self.child, '500.00', currency='USD')
+        self._planned(system_category, '700.00')
+        self._planned(
+            self.child,
+            '800.00',
+            due_date=date(2027, 1, 10),
+        )
+        self._planned(self.income, '5000.00')
+
+        data = self.service.get_month_budget(
+            user=self.user,
+            month=self.month,
+            currency='RUB',
+        )
+
+        root = data['expense_categories'][0]
+        self.assertEqual(root['recurring_amount'], Decimal('450.00'))
+        self.assertEqual(
+            root['children'][0]['recurring_amount'],
+            Decimal('400.00'),
+        )
+        income = data['income_categories'][0]
+        self.assertEqual(income['recurring_amount'], Decimal('5000.00'))
+
+    def test_mixed_branch_splits_direct_recurring_amount(self) -> None:
+        self.child.is_mandatory = True
+        self.child.save(update_fields=['is_mandatory'])
+        self._planned(self.root, '50.00')
+        self._planned(self.child, '400.00')
+
+        data = self.service.get_month_budget(
+            user=self.user,
+            month=self.month,
+            currency='RUB',
+        )
+
+        flexible_by_name = {
+            node['name']: node for node in data['flexible_categories']
+        }
+        self.assertEqual(
+            flexible_by_name['Food']['recurring_amount'],
+            Decimal('50.00'),
+        )
+        self.assertEqual(len(data['mandatory_categories']), 1)
+        mandatory = data['mandatory_categories'][0]
+        self.assertEqual(mandatory['name'], 'Food · Cafe')
+        self.assertEqual(mandatory['recurring_amount'], Decimal('400.00'))
+
+    def test_month_budget_recurring_query_count_does_not_grow(self) -> None:
+        self._planned(self.child, '100.00')
+        with CaptureQueriesContext(connection) as one_root_queries:
+            self.service.get_month_budget(
+                user=self.user,
+                month=self.month,
+                currency='RUB',
+            )
+
+        planned_queries = [
+            query
+            for query in one_root_queries.captured_queries
+            if PlannedOperation._meta.db_table in query['sql']
+        ]
+        self.assertEqual(len(planned_queries), 1)
+
+        for index in range(4):
+            root = Category.objects.create(
+                user=self.user,
+                name=f'Recurring Root {index}',
+                type=TransactionType.EXPENSE,
+            )
+            child = Category.objects.create(
+                user=self.user,
+                name=f'Recurring Child {index}',
+                type=TransactionType.EXPENSE,
+                parent_category=root,
+            )
+            self._planned(child, '10.00')
 
         with CaptureQueriesContext(connection) as many_roots_queries:
             self.service.get_month_budget(

@@ -5,7 +5,7 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING, Any
 
-from django.db.models import Q
+from django.db.models import Q, Sum
 from django.utils.dateparse import parse_date
 
 from hasta_la_vista_money import constants
@@ -157,6 +157,32 @@ class PlannedOperationRepository:
         if not planned:
             return
         PlannedOperation.objects.bulk_create(planned, ignore_conflicts=True)
+
+    def category_totals(
+        self,
+        users: Iterable['User'],
+        *,
+        start_date: date,
+        end_date: date,
+        currency: str,
+    ) -> 'QuerySet[Any]':
+        """Planned sums of a month grouped by category and schedule type."""
+        return (
+            PlannedOperation.objects.filter(
+                recurring__user__in=list(users),
+                due_date__range=(start_date, end_date),
+                status__in=(
+                    PlannedOperationStatus.EXPECTED,
+                    PlannedOperationStatus.FULFILLED,
+                ),
+                currency=currency,
+                category__isnull=False,
+                category__system_kind='',
+            )
+            .values('category_id', 'recurring__type')
+            .annotate(total=Sum('amount'))
+            .order_by()
+        )
 
     def list_for_users(
         self,
