@@ -1,13 +1,19 @@
 """Protocol interfaces for transaction services."""
 
 from decimal import Decimal
-from typing import Protocol, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
+
+from django.db.models import QuerySet
 
 from hasta_la_vista_money.transactions.commands import (
     CreateTransactionCommand,
     UpdateTransactionCommand,
 )
-from hasta_la_vista_money.transactions.models import Transaction
+from hasta_la_vista_money.transactions.forms import CategoryForm
+from hasta_la_vista_money.transactions.models import (
+    Category,
+    Transaction,
+)
 from hasta_la_vista_money.users.models import User
 
 
@@ -51,3 +57,33 @@ class BalanceAdjustmentServiceProtocol(Protocol):
         account_id: int,
         actual_balance: Decimal,
     ) -> Transaction | None: ...
+
+
+@runtime_checkable
+class CategoryServiceProtocol(Protocol):
+    """Protocol for category operations used by HTML views."""
+
+    def ensure_system_categories(self, user: User) -> None: ...
+
+    def create_category(self, user: User, form: CategoryForm) -> Category: ...
+
+    def update_category(
+        self,
+        user: User,
+        category: Category,
+        form: CategoryForm,
+    ) -> Category: ...
+
+    def get_available_parents(
+        self,
+        category: Category,
+    ) -> QuerySet[Category]: ...
+
+    def get_category_tree(
+        self,
+        user: User,
+        type_value: str,
+        *,
+        depth: int = 3,
+        use_cache: bool = True,
+    ) -> list[dict[str, Any]]: ...

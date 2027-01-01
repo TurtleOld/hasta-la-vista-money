@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Any, cast
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.cache import cache
+from django.core.exceptions import ValidationError
 from django.db.models import ProtectedError
 from django.http import HttpResponse
 from django.http.response import HttpResponseBase
@@ -13,11 +14,14 @@ from django.urls import reverse_lazy
 from django.utils.translation import gettext_lazy as _
 from django.views.generic import CreateView, DeleteView, ListView, UpdateView
 
-from hasta_la_vista_money.services.views import get_cached_category_tree
 from hasta_la_vista_money.transactions.forms import CategoryForm
 from hasta_la_vista_money.transactions.models import Category, TransactionType
 
 if TYPE_CHECKING:
+    from hasta_la_vista_money.core.types import RequestWithContainer
+    from hasta_la_vista_money.transactions.protocols.services import (
+        CategoryServiceProtocol,
+    )
     from hasta_la_vista_money.users.models import User
 
 
@@ -26,6 +30,26 @@ def _category_type(value: str | None) -> str:
     if value == TransactionType.INCOME:
         return TransactionType.INCOME
     return TransactionType.EXPENSE
+
+
+def _category_service(request: Any) -> 'CategoryServiceProtocol':
+    request_with_container = cast('RequestWithContainer', request)
+    return cast(
+        'CategoryServiceProtocol',
+        request_with_container.container.transactions.category_service(),
+    )
+
+
+def _add_form_errors(
+    form: CategoryForm,
+    error: ValidationError,
+) -> None:
+    if not error.message_dict:
+        form.add_error(None, error)
+        return
+    for field, field_messages in error.message_dict.items():
+        for message in field_messages:
+            form.add_error(field, message)
 
 
 def _clear_category_cache(user_id: int, category_type: str) -> None:
@@ -92,20 +116,19 @@ class CategoryCreateView(
     def get_form_kwargs(self) -> dict[str, Any]:
         kwargs = super().get_form_kwargs()
         user = cast('User', self.request.user)
-        kwargs['category_queryset'] = Category.objects.filter(
-            user=user,
-            type=self.get_category_type(),
-            system_kind='',
-        )
+        category = Category(user=user, type=self.get_category_type())
+        kwargs['category_queryset'] = _category_service(
+            self.request,
+        ).get_available_parents(category)
         return kwargs
 
     def form_valid(self, form: CategoryForm) -> HttpResponse:
         user = cast('User', self.request.user)
-        category = form.save(commit=False)
-        category.user = user
-        category.type = self.get_category_type()
-        category.save()
-        _clear_category_cache(user.pk, category.type)
+        try:
+            _category_service(self.request).create_category(user, form)
+        except ValidationError as error:
+            _add_form_errors(form, error)
+            return self.form_invalid(form)
         messages.success(self.request, _('Категория успешно добавлена.'))
         return redirect(self.success_url)
 
@@ -158,6 +181,8 @@ class CategoryUpdateView(
         if not self.is_inline_request():
             return super().get(request, *args, **kwargs)
         self.object = self.get_object()
+        if request.GET.get('cancel') == '1':
+            return self._render_inline_item(category=self.object)
         return self._render_inline_form(
             form=self.get_form(),
             status=200,
@@ -166,34 +191,17 @@ class CategoryUpdateView(
     def get_form_kwargs(self) -> dict[str, Any]:
         kwargs = super().get_form_kwargs()
         category = self.get_object()
-        user = cast('User', self.request.user)
-        kwargs['category_queryset'] = Category.objects.filter(
-            user=user,
-            type=category.type,
-            system_kind='',
-        ).exclude(pk=category.pk)
+        kwargs['category_queryset'] = _category_service(
+            self.request,
+        ).get_available_parents(category)
         kwargs.setdefault('initial', {})['type'] = category.type
         return kwargs
 
     def _inline_item_context(self, category: Category) -> dict[str, Any]:
         user = cast('User', self.request.user)
-        categories = cast(
-            'list[dict[str, Any]]',
-            list(
-                Category.objects.filter(user=user, type=category.type)
-                .values(
-                    'id',
-                    'name',
-                    'parent_category',
-                    'parent_category__name',
-                )
-                .order_by('parent_category_id'),
-            ),
-        )
-        tree = get_cached_category_tree(
-            user_id=user.pk,
-            category_type=category.type,
-            categories=categories,
+        tree = _category_service(self.request).get_category_tree(
+            user,
+            category.type,
             depth=3,
         )
         found = _find_category_node(tree, category.pk)
@@ -233,6 +241,15 @@ class CategoryUpdateView(
                 'autocomplete': 'off',
             },
         )
+        parent_attrs = form.fields['parent_category'].widget.attrs
+        parent_attrs.update(
+            {
+                'class': (
+                    'finance-category-inline-input '
+                    'finance-category-inline-select'
+                ),
+            },
+        )
         context = self._inline_item_context(category)
         context['form'] = form
         return render(
@@ -249,21 +266,50 @@ class CategoryUpdateView(
             context=self._inline_item_context(category),
         )
 
+    def _render_inline_tree(
+        self,
+        *,
+        category_type: str,
+    ) -> HttpResponse:
+        user = cast('User', self.request.user)
+        categories = _category_service(self.request).get_category_tree(
+            user,
+            category_type,
+            depth=3,
+            use_cache=False,
+        )
+        return render(
+            self.request,
+            'finance_account/partials/_category_tree.html',
+            context={
+                'categories': categories,
+                'category_type': category_type,
+                'tree_oob': True,
+            },
+        )
+
     def form_valid(self, form: CategoryForm) -> HttpResponse:
         user = cast('User', self.request.user)
-        category = form.save(commit=False)
-        category.user = user
-        category.type = self.get_object().type
-        category.save()
-        _clear_category_cache(user.pk, category.type)
+        try:
+            category = _category_service(self.request).update_category(
+                user=user,
+                category=self.get_object(),
+                form=form,
+            )
+        except ValidationError as error:
+            _add_form_errors(form, error)
+            return self.form_invalid(form)
         if self.is_inline_request():
-            return self._render_inline_item(category=category)
+            return self._render_inline_tree(category_type=category.type)
         messages.success(self.request, _('Категория успешно обновлена.'))
         return redirect(self.success_url)
 
     def form_invalid(self, form: CategoryForm) -> HttpResponse:
         if self.is_inline_request():
-            return self._render_inline_form(form=form, status=422)
+            response = self._render_inline_form(form=form, status=422)
+            response['HX-Retarget'] = f'#category-item-{self.object.pk}'
+            response['HX-Reswap'] = 'outerHTML'
+            return response
         return super().form_invalid(form)
 
 

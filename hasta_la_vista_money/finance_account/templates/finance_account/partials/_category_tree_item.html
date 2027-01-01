@@ -1,6 +1,6 @@
 {% load i18n %}
 
-<article class="finance-category-item finance-category-level-{{ level }}" style="--cat-level: {{ level }};">
+<article id="category-item-{{ category.id }}" class="finance-category-item finance-category-level-{{ level }}" style="--cat-level: {{ level }};">
     <div class="finance-category-row">
         <span class="dot">
             {% if category_type == 'income' %}
@@ -14,7 +14,8 @@
                 title="{% translate 'Редактировать категорию' %}"
                 hx-get="{% url 'transactions:update_category' category.id %}?inline=1"
                 hx-target="closest article"
-                hx-swap="outerHTML">
+                hx-swap="outerHTML"
+                hx-history="false">
             <strong>{{ category.name }}</strong>
             {% if category.total_children_count %}
                 <span>{{ category.total_children_count }} {% translate 'подкат.' %}</span>
@@ -25,7 +26,8 @@
                title="{% translate 'Редактировать категорию' %}"
                hx-get="{% url 'transactions:update_category' category.id %}?inline=1"
                hx-target="closest article"
-               hx-swap="outerHTML">
+               hx-swap="outerHTML"
+               hx-history="false">
                 <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
             </a>
             <form method="post" action="{% url 'transactions:delete_category' category.id %}">

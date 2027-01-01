@@ -1,7 +1,13 @@
 """Django repository for the unified Category model."""
 
+from typing import Any
+
 from django.db.models import F, QuerySet
 
+from hasta_la_vista_money import constants
+from hasta_la_vista_money.budget.services.category_tree import (
+    available_parent_ids,
+)
 from hasta_la_vista_money.transactions.models import Category
 from hasta_la_vista_money.users.models import User
 
@@ -52,6 +58,57 @@ class CategoryRepository:
         if type_value is not None:
             qs = qs.filter(type=type_value)
         return qs
+
+    def lock_for_user(self, user: User) -> list[Category]:
+        """Lock the user row, then read the user's categories by pk."""
+        User.objects.select_for_update().filter(pk=user.pk).exists()
+        return list(
+            Category.objects.filter(user=user).order_by('pk'),
+        )
+
+    def get_type_rows(
+        self,
+        user_id: int,
+        type_value: str,
+    ) -> list[tuple[int, int | None, str]]:
+        """Return raw tree rows for a user's categories of one type."""
+        return list(
+            Category.objects.filter(user_id=user_id, type=type_value)
+            .order_by('pk')
+            .values_list('id', 'parent_category_id', 'system_kind'),
+        )
+
+    def get_available_parents(self, category: Category) -> QuerySet[Category]:
+        """Return selectable parents respecting cycles and tree depth."""
+        allowed_ids = available_parent_ids(
+            category_id=category.pk,
+            rows=self.get_type_rows(category.user_id, category.type),
+            max_depth=constants.CATEGORY_TREE_MAX_DEPTH,
+        )
+        return self.filter(
+            user_id=category.user_id,
+            type=category.type,
+            system_kind='',
+            pk__in=allowed_ids,
+        )
+
+    def get_tree_categories(
+        self,
+        user: User,
+        type_value: str,
+    ) -> list[dict[str, Any]]:
+        """Return category rows shaped for the category tree renderer."""
+        rows = (
+            self.filter(user=user, type=type_value)
+            .order_by('parent_category_id')
+            .values(
+                'id',
+                'name',
+                'parent_category',
+                'parent_category__name',
+            )
+        )
+        return [dict(row) for row in rows]
 
     def create_category(self, **kwargs: object) -> Category:
         """Create a category."""

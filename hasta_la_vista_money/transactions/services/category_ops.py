@@ -1,11 +1,24 @@
 """Business logic for unified Category operations."""
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from django.core.cache import cache
+from django.core.exceptions import ValidationError
+from django.db import transaction
+from django.db.models import QuerySet
 
 from hasta_la_vista_money import constants
-from hasta_la_vista_money.transactions.forms import CategoryForm
+from hasta_la_vista_money.budget.services.category_tree import (
+    category_parent_error_kind,
+)
+from hasta_la_vista_money.services.views import (
+    build_category_tree_list,
+    get_cached_category_tree,
+)
+from hasta_la_vista_money.transactions.forms import (
+    CategoryForm,
+    category_parent_error_message,
+)
 from hasta_la_vista_money.transactions.models import (
     Category,
     SystemCategoryKind,
@@ -33,8 +46,37 @@ class CategoryService:
 
     @staticmethod
     def _invalidate_tree_cache(user: User, type_value: str) -> None:
-        for depth in CATEGORY_TREE_CACHE_DEPTHS:
-            cache.delete(f'category_tree_{type_value}_{user.pk}_{depth}')
+        def invalidate() -> None:
+            for depth in CATEGORY_TREE_CACHE_DEPTHS:
+                cache.delete(f'category_tree_{type_value}_{user.pk}_{depth}')
+
+        transaction.on_commit(invalidate)
+
+    def get_available_parents(self, category: Category) -> QuerySet[Category]:
+        """Return categories that may be chosen as the parent."""
+        return self.category_repository.get_available_parents(category)
+
+    def get_category_tree(
+        self,
+        user: User,
+        type_value: str,
+        *,
+        depth: int = 3,
+        use_cache: bool = True,
+    ) -> list[dict[str, Any]]:
+        """Build the category tree, optionally bypassing the cache."""
+        categories = self.category_repository.get_tree_categories(
+            user,
+            type_value,
+        )
+        if not use_cache:
+            return build_category_tree_list(categories, depth=depth)
+        return get_cached_category_tree(
+            user_id=user.pk,
+            category_type=type_value,
+            categories=categories,
+            depth=depth,
+        )
 
     def ensure_system_categories(self, user: User) -> None:
         """Create the income and expense balance adjustment categories."""
@@ -46,17 +88,82 @@ class CategoryService:
                 name=constants.BALANCE_ADJUSTMENT_CATEGORY_NAME,
             )
 
-    def create_category(self, user: User, form: CategoryForm) -> Category:
-        """Create a category from a validated form."""
-        instance = form.save(commit=False)
-        new_category = self.category_repository.create_category(
-            user=user,
-            name=instance.name,
-            type=instance.type,
-            parent_category=instance.parent_category,
+    def _validate_parent(
+        self,
+        *,
+        user: User,
+        category_id: int | None,
+        type_value: str,
+        parent_id: int | None,
+        locked_categories: list[Category],
+    ) -> Category | None:
+        locked_by_id = {category.pk: category for category in locked_categories}
+        parent_category: Category | None = None
+        if parent_id is not None:
+            parent_category = locked_by_id.get(parent_id)
+            if (
+                parent_category is None
+                or parent_category.user_id != user.pk
+                or parent_category.type != type_value
+            ):
+                raise ValidationError(
+                    {
+                        'parent_category': category_parent_error_message(
+                            'invalid',
+                        ),
+                    },
+                )
+            if parent_category.system_kind:
+                raise ValidationError(
+                    {
+                        'parent_category': category_parent_error_message(
+                            'system',
+                        ),
+                    },
+                )
+        rows = [
+            (category.pk, category.parent_category_id)
+            for category in locked_categories
+            if category.type == type_value
+        ]
+        error_kind = category_parent_error_kind(
+            category_id=category_id,
+            parent_id=parent_id,
+            rows=rows,
+            max_depth=constants.CATEGORY_TREE_MAX_DEPTH,
         )
-        self._invalidate_tree_cache(user, new_category.type)
-        return new_category
+        if error_kind is not None:
+            raise ValidationError(
+                {
+                    'parent_category': category_parent_error_message(
+                        error_kind,
+                    ),
+                },
+            )
+        return parent_category
+
+    def create_category(self, user: User, form: CategoryForm) -> Category:
+        """Create a category under a serialized category tree lock."""
+        parent = form.cleaned_data.get('parent_category')
+        parent_id = parent.pk if parent is not None else None
+        type_value = form.cleaned_data['type']
+        with transaction.atomic():
+            locked_categories = self.category_repository.lock_for_user(user)
+            parent_category = self._validate_parent(
+                user=user,
+                category_id=None,
+                type_value=type_value,
+                parent_id=parent_id,
+                locked_categories=locked_categories,
+            )
+            new_category = self.category_repository.create_category(
+                user=user,
+                name=form.cleaned_data['name'],
+                type=type_value,
+                parent_category=parent_category,
+            )
+            self._invalidate_tree_cache(user, new_category.type)
+            return new_category
 
     def update_category(
         self,
@@ -64,11 +171,24 @@ class CategoryService:
         category: Category,
         form: CategoryForm,
     ) -> Category:
-        """Update an existing category from a validated form."""
-        category.name = form.cleaned_data['name']
-        category.parent_category = form.cleaned_data.get('parent_category')
-        if 'type' in form.cleaned_data:
-            category.type = form.cleaned_data['type']
-        category.save()
-        self._invalidate_tree_cache(user, category.type)
-        return category
+        """Update a category after revalidating its parent under lock."""
+        parent = form.cleaned_data.get('parent_category')
+        parent_id = parent.pk if parent is not None else None
+        with transaction.atomic():
+            locked_categories = self.category_repository.lock_for_user(user)
+            locked_by_id = {locked.pk: locked for locked in locked_categories}
+            locked_category = locked_by_id.get(category.pk)
+            if locked_category is None:
+                raise Category.DoesNotExist
+            parent_category = self._validate_parent(
+                user=user,
+                category_id=locked_category.pk,
+                type_value=locked_category.type,
+                parent_id=parent_id,
+                locked_categories=locked_categories,
+            )
+            locked_category.name = form.cleaned_data['name']
+            locked_category.parent_category = parent_category
+            locked_category.save()
+            self._invalidate_tree_cache(user, locked_category.type)
+            return locked_category

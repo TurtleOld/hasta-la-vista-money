@@ -127,6 +127,15 @@ def _convert_generators_to_lists(
     return result
 
 
+def build_category_tree_list(
+    categories: list[dict[str, Any]] | QuerySet[Model, Model],
+    depth: int = 2,
+) -> list[dict[str, Any]]:
+    """Build a category tree payload without touching the cache."""
+    tree_generator = build_category_tree(categories, depth=depth)
+    return [_convert_generators_to_lists(node) for node in tree_generator]
+
+
 def get_cached_category_tree(
     user_id: int,
     category_type: str,
@@ -151,8 +160,7 @@ def get_cached_category_tree(
     if cached_tree is not None:
         return cast('list[dict[str, Any]]', cached_tree)
 
-    tree_generator = build_category_tree(categories, depth=depth)
-    tree = [_convert_generators_to_lists(node) for node in tree_generator]
+    tree = build_category_tree_list(categories, depth=depth)
 
     cache.set(cache_key, tree, 300)
 

@@ -1,6 +1,9 @@
 {% load i18n %}
 
-<div class="finance-category-list">
+{% if tree_oob %}
+<span id="finance-category-root-count-{{ category_type }}" class="opt" hx-swap-oob="true">{{ categories|length }}</span>
+{% endif %}
+<div id="finance-category-tree-{{ category_type }}" class="finance-category-list" hx-history="false">
     {% for category in categories %}
         {% include 'finance_account/partials/_category_tree_item.html' with category=category category_type=category_type level=0 %}
     {% empty %}

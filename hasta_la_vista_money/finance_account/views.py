@@ -84,7 +84,6 @@ from hasta_la_vista_money.finance_account.services.upcoming_payments import (
     build_upcoming_payments_context,
 )
 from hasta_la_vista_money.receipts.models import Receipt
-from hasta_la_vista_money.services.views import get_cached_category_tree
 from hasta_la_vista_money.system.models import AuditOperationKind
 from hasta_la_vista_money.system.services.audit_context import audit_operation
 from hasta_la_vista_money.transactions.commands import (
@@ -1071,34 +1070,18 @@ class FinancesCategoryView(LoginRequiredMixin, TemplateView):
         """Build context with user income and expense category trees."""
         context = super().get_context_data(**kwargs)
         user = cast('User', self.request.user)
-        income_categories = (
-            Category.objects.filter(user=user, type=TransactionType.INCOME)
-            .select_related('user')
-            .values('id', 'name', 'parent_category', 'parent_category__name')
-            .order_by('parent_category_id')
-        )
-        expense_categories = (
-            Category.objects.filter(user=user, type=TransactionType.EXPENSE)
-            .select_related('user')
-            .values('id', 'name', 'parent_category', 'parent_category__name')
-            .order_by('parent_category_id')
-        )
+        request = cast('RequestWithContainer', self.request)
+        category_service = request.container.transactions.category_service()
         context.update(
             {
-                'income_categories': get_cached_category_tree(
-                    user_id=user.pk,
-                    category_type='income',
-                    categories=[
-                        dict(category) for category in income_categories
-                    ],
+                'income_categories': category_service.get_category_tree(
+                    user,
+                    TransactionType.INCOME,
                     depth=self.depth,
                 ),
-                'expense_categories': get_cached_category_tree(
-                    user_id=user.pk,
-                    category_type='expense',
-                    categories=[
-                        dict(category) for category in expense_categories
-                    ],
+                'expense_categories': category_service.get_category_tree(
+                    user,
+                    TransactionType.EXPENSE,
                     depth=self.depth,
                 ),
                 **merchant_rules_context(self.request),

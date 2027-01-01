@@ -44,7 +44,7 @@
                         <h3>
                             <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/></svg>
                             {% translate 'Расходы' %}
-                            <span class="opt">{{ expense_categories|length }}</span>
+                            <span id="finance-category-root-count-expense" class="opt">{{ expense_categories|length }}</span>
                         </h3>
                         <a href="{% url 'transactions:create_category' %}?type=expense" class="finances-button finances-button-secondary text-xs min-h-8 px-3 py-1.5 rounded-full">{% translate 'Добавить' %}</a>
                     </div>
@@ -59,7 +59,7 @@
                         <h3>
                             <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
                             {% translate 'Доходы' %}
-                            <span class="opt">{{ income_categories|length }}</span>
+                            <span id="finance-category-root-count-income" class="opt">{{ income_categories|length }}</span>
                         </h3>
                         <a href="{% url 'transactions:create_category' %}?type=income" class="finances-button finances-button-secondary text-xs min-h-8 px-3 py-1.5 rounded-full">{% translate 'Добавить' %}</a>
                     </div>

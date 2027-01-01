@@ -61,6 +61,116 @@ def subtree_ids(
     return result
 
 
+def subtree_height(
+    category_id: int,
+    children_by_id: dict[int, set[int]],
+) -> int:
+    heights: dict[int, int] = {}
+
+    def height(current_id: int, visiting: set[int]) -> int:
+        cached = heights.get(current_id)
+        if cached is not None:
+            return cached
+        next_visiting = visiting | {current_id}
+        child_heights = [
+            height(child_id, next_visiting)
+            for child_id in children_by_id.get(current_id, set())
+            if child_id not in next_visiting
+        ]
+        result = 1 + max(child_heights, default=0)
+        heights[current_id] = result
+        return result
+
+    return height(category_id, set())
+
+
+def category_depths(
+    parent_by_id: dict[int, int | None],
+) -> dict[int, int]:
+    children_by_id: dict[int, set[int]] = defaultdict(set)
+    roots: list[int] = []
+    for category_id, parent_id in parent_by_id.items():
+        if parent_id is None:
+            roots.append(category_id)
+        elif parent_id in parent_by_id:
+            children_by_id[parent_id].add(category_id)
+    depths: dict[int, int] = {}
+    stack = [(root_id, 1) for root_id in roots]
+    while stack:
+        current_id, depth = stack.pop()
+        if current_id in depths:
+            continue
+        depths[current_id] = depth
+        stack.extend(
+            (child_id, depth + 1)
+            for child_id in children_by_id.get(current_id, set())
+            if child_id not in depths
+        )
+    fallback = len(parent_by_id) + 1
+    for category_id in parent_by_id:
+        depths.setdefault(category_id, fallback)
+    return depths
+
+
+def category_parent_error_kind(
+    *,
+    category_id: int | None,
+    parent_id: int | None,
+    rows: Iterable[tuple[int, int | None]],
+    max_depth: int,
+) -> str | None:
+    parent_by_id, children_by_id = build_category_maps(rows)
+    if (
+        category_id is not None
+        and parent_id is not None
+        and parent_id in subtree_ids(category_id, children_by_id)
+    ):
+        return 'cycle'
+    subtree_size = (
+        subtree_height(category_id, children_by_id)
+        if category_id is not None
+        else 1
+    )
+    if parent_id is None:
+        return 'depth' if subtree_size > max_depth else None
+    parent_depth = category_depths(parent_by_id).get(parent_id, max_depth + 1)
+    if parent_depth + subtree_size > max_depth:
+        return 'depth'
+    return None
+
+
+def available_parent_ids(
+    *,
+    category_id: int | None,
+    rows: Iterable[tuple[int, int | None, str]],
+    max_depth: int,
+) -> set[int]:
+    row_list = list(rows)
+    parent_by_id = {
+        category_pk: parent_pk
+        for category_pk, parent_pk, _system_kind in row_list
+    }
+    _parent_by_id, children_by_id = build_category_maps(parent_by_id.items())
+    subtree_size = (
+        subtree_height(category_id, children_by_id)
+        if category_id is not None
+        else 1
+    )
+    excluded = (
+        subtree_ids(category_id, children_by_id)
+        if category_id is not None
+        else set()
+    )
+    depths = category_depths(parent_by_id)
+    return {
+        category_pk
+        for category_pk, _parent_pk, system_kind in row_list
+        if not system_kind
+        and category_pk not in excluded
+        and depths.get(category_pk, max_depth + 1) + subtree_size <= max_depth
+    }
+
+
 def ancestor_ids(
     category_id: int,
     parent_by_id: dict[int, int | None],
