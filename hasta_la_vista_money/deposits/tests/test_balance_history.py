@@ -2,7 +2,7 @@
 
 from datetime import UTC, date, datetime
 from decimal import Decimal
-from typing import TYPE_CHECKING, cast
+from typing import ClassVar, cast
 
 from django.test import TestCase
 
@@ -21,9 +21,7 @@ from hasta_la_vista_money.deposits.models import (
 )
 from hasta_la_vista_money.finance_account.models import Account, Bank
 from hasta_la_vista_money.users.factories import UserFactory
-
-if TYPE_CHECKING:
-    from hasta_la_vista_money.users.models import User
+from hasta_la_vista_money.users.models import User
 
 
 def _moment(year: int, month: int, day: int) -> datetime:
@@ -31,19 +29,23 @@ def _moment(year: int, month: int, day: int) -> datetime:
 
 
 class DepositBalanceHistoryTests(TestCase):
-    def setUp(self) -> None:
-        self.user = cast('User', UserFactory())
-        container = ApplicationContainer()
-        self.deposit_service = container.deposits.deposit_service()
-        self.history = container.finance_account.balance_history_service()
-        self.source = Account.objects.create(
-            user=self.user,
+    user: ClassVar[User]
+    source: ClassVar[Account]
+    destination: ClassVar[Account]
+    deposit: ClassVar[Deposit]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cast('User', UserFactory())
+        deposit_service = ApplicationContainer().deposits.deposit_service()
+        cls.source = Account.objects.create(
+            user=cls.user,
             name_account='Source',
             currency='RUB',
             balance=Decimal('1000.00'),
         )
-        self.destination = Account.objects.create(
-            user=self.user,
+        cls.destination = Account.objects.create(
+            user=cls.user,
             name_account='Destination',
             currency='RUB',
             balance=Decimal('0.00'),
@@ -52,20 +54,25 @@ class DepositBalanceHistoryTests(TestCase):
             code='SBERBANK',
             defaults={'name': 'Сбербанк', 'is_system': True},
         )
-        self.deposit: Deposit = self.deposit_service.create_funded_term_deposit(
+        cls.deposit = deposit_service.create_funded_term_deposit(
             FundDepositCommand(
-                user=self.user,
+                user=cls.user,
                 name='Вклад',
                 bank=bank,
                 currency='RUB',
                 amount=Decimal('500.00'),
-                source_account_id=self.source.pk,
+                source_account_id=cls.source.pk,
                 opened_on=date(2026, 1, 1),
                 matures_on=date(2027, 1, 1),
                 annual_rate=Decimal('10.00'),
                 rate_kind=DepositTerm.RateKind.FIXED,
             ),
         )
+
+    def setUp(self) -> None:
+        container = ApplicationContainer()
+        self.deposit_service = container.deposits.deposit_service()
+        self.history = container.finance_account.balance_history_service()
 
     def _balances(self, moment: datetime) -> tuple[Decimal, Decimal, Decimal]:
         accounts = (self.source, self.deposit.account, self.destination)

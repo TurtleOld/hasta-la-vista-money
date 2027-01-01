@@ -1,6 +1,6 @@
 from datetime import timedelta
 from decimal import Decimal
-from typing import Any
+from typing import Any, ClassVar
 from unittest.mock import patch
 
 from django.contrib.auth.models import Group
@@ -152,57 +152,67 @@ class _FakeBotClient:
     TELEGRAM_BOT_USERNAME='hlvm_test_bot',
 )
 class FamilyTelegramBaseTestCase(TestCase):
-    def setUp(self) -> None:
-        super().setUp()
-        cache.clear()
-        self.container = ApplicationContainer()
-        self.bot = _FakeBotClient()
-        self.owner = User.objects.create_user(
+    owner: ClassVar[User]
+    viewer: ClassVar[User]
+    outsider: ClassVar[User]
+    group: ClassVar[Group]
+    viewer_conn: ClassVar[TelegramConnection]
+    outsider_conn: ClassVar[TelegramConnection]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.owner = User.objects.create_user(
             username='owner_tg',
             email='owner@example.com',
             first_name='Александр',
         )
-        self.viewer = User.objects.create_user(
+        cls.viewer = User.objects.create_user(
             username='viewer_tg',
             email='viewer@example.com',
             first_name='Мария',
         )
-        self.outsider = User.objects.create_user(
+        cls.outsider = User.objects.create_user(
             username='outsider_tg',
             email='outsider@example.com',
             first_name='Иван',
         )
-        self.group = Group.objects.create(name='Семья')
-        self.owner.groups.add(self.group)
-        self.viewer.groups.add(self.group)
+        cls.group = Group.objects.create(name='Семья')
+        cls.owner.groups.add(cls.group)
+        cls.viewer.groups.add(cls.group)
         FamilyGroupMembership.objects.create(
-            group=self.group,
-            user=self.owner,
+            group=cls.group,
+            user=cls.owner,
             role=FamilyGroupMembership.Role.OWNER,
         )
         FamilyGroupMembership.objects.create(
-            group=self.group,
-            user=self.viewer,
+            group=cls.group,
+            user=cls.viewer,
             role=FamilyGroupMembership.Role.VIEWER,
         )
-        self.owner_conn = TelegramConnection.objects.create(
-            user=self.owner,
-            chat_id=OWNER_TG_ID,
-            telegram_username='owner_tg',
-            is_active=True,
-            connected_at=timezone.now(),
-        )
-        self.viewer_conn = TelegramConnection.objects.create(
-            user=self.viewer,
+        cls.viewer_conn = TelegramConnection.objects.create(
+            user=cls.viewer,
             chat_id=VIEWER_TG_ID,
             telegram_username='viewer_tg',
             is_active=True,
             connected_at=timezone.now(),
         )
-        self.outsider_conn = TelegramConnection.objects.create(
-            user=self.outsider,
+        cls.outsider_conn = TelegramConnection.objects.create(
+            user=cls.outsider,
             chat_id=OUTSIDER_TG_ID,
             telegram_username='outsider_tg',
+            is_active=True,
+            connected_at=timezone.now(),
+        )
+
+    def setUp(self) -> None:
+        super().setUp()
+        cache.clear()
+        self.container = ApplicationContainer()
+        self.bot = _FakeBotClient()
+        self.owner_conn = TelegramConnection.objects.create(
+            user=self.owner,
+            chat_id=OWNER_TG_ID,
+            telegram_username='owner_tg',
             is_active=True,
             connected_at=timezone.now(),
         )

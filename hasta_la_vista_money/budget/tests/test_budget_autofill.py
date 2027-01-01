@@ -3,10 +3,9 @@
 import re
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, ClassVar
 from unittest.mock import patch
 
-from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.db import IntegrityError
 from django.db.models import QuerySet
@@ -30,41 +29,49 @@ from hasta_la_vista_money.transactions.models import (
     Transaction,
     TransactionType,
 )
-from hasta_la_vista_money.users.models import FamilyGroupMembership
-
-User = get_user_model()
+from hasta_la_vista_money.users.models import FamilyGroupMembership, User
 
 
 class BudgetAutofillServiceTestCase(TestCase):
-    def setUp(self) -> None:
-        self.user = User.objects.create_user(
+    user: ClassVar[User]
+    root: ClassVar[Category]
+    child: ClassVar[Category]
+    income: ClassVar[Category]
+    account: ClassVar[Account]
+    month: ClassVar[date]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='autofill-user',
             password='pass',  # nosec B106: test-only password
         )
-        self.container = ApplicationContainer()
-        self.service = self.container.budget.budget_service()
-        self.root = Category.objects.create(
-            user=self.user,
+        cls.root = Category.objects.create(
+            user=cls.user,
             name='Food',
             type=TransactionType.EXPENSE,
         )
-        self.child = Category.objects.create(
-            user=self.user,
+        cls.child = Category.objects.create(
+            user=cls.user,
             name='Cafe',
             type=TransactionType.EXPENSE,
-            parent_category=self.root,
+            parent_category=cls.root,
         )
-        self.income = Category.objects.create(
-            user=self.user,
+        cls.income = Category.objects.create(
+            user=cls.user,
             name='Salary',
             type=TransactionType.INCOME,
         )
-        self.account = Account.objects.create(
-            user=self.user,
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Main',
             currency='RUB',
         )
-        self.month = date(2026, 12, 1)
+        cls.month = date(2026, 12, 1)
+
+    def setUp(self) -> None:
+        self.container = ApplicationContainer()
+        self.service = self.container.budget.budget_service()
 
     def _moment(self, month: date, day: int = 10) -> datetime:
         return datetime(
@@ -1336,51 +1343,61 @@ class BudgetAutofillServiceTestCase(TestCase):
 
 
 class BudgetAutofillViewTestCase(TestCase):
-    def setUp(self) -> None:
-        self.user = User.objects.create_user(
+    user: ClassVar[User]
+    root: ClassVar[Category]
+    child: ClassVar[Category]
+    income: ClassVar[Category]
+    month: ClassVar[date]
+    previous: ClassVar[date]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='autofill-view-user',
             password='pass',  # nosec B106: test-only password
         )
-        self.client.force_login(self.user)
-        self.root = Category.objects.create(
-            user=self.user,
+        cls.root = Category.objects.create(
+            user=cls.user,
             name='Food',
             type=TransactionType.EXPENSE,
         )
-        self.child = Category.objects.create(
-            user=self.user,
+        cls.child = Category.objects.create(
+            user=cls.user,
             name='Cafe',
             type=TransactionType.EXPENSE,
-            parent_category=self.root,
+            parent_category=cls.root,
         )
-        self.income = Category.objects.create(
-            user=self.user,
+        cls.income = Category.objects.create(
+            user=cls.user,
             name='Salary',
             type=TransactionType.INCOME,
         )
-        self.month = date(2026, 2, 1)
-        self.previous = date(2026, 1, 1)
+        cls.month = date(2026, 2, 1)
+        cls.previous = date(2026, 1, 1)
         Budget.objects.create(
-            user=self.user,
-            category=self.root,
-            period=self.previous,
+            user=cls.user,
+            category=cls.root,
+            period=cls.previous,
             currency='RUB',
             amount_limit=Decimal('20000.00'),
             alert_threshold=70,
         )
         Budget.objects.create(
-            user=self.user,
-            category=self.income,
-            period=self.previous,
+            user=cls.user,
+            category=cls.income,
+            period=cls.previous,
             currency='RUB',
             amount_limit=Decimal('100000.00'),
         )
         Budget.objects.create(
-            user=self.user,
-            period=self.previous,
+            user=cls.user,
+            period=cls.previous,
             currency='RUB',
             amount_limit=Decimal('40000.00'),
         )
+
+    def setUp(self) -> None:
+        self.client.force_login(self.user)
 
     def _preview_params(self, **overrides: str) -> dict[str, str]:
         params = {

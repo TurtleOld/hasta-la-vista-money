@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from typing import Any, Final
+from typing import Any, ClassVar, Final
 from unittest.mock import patch
 
 import httpx
@@ -72,33 +72,39 @@ def _decision_response(action: str, category: str) -> dict[str, Any]:
 class ProductReclassificationServiceTests(TestCase):
     """Full pinned/writing/semantic/external chain over saved rows."""
 
-    user: User
-    category_repository: ProductCategoryRepository
+    user: ClassVar[User]
+    category_repository: ClassVar[ProductCategoryRepository]
+    mapping_repository: ClassVar[ProductNameCategoryMappingRepository]
+    product_repository: ClassVar[ProductRepository]
+    default_category: ClassVar[ProductCategory]
+    dairy: ClassVar[ProductCategory]
 
-    def setUp(self) -> None:
+    @classmethod
+    def setUpTestData(cls) -> None:
         """Create one owner with the seeded category directory."""
-        self.user = User.objects.create_user(
+        cls.user = User.objects.create_user(
             username='reclassify-user',
             password='pass',  # nosec B106: test-only password
             email='reclassify@example.com',
         )
-        self.category_repository = ProductCategoryRepository()
-        self.mapping_repository = ProductNameCategoryMappingRepository()
-        self.product_repository = ProductRepository()
-        self.default_category = self._category(
+        cls.category_repository = ProductCategoryRepository()
+        cls.mapping_repository = ProductNameCategoryMappingRepository()
+        cls.product_repository = ProductRepository()
+        cls.default_category = cls._category(
             constants.DEFAULT_PRODUCT_CATEGORY,
         )
-        self.dairy = self._category('Молочные продукты и яйца')
+        cls.dairy = cls._category('Молочные продукты и яйца')
 
-    def _category(self, name: str) -> ProductCategory:
+    @classmethod
+    def _category(cls, name: str) -> ProductCategory:
         """Return a seeded category of the test owner."""
-        category = self.category_repository.get_by_name(
-            user=self.user,
+        category = cls.category_repository.get_by_name(
+            user=cls.user,
             name=name,
         )
         if category is None:
-            return self.category_repository.get_or_create_category(
-                user=self.user,
+            return cls.category_repository.get_or_create_category(
+                user=cls.user,
                 name=name,
             )
         return category

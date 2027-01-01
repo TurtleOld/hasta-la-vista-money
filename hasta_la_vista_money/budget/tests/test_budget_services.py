@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from decimal import Decimal
+from typing import ClassVar
 
-from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.test import TestCase
 from django.utils import timezone
@@ -20,45 +20,53 @@ from hasta_la_vista_money.transactions.models import (
     Transaction,
     TransactionType,
 )
-from hasta_la_vista_money.users.models import FamilyGroupMembership
-
-User = get_user_model()
+from hasta_la_vista_money.users.models import FamilyGroupMembership, User
 
 
 class BudgetServicesTestCase(TestCase):
     """Cover the budget aggregation service end-to-end."""
 
-    def setUp(self) -> None:
-        self.user = User.objects.create_user(
+    user: ClassVar[User]
+    expense_category: ClassVar[Category]
+    child_expense_category: ClassVar[Category]
+    income_category: ClassVar[Category]
+    account: ClassVar[Account]
+    expense_categories: ClassVar[list[Category]]
+    income_categories: ClassVar[list[Category]]
+    months: ClassVar[list[date]]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='budget_user',
             password='pass',  # nosec B106: test-only password
         )
-        self.container = ApplicationContainer()
-
-        self.expense_category = Category.objects.create(
-            user=self.user,
+        cls.expense_category = Category.objects.create(
+            user=cls.user,
             name='Groceries',
             type=TransactionType.EXPENSE,
         )
-        self.child_expense_category = Category.objects.create(
-            user=self.user,
+        cls.child_expense_category = Category.objects.create(
+            user=cls.user,
             name='Fruit',
             type=TransactionType.EXPENSE,
-            parent_category=self.expense_category,
+            parent_category=cls.expense_category,
         )
-        self.income_category = Category.objects.create(
-            user=self.user,
+        cls.income_category = Category.objects.create(
+            user=cls.user,
             name='Salary',
             type=TransactionType.INCOME,
         )
-        self.expense_categories = [self.expense_category]
-        self.income_categories = [self.income_category]
-        self.account = Account.objects.create(
-            user=self.user,
+        cls.expense_categories = [cls.expense_category]
+        cls.income_categories = [cls.income_category]
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Main',
         )
+        cls.months = [date(2026, 1, 1), date(2026, 2, 1)]
 
-        self.months = [date(2026, 1, 1), date(2026, 2, 1)]
+    def setUp(self) -> None:
+        self.container = ApplicationContainer()
         self.budget_service = self.container.budget.budget_service()
 
     def test_get_categories_expense(self) -> None:

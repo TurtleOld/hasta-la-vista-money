@@ -1,6 +1,7 @@
 """Tests for the receipts API validator."""
 
 from decimal import Decimal
+from typing import ClassVar
 
 from django.test import TestCase
 
@@ -14,12 +15,18 @@ from hasta_la_vista_money.users.models import User
 class TestReceiptAPIValidatorAccountSelection(TestCase):
     """The validator must only accept accounts open for regular operations."""
 
-    def setUp(self) -> None:
-        self.user = User.objects.create_user(
+    user: ClassVar[User]
+    bank: ClassVar[Bank]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='validator-user',
             password='testpass123',  # nosec B106: test-only password
         )
-        self.bank = Bank.objects.get(code='SBERBANK')
+        cls.bank = Bank.objects.get(code='SBERBANK')
+
+    def setUp(self) -> None:
         self.validator = ReceiptAPIValidator()
 
     def test_regular_account_is_accepted(self) -> None:

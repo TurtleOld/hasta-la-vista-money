@@ -1,5 +1,5 @@
 from datetime import timedelta
-from typing import Any, cast
+from typing import Any, ClassVar, cast
 
 from django.core.exceptions import ValidationError
 from django.db import connection
@@ -13,6 +13,7 @@ from hasta_la_vista_money.notifications.models import (
     NotificationPreference,
 )
 from hasta_la_vista_money.users.factories import UserFactory
+from hasta_la_vista_money.users.models import User
 
 
 def _notification_payload(**overrides: Any) -> dict[str, Any]:
@@ -33,9 +34,15 @@ def _notification_payload(**overrides: Any) -> dict[str, Any]:
 
 
 class NotificationServiceTestCase(TestCase):
+    user: ClassVar[User]
+    other: ClassVar[User]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = UserFactory.create()
+        cls.other = UserFactory.create()
+
     def setUp(self) -> None:
-        self.user = UserFactory.create()
-        self.other = UserFactory.create()
         container = ApplicationContainer()
         self.service = container.notifications.notification_service()
 

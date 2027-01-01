@@ -4,7 +4,7 @@ import logging
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from io import StringIO
-from typing import Any
+from typing import Any, ClassVar
 from unittest.mock import MagicMock, patch
 
 import httpx
@@ -54,6 +54,7 @@ from hasta_la_vista_money.transactions.models import (
     TransactionType,
 )
 from hasta_la_vista_money.users.factories import UserFactory
+from hasta_la_vista_money.users.models import User
 
 
 def _mock_response(
@@ -352,9 +353,15 @@ class TelegramBotClientTest(TestCase):
     BASE_URL='https://money.example.com/',
 )
 class TelegramLinkAndWebhookTest(TestCase):
+    user: ClassVar[User]
+    other_user: ClassVar[User]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = UserFactory.create()
+        cls.other_user = UserFactory.create()
+
     def setUp(self) -> None:
-        self.user = UserFactory.create()
-        self.other_user = UserFactory.create()
         self.container = ApplicationContainer()
         self.mock_client = MagicMock()
         self.mock_client.is_configured.return_value = True
@@ -1312,8 +1319,13 @@ class TelegramNotificationChannelTest(TestCase):
 
 
 class TelegramProfileAndCommandTest(TestCase):
+    user: ClassVar[User]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = UserFactory.create()
+
     def setUp(self) -> None:
-        self.user = UserFactory.create()
         self.client.force_login(self.user)
         self.profile_url = reverse('users:profile', kwargs={'pk': self.user.pk})
 

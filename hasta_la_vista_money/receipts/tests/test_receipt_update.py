@@ -1,6 +1,6 @@
 from decimal import Decimal
+from typing import ClassVar
 
-from django.contrib.auth import get_user_model
 from django.test import Client, TestCase
 from django.urls import reverse
 
@@ -10,8 +10,7 @@ from hasta_la_vista_money.receipts.models import Product, Receipt, Seller
 from hasta_la_vista_money.receipts.services.receipt_creator import (
     receipt_balance_delta,
 )
-
-User = get_user_model()
+from hasta_la_vista_money.users.models import User
 
 
 class ReceiptBalanceDeltaTest(TestCase):
@@ -43,16 +42,41 @@ class ReceiptUpdateViewTest(TestCase):
     Tests receipt update with account balance verification.
     """
 
-    def setUp(self) -> None:
-        """Set up test data."""
-        self.user = User.objects.create_user(
+    user: ClassVar[User]
+    seller: ClassVar[Seller]
+    product1: ClassVar[Product]
+    product2: ClassVar[Product]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='testuser',
             email='test@example.com',
             password='testpass123',  # nosec B106: test-only password
             is_active=True,
             is_superuser=True,
         )
+        cls.seller = Seller.objects.create(
+            user=cls.user,
+            name_seller='Тестовый магазин',
+        )
+        cls.product1 = Product.objects.create(
+            user=cls.user,
+            product_name='Товар 1',
+            price=Decimal('100.00'),
+            quantity=Decimal('2.00'),
+            amount=Decimal('200.00'),
+        )
+        cls.product2 = Product.objects.create(
+            user=cls.user,
+            product_name='Товар 2',
+            price=Decimal('150.00'),
+            quantity=Decimal('1.00'),
+            amount=Decimal('150.00'),
+        )
 
+    def setUp(self) -> None:
+        """Set up test data."""
         self.account1 = Account.objects.create(
             user=self.user,
             name_account='Основной счёт',
@@ -67,27 +91,6 @@ class ReceiptUpdateViewTest(TestCase):
             balance=Decimal('5000.00'),
             type_account='Debit',
             currency='RUB',
-        )
-
-        self.seller = Seller.objects.create(
-            user=self.user,
-            name_seller='Тестовый магазин',
-        )
-
-        self.product1 = Product.objects.create(
-            user=self.user,
-            product_name='Товар 1',
-            price=Decimal('100.00'),
-            quantity=Decimal('2.00'),
-            amount=Decimal('200.00'),
-        )
-
-        self.product2 = Product.objects.create(
-            user=self.user,
-            product_name='Товар 2',
-            price=Decimal('150.00'),
-            quantity=Decimal('1.00'),
-            amount=Decimal('150.00'),
         )
 
         self.receipt = Receipt.objects.create(

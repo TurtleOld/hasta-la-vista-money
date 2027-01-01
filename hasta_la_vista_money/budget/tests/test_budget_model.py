@@ -1,7 +1,7 @@
 from datetime import date
 from decimal import Decimal
+from typing import ClassVar
 
-from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
@@ -13,38 +13,48 @@ from hasta_la_vista_money.transactions.models import (
     SystemCategoryKind,
     TransactionType,
 )
-
-User = get_user_model()
+from hasta_la_vista_money.users.models import User
 
 
 class BudgetModelTestCase(TestCase):
-    def setUp(self) -> None:
-        self.user = User.objects.create_user(username='budget-model-user')
-        self.other_user = User.objects.create_user(
+    user: ClassVar[User]
+    other_user: ClassVar[User]
+    period: ClassVar[date]
+    expense_category: ClassVar[Category]
+    income_category: ClassVar[Category]
+    foreign_category: ClassVar[Category]
+    system_category: ClassVar[Category]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(username='budget-model-user')
+        cls.other_user = User.objects.create_user(
             username='budget-model-other',
         )
-        self.group = Group.objects.create(name='Budget model family')
-        self.period = date(2026, 1, 1)
-        self.expense_category = Category.objects.create(
-            user=self.user,
+        cls.period = date(2026, 1, 1)
+        cls.expense_category = Category.objects.create(
+            user=cls.user,
             name='Food',
             type=TransactionType.EXPENSE,
         )
-        self.income_category = Category.objects.create(
-            user=self.user,
+        cls.income_category = Category.objects.create(
+            user=cls.user,
             name='Salary',
             type=TransactionType.INCOME,
         )
-        self.foreign_category = Category.objects.create(
-            user=self.other_user,
+        cls.foreign_category = Category.objects.create(
+            user=cls.other_user,
             name='Other food',
             type=TransactionType.EXPENSE,
         )
-        self.system_category = Category.objects.get(
-            user=self.user,
+        cls.system_category = Category.objects.get(
+            user=cls.user,
             type=TransactionType.EXPENSE,
             system_kind=SystemCategoryKind.BALANCE_ADJUSTMENT,
         )
+
+    def setUp(self) -> None:
+        self.group = Group.objects.create(name='Budget model family')
 
 
 class BudgetModelConstraintsTest(BudgetModelTestCase):

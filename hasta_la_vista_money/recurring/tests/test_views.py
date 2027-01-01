@@ -2,7 +2,7 @@
 
 from datetime import date, timedelta
 from decimal import Decimal
-from typing import Any
+from typing import Any, ClassVar
 
 from django.contrib.auth.models import Group
 from django.db import connection
@@ -27,7 +27,10 @@ from hasta_la_vista_money.transactions.models import (
     TransactionType,
 )
 from hasta_la_vista_money.users.factories import UserFactory
-from hasta_la_vista_money.users.models import FamilyGroupMembership
+from hasta_la_vista_money.users.models import (
+    FamilyGroupMembership,
+    User,
+)
 
 
 def form_opening_tag(content: str) -> str:
@@ -53,23 +56,30 @@ def cache_weekend_calendar(*years: int) -> None:
 class RecurringViewTestCase(TestCase):
     """A logged-in owner with one account and a category per type."""
 
-    def setUp(self) -> None:
-        today = timezone.localdate()
-        cache_weekend_calendar(today.year, today.year + 1, today.year + 2)
-        self.user = UserFactory.create()
-        self.account = AccountFactory.create(
-            user=self.user,
-            balance=Decimal('1000.00'),
-        )
-        self.expense_category = Category.objects.create(
-            user=self.user,
+    user: ClassVar[User]
+    expense_category: ClassVar[Category]
+    income_category: ClassVar[Category]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = UserFactory.create()
+        cls.expense_category = Category.objects.create(
+            user=cls.user,
             name='Связь',
             type=TransactionType.EXPENSE,
         )
-        self.income_category = Category.objects.create(
-            user=self.user,
+        cls.income_category = Category.objects.create(
+            user=cls.user,
             name='Зарплата',
             type=TransactionType.INCOME,
+        )
+
+    def setUp(self) -> None:
+        today = timezone.localdate()
+        cache_weekend_calendar(today.year, today.year + 1, today.year + 2)
+        self.account = AccountFactory.create(
+            user=self.user,
+            balance=Decimal('1000.00'),
         )
         self.client.force_login(self.user)
 

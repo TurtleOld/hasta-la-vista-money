@@ -22,14 +22,20 @@ FORMS = (ScanQRForm, UploadImageForm)
 
 
 class UploadFormsDefaultAccountTests(TestCase):
+    user: ClassVar[UserType]
+    card: ClassVar[Account]
+
     fixtures: ClassVar[list[str]] = [  # type: ignore[misc]
         'users.yaml',
         'finance_account.yaml',
     ]
 
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = UserType.objects.get(pk=1)
+        cls.card = Account.objects.get(pk=1)
+
     def setUp(self) -> None:
-        self.user = UserType.objects.get(pk=1)
-        self.card = Account.objects.get(pk=1)
         self.main = Account.objects.get(pk=2)
 
     def _receipt(

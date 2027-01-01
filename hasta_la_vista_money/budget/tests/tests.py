@@ -1,9 +1,9 @@
 import json
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from typing import ClassVar
 
 from django.conf import settings
-from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.test import Client, TestCase
 from django.urls import resolve, reverse
@@ -19,9 +19,7 @@ from hasta_la_vista_money.transactions.models import (
     Transaction,
     TransactionType,
 )
-from hasta_la_vista_money.users.models import FamilyGroupMembership
-
-User = get_user_model()
+from hasta_la_vista_money.users.models import FamilyGroupMembership, User
 
 
 class BudgetConfigTest(TestCase):
@@ -30,21 +28,27 @@ class BudgetConfigTest(TestCase):
 
 
 class BudgetModelTest(TestCase):
-    def setUp(self) -> None:
-        self.user = User.objects.create_user(
+    user: ClassVar[User]
+    date: ClassVar[date]
+    category: ClassVar[Category]
+    budget: ClassVar[Budget]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='testuser',
             password='pass',  # nosec B106: test-only password
         )
-        self.date = date(2024, 1, 1)
-        self.category = Category.objects.create(
-            user=self.user,
+        cls.date = date(2024, 1, 1)
+        cls.category = Category.objects.create(
+            user=cls.user,
             name='Test Category',
             type=TransactionType.EXPENSE,
         )
-        self.budget = Budget.objects.create(
-            user=self.user,
-            period=self.date,
-            category=self.category,
+        cls.budget = Budget.objects.create(
+            user=cls.user,
+            period=cls.date,
+            category=cls.category,
             amount_limit=500,
             alert_threshold=75,
         )
@@ -68,6 +72,12 @@ class BudgetUrlsTest(TestCase):
 
 
 class BudgetViewsTest(TestCase):
+    date: ClassVar[date]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.date = date(2024, 1, 1)
+
     def setUp(self) -> None:
         self.client = Client()
         self.user = User.objects.create_user(
@@ -75,7 +85,6 @@ class BudgetViewsTest(TestCase):
             password='pass',  # nosec B106: test-only password
         )
         self.client.force_login(self.user)
-        self.date = date(2024, 1, 1)
 
     def test_budget_view_ignores_future_transaction_month(self) -> None:
         current_month = timezone.localdate().replace(day=1)

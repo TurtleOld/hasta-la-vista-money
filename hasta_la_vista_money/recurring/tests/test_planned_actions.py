@@ -7,7 +7,7 @@ currency — never the other way round.
 
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.test import TestCase, override_settings
@@ -46,12 +46,12 @@ from hasta_la_vista_money.transactions.models import (
     TransactionType,
 )
 from hasta_la_vista_money.users.factories import UserFactory
+from hasta_la_vista_money.users.models import User
 
 from .test_views import RecurringViewTestCase, cache_weekend_calendar
 
 if TYPE_CHECKING:
     from hasta_la_vista_money.finance_account.models import Account
-    from hasta_la_vista_money.users.models import User
 
 TODAY = timezone.localdate()
 
@@ -64,22 +64,29 @@ def _errors(form: Any, field: str) -> str:
 class PlannedActionTestCase(TestCase):
     """One owner, one expense schedule and one income schedule."""
 
-    def setUp(self) -> None:
-        cache_weekend_calendar(TODAY.year, TODAY.year + 1, TODAY.year + 2)
-        self.user = UserFactory.create()
-        self.account = AccountFactory.create(
-            user=self.user,
-            balance=Decimal('1000.00'),
-        )
-        self.expense_category = Category.objects.create(
-            user=self.user,
+    user: ClassVar[User]
+    expense_category: ClassVar[Category]
+    income_category: ClassVar[Category]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = UserFactory.create()
+        cls.expense_category = Category.objects.create(
+            user=cls.user,
             name='Связь',
             type=TransactionType.EXPENSE,
         )
-        self.income_category = Category.objects.create(
-            user=self.user,
+        cls.income_category = Category.objects.create(
+            user=cls.user,
             name='Зарплата',
             type=TransactionType.INCOME,
+        )
+
+    def setUp(self) -> None:
+        cache_weekend_calendar(TODAY.year, TODAY.year + 1, TODAY.year + 2)
+        self.account = AccountFactory.create(
+            user=self.user,
+            balance=Decimal('1000.00'),
         )
         self.schedule_service = RecurringOperationService(
             recurring_repository=RecurringOperationRepository(),

@@ -29,6 +29,11 @@ def _seed_starter_product_categories(user: 'UserType') -> None:
 
 
 class ReceiptAuditOperationKindTests(TestCase):
+    user: ClassVar[UserType]
+    account: ClassVar[Account]
+    receipt: ClassVar[Receipt]
+    seller: ClassVar[Seller]
+
     fixtures: ClassVar[list[str]] = [  # type: ignore[misc]
         'users.yaml',
         'finance_account.yaml',
@@ -37,12 +42,15 @@ class ReceiptAuditOperationKindTests(TestCase):
         'receipt_product.yaml',
     ]
 
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = UserType.objects.get(pk=1)
+        _seed_starter_product_categories(cls.user)
+        cls.account = Account.objects.get(pk=1)
+        cls.receipt = Receipt.objects.get(pk=1)
+        cls.seller = Seller.objects.get(pk=1)
+
     def setUp(self) -> None:
-        self.user = UserType.objects.get(pk=1)
-        _seed_starter_product_categories(self.user)
-        self.account = Account.objects.get(pk=1)
-        self.receipt = Receipt.objects.get(pk=1)
-        self.seller = Seller.objects.get(pk=1)
         self.client.force_login(self.user)
 
     def test_create_receipt_gives_one_receipt_purchase_operation(self) -> None:

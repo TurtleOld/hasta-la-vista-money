@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 from decimal import Decimal
+from typing import ClassVar
 
-from django.contrib.auth import get_user_model
 from django.test import Client, TestCase
 from django.urls import reverse
 
@@ -12,6 +12,7 @@ from hasta_la_vista_money.constants import RECEIPT_OPERATION_PURCHASE
 from hasta_la_vista_money.finance_account.models import Account
 from hasta_la_vista_money.receipts.models import (
     Product,
+    ProductCategory,
     ProductCategorySource,
     ProductNameCategoryMapping,
     Receipt,
@@ -29,19 +30,23 @@ from hasta_la_vista_money.receipts.services.category_classifier import (
 from hasta_la_vista_money.receipts.services.product_category_correction import (
     ProductCategoryCorrectionService,
 )
-
-User = get_user_model()
+from hasta_la_vista_money.users.models import User
 
 
 class ProductCategoryCorrectionServiceTests(TestCase):
     """The correction service pins a name and reclassifies history."""
 
-    def setUp(self) -> None:
-        self.user = User.objects.create_user(
+    user: ClassVar[User]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='correction-user',
             password='pass',  # nosec B106: test-only password
             email='correction@example.com',
         )
+
+    def setUp(self) -> None:
         self.category_repo = ProductCategoryRepository()
         self.service = ProductCategoryCorrectionService(
             ProductNameCategoryMappingRepository(),
@@ -233,43 +238,70 @@ class ProductCategoryCorrectionServiceTests(TestCase):
 class ReceiptUpdateCategoryCorrectionTests(TestCase):
     """Editing a receipt corrects the category and pins the name."""
 
-    def setUp(self) -> None:
-        self.user = User.objects.create_user(
+    user: ClassVar[User]
+    account: ClassVar[Account]
+    seller: ClassVar[Seller]
+    category_repo: ClassVar[ProductCategoryRepository]
+    drinks: ClassVar[ProductCategory]
+    dairy: ClassVar[ProductCategory]
+    product: ClassVar[Product]
+    receipt: ClassVar[Receipt]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='update-correction-user',
             password='pass',  # nosec B106: test-only password
             email='update-correction@example.com',
             is_active=True,
         )
-        self.account = Account.objects.create(
-            user=self.user,
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Основной счёт',
             balance=Decimal('10000.00'),
             type_account='Debit',
             currency='RUB',
         )
-        self.seller = Seller.objects.create(
-            user=self.user,
+        cls.seller = Seller.objects.create(
+            user=cls.user,
             name_seller='Тестовый магазин',
         )
-        self.category_repo = ProductCategoryRepository()
-        self.drinks = self.category_repo.get_or_create_category(
-            user=self.user,
+        cls.category_repo = ProductCategoryRepository()
+        cls.drinks = cls.category_repo.get_or_create_category(
+            user=cls.user,
             name='Напитки',
         )
-        self.dairy = self.category_repo.get_or_create_category(
-            user=self.user,
+        cls.dairy = cls.category_repo.get_or_create_category(
+            user=cls.user,
             name='Молочные продукты и яйца',
         )
 
-        self.product = Product.objects.create(
-            user=self.user,
+        cls.product = Product.objects.create(
+            user=cls.user,
             product_name='Кефир Здравушка',
-            category=self.drinks,
+            category=cls.drinks,
             category_source=ProductCategorySource.WRITING_MATCH,
             price=Decimal('100.00'),
             quantity=Decimal('2.00'),
             amount=Decimal('200.00'),
         )
+        cls.receipt = Receipt.objects.create(
+            user=cls.user,
+            seller=cls.seller,
+            account=cls.account,
+            receipt_date='2024-01-15 12:00:00',
+            number_receipt=12345,
+            operation_type=RECEIPT_OPERATION_PURCHASE,
+            total_sum=Decimal('200.00'),
+            manual=True,
+        )
+        cls.receipt.product.add(cls.product)
+        cls.account.balance -= cls.receipt.total_sum
+        cls.account.save()
+
+    def setUp(self) -> None:
+        self.client = Client()
+        self.client.force_login(self.user)
         self.other_row = Product.objects.create(
             user=self.user,
             product_name='Кефир Здравушка',
@@ -279,22 +311,6 @@ class ReceiptUpdateCategoryCorrectionTests(TestCase):
             quantity=Decimal('1.00'),
             amount=Decimal('50.00'),
         )
-        self.receipt = Receipt.objects.create(
-            user=self.user,
-            seller=self.seller,
-            account=self.account,
-            receipt_date='2024-01-15 12:00:00',
-            number_receipt=12345,
-            operation_type=RECEIPT_OPERATION_PURCHASE,
-            total_sum=Decimal('200.00'),
-            manual=True,
-        )
-        self.receipt.product.add(self.product)
-        self.account.balance -= self.receipt.total_sum
-        self.account.save()
-
-        self.client = Client()
-        self.client.force_login(self.user)
 
     def _update_data(self, category_pk: int) -> dict[str, object]:
         return {

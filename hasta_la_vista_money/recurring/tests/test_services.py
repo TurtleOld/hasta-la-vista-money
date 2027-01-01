@@ -2,7 +2,7 @@
 
 from datetime import date, timedelta
 from decimal import Decimal
-from typing import TYPE_CHECKING, Any
+from typing import Any, ClassVar
 from unittest.mock import patch
 
 from django.core.exceptions import ValidationError
@@ -32,11 +32,9 @@ from hasta_la_vista_money.recurring.services import (
 )
 from hasta_la_vista_money.transactions.models import Category, TransactionType
 from hasta_la_vista_money.users.factories import UserFactory
+from hasta_la_vista_money.users.models import User
 
 from .test_schedule import FixedCalendar
-
-if TYPE_CHECKING:
-    from hasta_la_vista_money.users.models import User
 
 TODAY = date(2026, 12, 9)
 
@@ -99,16 +97,22 @@ class ArrivingCalendar:
 class RecurringServiceTestCase(TestCase):
     """A service wired to real repositories and a fixed calendar."""
 
+    user: ClassVar[User]
+    expense_category: ClassVar[Category]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = UserFactory.create()
+        cls.expense_category = Category.objects.create(
+            user=cls.user,
+            name='Связь',
+            type=TransactionType.EXPENSE,
+        )
+
     def setUp(self) -> None:
-        self.user = UserFactory.create()
         self.account = AccountFactory.create(
             user=self.user,
             balance=Decimal('1000.00'),
-        )
-        self.expense_category = Category.objects.create(
-            user=self.user,
-            name='Связь',
-            type=TransactionType.EXPENSE,
         )
         self.service = self.make_service()
 

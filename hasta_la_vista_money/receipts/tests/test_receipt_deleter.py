@@ -21,16 +21,23 @@ else:
 
 
 class ReceiptDeleterProductQueriesTests(TestCase):
+    user: ClassVar[UserType]
+    account: ClassVar[Account]
+    seller: ClassVar[Seller]
+
     fixtures: ClassVar[list[str]] = [  # type: ignore[misc]
         'users.yaml',
         'finance_account.yaml',
         'receipt_seller.yaml',
     ]
 
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = UserType.objects.get(pk=1)
+        cls.account = Account.objects.get(pk=1)
+        cls.seller = Seller.objects.get(pk=1)
+
     def setUp(self) -> None:
-        self.user = UserType.objects.get(pk=1)
-        self.account = Account.objects.get(pk=1)
-        self.seller = Seller.objects.get(pk=1)
         self.service = ApplicationContainer().receipts.receipt_deleter_service()
 
     def _receipt_with_products(self, count: int) -> Receipt:

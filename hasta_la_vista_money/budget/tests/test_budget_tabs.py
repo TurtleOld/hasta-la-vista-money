@@ -4,8 +4,8 @@ import re
 from datetime import date, datetime
 from decimal import Decimal
 from html import unescape
+from typing import ClassVar
 
-from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.test import TestCase
 from django.urls import reverse
@@ -19,39 +19,46 @@ from hasta_la_vista_money.transactions.models import (
     Transaction,
     TransactionType,
 )
-from hasta_la_vista_money.users.models import FamilyGroupMembership
-
-User = get_user_model()
+from hasta_la_vista_money.users.models import FamilyGroupMembership, User
 
 
 class BudgetTabsViewTest(TestCase):
-    def setUp(self) -> None:
-        self.user = User.objects.create_user(
+    user: ClassVar[User]
+    account: ClassVar[Account]
+    root: ClassVar[Category]
+    child: ClassVar[Category]
+    income: ClassVar[Category]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='budget-tabs-user',
             password='pass',  # nosec B106: test-only password
         )
-        self.client.force_login(self.user)
-        self.account = Account.objects.create(
-            user=self.user,
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Main',
             currency='RUB',
         )
-        self.root = Category.objects.create(
-            user=self.user,
+        cls.root = Category.objects.create(
+            user=cls.user,
             name='Food',
             type=TransactionType.EXPENSE,
         )
-        self.child = Category.objects.create(
-            user=self.user,
+        cls.child = Category.objects.create(
+            user=cls.user,
             name='Cafe',
             type=TransactionType.EXPENSE,
-            parent_category=self.root,
+            parent_category=cls.root,
         )
-        self.income = Category.objects.create(
-            user=self.user,
+        cls.income = Category.objects.create(
+            user=cls.user,
             name='Salary',
             type=TransactionType.INCOME,
         )
+
+    def setUp(self) -> None:
+        self.client.force_login(self.user)
 
     def _moment(self, month: date, day: int = 10) -> datetime:
         return datetime(

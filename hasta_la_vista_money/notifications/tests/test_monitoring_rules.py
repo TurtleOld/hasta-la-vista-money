@@ -1,7 +1,7 @@
 import threading
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
-from typing import TYPE_CHECKING, Any, cast
+from typing import Any, ClassVar, cast
 from unittest import mock
 
 from django.contrib.auth.models import Group
@@ -38,23 +38,27 @@ from hasta_la_vista_money.users.models import (
     BankStatementRow,
     BankStatementUpload,
     FamilyGroupMembership,
+    User,
 )
 from hasta_la_vista_money.users.repositories.statement_row_repository import (
     StatementRowRepository,
 )
 from hasta_la_vista_money.users.tasks import _mark_upload_failed
 
-if TYPE_CHECKING:
-    from hasta_la_vista_money.users.models import User
-
 NOW = datetime(2026, 9, 26, 12, 0, tzinfo=UTC)
 TODAY = date(2026, 9, 26)
 
 
 class MonitoringRulesTestCase(TestCase):
+    user: ClassVar[User]
+    bank: ClassVar[Bank]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = UserFactory.create()
+        cls.bank = Bank.objects.get(code='SBERBANK')
+
     def setUp(self) -> None:
-        self.user = UserFactory.create()
-        self.bank = Bank.objects.get(code='SBERBANK')
         self.container = ApplicationContainer()
         self.service = (
             self.container.notifications.notification_evaluation_service()

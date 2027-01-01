@@ -8,7 +8,7 @@ import re
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from html import unescape
-from typing import cast
+from typing import ClassVar, cast
 
 from dateutil.relativedelta import relativedelta
 from django.contrib.auth.models import Group
@@ -16,7 +16,7 @@ from django.db import connection
 from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
-from django.utils import timezone
+from django.utils import timezone, translation
 
 from config.containers import ApplicationContainer
 from hasta_la_vista_money import constants
@@ -48,7 +48,8 @@ OPERATION_RETURN = constants.RECEIPT_OPERATION_RETURN
 class ReceiptAnalyticsFixtureMixin:
     """Build receipts, products, accounts and sellers for analytics tests."""
 
-    def create_user(self, username: str) -> User:
+    @staticmethod
+    def create_user(username: str) -> User:
         user = User.objects.create_user(
             username=username,
             password='test-pass-123',  # nosec B106: test-only password
@@ -56,8 +57,8 @@ class ReceiptAnalyticsFixtureMixin:
         ProductCategory.objects.filter(user=user).delete()
         return user
 
+    @staticmethod
     def create_account(
-        self,
         user: User,
         *,
         name: str = 'Основной',
@@ -70,18 +71,20 @@ class ReceiptAnalyticsFixtureMixin:
             currency=currency,
         )
 
-    def create_seller(self, user: User, name: str = 'Магазин') -> Seller:
+    @staticmethod
+    def create_seller(user: User, name: str = 'Магазин') -> Seller:
         return Seller.objects.create(user=user, name_seller=name)
 
-    def create_category(self, user: User, name: str) -> ProductCategory:
+    @staticmethod
+    def create_category(user: User, name: str) -> ProductCategory:
         return ProductCategory.objects.create(
             user=user,
             name=name,
             normalized_name=name.lower(),
         )
 
+    @staticmethod
     def create_product(
-        self,
         user: User,
         *,
         name: str,
@@ -98,8 +101,8 @@ class ReceiptAnalyticsFixtureMixin:
             amount=amount,
         )
 
+    @staticmethod
     def create_receipt(
-        self,
         user: User,
         account: Account,
         *,
@@ -136,14 +139,22 @@ class ReceiptAnalyticsServiceTest(
 ):
     """Service-level behaviour of the receipt analytics aggregation."""
 
+    user: ClassVar[User]
+    account: ClassVar[Account]
+    seller: ClassVar[Seller]
+    today: ClassVar[date]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cls.create_user('analytics-owner')
+        cls.account = cls.create_account(cls.user)
+        cls.seller = cls.create_seller(cls.user)
+        cls.today = timezone.localdate()
+
     def setUp(self) -> None:
-        self.user = self.create_user('analytics-owner')
-        self.account = self.create_account(self.user)
-        self.seller = self.create_seller(self.user)
         self.service = (
             ApplicationContainer().receipts.receipt_analytics_service()
         )
-        self.today = timezone.localdate()
 
     def _filters(self, **overrides: object) -> ReceiptAnalyticsFilters:
         values: dict[str, object] = {
@@ -735,14 +746,22 @@ class ReceiptAnalyticsTrendTest(
 ):
     """Monthly dynamics of the net spend by product category."""
 
+    user: ClassVar[User]
+    account: ClassVar[Account]
+    seller: ClassVar[Seller]
+    today: ClassVar[date]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cls.create_user('analytics-trend-owner')
+        cls.account = cls.create_account(cls.user)
+        cls.seller = cls.create_seller(cls.user)
+        cls.today = timezone.localdate()
+
     def setUp(self) -> None:
-        self.user = self.create_user('analytics-trend-owner')
-        self.account = self.create_account(self.user)
-        self.seller = self.create_seller(self.user)
         self.service = (
             ApplicationContainer().receipts.receipt_analytics_service()
         )
-        self.today = timezone.localdate()
 
     def _filters(self, **overrides: object) -> ReceiptAnalyticsFilters:
         values: dict[str, object] = {
@@ -762,8 +781,9 @@ class ReceiptAnalyticsTrendTest(
             ),
         )['trend']
 
+    @classmethod
     def _purchase(
-        self,
+        cls,
         *,
         months_back: int,
         amount: Decimal,
@@ -772,15 +792,15 @@ class ReceiptAnalyticsTrendTest(
         account: Account | None = None,
         seller: Seller | None = None,
     ) -> None:
-        month_start = self.today.replace(day=1) - relativedelta(
+        month_start = cls.today.replace(day=1) - relativedelta(
             months=months_back,
         )
-        self.create_receipt(
-            self.user,
-            account or self.account,
+        cls.create_receipt(
+            cls.user,
+            account or cls.account,
             products=[
-                self.create_product(
-                    self.user,
+                cls.create_product(
+                    cls.user,
                     name=f'Товар {months_back}',
                     amount=amount,
                     category=category,
@@ -794,7 +814,7 @@ class ReceiptAnalyticsTrendTest(
                 12,
                 tzinfo=timezone.get_current_timezone(),
             ),
-            seller=seller or self.seller,
+            seller=seller or cls.seller,
         )
 
     def test_trend_splits_top_five_categories_and_the_rest(self) -> None:
@@ -1010,57 +1030,69 @@ class ReceiptAnalyticsViewTest(
 ):
     """HTTP behaviour of the analytics screen and its HTMX partial."""
 
+    user: ClassVar[User]
+    account: ClassVar[Account]
+    seller: ClassVar[Seller]
+    food: ClassVar[ProductCategory]
+    today: ClassVar[date]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cls.create_user('analytics-view-owner')
+        cls.account = cls.create_account(cls.user)
+        cls.seller = cls.create_seller(cls.user)
+        ProductCategory.objects.filter(user=cls.user).delete()
+        cls.food = cls.create_category(cls.user, 'Продукты')
+        cls.today = timezone.localdate()
+        cls._create_purchase()
+        cls._create_return()
+        cls._create_sale()
+
     def setUp(self) -> None:
-        self.user = self.create_user('analytics-view-owner')
-        self.account = self.create_account(self.user)
-        self.seller = self.create_seller(self.user)
-        ProductCategory.objects.filter(user=self.user).delete()
-        self.food = self.create_category(self.user, 'Продукты')
         self.client.force_login(self.user)
         self.url = reverse('receipts:analytics')
-        self.today = timezone.localdate()
-        self._create_purchase()
-        self._create_return()
-        self._create_sale()
 
-    def _create_purchase(self) -> None:
-        product = self.create_product(
-            self.user,
+    @classmethod
+    def _create_purchase(cls) -> None:
+        product = cls.create_product(
+            cls.user,
             name='Хлеб',
             amount=Decimal('1000.00'),
-            category=self.food,
+            category=cls.food,
         )
-        self.create_receipt(
-            self.user,
-            self.account,
+        cls.create_receipt(
+            cls.user,
+            cls.account,
             products=[product],
-            seller=self.seller,
+            seller=cls.seller,
         )
 
-    def _create_return(self) -> None:
-        product = self.create_product(
-            self.user,
+    @classmethod
+    def _create_return(cls) -> None:
+        product = cls.create_product(
+            cls.user,
             name='Хлеб',
             amount=Decimal('200.00'),
-            category=self.food,
+            category=cls.food,
         )
-        self.create_receipt(
-            self.user,
-            self.account,
+        cls.create_receipt(
+            cls.user,
+            cls.account,
             products=[product],
             operation_type=OPERATION_RETURN,
         )
 
-    def _create_sale(self) -> None:
-        product = self.create_product(
-            self.user,
+    @classmethod
+    def _create_sale(cls) -> None:
+        product = cls.create_product(
+            cls.user,
             name='Телевизор',
             amount=Decimal('5000.00'),
-            category=self.food,
+            category=cls.food,
         )
-        self.create_receipt(
-            self.user,
-            self.account,
+        cls.create_receipt(
+            cls.user,
+            cls.account,
             products=[product],
             operation_type=3,
         )
@@ -1566,10 +1598,11 @@ class ReceiptAnalyticsViewTest(
         self.assertContains(response, 'Валюта аналитики')
 
     def test_analytics_labels_follow_the_active_language(self) -> None:
-        response = self.client.get(
-            self.url,
-            headers={'accept-language': 'en'},
-        )
+        with translation.override('en'):
+            response = self.client.get(
+                self.url,
+                headers={'accept-language': 'en'},
+            )
 
         self.assertEqual(response.status_code, constants.SUCCESS_CODE)
         self.assertContains(response, 'Filters')
@@ -1659,79 +1692,93 @@ class ReceiptAnalyticsCategoryDrilldownTest(
 ):
     """Drill-down of one product category: its products and its shops."""
 
+    user: ClassVar[User]
+    account: ClassVar[Account]
+    shop: ClassVar[Seller]
+    market: ClassVar[Seller]
+    food: ClassVar[ProductCategory]
+    today: ClassVar[date]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cls.create_user('drilldown-owner')
+        cls.account = cls.create_account(cls.user)
+        cls.shop = cls.create_seller(cls.user, 'Пятёрочка')
+        cls.market = cls.create_seller(cls.user, 'Магнит')
+        cls.food = cls.create_category(cls.user, 'Продукты')
+        cls.today = timezone.localdate()
+        cls._create_shop_purchase()
+        cls._create_shop_return()
+        cls._create_market_purchase()
+        cls._create_uncategorized_purchase()
+
     def setUp(self) -> None:
-        self.user = self.create_user('drilldown-owner')
-        self.account = self.create_account(self.user)
-        self.shop = self.create_seller(self.user, 'Пятёрочка')
-        self.market = self.create_seller(self.user, 'Магнит')
-        self.food = self.create_category(self.user, 'Продукты')
         self.service = (
             ApplicationContainer().receipts.receipt_analytics_service()
         )
-        self.today = timezone.localdate()
-        self._create_shop_purchase()
-        self._create_shop_return()
-        self._create_market_purchase()
-        self._create_uncategorized_purchase()
 
-    def _create_shop_purchase(self) -> None:
-        milk = self.create_product(
-            self.user,
+    @classmethod
+    def _create_shop_purchase(cls) -> None:
+        milk = cls.create_product(
+            cls.user,
             name='Молоко',
             amount=Decimal('200.00'),
-            category=self.food,
+            category=cls.food,
             quantity=Decimal('2.00'),
         )
-        bread = self.create_product(
-            self.user,
+        bread = cls.create_product(
+            cls.user,
             name='Хлеб',
             amount=Decimal('100.00'),
-            category=self.food,
+            category=cls.food,
         )
-        self.create_receipt(
-            self.user,
-            self.account,
+        cls.create_receipt(
+            cls.user,
+            cls.account,
             products=[milk, bread],
-            seller=self.shop,
+            seller=cls.shop,
         )
 
-    def _create_shop_return(self) -> None:
-        milk = self.create_product(
-            self.user,
+    @classmethod
+    def _create_shop_return(cls) -> None:
+        milk = cls.create_product(
+            cls.user,
             name='Молоко',
             amount=Decimal('50.00'),
-            category=self.food,
+            category=cls.food,
         )
-        self.create_receipt(
-            self.user,
-            self.account,
+        cls.create_receipt(
+            cls.user,
+            cls.account,
             products=[milk],
             operation_type=OPERATION_RETURN,
-            seller=self.shop,
+            seller=cls.shop,
         )
 
-    def _create_market_purchase(self) -> None:
-        cheese = self.create_product(
-            self.user,
+    @classmethod
+    def _create_market_purchase(cls) -> None:
+        cheese = cls.create_product(
+            cls.user,
             name='Сыр',
             amount=Decimal('600.00'),
-            category=self.food,
+            category=cls.food,
             quantity=Decimal('2.00'),
         )
-        self.create_receipt(
-            self.user,
-            self.account,
+        cls.create_receipt(
+            cls.user,
+            cls.account,
             products=[cheese],
-            seller=self.market,
+            seller=cls.market,
         )
 
-    def _create_uncategorized_purchase(self) -> None:
-        napkins = self.create_product(
-            self.user,
+    @classmethod
+    def _create_uncategorized_purchase(cls) -> None:
+        napkins = cls.create_product(
+            cls.user,
             name='Салфетки',
             amount=Decimal('300.00'),
         )
-        self.create_receipt(self.user, self.account, products=[napkins])
+        cls.create_receipt(cls.user, cls.account, products=[napkins])
 
     def _filters(self, **overrides: object) -> ReceiptAnalyticsFilters:
         values: dict[str, object] = {
@@ -2085,53 +2132,62 @@ class ReceiptAnalyticsCategoryDrilldownViewTest(
 ):
     """HTTP behaviour of the HTMX category drill-down fragment."""
 
-    def setUp(self) -> None:
-        self.user = self.create_user('drilldown-view-owner')
-        self.account = self.create_account(self.user)
-        self.shop = self.create_seller(self.user, 'Пятёрочка')
-        self.food = self.create_category(self.user, 'Продукты')
-        self.client.force_login(self.user)
-        self.url = reverse('receipts:analytics_category')
-        self.today = timezone.localdate()
-        self.create_receipt(
-            self.user,
-            self.account,
+    user: ClassVar[User]
+    account: ClassVar[Account]
+    shop: ClassVar[Seller]
+    food: ClassVar[ProductCategory]
+    today: ClassVar[date]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cls.create_user('drilldown-view-owner')
+        cls.account = cls.create_account(cls.user)
+        cls.shop = cls.create_seller(cls.user, 'Пятёрочка')
+        cls.food = cls.create_category(cls.user, 'Продукты')
+        cls.today = timezone.localdate()
+        cls.create_receipt(
+            cls.user,
+            cls.account,
             products=[
-                self.create_product(
-                    self.user,
+                cls.create_product(
+                    cls.user,
                     name='Молоко',
                     amount=Decimal('200.00'),
-                    category=self.food,
+                    category=cls.food,
                     quantity=Decimal('2.00'),
                 ),
             ],
-            seller=self.shop,
+            seller=cls.shop,
         )
-        self.create_receipt(
-            self.user,
-            self.account,
+        cls.create_receipt(
+            cls.user,
+            cls.account,
             products=[
-                self.create_product(
-                    self.user,
+                cls.create_product(
+                    cls.user,
                     name='Молоко',
                     amount=Decimal('50.00'),
-                    category=self.food,
+                    category=cls.food,
                 ),
             ],
             operation_type=OPERATION_RETURN,
-            seller=self.shop,
+            seller=cls.shop,
         )
-        self.create_receipt(
-            self.user,
-            self.account,
+        cls.create_receipt(
+            cls.user,
+            cls.account,
             products=[
-                self.create_product(
-                    self.user,
+                cls.create_product(
+                    cls.user,
                     name='Салфетки',
                     amount=Decimal('300.00'),
                 ),
             ],
         )
+
+    def setUp(self) -> None:
+        self.client.force_login(self.user)
+        self.url = reverse('receipts:analytics_category')
 
     def test_drilldown_renders_products_and_sellers_sections(self) -> None:
         response = self.client.get(self.url, {'category': self.food.pk})
@@ -2363,94 +2419,109 @@ class ReceiptAnalyticsTopBlocksTest(
 ):
     """Top shops, top products and the frequent-purchase ranking."""
 
+    user: ClassVar[User]
+    account: ClassVar[Account]
+    shop: ClassVar[Seller]
+    market: ClassVar[Seller]
+    food: ClassVar[ProductCategory]
+    today: ClassVar[date]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cls.create_user('top-blocks-owner')
+        cls.account = cls.create_account(cls.user)
+        cls.shop = cls.create_seller(cls.user, 'Пятёрочка')
+        cls.market = cls.create_seller(cls.user, 'Магнит')
+        cls.food = cls.create_category(cls.user, 'Продукты')
+        cls.today = timezone.localdate()
+        cls._create_shop_purchase()
+        cls._create_shop_return()
+        cls._create_market_purchase()
+        cls._create_uncategorized_purchase()
+        cls._create_sale()
+
     def setUp(self) -> None:
-        self.user = self.create_user('top-blocks-owner')
-        self.account = self.create_account(self.user)
-        self.shop = self.create_seller(self.user, 'Пятёрочка')
-        self.market = self.create_seller(self.user, 'Магнит')
-        self.food = self.create_category(self.user, 'Продукты')
         self.service = (
             ApplicationContainer().receipts.receipt_analytics_service()
         )
-        self.today = timezone.localdate()
-        self._create_shop_purchase()
-        self._create_shop_return()
-        self._create_market_purchase()
-        self._create_uncategorized_purchase()
-        self._create_sale()
 
-    def _create_shop_purchase(self) -> None:
-        milk = self.create_product(
-            self.user,
+    @classmethod
+    def _create_shop_purchase(cls) -> None:
+        milk = cls.create_product(
+            cls.user,
             name='Молоко',
             amount=Decimal('200.00'),
-            category=self.food,
+            category=cls.food,
             quantity=Decimal('2.00'),
         )
-        bread = self.create_product(
-            self.user,
+        bread = cls.create_product(
+            cls.user,
             name='Хлеб',
             amount=Decimal('100.00'),
-            category=self.food,
+            category=cls.food,
         )
-        self.create_receipt(
-            self.user,
-            self.account,
+        cls.create_receipt(
+            cls.user,
+            cls.account,
             products=[milk, bread],
-            seller=self.shop,
+            seller=cls.shop,
         )
 
-    def _create_shop_return(self) -> None:
-        milk = self.create_product(
-            self.user,
+    @classmethod
+    def _create_shop_return(cls) -> None:
+        milk = cls.create_product(
+            cls.user,
             name='Молоко',
             amount=Decimal('50.00'),
-            category=self.food,
+            category=cls.food,
         )
-        self.create_receipt(
-            self.user,
-            self.account,
+        cls.create_receipt(
+            cls.user,
+            cls.account,
             products=[milk],
             operation_type=OPERATION_RETURN,
-            seller=self.shop,
+            seller=cls.shop,
         )
 
-    def _create_market_purchase(self) -> None:
-        cheese = self.create_product(
-            self.user,
+    @classmethod
+    def _create_market_purchase(cls) -> None:
+        cheese = cls.create_product(
+            cls.user,
             name='Сыр',
             amount=Decimal('600.00'),
-            category=self.food,
+            category=cls.food,
             quantity=Decimal('2.00'),
         )
-        self.create_receipt(
-            self.user,
-            self.account,
+        cls.create_receipt(
+            cls.user,
+            cls.account,
             products=[cheese],
-            seller=self.market,
+            seller=cls.market,
         )
 
-    def _create_uncategorized_purchase(self) -> None:
-        napkins = self.create_product(
-            self.user,
+    @classmethod
+    def _create_uncategorized_purchase(cls) -> None:
+        napkins = cls.create_product(
+            cls.user,
             name='Салфетки',
             amount=Decimal('300.00'),
         )
-        self.create_receipt(self.user, self.account, products=[napkins])
+        cls.create_receipt(cls.user, cls.account, products=[napkins])
 
-    def _create_sale(self) -> None:
-        television = self.create_product(
-            self.user,
+    @classmethod
+    def _create_sale(cls) -> None:
+        television = cls.create_product(
+            cls.user,
             name='Телевизор',
             amount=Decimal('5000.00'),
-            category=self.food,
+            category=cls.food,
         )
-        self.create_receipt(
-            self.user,
-            self.account,
+        cls.create_receipt(
+            cls.user,
+            cls.account,
             products=[television],
             operation_type=3,
-            seller=self.market,
+            seller=cls.market,
         )
 
     def _filters(self, **overrides: object) -> ReceiptAnalyticsFilters:
@@ -2698,64 +2769,77 @@ class ReceiptAnalyticsProductDrilldownTest(
 ):
     """Individual purchases of one product behind «Часто покупаемое»."""
 
+    user: ClassVar[User]
+    account: ClassVar[Account]
+    shop: ClassVar[Seller]
+    market: ClassVar[Seller]
+    food: ClassVar[ProductCategory]
+    today: ClassVar[date]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cls.create_user('product-drilldown-owner')
+        cls.account = cls.create_account(cls.user)
+        cls.shop = cls.create_seller(cls.user, 'Пятёрочка')
+        cls.market = cls.create_seller(cls.user, 'Магнит')
+        cls.food = cls.create_category(cls.user, 'Продукты')
+        cls.today = timezone.localdate()
+        cls._create_purchase()
+        cls._create_return()
+        cls._create_other_purchase()
+
     def setUp(self) -> None:
-        self.user = self.create_user('product-drilldown-owner')
-        self.account = self.create_account(self.user)
-        self.shop = self.create_seller(self.user, 'Пятёрочка')
-        self.market = self.create_seller(self.user, 'Магнит')
-        self.food = self.create_category(self.user, 'Продукты')
         self.service = (
             ApplicationContainer().receipts.receipt_analytics_service()
         )
-        self.today = timezone.localdate()
-        self._create_purchase()
-        self._create_return()
-        self._create_other_purchase()
 
-    def _create_purchase(self) -> None:
-        milk = self.create_product(
-            self.user,
+    @classmethod
+    def _create_purchase(cls) -> None:
+        milk = cls.create_product(
+            cls.user,
             name='Молоко',
             amount=Decimal('120.00'),
-            category=self.food,
+            category=cls.food,
             quantity=Decimal('2.00'),
         )
-        self.create_receipt(
-            self.user,
-            self.account,
+        cls.create_receipt(
+            cls.user,
+            cls.account,
             products=[milk],
-            seller=self.shop,
+            seller=cls.shop,
             date=timezone.now() - timedelta(days=10),
         )
 
-    def _create_return(self) -> None:
-        milk = self.create_product(
-            self.user,
+    @classmethod
+    def _create_return(cls) -> None:
+        milk = cls.create_product(
+            cls.user,
             name='Молоко',
             amount=Decimal('60.00'),
-            category=self.food,
+            category=cls.food,
         )
-        self.create_receipt(
-            self.user,
-            self.account,
+        cls.create_receipt(
+            cls.user,
+            cls.account,
             products=[milk],
             operation_type=OPERATION_RETURN,
-            seller=self.market,
+            seller=cls.market,
             date=timezone.now() - timedelta(days=2),
         )
 
-    def _create_other_purchase(self) -> None:
-        bread = self.create_product(
-            self.user,
+    @classmethod
+    def _create_other_purchase(cls) -> None:
+        bread = cls.create_product(
+            cls.user,
             name='Хлеб',
             amount=Decimal('40.00'),
-            category=self.food,
+            category=cls.food,
         )
-        self.create_receipt(
-            self.user,
-            self.account,
+        cls.create_receipt(
+            cls.user,
+            cls.account,
             products=[bread],
-            seller=self.shop,
+            seller=cls.shop,
             date=timezone.now() - timedelta(days=5),
         )
 
@@ -3033,44 +3117,53 @@ class ReceiptAnalyticsProductDrilldownViewTest(
 ):
     """HTTP behaviour of the HTMX frequently-bought drill-down fragment."""
 
-    def setUp(self) -> None:
-        self.user = self.create_user('product-view-owner')
-        self.account = self.create_account(self.user)
-        self.shop = self.create_seller(self.user, 'Пятёрочка')
-        self.food = self.create_category(self.user, 'Продукты')
-        self.client.force_login(self.user)
-        self.url = reverse('receipts:analytics_product')
-        self.today = timezone.localdate()
-        self.create_receipt(
-            self.user,
-            self.account,
+    user: ClassVar[User]
+    account: ClassVar[Account]
+    shop: ClassVar[Seller]
+    food: ClassVar[ProductCategory]
+    today: ClassVar[date]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = cls.create_user('product-view-owner')
+        cls.account = cls.create_account(cls.user)
+        cls.shop = cls.create_seller(cls.user, 'Пятёрочка')
+        cls.food = cls.create_category(cls.user, 'Продукты')
+        cls.today = timezone.localdate()
+        cls.create_receipt(
+            cls.user,
+            cls.account,
             products=[
-                self.create_product(
-                    self.user,
+                cls.create_product(
+                    cls.user,
                     name='Молоко',
                     amount=Decimal('120.00'),
-                    category=self.food,
+                    category=cls.food,
                     quantity=Decimal('2.00'),
                 ),
             ],
-            seller=self.shop,
+            seller=cls.shop,
             date=timezone.now() - timedelta(days=10),
         )
-        self.create_receipt(
-            self.user,
-            self.account,
+        cls.create_receipt(
+            cls.user,
+            cls.account,
             products=[
-                self.create_product(
-                    self.user,
+                cls.create_product(
+                    cls.user,
                     name='Молоко',
                     amount=Decimal('60.00'),
-                    category=self.food,
+                    category=cls.food,
                 ),
             ],
             operation_type=OPERATION_RETURN,
-            seller=self.shop,
+            seller=cls.shop,
             date=timezone.now() - timedelta(days=3),
         )
+
+    def setUp(self) -> None:
+        self.client.force_login(self.user)
+        self.url = reverse('receipts:analytics_product')
 
     def test_drilldown_lists_individual_purchases(self) -> None:
         response = self.client.get(self.url, {'product': 'Молоко'})

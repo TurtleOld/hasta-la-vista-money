@@ -8,7 +8,7 @@ What closes a date is always the user's click.
 
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from django.contrib.messages import get_messages
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -33,6 +33,7 @@ from hasta_la_vista_money.transactions.models import (
     TransactionType,
 )
 from hasta_la_vista_money.users.factories import UserFactory
+from hasta_la_vista_money.users.models import User
 
 from .test_views import cache_weekend_calendar
 
@@ -43,7 +44,6 @@ if TYPE_CHECKING:
         PlannedOperationActionServiceProtocol,
         RecurringOperationServiceProtocol,
     )
-    from hasta_la_vista_money.users.models import User
 
 TODAY = timezone.localdate()
 
@@ -56,22 +56,29 @@ def _moment(day: date) -> datetime:
 class PlannedMatchTestCase(TestCase):
     """One owner with one expense schedule and one movement to pair."""
 
-    def setUp(self) -> None:
-        cache_weekend_calendar(TODAY.year, TODAY.year + 1, TODAY.year + 2)
-        self.user = UserFactory.create()
-        self.account = AccountFactory.create(
-            user=self.user,
-            balance=Decimal('1000.00'),
-        )
-        self.expense_category = Category.objects.create(
-            user=self.user,
+    user: ClassVar[User]
+    expense_category: ClassVar[Category]
+    income_category: ClassVar[Category]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = UserFactory.create()
+        cls.expense_category = Category.objects.create(
+            user=cls.user,
             name='Связь',
             type=TransactionType.EXPENSE,
         )
-        self.income_category = Category.objects.create(
-            user=self.user,
+        cls.income_category = Category.objects.create(
+            user=cls.user,
             name='Зарплата',
             type=TransactionType.INCOME,
+        )
+
+    def setUp(self) -> None:
+        cache_weekend_calendar(TODAY.year, TODAY.year + 1, TODAY.year + 2)
+        self.account = AccountFactory.create(
+            user=self.user,
+            balance=Decimal('1000.00'),
         )
         container = ApplicationContainer()
         self.match_service: PlannedMatchServiceProtocol = (

@@ -12,7 +12,7 @@ import html
 import re
 from datetime import UTC, date, datetime
 from decimal import Decimal
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 from unittest import mock
 from urllib.parse import quote
 
@@ -26,6 +26,7 @@ from config.containers import ApplicationContainer
 from hasta_la_vista_money import constants
 from hasta_la_vista_money.core.timezones import local_date
 from hasta_la_vista_money.finance_account.factories import AccountFactory
+from hasta_la_vista_money.finance_account.models import Account
 from hasta_la_vista_money.recurring import schedule
 from hasta_la_vista_money.recurring.models import (
     PlannedOperation,
@@ -36,7 +37,10 @@ from hasta_la_vista_money.transactions.models import (
     TransactionType,
 )
 from hasta_la_vista_money.users.factories import UserFactory
-from hasta_la_vista_money.users.models import FamilyGroupMembership
+from hasta_la_vista_money.users.models import (
+    FamilyGroupMembership,
+    User,
+)
 from hasta_la_vista_money.users.services.cache import (
     get_user_detailed_statistics_cache_key,
 )
@@ -48,13 +52,11 @@ from hasta_la_vista_money.users.services.detailed_statistics import (
 from .test_views import cache_weekend_calendar
 
 if TYPE_CHECKING:
-    from hasta_la_vista_money.finance_account.models import Account
     from hasta_la_vista_money.recurring.models import RecurringOperation
     from hasta_la_vista_money.recurring.protocols import (
         PlannedOperationActionServiceProtocol,
         RecurringOperationServiceProtocol,
     )
-    from hasta_la_vista_money.users.models import User
 
 TODAY = timezone.localdate()
 
@@ -79,24 +81,32 @@ LATE_UTC_EVENING = datetime(2026, 6, 30, 22, 30, tzinfo=UTC)
 class PaymentCalendarTestCase(TestCase):
     """A logged-in owner with one account and a category per type."""
 
-    def setUp(self) -> None:
-        cache_weekend_calendar(TODAY.year, TODAY.year + 2)
-        cache.clear()
-        self.user = UserFactory.create()
-        self.account = AccountFactory.create(
-            user=self.user,
+    user: ClassVar[User]
+    account: ClassVar[Account]
+    expense_category: ClassVar[Category]
+    income_category: ClassVar[Category]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = UserFactory.create()
+        cls.account = AccountFactory.create(
+            user=cls.user,
             balance=Decimal('1000.00'),
         )
-        self.expense_category = Category.objects.create(
-            user=self.user,
+        cls.expense_category = Category.objects.create(
+            user=cls.user,
             name='Связь',
             type=TransactionType.EXPENSE,
         )
-        self.income_category = Category.objects.create(
-            user=self.user,
+        cls.income_category = Category.objects.create(
+            user=cls.user,
             name='Зарплата',
             type=TransactionType.INCOME,
         )
+
+    def setUp(self) -> None:
+        cache_weekend_calendar(TODAY.year, TODAY.year + 2)
+        cache.clear()
         self.container = ApplicationContainer()
         self.service: RecurringOperationServiceProtocol = (
             self.container.recurring.recurring_operation_service()

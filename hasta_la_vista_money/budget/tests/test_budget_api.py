@@ -2,8 +2,8 @@
 
 from datetime import date, datetime
 from decimal import Decimal
+from typing import ClassVar
 
-from django.contrib.auth import get_user_model
 from django.contrib.sessions.backends.db import SessionStore
 from django.test import TestCase
 from django.utils import timezone
@@ -22,48 +22,54 @@ from hasta_la_vista_money.transactions.models import (
     Transaction,
     TransactionType,
 )
-
-User = get_user_model()
+from hasta_la_vista_money.users.models import User
 
 
 class BudgetApiViewTestCase(TestCase):
-    def setUp(self) -> None:
-        self.user = User.objects.create_user(
+    user: ClassVar[User]
+    account: ClassVar[Account]
+    root: ClassVar[Category]
+    child: ClassVar[Category]
+    income: ClassVar[Category]
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        cls.user = User.objects.create_user(
             username='budget-api-user',
             password='pass',  # nosec B106: test-only password
         )
-        self.account = Account.objects.create(
-            user=self.user,
+        cls.account = Account.objects.create(
+            user=cls.user,
             name_account='Main',
             currency='RUB',
         )
-        self.root = Category.objects.create(
-            user=self.user,
+        cls.root = Category.objects.create(
+            user=cls.user,
             name='Food',
             type=TransactionType.EXPENSE,
         )
-        self.child = Category.objects.create(
-            user=self.user,
+        cls.child = Category.objects.create(
+            user=cls.user,
             name='Cafe',
             type=TransactionType.EXPENSE,
-            parent_category=self.root,
+            parent_category=cls.root,
         )
-        self.income = Category.objects.create(
-            user=self.user,
+        cls.income = Category.objects.create(
+            user=cls.user,
             name='Salary',
             type=TransactionType.INCOME,
         )
         for month in (date(2026, 1, 1), date(2026, 2, 1)):
             Budget.objects.create(
-                user=self.user,
-                category=self.root,
+                user=cls.user,
+                category=cls.root,
                 period=month,
                 currency='RUB',
                 amount_limit=Decimal('1000.00'),
             )
             Budget.objects.create(
-                user=self.user,
-                category=self.income,
+                user=cls.user,
+                category=cls.income,
                 period=month,
                 currency='RUB',
                 amount_limit=Decimal('5000.00'),
@@ -77,17 +83,17 @@ class BudgetApiViewTestCase(TestCase):
             tzinfo=timezone.get_current_timezone(),
         )
         Transaction.objects.create(
-            user=self.user,
-            account=self.account,
-            category=self.child,
+            user=cls.user,
+            account=cls.account,
+            category=cls.child,
             type=TransactionType.EXPENSE,
             amount=Decimal('250.50'),
             date=moment,
         )
         Transaction.objects.create(
-            user=self.user,
-            account=self.account,
-            category=self.income,
+            user=cls.user,
+            account=cls.account,
+            category=cls.income,
             type=TransactionType.INCOME,
             amount=Decimal('4000.00'),
             date=moment,
