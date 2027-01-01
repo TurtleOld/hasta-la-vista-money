@@ -252,7 +252,7 @@ def _top_categories_with_comparison(
         stats_filter,
         start,
         end,
-        category_ids,
+        category_ids=category_ids,
     )
     transactions = _category_drilldown_transactions(
         type_value,
@@ -260,7 +260,7 @@ def _top_categories_with_comparison(
         stats_filter,
         start,
         end,
-        category_ids,
+        category_ids=category_ids,
     )
     for item in current:
         total = float(item['total'] or 0)
@@ -284,6 +284,7 @@ def _category_children_totals(
     stats_filter: StatisticsFilters,
     start: date,
     end: date,
+    *,
     category_ids: list[int],
 ) -> dict[int, list[dict[str, Any]]]:
     if not category_ids:
@@ -319,6 +320,7 @@ def _category_drilldown_transactions(
     stats_filter: StatisticsFilters,
     start: date,
     end: date,
+    *,
     category_ids: list[int],
 ) -> dict[int, list[dict[str, Any]]]:
     result: dict[int, list[dict[str, Any]]] = {

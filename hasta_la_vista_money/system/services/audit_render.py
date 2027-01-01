@@ -481,8 +481,8 @@ def _render_change(
             sides,
             attname,
             audit_field,
-            old_raw,
-            context,
+            value=old_raw,
+            context=context,
             old_side=True,
         ),
         new=_render_side(
@@ -490,8 +490,8 @@ def _render_change(
             sides,
             attname,
             audit_field,
-            new_raw,
-            context,
+            value=new_raw,
+            context=context,
             old_side=False,
         ),
     )
@@ -502,9 +502,9 @@ def _render_side(
     sides: Mapping[str, tuple[Any, Any]],
     attname: str,
     audit_field: AuditField,
+    *,
     value: Any,
     context: _ReadContext,
-    *,
     old_side: bool,
 ) -> str | None:
     if isinstance(value, _Absent):
@@ -516,8 +516,8 @@ def _render_side(
         sides,
         attname,
         audit_field,
-        value,
-        context,
+        value=value,
+        context=context,
         old_side=old_side,
     )
 
@@ -527,9 +527,9 @@ def _format_value(
     sides: Mapping[str, tuple[Any, Any]],
     attname: str,
     audit_field: AuditField,
+    *,
     value: Any,
     context: _ReadContext,
-    *,
     old_side: bool,
 ) -> str:
     value_format = audit_field.format

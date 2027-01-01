@@ -97,6 +97,7 @@ class ReceiptCreatorService:
 
     def __init__(
         self,
+        *,
         account_service: AccountServiceProtocol,
         account_repository: 'AccountRepository',
         product_category_repository: ProductCategoryRepositoryProtocol,

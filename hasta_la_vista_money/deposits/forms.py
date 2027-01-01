@@ -872,7 +872,7 @@ class AdvancedInterestFieldsMixin:
 class ForecastSelect(forms.Select):
     """Render forecast options with data for client-side autofill."""
 
-    def create_option(
+    def create_option(  # noqa: PLR0917
         self,
         name: str,
         value: Any,
