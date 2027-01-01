@@ -329,3 +329,23 @@ class CategoryFormTest(TestCase):
             ),
         )
         self.assertTrue(form.is_valid(), msg=form.errors)
+
+    def test_unrelated_parent_allowed(self) -> None:
+        unrelated = Category.objects.create(
+            user=self.user,
+            name='Прочее',
+            type=TransactionType.EXPENSE,
+        )
+        form = CategoryForm(
+            instance=self.expense_parent,
+            data={
+                'name': self.expense_parent.name,
+                'type': TransactionType.EXPENSE,
+                'parent_category': unrelated.pk,
+            },
+            category_queryset=Category.objects.filter(
+                user=self.user,
+                type=TransactionType.EXPENSE,
+            ),
+        )
+        self.assertTrue(form.is_valid(), msg=form.errors)

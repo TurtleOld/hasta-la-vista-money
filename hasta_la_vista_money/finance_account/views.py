@@ -56,6 +56,10 @@ from hasta_la_vista_money.constants import (
 )
 from hasta_la_vista_money.core.ids import positive_int
 from hasta_la_vista_money.core.timezones import local_date
+from hasta_la_vista_money.custom_mixin import (
+    get_category_choices,
+    get_category_display_list,
+)
 from hasta_la_vista_money.deposits.models import (
     Deposit,
     DepositCapitalizationEvent,
@@ -537,8 +541,12 @@ class FinancesCreateView(LoginRequiredMixin, TemplateView):
         )
         context.update(
             {
-                'income_categories': income_categories,
-                'expense_categories': expense_categories,
+                'income_categories': get_category_display_list(
+                    income_categories,
+                ),
+                'expense_categories': get_category_display_list(
+                    expense_categories,
+                ),
                 'accounts': accounts,
                 'server_today_iso': timezone.localdate().isoformat(),
             },
@@ -866,6 +874,7 @@ class TransactionUpdateView(
         )
         kwargs.setdefault('initial', {})['type'] = transaction_obj.type
         kwargs['offer_merchant_rule'] = bool(self.get_merchant_key())
+        kwargs['build_category_choices'] = False
         return kwargs
 
     def get_merchant_key(self) -> str:
@@ -898,12 +907,18 @@ class TransactionUpdateView(
         categories = (
             Category.objects.none()
             if field.queryset is None
-            else field.queryset.order_by('name')
+            else field.queryset.filter(system_kind='')
         )
         field.choices = [
             ('', '---------'),
             *(
-                (label, [(c.pk, c.name) for c in categories if c.type == kind])
+                (
+                    label,
+                    get_category_choices(
+                        categories.filter(type=kind),
+                        max_level=3,
+                    ),
+                )
                 for kind, label in (
                     (TransactionType.EXPENSE, _('Расходы')),
                     (TransactionType.INCOME, _('Доходы')),
@@ -2119,16 +2134,20 @@ class AccountView(
             )
             .order_by('name_account')
         )
-        context['drawer_income_categories'] = Category.objects.filter(
-            user=current_user,
-            type=TransactionType.INCOME,
-            system_kind='',
-        ).order_by('name')
-        context['drawer_expense_categories'] = Category.objects.filter(
-            user=current_user,
-            type=TransactionType.EXPENSE,
-            system_kind='',
-        ).order_by('name')
+        context['drawer_income_categories'] = get_category_display_list(
+            Category.objects.filter(
+                user=current_user,
+                type=TransactionType.INCOME,
+                system_kind='',
+            ),
+        )
+        context['drawer_expense_categories'] = get_category_display_list(
+            Category.objects.filter(
+                user=current_user,
+                type=TransactionType.EXPENSE,
+                system_kind='',
+            ),
+        )
         reconciliation_service = (
             request.container.users.bank_statement_reconciliation_service()
         )

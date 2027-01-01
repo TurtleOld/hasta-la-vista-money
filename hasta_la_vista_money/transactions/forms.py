@@ -1,7 +1,7 @@
 """Forms for the unified transactions app."""
 
 from datetime import datetime
-from typing import Any, ClassVar
+from typing import Any, ClassVar, cast
 from urllib.parse import urlencode
 
 from django.core.exceptions import ValidationError
@@ -29,6 +29,7 @@ from hasta_la_vista_money.custom_mixin import (
     CategoryChoicesConfigurerMixin,
     CategoryChoicesMixin,
     FormQuerysetsMixin,
+    get_category_choices,
 )
 from hasta_la_vista_money.finance_account.models import Account
 from hasta_la_vista_money.transactions.models import (
@@ -97,6 +98,7 @@ class TransactionForm(
         *args: Any,
         category_queryset: QuerySet[Category] | None = None,
         account_queryset: QuerySet[Account] | None = None,
+        build_category_choices: bool = True,
         **kwargs: Any,
     ) -> None:
         if category_queryset is not None:
@@ -108,6 +110,20 @@ class TransactionForm(
             account_queryset=account_queryset,
             **kwargs,
         )
+        if build_category_choices:
+            category_field = cast(
+                'ModelChoiceField[Category]',
+                self.fields['category'],
+            )
+            choices: list[tuple[Any, str]] = [('', '---------')]
+            if category_field.queryset is not None:
+                choices.extend(
+                    get_category_choices(
+                        category_field.queryset,
+                        max_level=3,
+                    ),
+                )
+            self.configure_category_choices(choices)
         self.credit_card_transfer_url: str | None = None
 
     def clean_date(self) -> datetime:
