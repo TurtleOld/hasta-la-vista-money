@@ -38,8 +38,7 @@ export function computeOptimizationState({ rows, target, currentFreeBalance }) {
     safeTarget > 0
       ? Math.max(0, Math.min(100, Math.round((savedTotal / safeTarget) * 100)))
       : 0;
-  const forecastFreeBalance =
-    (Number(currentFreeBalance) || 0) + savedTotal;
+  const forecastFreeBalance = (Number(currentFreeBalance) || 0) + savedTotal;
   return {
     savedTotal,
     changedCount,
@@ -75,7 +74,9 @@ export function mountBudgetOptimizer(root = document) {
   const progressBar = dialog.querySelector('[data-optimizer-progress-bar]');
   const progressFill = dialog.querySelector('[data-optimizer-progress-fill]');
   const applyButton = dialog.querySelector('[data-optimizer-apply]');
-  const rowElements = Array.from(dialog.querySelectorAll('[data-optimizer-row]'));
+  const rowElements = Array.from(
+    dialog.querySelectorAll('[data-optimizer-row]'),
+  );
 
   const update = () => {
     const rows = rowElements.map((el) => {
@@ -136,21 +137,23 @@ export function mountBudgetOptimizer(root = document) {
         if (!input) return;
         input.value = btn.dataset.value || '';
         if (form) {
-    form.addEventListener('htmx:configRequest', (event) => {
-      const params = event.detail && event.detail.parameters;
-      if (!params) return;
-      for (const rowEl of rowElements) {
-        const input = rowEl.querySelector('[data-optimizer-input]');
-        if (!input || !input.name) continue;
-        const current = parseMoneyAmount(rowEl.dataset.currentPlan || '0');
-        const draft = parseMoneyAmount(input.value);
-        if (draft === current) {
-          delete params[input.name];
+          form.addEventListener('htmx:configRequest', (event) => {
+            const params = event.detail && event.detail.parameters;
+            if (!params) return;
+            for (const rowEl of rowElements) {
+              const input = rowEl.querySelector('[data-optimizer-input]');
+              if (!input || !input.name) continue;
+              const current = parseMoneyAmount(
+                rowEl.dataset.currentPlan || '0',
+              );
+              const draft = parseMoneyAmount(input.value);
+              if (draft === current) {
+                delete params[input.name];
+              }
+            }
+          });
         }
-      }
-    });
-  }
-  update();
+        update();
       });
     }
     if (resetBtn) {
@@ -158,21 +161,23 @@ export function mountBudgetOptimizer(root = document) {
         if (!input) return;
         input.value = rowEl.dataset.currentPlan || '0';
         if (form) {
-    form.addEventListener('htmx:configRequest', (event) => {
-      const params = event.detail && event.detail.parameters;
-      if (!params) return;
-      for (const rowEl of rowElements) {
-        const input = rowEl.querySelector('[data-optimizer-input]');
-        if (!input || !input.name) continue;
-        const current = parseMoneyAmount(rowEl.dataset.currentPlan || '0');
-        const draft = parseMoneyAmount(input.value);
-        if (draft === current) {
-          delete params[input.name];
+          form.addEventListener('htmx:configRequest', (event) => {
+            const params = event.detail && event.detail.parameters;
+            if (!params) return;
+            for (const rowEl of rowElements) {
+              const input = rowEl.querySelector('[data-optimizer-input]');
+              if (!input || !input.name) continue;
+              const current = parseMoneyAmount(
+                rowEl.dataset.currentPlan || '0',
+              );
+              const draft = parseMoneyAmount(input.value);
+              if (draft === current) {
+                delete params[input.name];
+              }
+            }
+          });
         }
-      }
-    });
-  }
-  update();
+        update();
       });
     }
   }
