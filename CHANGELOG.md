@@ -1,5 +1,42 @@
 # История изменений
 
+## [2.33.0](https://github.com/TurtleOld/hasta-la-vista-money/compare/v2.32.0...v2.33.0) (2027-01-02)
+
+
+### ✨ Новые возможности
+
+* **budget:** add budget optimization simulator ([#1451](https://github.com/TurtleOld/hasta-la-vista-money/issues/1451)) ([9d8ee8d](https://github.com/TurtleOld/hasta-la-vista-money/commit/9d8ee8d5a56c5f45bd0c5168b42cc40ce707ffa5))
+* **budget:** add category tree and monthly aggregation ([#1420](https://github.com/TurtleOld/hasta-la-vista-money/issues/1420)) ([f6abd52](https://github.com/TurtleOld/hasta-la-vista-money/commit/f6abd523e25454e6b90542319d4866e1452fb0e3))
+* **budget:** add closed month summary ([#1449](https://github.com/TurtleOld/hasta-la-vista-money/issues/1449)) ([257fa1e](https://github.com/TurtleOld/hasta-la-vista-money/commit/257fa1e7b1d0863ae42dc5423d9202f61a7987dc))
+* **budget:** add monthly debt repayment plans ([#1439](https://github.com/TurtleOld/hasta-la-vista-money/issues/1439)) ([1367476](https://github.com/TurtleOld/hasta-la-vista-money/commit/1367476f2c4236668858f7c9697bb03e60ec1b28))
+* **budget:** add monthly matrix and trends tabs ([#1424](https://github.com/TurtleOld/hasta-la-vista-money/issues/1424)) ([06744db](https://github.com/TurtleOld/hasta-la-vista-money/commit/06744db055ca9a93b6a155dff5aa2f669584a507))
+* **budget:** add monthly workspace and targeted HTMX edits ([#1421](https://github.com/TurtleOld/hasta-la-vista-money/issues/1421)) ([077d191](https://github.com/TurtleOld/hasta-la-vista-money/commit/077d1918ae126f2010ce10e4f1855247a4048904))
+* **budget:** add quick monthly budget autofill ([#1425](https://github.com/TurtleOld/hasta-la-vista-money/issues/1425)) ([1cfad04](https://github.com/TurtleOld/hasta-la-vista-money/commit/1cfad048106b0ffdd017f74f8b62313a97455748))
+* **budget:** compact category list and unify scope cap panel ([#1428](https://github.com/TurtleOld/hasta-la-vista-money/issues/1428)) ([d6d81e7](https://github.com/TurtleOld/hasta-la-vista-money/commit/d6d81e74c4bf6ddb08d6704aa1de88fb3077062a))
+* **budget:** include recurring operations in autofill ([#1438](https://github.com/TurtleOld/hasta-la-vista-money/issues/1438)) ([b845fc6](https://github.com/TurtleOld/hasta-la-vista-money/commit/b845fc67ce5c702eae13ab2c8bcdcb3c73d89652))
+* **budget:** link monthly actuals to filtered transactions ([#1448](https://github.com/TurtleOld/hasta-la-vista-money/issues/1448)) ([f4b1e0e](https://github.com/TurtleOld/hasta-la-vista-money/commit/f4b1e0eab08150501f8aeb27398e07d5ab343af5))
+* **budget:** split expenses into mandatory and flexible sections ([#1436](https://github.com/TurtleOld/hasta-la-vista-money/issues/1436)) ([781e0fc](https://github.com/TurtleOld/hasta-la-vista-money/commit/781e0fc5fe945e915cd3ed5f6ff64595c05bca43))
+* **budget:** unify plans and limits in budget model ([#1418](https://github.com/TurtleOld/hasta-la-vista-money/issues/1418)) ([e005e39](https://github.com/TurtleOld/hasta-la-vista-money/commit/e005e394c4fbde1a395fdc1087c23b44d4ed158c))
+* **budget:** unify spending pace and daily allowance ([#1440](https://github.com/TurtleOld/hasta-la-vista-money/issues/1440)) ([62efe3c](https://github.com/TurtleOld/hasta-la-vista-money/commit/62efe3c07593a2b93db6e7de0fee965c7e7c8499))
+* **users:** add family group rename in profile UI ([#1423](https://github.com/TurtleOld/hasta-la-vista-money/issues/1423)) ([dacd531](https://github.com/TurtleOld/hasta-la-vista-money/commit/dacd531b3968b66b4d8e0c840f695d1d0f4fea1e))
+
+
+### 🐛 Исправления
+
+* **budget:** improve monthly workspace styles ([#1450](https://github.com/TurtleOld/hasta-la-vista-money/issues/1450)) ([364ca18](https://github.com/TurtleOld/hasta-la-vista-money/commit/364ca182239ac65daa596c53d902ca1f8e49bdfa))
+* **budget:** polish closed month summary card ([#1452](https://github.com/TurtleOld/hasta-la-vista-money/issues/1452)) ([f3a36b5](https://github.com/TurtleOld/hasta-la-vista-money/commit/f3a36b51da3ecc698d4839e6a9f7e50588b7d53d))
+* **budget:** resolve wave 1 cross-cutting audit findings ([#1426](https://github.com/TurtleOld/hasta-la-vista-money/issues/1426)) ([a54654f](https://github.com/TurtleOld/hasta-la-vista-money/commit/a54654feaa7a8a87969cb298edf46e3c528ef7bb))
+* **budget:** resolve Wave 2 audit follow-ups ([#1441](https://github.com/TurtleOld/hasta-la-vista-money/issues/1441)) ([2feb7ba](https://github.com/TurtleOld/hasta-la-vista-money/commit/2feb7ba94d81ffd77dd15d93ea9361e7aff1e20c))
+* **finance_account:** compute hero family balance across family scope ([#1422](https://github.com/TurtleOld/hasta-la-vista-money/issues/1422)) ([9f85603](https://github.com/TurtleOld/hasta-la-vista-money/commit/9f8560301346feecd46e97e3f292033ee713331d))
+* **transactions:** allow changing category parents inline ([#1437](https://github.com/TurtleOld/hasta-la-vista-money/issues/1437)) ([66f37af](https://github.com/TurtleOld/hasta-la-vista-money/commit/66f37afd252b3c35041c998fd45215b99c950b38))
+* **transactions:** display hierarchical category choices ([#1435](https://github.com/TurtleOld/hasta-la-vista-money/issues/1435)) ([2a0809e](https://github.com/TurtleOld/hasta-la-vista-money/commit/2a0809eef55174943f13fee74f76ffe95054a0e1))
+
+
+### ⚡ Производительность
+
+* **tests:** migrate setUp to setUpTestData in deposits, receipts, notifications, recurring and budget ([#1444](https://github.com/TurtleOld/hasta-la-vista-money/issues/1444)) ([0e8e18d](https://github.com/TurtleOld/hasta-la-vista-money/commit/0e8e18d420e8cd1448de1077be5d30b3fdd50593))
+* **tests:** migrate setUp to setUpTestData in users and finance_account ([#1442](https://github.com/TurtleOld/hasta-la-vista-money/issues/1442)) ([22d1c4d](https://github.com/TurtleOld/hasta-la-vista-money/commit/22d1c4da6255228ab9609f477edd4e756ab977e4))
+
 ## [2.32.0](https://github.com/TurtleOld/hasta-la-vista-money/compare/v2.31.2...v2.32.0) (2026-12-30)
 
 
