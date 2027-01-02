@@ -43,6 +43,14 @@
                         hx-history="false"
                         {% if not can_autofill %}disabled title="{% translate 'Выберите семейную группу, чтобы заполнить бюджет.' %}"{% endif %}
                     >{% translate 'Заполнить бюджет' %}</button>
+                    <button
+                        type="button"
+                        class="budget-button budget-button-secondary"
+                        hx-get="{% url 'budget:optimize_preview' %}?month={{ selected_month|date:'Y-m-d' }}&scope={{ budget_scope }}{% if selected_group_id %}&group_id={{ selected_group_id }}{% endif %}&owner={{ selected_owner }}&currency={{ analytics_currency.currency }}"
+                        hx-target="#budget-optimize-dialog"
+                        hx-swap="innerHTML"
+                        hx-history="false"
+                    >{% translate 'Где сэкономить' %}</button>
                 {% endif %}
             </div>
             <nav class="budget-tabs" aria-label="{% translate 'Разделы бюджета' %}">
@@ -67,6 +75,7 @@
             {% include 'budget/partials/_budget_trends.html' %}
         {% endif %}
         <div id="budget-autofill-dialog"></div>
+        <div id="budget-optimize-dialog"></div>
     </div>
 </div>
 {% endblock %}

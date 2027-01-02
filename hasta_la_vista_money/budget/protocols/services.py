@@ -1,6 +1,6 @@
 """Protocol interfaces for budget services."""
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from datetime import date
 from decimal import Decimal
 from typing import Protocol, runtime_checkable
@@ -17,6 +17,8 @@ from hasta_la_vista_money.budget.services.budget import (
     BudgetAutofillPreviewDict,
     BudgetLimitOverviewDict,
     BudgetMatrixDict,
+    BudgetOptimizationPreviewDict,
+    BudgetOptimizationResultDict,
     BudgetTrendsDict,
     MonthBudgetDict,
 )
@@ -88,6 +90,29 @@ class BudgetServiceProtocol(Protocol):
         group: Group | None = None,
         family_scope: bool = False,
     ) -> BudgetAutofillPreviewDict: ...
+
+    def get_optimization_preview(
+        self,
+        user: User,
+        month: date,
+        currency: str,
+        users: Iterable[User] | None = None,
+        group: Group | None = None,
+        *,
+        target_amount: Decimal | None = None,
+        family_scope: bool = False,
+    ) -> BudgetOptimizationPreviewDict: ...
+
+    def apply_optimization(
+        self,
+        user: User,
+        month: date,
+        currency: str,
+        users: Iterable[User] | None = None,
+        group: Group | None = None,
+        *,
+        changes: Mapping[int, Decimal],
+    ) -> BudgetOptimizationResultDict: ...
 
     def aggregate_budget_limit_overview(
         self,

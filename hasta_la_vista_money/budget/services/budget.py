@@ -7,16 +7,16 @@ After the income/expense merge this service depends on a single
 
 from calendar import monthrange
 from collections import defaultdict, deque
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from datetime import UTC, date, datetime, time, timedelta
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal
 from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
 from dateutil.relativedelta import relativedelta
 from django.contrib.auth.models import Group
 from django.db import transaction
-from django.db.models import QuerySet, Sum
+from django.db.models import Case, DateTimeField, Q, QuerySet, Sum, When
 from django.db.models.functions import TruncMonth
 from django.urls import reverse
 from django.utils import timezone
@@ -322,6 +322,43 @@ class BudgetAutofillPreviewDict(TypedDict):
     source_empty: bool
 
 
+class BudgetOptimizationCandidateDict(TypedDict):
+    """One flexible expense category eligible for optimization."""
+
+    category_id: int
+    name: str
+    parent_name: str | None
+    owner_username: str
+    owner_id: int
+    current_plan: Decimal
+    avg_3m: Decimal
+    excess_over_avg: Decimal
+    best_month_fact: Decimal | None
+    best_month_target: Decimal | None
+    step_minus_10: Decimal
+    step_minus_20: Decimal
+
+
+class BudgetOptimizationPreviewDict(TypedDict):
+    """Preview payload for the budget optimization simulator."""
+
+    month: date
+    currency: str
+    current_free_balance_plan: Decimal
+    overall_limit: Decimal | None
+    default_target: Decimal
+    flexible_plan_total: Decimal
+    candidates: list[BudgetOptimizationCandidateDict]
+    has_candidates: bool
+
+
+class BudgetOptimizationResultDict(TypedDict):
+    """Result summary after applying budget optimization changes."""
+
+    updated_count: int
+    saved_total: Decimal
+
+
 class AggregateBudgetDataDict(TypedDict):
     """Aggregated budget data."""
 
@@ -408,6 +445,164 @@ def _get_root_id_by_category_id(
         for category_id in category_ids:
             root_id_by_category_id[category_id] = root_id
     return root_id_by_category_id
+
+
+_MIN_BEST_MONTH_SAMPLES = 2
+
+
+def _collect_subtree_ids(node: MonthBudgetCategoryDict) -> set[int]:
+    if node.get('is_other') or node['category_id'] is None:
+        return set()
+    ids: set[int] = {node['category_id']}
+    for child in node['children']:
+        ids.update(_collect_subtree_ids(child))
+    return ids
+
+
+def _eligible_optimization_nodes(
+    expense_categories: list[MonthBudgetCategoryDict],
+    parent_name: str | None = None,
+) -> list[tuple[MonthBudgetCategoryDict, str | None]]:
+    eligible: list[tuple[MonthBudgetCategoryDict, str | None]] = []
+    for node in expense_categories:
+        if node.get('is_other'):
+            continue
+        real_children = [
+            child for child in node['children'] if not child.get('is_other')
+        ]
+        if any(child['limit'] > 0 for child in real_children):
+            eligible.extend(
+                _eligible_optimization_nodes(real_children, node['name']),
+            )
+        elif (
+            node['category_id'] is not None
+            and not node['is_mandatory']
+            and node['own_limit'] > 0
+        ):
+            eligible.append((node, parent_name))
+    return eligible
+
+
+def _build_optimization_candidate(
+    node: MonthBudgetCategoryDict,
+    parent_name: str | None,
+    *,
+    subtree_ids_set: set[int],
+    monthly_by_category: dict[int, dict[date, Decimal]],
+    history_months: list[date],
+    last_three_months: set[date],
+) -> BudgetOptimizationCandidateDict:
+    current_plan = node['own_limit']
+    month_totals = {
+        m: sum(
+            (
+                monthly_by_category[cid].get(m, Decimal(0))
+                for cid in subtree_ids_set
+            ),
+            Decimal(0),
+        )
+        for m in history_months
+    }
+    nonzero = [amount for amount in month_totals.values() if amount > 0]
+    best_month_fact: Decimal | None = (
+        min(nonzero) if len(nonzero) >= _MIN_BEST_MONTH_SAMPLES else None
+    )
+    if best_month_fact is not None and best_month_fact >= current_plan:
+        best_month_fact = None
+    best_month_target = (
+        _best_month_target(best_month_fact, current_plan)
+        if best_month_fact is not None
+        else None
+    )
+    avg_3m = (
+        sum((month_totals[m] for m in last_three_months), Decimal(0))
+        / Decimal(3)
+    ).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+    cat_id = node['category_id']
+    if cat_id is None:
+        raise BudgetDataError('Candidate category ID is required.')
+    return {
+        'category_id': cat_id,
+        'name': node['name'],
+        'parent_name': parent_name,
+        'owner_username': node['owner_username'] or '',
+        'owner_id': node['owner_id'] or 0,
+        'current_plan': current_plan,
+        'avg_3m': avg_3m,
+        'excess_over_avg': max(current_plan - avg_3m, Decimal(0)),
+        'best_month_fact': best_month_fact,
+        'best_month_target': best_month_target,
+        'step_minus_10': _round_optimization_step(current_plan, Decimal('0.9')),
+        'step_minus_20': _round_optimization_step(current_plan, Decimal('0.8')),
+    }
+
+
+def _validate_optimization_changes(
+    categories: dict[int, Category],
+    changes: Mapping[int, Decimal],
+    scope_user_ids: set[int],
+) -> None:
+    for cat_id, new_amount in changes.items():
+        category = categories.get(cat_id)
+        if category is None or category.user_id not in scope_user_ids:
+            raise BudgetDataError(_('Категория недоступна для изменения.'))
+        if (
+            category.type != TransactionType.EXPENSE
+            or category.system_kind != ''
+            or category.is_mandatory
+        ):
+            raise BudgetDataError(
+                _('Изменять можно только гибкие расходные категории.'),
+            )
+        if new_amount < 0:
+            raise BudgetDataError(
+                _('План категории не может быть отрицательным.'),
+            )
+
+
+def _validate_optimization_branches(
+    changes: Mapping[int, Decimal],
+    final_limits: dict[int, Decimal],
+    parent_by_id: dict[int, int | None],
+    children_by_id: dict[int, set[int]],
+) -> None:
+    for cat_id, new_amount in changes.items():
+        if new_amount <= 0:
+            continue
+        descendants = subtree_ids(cat_id, children_by_id) - {cat_id}
+        ancestors = set(ancestor_ids(cat_id, parent_by_id)) - {cat_id}
+        if any(
+            final_limits.get(rid, Decimal(0)) > 0
+            for rid in descendants | ancestors
+        ):
+            raise BudgetDataError(
+                _(
+                    'Нельзя задавать план для категории, у которой '
+                    'настроены планы подкатегорий.',
+                ),
+            )
+
+
+def _round_optimization_step(current_plan: Decimal, factor: Decimal) -> Decimal:
+    quantum = Decimal(100) if current_plan >= Decimal(1000) else Decimal(10)
+    raw = current_plan * factor
+    rounded = (raw / quantum).quantize(
+        Decimal(1),
+        rounding=ROUND_HALF_UP,
+    ) * quantum
+    if rounded >= current_plan:
+        rounded = current_plan - quantum
+    return max(rounded, Decimal(0))
+
+
+def _best_month_target(
+    best_month_fact: Decimal,
+    current_plan: Decimal,
+) -> Decimal | None:
+    target = best_month_fact.to_integral_value(rounding=ROUND_CEILING)
+    if target >= current_plan:
+        return None
+    return max(target, Decimal(0))
 
 
 def _scope_users(user: User, users: Iterable[User] | None = None) -> list[User]:
@@ -2574,6 +2769,288 @@ class BudgetService:
                     remaining_days,
                 )
         return remaining_days, header_daily_allowance
+
+    def get_optimization_preview(
+        self,
+        user: User,
+        month: date,
+        currency: str,
+        users: Iterable[User] | None = None,
+        group: Group | None = None,
+        *,
+        target_amount: Decimal | None = None,
+        family_scope: bool = False,
+    ) -> BudgetOptimizationPreviewDict:
+        """Build optimization candidates from flexible expense plans."""
+        if user is None:
+            raise BudgetDataError('User is required.')
+        if month is None:
+            raise BudgetDataError('Month is required.')
+        normalized_month = month.replace(day=1)
+        scope_users = _scope_users(user, users)
+        month_budget = self.get_month_budget(
+            user=user,
+            month=normalized_month,
+            currency=currency,
+            users=scope_users,
+            group=group,
+            family_scope=family_scope,
+        )
+        eligible = _eligible_optimization_nodes(
+            month_budget['expense_categories'],
+        )
+        history_months: list[date] = []
+        for offset in range(6, 0, -1):
+            try:
+                history_months.append(
+                    normalized_month - relativedelta(months=offset),
+                )
+            except ValueError:
+                continue
+        last_three_months = set(history_months[-3:])
+
+        query_category_ids: set[int] = set()
+        subtree_by_candidate: dict[int, set[int]] = {}
+        for node, _parent_name in eligible:
+            cat_id = node['category_id']
+            if cat_id is None:
+                continue
+            ids = _collect_subtree_ids(node)
+            subtree_by_candidate[cat_id] = ids
+            query_category_ids.update(ids)
+
+        monthly_by_category = (
+            self._monthly_expense_history(
+                scope_users,
+                query_category_ids,
+                history_months[0],
+                normalized_month,
+                currency,
+            )
+            if history_months
+            else defaultdict(lambda: defaultdict(lambda: Decimal(0)))
+        )
+        candidates = [
+            _build_optimization_candidate(
+                node,
+                parent_name,
+                subtree_ids_set=subtree_by_candidate[node['category_id']],
+                monthly_by_category=monthly_by_category,
+                history_months=history_months,
+                last_three_months=last_three_months,
+            )
+            for node, parent_name in eligible
+            if node['category_id'] is not None
+        ]
+        flexible_plan_total = sum(
+            (item['current_plan'] for item in candidates),
+            Decimal(0),
+        )
+
+        candidates.sort(
+            key=lambda item: (
+                0 if item['excess_over_avg'] > 0 else 1,
+                -item['excess_over_avg'],
+                -item['current_plan'],
+                item['name'],
+            ),
+        )
+        free_balance_plan = month_budget['free_balance_plan']
+        if target_amount is not None and target_amount > 0:
+            default_target = target_amount
+        elif free_balance_plan < 0:
+            default_target = abs(free_balance_plan)
+        else:
+            default_target = Decimal(0)
+        return {
+            'month': normalized_month,
+            'currency': currency,
+            'current_free_balance_plan': free_balance_plan,
+            'overall_limit': month_budget['overall_limit'],
+            'default_target': default_target,
+            'flexible_plan_total': flexible_plan_total,
+            'candidates': candidates,
+            'has_candidates': bool(candidates),
+        }
+
+    def _monthly_expense_history(
+        self,
+        scope_users: list[User],
+        query_category_ids: set[int],
+        start_month: date,
+        end_month: date,
+        currency: str,
+    ) -> dict[int, dict[date, Decimal]]:
+        monthly_by_category: dict[int, dict[date, Decimal]] = defaultdict(
+            lambda: defaultdict(lambda: Decimal(0)),
+        )
+        if not query_category_ids:
+            return monthly_by_category
+        users_by_tz: dict[Any, list[int]] = defaultdict(list)
+        for member in scope_users:
+            users_by_tz[user_timezone(member)].append(member.pk)
+        if len(users_by_tz) == 1:
+            tz = next(iter(users_by_tz))
+            range_start = user_month_bounds(scope_users[0], start_month)[0]
+            range_end = user_month_bounds(scope_users[0], end_month)[0]
+            date_filter = Q(
+                user__in=scope_users,
+                date__gte=range_start,
+                date__lt=range_end,
+            )
+            month_expr: Any = TruncMonth('date', tzinfo=tz)
+        else:
+            date_filter = Q()
+            whens: list[When] = []
+            member_by_id = {m.pk: m for m in scope_users}
+            for tz, member_ids in users_by_tz.items():
+                member = member_by_id[member_ids[0]]
+                range_start = user_month_bounds(member, start_month)[0]
+                range_end = user_month_bounds(member, end_month)[0]
+                date_filter |= Q(
+                    user_id__in=member_ids,
+                    date__gte=range_start,
+                    date__lt=range_end,
+                )
+                whens.append(
+                    When(
+                        user_id__in=member_ids,
+                        then=TruncMonth('date', tzinfo=tz),
+                    ),
+                )
+            month_expr = Case(*whens, output_field=DateTimeField())
+        rows = (
+            self.transaction_repository.filter_analytical(
+                account__currency=currency,
+                category_id__in=list(query_category_ids),
+                type=TransactionType.EXPENSE,
+            )
+            .filter(date_filter)
+            .annotate(month_bucket=month_expr)
+            .values('category_id', 'month_bucket')
+            .annotate(total=Sum('amount'))
+        )
+        for row in rows:
+            bucket = row['month_bucket']
+            if bucket is None:
+                continue
+            bucket_date = (
+                bucket.date() if isinstance(bucket, datetime) else bucket
+            ).replace(day=1)
+            amount = Decimal(str(row['total'] or 0))
+            monthly_by_category[row['category_id']][bucket_date] += amount
+        return monthly_by_category
+
+    def apply_optimization(
+        self,
+        user: User,
+        month: date,
+        currency: str,
+        users: Iterable[User] | None = None,
+        group: Group | None = None,
+        *,
+        changes: Mapping[int, Decimal],
+    ) -> BudgetOptimizationResultDict:
+        """Atomically apply draft optimization changes to flexible budgets."""
+        if user is None:
+            raise BudgetDataError('User is required.')
+        if month is None:
+            raise BudgetDataError('Month is required.')
+        if not changes:
+            return {'updated_count': 0, 'saved_total': Decimal(0)}
+        normalized_month = month.replace(day=1)
+        scope_users = _scope_users(user, users)
+        scope_user_ids = {member.pk for member in scope_users}
+        category_ids = list(changes.keys())
+
+        with transaction.atomic():
+            parent_by_id, children_by_id = category_tree_maps(scope_users)
+            root_ids = sorted(
+                {
+                    branch_root_id(cat_id, parent_by_id)
+                    for cat_id in category_ids
+                },
+            )
+            list(
+                Category.objects.select_for_update()
+                .filter(pk__in=root_ids)
+                .order_by('pk')
+                .values_list('pk', flat=True),
+            )
+            categories = {
+                cat.pk: cat
+                for cat in Category.objects.filter(
+                    pk__in=category_ids,
+                ).select_related('user')
+            }
+            _validate_optimization_changes(
+                categories,
+                changes,
+                scope_user_ids,
+            )
+            existing_by_cat: dict[int, Budget] = {}
+            for budget in (
+                self.budget_repository.filter(
+                    user__in=scope_users,
+                    period=normalized_month,
+                    currency=currency,
+                )
+                .select_for_update(of=('self',))
+                .order_by('pk')
+            ):
+                if budget.category_id is not None:
+                    existing_by_cat[budget.category_id] = budget
+
+            final_limits: dict[int, Decimal] = {
+                **{
+                    cat_id: budget.amount_limit
+                    for cat_id, budget in existing_by_cat.items()
+                },
+                **changes,
+            }
+            _validate_optimization_branches(
+                changes,
+                final_limits,
+                parent_by_id,
+                children_by_id,
+            )
+            existing_budgets = {
+                cat_id: existing_by_cat[cat_id]
+                for cat_id in category_ids
+                if cat_id in existing_by_cat
+            }
+
+            updated_count = 0
+            saved_total = Decimal(0)
+            for cat_id, new_amount in changes.items():
+                category = categories[cat_id]
+                existing = existing_budgets.get(cat_id)
+                old_amount = (
+                    existing.amount_limit
+                    if existing is not None
+                    else Decimal(0)
+                )
+                if old_amount == new_amount:
+                    continue
+                alert_threshold = (
+                    existing.alert_threshold
+                    if existing is not None
+                    else constants.EIGHTY
+                )
+                self.budget_repository.upsert_category_budget(
+                    user=category.user,
+                    category=category,
+                    period=normalized_month,
+                    currency=currency,
+                    amount_limit=new_amount,
+                    alert_threshold=alert_threshold,
+                )
+                updated_count += 1
+                saved_total += old_amount - new_amount
+        return {
+            'updated_count': updated_count,
+            'saved_total': saved_total,
+        }
 
     def get_month_budget(
         self,

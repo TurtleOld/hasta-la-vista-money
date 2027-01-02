@@ -3,6 +3,8 @@ from django.urls import path
 from hasta_la_vista_money.budget.apis import (
     AutofillApplyAPIView,
     AutofillPreviewAPIView,
+    BudgetOptimizeApplyAPIView,
+    BudgetOptimizePreviewAPIView,
     SaveBudgetLimitAPIView,
     SaveDebtPlanAPIView,
     SavePlanningAPIView,
@@ -37,6 +39,16 @@ urlpatterns = [
         'autofill/',
         AutofillApplyAPIView.as_view(),
         name='autofill',
+    ),
+    path(
+        'optimize/preview/',
+        BudgetOptimizePreviewAPIView.as_view(),
+        name='optimize_preview',
+    ),
+    path(
+        'optimize/apply/',
+        BudgetOptimizeApplyAPIView.as_view(),
+        name='optimize_apply',
     ),
     path(
         'toggle-mandatory/',

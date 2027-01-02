@@ -9,6 +9,22 @@
 
     {% include 'budget/partials/_month_closed_review.html' %}
 
+    {% if month_budget.income_plan > 0 and month_budget.free_balance_plan < 0 %}
+        <section class="budget-deficit-banner" role="alert">
+            <p class="budget-deficit-banner-text">
+                {% translate 'По плану не хватает' %}: {{ month_budget.free_balance_plan|comma|cut:'-' }} {{ analytics_currency.currency }}
+            </p>
+            <button
+                type="button"
+                class="budget-button budget-button-secondary"
+                hx-get="{% url 'budget:optimize_preview' %}?month={{ selected_month|date:'Y-m-d' }}&scope={{ budget_scope }}{% if selected_group_id %}&group_id={{ selected_group_id }}{% endif %}&owner={{ selected_owner }}&currency={{ analytics_currency.currency }}"
+                hx-target="#budget-optimize-dialog"
+                hx-swap="innerHTML"
+                hx-history="false"
+            >{% translate 'Подобрать, где ужать' %}</button>
+        </section>
+    {% endif %}
+
     {% if show_autofill_hint %}
         <section class="budget-autofill-hint" aria-labelledby="budget-autofill-hint-title">
             <div class="budget-autofill-hint-text">
@@ -84,4 +100,7 @@
 {% endif %}
 {% if clear_autofill_dialog %}
     <div id="budget-autofill-dialog" hx-swap-oob="true"></div>
+{% endif %}
+{% if clear_optimize_dialog %}
+    <div id="budget-optimize-dialog" hx-swap-oob="true"></div>
 {% endif %}

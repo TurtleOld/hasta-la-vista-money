@@ -1,6 +1,7 @@
 import '../budget-forms.js';
 import { mountThousandsInputs } from '../thousands-input.mjs';
 import { buildTrendChartConfig } from '../budget-trends.mjs';
+import { mountBudgetOptimizer } from '../budget-optimizer.mjs';
 
 const TRENDS_CANVAS_ID = 'budgetTrendsChart';
 const TRENDS_DATA_ID = 'budget-trends-data';
@@ -52,6 +53,7 @@ export function renderTrendChart() {
 
 function initBudgetPage() {
   renderTrendChart();
+  mountBudgetOptimizer();
 }
 
 if (document.readyState === 'loading') {
@@ -61,5 +63,8 @@ if (document.readyState === 'loading') {
 }
 
 if (document.body) {
-  document.body.addEventListener('htmx:afterSwap', renderTrendChart);
+  document.body.addEventListener('htmx:afterSwap', () => {
+    renderTrendChart();
+    mountBudgetOptimizer();
+  });
 }

@@ -695,6 +695,7 @@ def render_month_workspace_response(
     currency: str,
     notice: str | None = None,
     clear_autofill_dialog: bool = False,
+    clear_optimize_dialog: bool = False,
     refresh_overall_form: bool = False,
 ) -> Any:
     month_users, selected_owner, owner_choices = _resolve_owner_filter(
@@ -727,6 +728,7 @@ def render_month_workspace_response(
         clear_autofill_dialog=clear_autofill_dialog,
         refresh_overall_form=refresh_overall_form,
     )
+    context['clear_optimize_dialog'] = clear_optimize_dialog
     return render(
         request,
         'budget/partials/_month_workspace.html',

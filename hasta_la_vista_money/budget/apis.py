@@ -2,7 +2,7 @@
 
 from collections.abc import Mapping
 from datetime import date
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from json import dumps
 from typing import TYPE_CHECKING, Any, cast
 
@@ -1171,6 +1171,355 @@ class SaveDebtPlanAPIView(APIView, UserAuthMixin, FormErrorHandlingMixin):
                 'amount_plan': (
                     str(amount_plan) if amount_plan is not None else None
                 ),
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+def _optimize_preview_payload(
+    preview: Mapping[str, Any],
+) -> dict[str, Any]:
+    return {
+        'month': preview['month'].isoformat(),
+        'currency': preview['currency'],
+        'current_free_balance_plan': str(preview['current_free_balance_plan']),
+        'default_target': str(preview['default_target']),
+        'flexible_plan_total': str(preview['flexible_plan_total']),
+        'has_candidates': preview['has_candidates'],
+        'candidates': [
+            {
+                'category_id': item['category_id'],
+                'name': item['name'],
+                'parent_name': item['parent_name'],
+                'owner_username': item['owner_username'],
+                'owner_id': item['owner_id'],
+                'current_plan': str(item['current_plan']),
+                'avg_3m': str(item['avg_3m']),
+                'excess_over_avg': str(item['excess_over_avg']),
+                'best_month_fact': (
+                    str(item['best_month_fact'])
+                    if item['best_month_fact'] is not None
+                    else None
+                ),
+                'best_month_target': (
+                    str(item['best_month_target'])
+                    if item['best_month_target'] is not None
+                    else None
+                ),
+                'step_minus_10': str(item['step_minus_10']),
+                'step_minus_20': str(item['step_minus_20']),
+            }
+            for item in preview['candidates']
+        ],
+    }
+
+
+def _parse_optimization_mapping(
+    raw_changes: Mapping[Any, Any],
+) -> dict[int, Decimal]:
+    parsed: dict[int, Decimal] = {}
+    for raw_id, raw_amount in raw_changes.items():
+        cat_id = positive_int(str(raw_id))
+        if cat_id is None:
+            raise ValidationError(
+                detail=_('Некорректный идентификатор категории.'),
+                code='invalid_category_id',
+            )
+        parsed[cat_id] = _parse_non_negative_decimal(raw_amount)
+    return parsed
+
+
+def _parse_optimization_list(raw_changes: list[Any]) -> dict[int, Decimal]:
+    parsed: dict[int, Decimal] = {}
+    for entry in raw_changes:
+        if not isinstance(entry, Mapping):
+            raise ValidationError(
+                detail=_('Некорректный формат изменений.'),
+                code='invalid_changes',
+            )
+        cat_id = positive_int(str(entry.get('category_id') or ''))
+        if cat_id is None:
+            raise ValidationError(
+                detail=_('Некорректный идентификатор категории.'),
+                code='invalid_category_id',
+            )
+        parsed[cat_id] = _parse_non_negative_decimal(entry.get('amount'))
+    return parsed
+
+
+def _parse_optimization_changes(request: Request) -> dict[int, Decimal]:
+    if 'changes' in request.data:
+        raw_changes: Any = request.data.get('changes')
+        if isinstance(raw_changes, Mapping):
+            return _parse_optimization_mapping(raw_changes)
+        if isinstance(raw_changes, list):
+            return _parse_optimization_list(raw_changes)
+        raise ValidationError(
+            detail=_('Некорректный формат изменений.'),
+            code='invalid_changes',
+        )
+    parsed: dict[int, Decimal] = {}
+    for key, value in request.data.items():
+        if not key.startswith('plan_'):
+            continue
+        cat_id = positive_int(key.removeprefix('plan_'))
+        if cat_id is None:
+            continue
+        raw_val = '' if value is None else str(value).strip()
+        if not raw_val:
+            continue
+        parsed[cat_id] = _parse_non_negative_decimal(raw_val)
+    return parsed
+
+
+_MAX_BUDGET_AMOUNT = Decimal('9999999999.99')
+_MIN_BUDGET_EXPONENT = -2
+
+
+def _validate_optimization_owner(
+    request: Request,
+    budget_scope: str,
+    scope_users: list[User],
+) -> None:
+    if budget_scope != constants.FAMILY_SCOPE or len(scope_users) <= 1:
+        return
+    raw_owner = str(_autofill_param(request, 'owner') or '').strip()
+    if raw_owner in ('', 'all', 'me', 'my'):
+        return
+    allowed = {
+        value
+        for member in scope_users
+        for value in (str(member.pk), member.username)
+    }
+    if raw_owner not in allowed:
+        raise ValidationError(
+            detail=_('Некорректный владелец бюджета.'),
+            code='invalid_owner',
+        )
+
+
+def _parse_non_negative_decimal(value: Any) -> Decimal:
+    if value is None:
+        raise ValidationError(
+            detail=_('Некорректная сумма.'),
+            code='invalid_amount',
+        )
+    cleaned = (
+        str(value).replace(' ', '').replace('\u00a0', '').replace(',', '.')
+    )
+    if not cleaned:
+        raise ValidationError(
+            detail=_('Некорректная сумма.'),
+            code='invalid_amount',
+        )
+    try:
+        amount = Decimal(cleaned)
+    except InvalidOperation as error:
+        raise ValidationError(
+            detail=_('Некорректная сумма.'),
+            code='invalid_amount',
+        ) from error
+    if not amount.is_finite() or amount < 0:
+        raise ValidationError(
+            detail=_('Сумма не может быть отрицательной.'),
+            code='invalid_amount',
+        )
+    exponent = amount.as_tuple().exponent
+    if isinstance(exponent, int) and exponent < _MIN_BUDGET_EXPONENT:
+        raise ValidationError(
+            detail=_('Допустимо не более двух знаков после запятой.'),
+            code='invalid_amount',
+        )
+    if amount > _MAX_BUDGET_AMOUNT:
+        raise ValidationError(
+            detail=_('Сумма превышает допустимый предел.'),
+            code='invalid_amount',
+        )
+    return amount
+
+
+@extend_schema(
+    tags=['budget'],
+    summary='Предпросмотр симулятора оптимизации бюджета',
+    description=(
+        'Возвращает гибкие расходные категории с планом > 0, средним за 3 '
+        'месяца и лучшим месяцем за 6 завершённых месяцев.'
+    ),
+    responses={
+        200: OpenApiResponse(description='Предпросмотр оптимизации'),
+        400: OpenApiResponse(description='Неверные параметры запроса'),
+    },
+)
+class BudgetOptimizePreviewAPIView(
+    APIView,
+    UserAuthMixin,
+    FormErrorHandlingMixin,
+):
+    """HTMX/JSON preview for the budget optimization simulator."""
+
+    schema = AutoSchema()
+    authentication_classes = (CookieJWTAuthentication, SessionAuthentication)
+    permission_classes = (IsAuthenticated,)
+    throttle_classes = (UserRateThrottle,)
+
+    def get(
+        self,
+        request: Request,
+        *args: Any,
+        **kwargs: Any,
+    ) -> Response | Any:
+        if str(_autofill_param(request, 'close') or '') == '1':
+            return HttpResponse()
+        user = cast('User', request.user)
+        month, _source, _mode = _autofill_request_params(request)
+        budget_scope, scope_users, group, group_id = _autofill_scope(
+            user,
+            request,
+        )
+        _validate_optimization_owner(request, budget_scope, scope_users)
+        opt_users, owner, _choices = _resolve_owner_filter(
+            request,
+            user,
+            budget_scope,
+            scope_users,
+        )
+        currency = _autofill_currency(request, scope_users)
+        target_raw = _autofill_param(request, 'target')
+        target_amount: Decimal | None = None
+        if target_raw not in (None, ''):
+            target_amount = _parse_non_negative_decimal(target_raw)
+        container = cast('RequestWithContainer', request).container
+        service = cast(
+            'BudgetServiceProtocol',
+            container.budget.budget_service(),
+        )
+        try:
+            preview = service.get_optimization_preview(
+                user=user,
+                month=month,
+                currency=currency,
+                users=opt_users,
+                group=group,
+                target_amount=target_amount,
+                family_scope=budget_scope == constants.FAMILY_SCOPE,
+            )
+        except BudgetDataError as error:
+            raise ValidationError(
+                detail=str(error),
+                code='invalid_optimize_preview',
+            ) from error
+        if _is_htmx_request(request):
+            return render(
+                request,
+                'budget/partials/_optimize_dialog.html',
+                {
+                    'preview': preview,
+                    'month': month,
+                    'scope': budget_scope,
+                    'group_id': group_id or '',
+                    'owner': owner or '',
+                    'currency': currency,
+                    'is_family_scope': budget_scope == constants.FAMILY_SCOPE,
+                },
+            )
+        return Response(
+            _optimize_preview_payload(preview),
+            status=status.HTTP_200_OK,
+        )
+
+
+@extend_schema(
+    tags=['budget'],
+    summary='Применить изменения симулятора оптимизации бюджета',
+    description=(
+        'Атомарно обновляет планы выбранных гибких расходных категорий.'
+    ),
+    responses={
+        200: OpenApiResponse(description='Оптимизация применена'),
+        400: OpenApiResponse(description='Неверные параметры запроса'),
+    },
+)
+class BudgetOptimizeApplyAPIView(
+    APIView,
+    UserAuthMixin,
+    FormErrorHandlingMixin,
+):
+    """Apply draft optimization changes atomically."""
+
+    schema = AutoSchema()
+    authentication_classes = (CookieJWTAuthentication, SessionAuthentication)
+    permission_classes = (IsAuthenticated,)
+    throttle_classes = (UserRateThrottle,)
+
+    def post(
+        self,
+        request: Request,
+        *args: Any,
+        **kwargs: Any,
+    ) -> Response | Any:
+        user = cast('User', request.user)
+        month, _source, _mode = _autofill_request_params(request)
+        budget_scope, scope_users, group, group_id = _autofill_scope(
+            user,
+            request,
+        )
+        _validate_optimization_owner(request, budget_scope, scope_users)
+        opt_users, _owner, _choices = _resolve_owner_filter(
+            request,
+            user,
+            budget_scope,
+            scope_users,
+        )
+        currency = _autofill_currency(request, scope_users)
+        changes = _parse_optimization_changes(request)
+        container = cast('RequestWithContainer', request).container
+        service = cast(
+            'BudgetServiceProtocol',
+            container.budget.budget_service(),
+        )
+        try:
+            result = service.apply_optimization(
+                user=user,
+                month=month,
+                currency=currency,
+                users=opt_users,
+                group=group,
+                changes=changes,
+            )
+        except BudgetDataError as error:
+            raise ValidationError(
+                detail=str(error),
+                code='invalid_optimize_apply',
+            ) from error
+        saved_formatted = f'{result["saved_total"]:.0f}'.replace(',', ' ')
+        notice = _(
+            'Обновлено категорий: %(count)d · высвобождено '
+            '%(saved)s %(currency)s',
+        ) % {
+            'count': result['updated_count'],
+            'saved': saved_formatted,
+            'currency': currency,
+        }
+        if _is_htmx_request(request):
+            return render_month_workspace_response(
+                request,
+                user=user,
+                selected_month=month,
+                budget_scope=budget_scope,
+                scope_users=scope_users,
+                selected_group=group,
+                selected_group_id=group_id,
+                currency=currency,
+                notice=notice,
+                clear_optimize_dialog=True,
+                refresh_overall_form=True,
+            )
+        return Response(
+            {
+                'success': True,
+                'updated_count': result['updated_count'],
+                'saved_total': str(result['saved_total']),
+                'message': notice,
             },
             status=status.HTTP_200_OK,
         )
